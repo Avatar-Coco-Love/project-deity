@@ -13,7 +13,7 @@ Goal: prove a procedurally generated planet can be rotated and zoomed smoothly o
   Goal: working toolchain and automatic deployment.
   Acceptance: Vite + TS strict + Three.js + Vitest + ESLint/Prettier configured; GitHub Actions runs lint, typecheck, test, build on PRs; merge to `main` deploys to GitHub Pages; a page shows a spinning cube; README explains commands.
 
-- [ ] **M1-02 - Shared foundations**
+- [x] **M1-02 - Shared foundations**
   Goal: seeded RNG, math helpers, shared types.
   Acceptance: deterministic seeded RNG with tests; cube-to-sphere mapping utilities with tests; command/event type skeletons in `shared/`.
 
