@@ -9,7 +9,7 @@ Task format: `ID - Title` / Goal / Acceptance criteria / Notes.
 ## Milestone 1: Rotatable procedural planet
 Goal: prove a procedurally generated planet can be rotated and zoomed smoothly on a mid-range phone, deployed publicly via GitHub Pages.
 
-- [ ] **M1-01 - Repo scaffold, CI, Pages deploy**
+- [x] **M1-01 - Repo scaffold, CI, Pages deploy**
   Goal: working toolchain and automatic deployment.
   Acceptance: Vite + TS strict + Three.js + Vitest + ESLint/Prettier configured; GitHub Actions runs lint, typecheck, test, build on PRs; merge to `main` deploys to GitHub Pages; a page shows a spinning cube; README explains commands.
 

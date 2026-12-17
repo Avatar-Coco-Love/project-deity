@@ -1,1 +1,34 @@
-# project-deity
+# Project Deity
+
+Working title. A phone-first, fully 3D, procedurally generated, rotatable-world god game. You are a god; followers build effigies that extend your reach through fog of war.
+
+Built with TypeScript, Vite, and Three.js. See [`CLAUDE.md`](CLAUDE.md) and [`docs/`](docs/) for pillars, architecture, and the roadmap.
+
+## Commands
+
+Requires Node.js 22+.
+
+| Command             | What it does                       |
+| ------------------- | ---------------------------------- |
+| `npm install`       | Install dependencies               |
+| `npm run dev`       | Start the local dev server         |
+| `npm run lint`      | ESLint + Prettier check            |
+| `npm run format`    | Auto-format with Prettier          |
+| `npm run typecheck` | TypeScript strict type check       |
+| `npm test`          | Run unit tests (Vitest)            |
+| `npm run build`     | Type check and build to `dist/`    |
+| `npm run preview`   | Serve the production build locally |
+
+## Deployment
+
+Every merge to `main` builds and deploys to GitHub Pages via `.github/workflows/deploy.yml`. Pull requests run lint, typecheck, test, and build via `.github/workflows/ci.yml`.
+
+The site is served at:
+
+```
+https://<owner>.github.io/<repo-name>/
+```
+
+For this repo: <https://avatar-coco-love.github.io/project-deity/>
+
+The repo's **Settings -> Pages -> Source** must be set to **GitHub Actions**.
