@@ -49,6 +49,44 @@ Keep these stable; change them only with a doc update in the same PR.
 - `Renderer`: `attach(canvas)`, `setView(view)`, `onFrame(cb)`
 - `Input`: emits camera and tap/hold intents; no game logic
 
+## Shared module (`src/shared`)
+Pure TypeScript used by sim, world, workers, and render alike: no three.js, no DOM, no `Math.random()`.
+- `rng.ts` - seeded RNG (`createRng(seed)`, `Rng`), plus stateless `hash32(...ints)`, `hashToUnit(...ints)`, `hashString(str)`.
+- `math.ts` - `clamp`, `lerp`, `inverseLerp`, `smoothstep`, `degToRad`, `radToDeg`, `EPSILON`, and a plain immutable `Vec3` with `vec3`, `add`, `sub`, `scale`, `dot`, `cross`, `length`, `normalize`, `distance`. Hot loops should use typed arrays instead.
+- `cubeSphere.ts` - `Face`, face bases, `faceUvToCube`, `cubeToSphere`, `faceUvToSphere`, `sphereToFaceUv`, `faceOf`, `latLonToVec3`, `vec3ToLatLon`.
+- `chunk.ts` - `ChunkId`, `chunkKey`, `parseChunkKey`, `isValidChunkId`, `chunkUvBounds`.
+- `types.ts` - `SurfacePoint`, `EntityId` (branded number, `entityId(n)`), `Tick`, `assertNever`.
+- `commands.ts` / `events.ts` - `Command` and `GameEvent` discriminated unions (on `type`), `CommandType`, `CommandOf<T>`, `GameEventType`, `EventOf<T>`, `EventHandler<T>` (the handler type for `Sim.on(type, handler)`).
+- `constants.ts` - global constants (e.g. `SIM_TICKS_PER_SECOND`).
+
+### Coordinate conventions
+- Right-handed, **Y-up**. The planet is the unit sphere at the origin; terrain height and planet radius are applied on top.
+- **Faces:** `PX=0, NX=1, PY=2, NY=3, PZ=4, NZ=5`. Face-local `(u, v)` in `[-1, 1]`; cube point = `normal + u*uAxis + v*vAxis`; every basis satisfies `uAxis x vAxis = normal` (outward, CCW winding from outside).
+
+  | face | normal | uAxis | vAxis |
+  |------|--------|-------|-------|
+  | PX   | +X     | -Z    | +Y    |
+  | NX   | -X     | +Z    | +Y    |
+  | PY   | +Y     | +X    | -Z    |
+  | NY   | -Y     | +X    | +Z    |
+  | PZ   | +Z     | +X    | +Y    |
+  | NZ   | -Z     | -X    | +Y    |
+- **Cube -> sphere:** spherified-cube mapping, `x' = x*sqrt(1 - y^2/2 - z^2/2 + y^2*z^2/3)` (cyclic). Over a 16x16 grid the max/min cell solid-angle ratio is ~1.19 (plain normalization: ~4.5).
+- **Sphere -> face uv:** face = dominant axis (exact ties on edges/corners resolve X, then Y, then Z); uv via a closed-form inverse, round-trip error ~1e-15.
+- **Lat/lon (radians):** latitude from the equator, +Y = north pole (`lat = +pi/2`). Longitude in `(-pi, pi]`, `lon = 0` along +Z, increasing toward +X (eastward, CCW seen from above the north pole). `vec3ToLatLon` returns `lon = 0` at the poles.
+- **SurfacePoint:** a unit-length direction from the planet center (`Vec3`).
+- **ChunkId** `{ face, lod, x, y }`: at `lod` L a face is a 2^L x 2^L grid of chunks (lod 0 = whole face); `x` runs along u, `y` along v, both in `[0, 2^L)`. Key format `"face/lod/x/y"`.
+
+### RNG rules
+- Algorithm: sfc32 (128-bit state), seeded from a uint32 via splitmix32. String seeds are hashed with `hashString`.
+- Every system gets its own stream via `rng.fork('label')`. A fork depends only on the parent's seed and the label, so it never advances the parent and adding a system never changes another system's stream.
+- Never share one stream across unrelated systems. Never call `Math.random()` in sim or world code.
+- For per-cell / per-chunk values that must not depend on generation order, use `hash32(seed, ...)` instead of a stream.
+- Save games store `rng.getState()` (`[seed, a, b, c, d]`, five uint32) and restore with `Rng.fromState`.
+
+### Commands and events
+Commands and events are plain JSON-serializable data (no classes, functions, Maps, or three.js objects) so they can be saved, replayed, and posted to workers. Switches over them end with `assertNever` for exhaustiveness.
+
 ## Planned systems (not yet built)
 Followers, faith economy, effigies, weather, volcanoes/disasters, settlements, hostile AI, god powers. Each will be a module under `src/sim/<system>/` with its own interface section added here before implementation.
 
@@ -80,3 +118,7 @@ Record decisions here as they are made. Format: `YYYY-MM-DD - decision - reason`
 - 2026-12-17 - v1 scope: core god-sim only; rival gods, automation, space are expansion layers.
 - 2026-12-17 - Terrain edits via heightmap, not voxels - cheaper on mobile.
 - 2026-12-17 - Offline simulation is a player option, not a default requirement.
+- 2026-12-17 - RNG: sfc32 seeded via splitmix32, with `fork(label)` streams derived from seed + label - fast 32-bit ops, small serializable state, and adding a system never perturbs existing streams.
+- 2026-12-17 - Cube-sphere uses the spherified-cube mapping, not a normalized cube - far more uniform cell areas (~1.19 vs ~4.5 max/min), which helps chunk LOD and the fog grid; closed-form inverse exists.
+- 2026-12-17 - Coordinates: right-handed, Y-up; face order PX, NX, PY, NY, PZ, NZ with the basis table in "Shared module"; lat from equator with +Y north, lon = 0 at +Z increasing toward +X.
+- 2026-12-17 - Commands and events are JSON-serializable discriminated unions on `type` - enables save/replay and worker messaging.
