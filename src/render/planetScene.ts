@@ -1,0 +1,60 @@
+import * as THREE from 'three';
+import { OrbitCamera } from './orbitCamera';
+import { attachOrbitInput } from './orbitInput';
+import { createPlanetMesh } from './planetMesh';
+
+/** Planet radius in world units (the unit sphere scaled; terrain heights come in M1-04). */
+export const PLANET_RADIUS = 1;
+
+/** Vertical field of view (degrees) on landscape screens. */
+const BASE_FOV = 50;
+
+/** M1-03 scene: the lod-0 cube-sphere planet with an orbit camera. Returns a dispose function. */
+export function createPlanetScene(canvas: HTMLCanvasElement): () => void {
+  const renderer = new THREE.WebGLRenderer({ canvas, antialias: true });
+  renderer.setPixelRatio(Math.min(window.devicePixelRatio, 2));
+
+  const scene = new THREE.Scene();
+  scene.background = new THREE.Color(0x0b0d17);
+
+  const camera = new THREE.PerspectiveCamera(BASE_FOV, 1, 0.1, 100);
+  const orbit = new OrbitCamera(camera, PLANET_RADIUS);
+  const detachInput = attachOrbitInput(canvas, orbit);
+
+  const planet = createPlanetMesh({ radius: PLANET_RADIUS });
+  scene.add(planet.object);
+
+  scene.add(new THREE.AmbientLight(0xffffff, 0.35));
+  const sun = new THREE.DirectionalLight(0xffffff, 2.2);
+  sun.position.set(3, 2, 4);
+  scene.add(sun);
+
+  const resize = (): void => {
+    const { clientWidth: w, clientHeight: h } = canvas;
+    renderer.setPixelRatio(Math.min(window.devicePixelRatio, 2));
+    renderer.setSize(w, h, false);
+    camera.aspect = w / Math.max(h, 1);
+    // Keep the horizontal field of view at least BASE_FOV on portrait screens so the planet fits.
+    camera.fov =
+      camera.aspect >= 1
+        ? BASE_FOV
+        : THREE.MathUtils.radToDeg(
+            2 * Math.atan(Math.tan(THREE.MathUtils.degToRad(BASE_FOV / 2)) / camera.aspect),
+          );
+    camera.updateProjectionMatrix();
+  };
+  window.addEventListener('resize', resize);
+  resize();
+
+  renderer.setAnimationLoop(() => {
+    renderer.render(scene, camera);
+  });
+
+  return () => {
+    renderer.setAnimationLoop(null);
+    window.removeEventListener('resize', resize);
+    detachInput();
+    planet.dispose();
+    renderer.dispose();
+  };
+}

@@ -17,7 +17,7 @@ Goal: prove a procedurally generated planet can be rotated and zoomed smoothly o
   Goal: seeded RNG, math helpers, shared types.
   Acceptance: deterministic seeded RNG with tests; cube-to-sphere mapping utilities with tests; command/event type skeletons in `shared/`.
 
-- [ ] **M1-03 - Cube-sphere mesh and camera**
+- [x] **M1-03 - Cube-sphere mesh and camera**
   Goal: render a smooth sphere made of 6 face grids with an orbit camera.
   Acceptance: sphere renders without visible seams at one fixed LOD; orbit camera with distance limits; runs at target FPS on desktop.
 
