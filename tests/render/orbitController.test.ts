@@ -1,0 +1,218 @@
+import { describe, expect, it } from 'vitest';
+import * as THREE from 'three';
+import { Inertia, INERTIA_STOP_SPEED } from '../../src/render/inertia';
+import {
+  HOME_DISTANCE_FACTOR,
+  HOME_PITCH,
+  OrbitCamera,
+  approachOrbit,
+  orbitLimitsForRadius,
+  type OrbitState,
+} from '../../src/render/orbitCamera';
+import { OrbitController } from '../../src/render/orbitController';
+import type { GestureIntent } from '../../src/render/gestures';
+
+function makeController(initial?: Partial<OrbitState>): {
+  orbit: OrbitCamera;
+  ctl: OrbitController;
+  intents: GestureIntent[];
+} {
+  const orbit = new OrbitCamera(new THREE.PerspectiveCamera(), 1, initial);
+  const intents: GestureIntent[] = [];
+  const ctl = new OrbitController(orbit, { onIntent: (i) => intents.push(i) });
+  return { orbit, ctl, intents };
+}
+
+/** Runs `frames` frames of `dt` seconds starting at `t0` ms. */
+function run(ctl: OrbitController, frames: number, dt: number, t0 = 0): void {
+  for (let i = 1; i <= frames; i++) ctl.update(dt, t0 + i * dt * 1000);
+}
+
+describe('Inertia', () => {
+  it('decays and stops', () => {
+    const inertia = new Inertia(0.35, 15);
+    inertia.start(1000, 0);
+    let total = 0;
+    let frames = 0;
+    while (inertia.active && frames < 1000) {
+      total += inertia.step(1 / 60).dx;
+      frames++;
+    }
+    expect(inertia.active).toBe(false);
+    expect(frames).toBeLessThan(200);
+    // Integral of the decay: v0 * tau, minus what remained below the stop speed.
+    expect(total).toBeGreaterThan(1000 * 0.35 - 15 * 0.35 - 1);
+    expect(total).toBeLessThanOrEqual(1000 * 0.35);
+  });
+
+  it('is frame-rate independent', () => {
+    const a = new Inertia();
+    const b = new Inertia();
+    a.start(1200, -500);
+    b.start(1200, -500);
+    let ax = 0;
+    let ay = 0;
+    let bx = 0;
+    let by = 0;
+    for (let i = 0; i < 60; i++) {
+      const d = a.step(1 / 60);
+      ax += d.dx;
+      ay += d.dy;
+    }
+    for (let i = 0; i < 30; i++) {
+      const d = b.step(1 / 30);
+      bx += d.dx;
+      by += d.dy;
+    }
+    expect(ax).toBeCloseTo(bx, 6);
+    expect(ay).toBeCloseTo(by, 6);
+    expect(Math.abs(ax)).toBeGreaterThan(100);
+  });
+
+  it('ignores slow or invalid starts', () => {
+    const i = new Inertia();
+    i.start(INERTIA_STOP_SPEED / 2, 0);
+    expect(i.active).toBe(false);
+    i.start(NaN, 1000);
+    expect(i.active).toBe(false);
+    expect(i.step(1 / 60)).toEqual({ dx: 0, dy: 0 });
+  });
+});
+
+describe('approachOrbit', () => {
+  it('converges to the target, taking the short way around in yaw', () => {
+    const limits = orbitLimitsForRadius(1);
+    let s: OrbitState = { yaw: 3, pitch: -1, distance: limits.maxDistance };
+    const target: OrbitState = { yaw: -3, pitch: 0.3, distance: 3 };
+    let done = false;
+    let frames = 0;
+    let minAbsYaw = Infinity;
+    while (!done && frames < 600) {
+      const r = approachOrbit(s, target, 1 / 60, 0.13);
+      minAbsYaw = Math.min(minAbsYaw, Math.abs(r.state.yaw));
+      s = r.state;
+      done = r.done;
+      frames++;
+    }
+    expect(done).toBe(true);
+    expect(s).toEqual(target);
+    expect(frames).toBeLessThan(120); // < 2 s
+    expect(minAbsYaw).toBeGreaterThan(2.9); // went through +-pi, not through 0
+  });
+});
+
+describe('OrbitController', () => {
+  it('drag rotates the planet with the finger', () => {
+    const { orbit, ctl } = makeController({ yaw: 0, pitch: 0, distance: 3 });
+    ctl.pointerDown(1, 100, 100, 0);
+    ctl.pointerMove(1, 150, 120, 50);
+    expect(orbit.state.yaw).toBeLessThan(0); // drag right -> planet turns right -> camera yaw down
+    expect(orbit.state.pitch).toBeGreaterThan(0);
+  });
+
+  it('a fling keeps rotating after release, decays and stops', () => {
+    const { orbit, ctl } = makeController({ yaw: 0, pitch: 0, distance: 3 });
+    ctl.pointerDown(1, 0, 100, 0);
+    for (let i = 1; i <= 6; i++) ctl.pointerMove(1, i * 20, 100, i * 16);
+    ctl.pointerUp(1, 120, 100, 96);
+    const atRelease = orbit.state.yaw;
+    expect(ctl.inertia.active).toBe(true);
+    run(ctl, 10, 1 / 60, 100);
+    const after10 = orbit.state.yaw;
+    expect(after10).toBeLessThan(atRelease);
+    run(ctl, 300, 1 / 60, 300);
+    expect(ctl.inertia.active).toBe(false);
+    const stopped = orbit.state.yaw;
+    run(ctl, 10, 1 / 60, 6000);
+    expect(orbit.state.yaw).toBe(stopped);
+  });
+
+  it('a pause before release and a tap give no inertia', () => {
+    const { ctl } = makeController();
+    ctl.pointerDown(1, 0, 0, 0);
+    ctl.pointerMove(1, 100, 0, 50);
+    ctl.pointerUp(1, 100, 0, 300);
+    expect(ctl.inertia.active).toBe(false);
+    ctl.pointerDown(1, 0, 0, 1000);
+    ctl.pointerMove(1, 4, 0, 1020);
+    ctl.pointerUp(1, 4, 0, 1040);
+    expect(ctl.inertia.active).toBe(false);
+  });
+
+  it('a new touch stops inertia', () => {
+    const { ctl } = makeController();
+    ctl.pointerDown(1, 0, 0, 0);
+    for (let i = 1; i <= 5; i++) ctl.pointerMove(1, i * 30, 0, i * 16);
+    ctl.pointerUp(1, 150, 0, 80);
+    expect(ctl.inertia.active).toBe(true);
+    ctl.pointerDown(1, 150, 0, 200);
+    expect(ctl.inertia.active).toBe(false);
+  });
+
+  it('pinch zooms in and out within the distance limits', () => {
+    const { orbit, ctl } = makeController({ distance: 3 });
+    ctl.pointerDown(1, 100, 300, 0);
+    ctl.pointerDown(2, 200, 300, 0);
+    ctl.pointerMove(1, 50, 300, 20);
+    ctl.pointerMove(2, 250, 300, 40); // 100 -> 200 px apart: distance halves
+    expect(orbit.state.distance).toBeCloseTo(1.5);
+    ctl.pointerMove(1, 0, 300, 60);
+    ctl.pointerMove(2, 300, 300, 80); // further apart: clamped at min
+    expect(orbit.state.distance).toBe(orbit.limits.minDistance);
+    ctl.pointerMove(1, 140, 300, 100);
+    ctl.pointerMove(2, 160, 300, 120); // 20 px apart: zoom far out, clamped at max
+    expect(orbit.state.distance).toBe(orbit.limits.maxDistance);
+  });
+
+  it('lifting one finger of a pinch does not jump the camera', () => {
+    const { orbit, ctl } = makeController({ yaw: 0, pitch: 0, distance: 3 });
+    ctl.pointerDown(1, 100, 300, 0);
+    ctl.pointerDown(2, 300, 300, 0);
+    ctl.pointerMove(2, 320, 300, 20);
+    ctl.pointerUp(1, 100, 300, 30);
+    const before = orbit.state;
+    ctl.pointerMove(2, 321, 300, 46);
+    expect(Math.abs(orbit.state.yaw - before.yaw)).toBeLessThan(0.01);
+    expect(orbit.state.distance).toBe(before.distance);
+  });
+
+  it('double-tap animates back to the home view keeping yaw; slow taps do not', () => {
+    const { orbit, ctl, intents } = makeController({ yaw: 1, pitch: -0.8, distance: 5 });
+    ctl.pointerDown(1, 10, 10, 0);
+    ctl.pointerUp(1, 10, 10, 50);
+    ctl.pointerDown(1, 10, 10, 800);
+    ctl.pointerUp(1, 10, 10, 850);
+    expect(ctl.recentering).toBe(false);
+    ctl.pointerDown(1, 10, 10, 1000);
+    ctl.pointerUp(1, 10, 10, 1050);
+    expect(ctl.recentering).toBe(true);
+    expect(intents.some((i) => i.type === 'doubleTap')).toBe(true);
+    run(ctl, 18, 1 / 60, 1100); // 0.3 s: most of the way there
+    expect(Math.abs(orbit.state.pitch - HOME_PITCH)).toBeLessThan(0.2);
+    run(ctl, 120, 1 / 60, 1400);
+    expect(ctl.recentering).toBe(false);
+    expect(orbit.state).toEqual({ yaw: 1, pitch: HOME_PITCH, distance: HOME_DISTANCE_FACTOR });
+  });
+
+  it('a touch interrupts the recenter animation', () => {
+    const { ctl } = makeController({ pitch: 1 });
+    ctl.recenter();
+    run(ctl, 3, 1 / 60);
+    ctl.pointerDown(1, 0, 0, 100);
+    expect(ctl.recentering).toBe(false);
+  });
+
+  it('wheel zooms', () => {
+    const { orbit, ctl } = makeController({ distance: 3 });
+    ctl.wheel(-100);
+    expect(orbit.state.distance).toBeLessThan(3);
+  });
+
+  it('forwards tap and hold intents', () => {
+    const { ctl, intents } = makeController();
+    ctl.pointerDown(1, 5, 6, 0);
+    ctl.update(1 / 60, 600);
+    ctl.pointerUp(1, 5, 6, 700);
+    expect(intents.map((i) => i.type)).toEqual(['grab', 'hold', 'release']);
+  });
+});

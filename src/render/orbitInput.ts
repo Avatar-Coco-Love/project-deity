@@ -1,85 +1,97 @@
 /**
- * Minimal desktop input for the orbit camera: pointer drag rotates, wheel zooms.
- * Touch gestures (pinch, inertia, double-tap) are M1-05; they should plug into the same
- * `OrbitCamera.rotate` / `zoom` calls.
+ * DOM adapter for orbit-camera input (the `Input` module): forwards pointer and wheel events from
+ * `element` to an {@link OrbitController} and blocks browser gestures (page scroll, pinch-zoom,
+ * double-tap zoom, long-press menu, text selection). All gesture logic is in the pure
+ * `gestures.ts` / `orbitController.ts`; this file only translates events.
  */
 
-import { clamp } from '../shared/math';
-import type { OrbitCamera } from './orbitCamera';
+import type { GestureIntent } from './gestures';
+import { OrbitController, type OrbitTarget } from './orbitController';
 
-/** Radians of rotation per dragged pixel at altitude = 1 radius. */
-const ROTATE_PER_PIXEL = 0.005;
-/** Wheel zoom sensitivity: factor = exp(deltaY * WHEEL_ZOOM). */
-const WHEEL_ZOOM = 0.001;
-
-/**
- * Rotation (dYaw, dPitch) for a drag of (dx, dy) pixels. Dragging moves the planet with the
- * pointer; slower when close to the surface so the ground tracks the pointer more closely.
- */
-export function dragToRotation(
-  dx: number,
-  dy: number,
-  altitudeRatio: number,
-): { dYaw: number; dPitch: number } {
-  const k = ROTATE_PER_PIXEL * clamp(altitudeRatio, 0.1, 1);
-  return { dYaw: -dx * k, dPitch: dy * k };
+export interface OrbitInputOptions {
+  /** Receives every gesture intent (tap, hold, ...) after the camera handled it. */
+  readonly onIntent?: (intent: GestureIntent) => void;
 }
 
-/** Zoom factor for a wheel event's `deltaY` (positive = zoom out). */
-export function wheelToZoomFactor(deltaY: number): number {
-  return Math.exp(clamp(deltaY, -500, 500) * WHEEL_ZOOM);
+export interface OrbitInput {
+  readonly controller: OrbitController;
+  /** Call once per frame: `dt` seconds since the last frame, `now` = performance.now(). */
+  update(dt: number, now: number): void;
+  /** Removes all listeners. */
+  detach(): void;
 }
 
-/** Attaches drag + wheel listeners to `element`. Returns a function that removes them. */
-export function attachOrbitInput(element: HTMLElement, orbit: OrbitCamera): () => void {
-  let activePointer: number | null = null;
-  let lastX = 0;
-  let lastY = 0;
+/** Attaches touch/mouse/wheel listeners to `element` driving `orbit`. */
+export function attachOrbitInput(
+  element: HTMLElement,
+  orbit: OrbitTarget,
+  options: OrbitInputOptions = {},
+): OrbitInput {
+  const controller = new OrbitController(
+    orbit,
+    options.onIntent ? { onIntent: options.onIntent } : {},
+  );
+
+  // Belt and braces with the page CSS: the element owns every touch gesture.
+  const style = element.style;
+  style.touchAction = 'none';
+  style.userSelect = 'none';
+  style.setProperty('-webkit-user-select', 'none');
+  style.setProperty('-webkit-touch-callout', 'none');
+  style.setProperty('-webkit-tap-highlight-color', 'transparent');
 
   const onPointerDown = (e: PointerEvent): void => {
-    if (activePointer !== null || (e.pointerType === 'mouse' && e.button !== 0)) return;
-    activePointer = e.pointerId;
-    lastX = e.clientX;
-    lastY = e.clientY;
-    element.setPointerCapture(e.pointerId);
+    if (e.pointerType === 'mouse' && e.button !== 0) return;
+    e.preventDefault();
+    controller.pointerDown(e.pointerId, e.clientX, e.clientY, e.timeStamp);
+    if (controller.tracker.pointerCount > 0) {
+      try {
+        element.setPointerCapture(e.pointerId);
+      } catch {
+        // Pointer already gone (or synthetic); events still arrive while over the element.
+      }
+    }
   };
   const onPointerMove = (e: PointerEvent): void => {
-    if (e.pointerId !== activePointer) return;
-    const { dYaw, dPitch } = dragToRotation(
-      e.clientX - lastX,
-      e.clientY - lastY,
-      orbit.altitudeRatio(),
-    );
-    lastX = e.clientX;
-    lastY = e.clientY;
-    orbit.rotate(dYaw, dPitch);
+    controller.pointerMove(e.pointerId, e.clientX, e.clientY, e.timeStamp);
   };
   const onPointerUp = (e: PointerEvent): void => {
-    if (e.pointerId !== activePointer) return;
-    activePointer = null;
-    if (element.hasPointerCapture(e.pointerId)) element.releasePointerCapture(e.pointerId);
+    controller.pointerUp(e.pointerId, e.clientX, e.clientY, e.timeStamp);
+  };
+  const onPointerCancel = (e: PointerEvent): void => {
+    controller.pointerCancel(e.pointerId, e.timeStamp);
   };
   const onWheel = (e: WheelEvent): void => {
     e.preventDefault();
     // deltaMode 1 = lines; normalize roughly to pixels.
-    const dy = e.deltaMode === 1 ? e.deltaY * 16 : e.deltaY;
-    orbit.zoom(wheelToZoomFactor(dy));
+    controller.wheel(e.deltaMode === 1 ? e.deltaY * 16 : e.deltaY);
   };
-  const onContextMenu = (e: Event): void => e.preventDefault();
+  const prevent = (e: Event): void => e.preventDefault();
 
-  element.addEventListener('pointerdown', onPointerDown);
-  element.addEventListener('pointermove', onPointerMove);
-  element.addEventListener('pointerup', onPointerUp);
-  element.addEventListener('pointercancel', onPointerUp);
-  element.addEventListener('wheel', onWheel, { passive: false });
-  element.addEventListener('contextmenu', onContextMenu);
+  const listeners: [EventTarget, string, EventListener, AddEventListenerOptions?][] = [
+    [element, 'pointerdown', onPointerDown as EventListener],
+    [element, 'pointermove', onPointerMove as EventListener],
+    [element, 'pointerup', onPointerUp as EventListener],
+    [element, 'pointercancel', onPointerCancel as EventListener],
+    [element, 'lostpointercapture', onPointerCancel as EventListener],
+    [element, 'wheel', onWheel as EventListener, { passive: false }],
+    [element, 'contextmenu', prevent],
+    [element, 'dblclick', prevent],
+    [element, 'selectstart', prevent],
+    // iOS Safari pinch-zoom / rotate gestures (non-standard events).
+    [document, 'gesturestart', prevent, { passive: false }],
+    [document, 'gesturechange', prevent, { passive: false }],
+    [document, 'gestureend', prevent, { passive: false }],
+  ];
+  for (const [target, type, fn, opts] of listeners) target.addEventListener(type, fn, opts);
 
-  return () => {
-    element.removeEventListener('pointerdown', onPointerDown);
-    element.removeEventListener('pointermove', onPointerMove);
-    element.removeEventListener('pointerup', onPointerUp);
-    element.removeEventListener('pointercancel', onPointerUp);
-    element.removeEventListener('wheel', onWheel);
-    element.removeEventListener('contextmenu', onContextMenu);
+  return {
+    controller,
+    update: (dt, now) => controller.update(dt, now),
+    detach: () => {
+      for (const [target, type, fn] of listeners) target.removeEventListener(type, fn);
+      controller.tracker.reset();
+      controller.inertia.stop();
+    },
   };
 }

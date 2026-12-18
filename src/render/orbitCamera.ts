@@ -2,8 +2,8 @@
  * Hand-written orbit camera around the planet center.
  *
  * State is plain data (`OrbitState`); all math lives in pure, unit-tested functions so input
- * handlers (mouse now, touch/pinch/inertia in M1-05) only call `rotate(dYaw, dPitch)` and
- * `zoom(factor)`. Orientation reuses the lat/lon conventions of `shared/cubeSphere.ts`:
+ * input (`orbitController.ts`) only calls `rotate(dYaw, dPitch)`, `zoom(factor)` and sets
+ * `state` (recenter animation). Orientation reuses the lat/lon conventions of `shared/cubeSphere.ts`:
  * `pitch` is the camera's latitude (+ = above the north pole side, +Y) and `yaw` its longitude
  * (0 along +Z, increasing toward +X).
  */
@@ -36,6 +36,11 @@ export const MIN_DISTANCE_FACTOR = 1.2;
 export const MAX_DISTANCE_FACTOR = 6;
 /** Default pitch limit: 85 degrees. */
 export const DEFAULT_MAX_PITCH = degToRad(85);
+
+/** Home (initial and recenter) camera pitch: 20 degrees above the equator. */
+export const HOME_PITCH = degToRad(20);
+/** Home (initial and recenter) camera distance as a multiple of the planet radius. */
+export const HOME_DISTANCE_FACTOR = 3;
 
 /** Default limits for a planet of `radius`: distance in [1.2R, 6R], pitch within +-85 degrees. */
 export function orbitLimitsForRadius(radius: number): OrbitLimits {
@@ -81,6 +86,39 @@ export function zoomOrbit(state: OrbitState, factor: number, limits: OrbitLimits
   return clampOrbitState({ ...state, distance: state.distance * factor }, limits);
 }
 
+/**
+ * Moves `state` toward `target` by an exponential approach with time constant `tau` seconds,
+ * frame-rate independent: each call covers the fraction `1 - exp(-dt / tau)` of the remaining
+ * way. Yaw takes the shortest way around; distance is interpolated in log space so zooming feels
+ * uniform. Returns exactly `target` (and `done`) once within `epsilon` (radians / log-distance).
+ */
+export function approachOrbit(
+  state: OrbitState,
+  target: OrbitState,
+  dt: number,
+  tau: number,
+  epsilon = 1e-3,
+): { state: OrbitState; done: boolean } {
+  const dYaw = wrapAngle(target.yaw - state.yaw);
+  const dPitch = target.pitch - state.pitch;
+  const dLogDist = Math.log(target.distance / state.distance);
+  const k = dt > 0 ? 1 - Math.exp(-dt / tau) : 0;
+  const next = {
+    yaw: wrapAngle(state.yaw + dYaw * k),
+    pitch: state.pitch + dPitch * k,
+    distance: state.distance * Math.exp(dLogDist * k),
+  };
+  const r = 1 - k;
+  if (
+    Math.abs(dYaw * r) < epsilon &&
+    Math.abs(dPitch * r) < epsilon &&
+    Math.abs(dLogDist * r) < epsilon
+  ) {
+    return { state: target, done: true };
+  }
+  return { state: next, done: false };
+}
+
 /** Cartesian camera position for `state`, orbiting the origin. */
 export function orbitPosition(state: OrbitState): Vec3 {
   const d = latLonToVec3(state.pitch, state.yaw);
@@ -95,20 +133,19 @@ export class OrbitCamera {
   readonly camera: PerspectiveCamera;
   readonly radius: number;
   readonly limits: OrbitLimits;
+  /** Default view: {@link HOME_PITCH}, {@link HOME_DISTANCE_FACTOR} x radius, yaw 0. */
+  readonly home: OrbitState;
   #state: OrbitState;
 
   constructor(camera: PerspectiveCamera, radius: number, initial?: Partial<OrbitState>) {
     this.camera = camera;
     this.radius = radius;
     this.limits = orbitLimitsForRadius(radius);
-    this.#state = clampOrbitState(
-      {
-        yaw: initial?.yaw ?? 0,
-        pitch: initial?.pitch ?? degToRad(20),
-        distance: initial?.distance ?? radius * 3,
-      },
+    this.home = clampOrbitState(
+      { yaw: 0, pitch: HOME_PITCH, distance: radius * HOME_DISTANCE_FACTOR },
       this.limits,
     );
+    this.#state = clampOrbitState({ ...this.home, ...initial }, this.limits);
     this.camera.near = radius * 0.01;
     this.camera.far = this.limits.maxDistance + radius * 2;
     this.camera.updateProjectionMatrix();

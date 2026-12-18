@@ -25,7 +25,7 @@ Goal: prove a procedurally generated planet can be rotated and zoomed smoothly o
   Goal: noise-based terrain on the sphere.
   Acceptance: height function from seeded fractal noise (continents, mountains); sea level; basic biome coloring by height/latitude/moisture; same seed gives identical heights (test).
 
-- [ ] **M1-05 - Touch controls**
+- [x] **M1-05 - Touch controls**
   Goal: phone-quality rotation and zoom.
   Acceptance: one-finger drag rotates with inertia; pinch zooms; double-tap recenters; works with mouse as secondary; no page scroll or browser zoom interference.
 
