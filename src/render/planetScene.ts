@@ -2,15 +2,33 @@ import * as THREE from 'three';
 import { OrbitCamera } from './orbitCamera';
 import { attachOrbitInput } from './orbitInput';
 import { createPlanetMesh } from './planetMesh';
+import { DEFAULT_WORLD_SEED } from '../shared/seed';
+import { createTerrain } from '../world/terrain';
 
-/** Planet radius in world units (the unit sphere scaled; terrain heights come in M1-04). */
+/** Planet radius in world units. Terrain heights are relative to radius 1, so they scale with it. */
 export const PLANET_RADIUS = 1;
+
+/**
+ * Fixed LOD and chunk resolution until the quadtree (M1-06): lod 1 = 24 chunks of 49x49 vertices,
+ * 110,592 triangles and 24 draw calls (budget: 150k / 150). See docs/ARCHITECTURE.md.
+ */
+const PLANET_LOD = 1;
+const PLANET_CHUNK_RESOLUTION = 49;
+
+/** Options for {@link createPlanetScene}. */
+export interface PlanetSceneOptions {
+  /** World seed (integer or string). Default {@link DEFAULT_WORLD_SEED}. */
+  readonly seed?: number | string;
+}
 
 /** Vertical field of view (degrees) on landscape screens. */
 const BASE_FOV = 50;
 
-/** M1-03 scene: the lod-0 cube-sphere planet with an orbit camera. Returns a dispose function. */
-export function createPlanetScene(canvas: HTMLCanvasElement): () => void {
+/** The terrain planet with an orbit camera. Returns a dispose function. */
+export function createPlanetScene(
+  canvas: HTMLCanvasElement,
+  options: PlanetSceneOptions = {},
+): () => void {
   const renderer = new THREE.WebGLRenderer({ canvas, antialias: true });
   renderer.setPixelRatio(Math.min(window.devicePixelRatio, 2));
 
@@ -21,7 +39,15 @@ export function createPlanetScene(canvas: HTMLCanvasElement): () => void {
   const orbit = new OrbitCamera(camera, PLANET_RADIUS);
   const detachInput = attachOrbitInput(canvas, orbit);
 
-  const planet = createPlanetMesh({ radius: PLANET_RADIUS });
+  const terrain = createTerrain(options.seed ?? DEFAULT_WORLD_SEED);
+  // Terrain heights are in units of planet radius.
+  const planet = createPlanetMesh({
+    radius: PLANET_RADIUS,
+    lod: PLANET_LOD,
+    resolution: PLANET_CHUNK_RESOLUTION,
+    heightFn: (x, y, z) => PLANET_RADIUS * terrain.heightAt(x, y, z),
+    colorFn: terrain.colorAt,
+  });
   scene.add(planet.object);
 
   scene.add(new THREE.AmbientLight(0xffffff, 0.35));

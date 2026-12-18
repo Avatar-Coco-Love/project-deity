@@ -19,6 +19,10 @@ Requires Node.js 22+.
 | `npm run build`     | Type check and build to `dist/`    |
 | `npm run preview`   | Serve the production build locally |
 
+## World seed
+
+The planet is generated from a world seed. Add `?seed=<value>` to the URL to pick one (e.g. `?seed=42` or `?seed=atlantis`); without it the default seed is used. The same seed always gives the same planet.
+
 ## Deployment
 
 Every merge to `main` builds and deploys to GitHub Pages via `.github/workflows/deploy.yml`. Pull requests run lint, typecheck, test, and build via `.github/workflows/ci.yml`.

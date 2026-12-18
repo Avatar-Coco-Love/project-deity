@@ -21,7 +21,7 @@ Goal: prove a procedurally generated planet can be rotated and zoomed smoothly o
   Goal: render a smooth sphere made of 6 face grids with an orbit camera.
   Acceptance: sphere renders without visible seams at one fixed LOD; orbit camera with distance limits; runs at target FPS on desktop.
 
-- [ ] **M1-04 - Terrain heights and biomes**
+- [x] **M1-04 - Terrain heights and biomes**
   Goal: noise-based terrain on the sphere.
   Acceptance: height function from seeded fractal noise (continents, mountains); sea level; basic biome coloring by height/latitude/moisture; same seed gives identical heights (test).
 

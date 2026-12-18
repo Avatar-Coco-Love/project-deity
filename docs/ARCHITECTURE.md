@@ -58,6 +58,7 @@ Pure TypeScript used by sim, world, workers, and render alike: no three.js, no D
 - `types.ts` - `SurfacePoint`, `EntityId` (branded number, `entityId(n)`), `Tick`, `assertNever`.
 - `commands.ts` / `events.ts` - `Command` and `GameEvent` discriminated unions (on `type`), `CommandType`, `CommandOf<T>`, `GameEventType`, `EventOf<T>`, `EventHandler<T>` (the handler type for `Sim.on(type, handler)`).
 - `constants.ts` - global constants (e.g. `SIM_TICKS_PER_SECOND`).
+- `seed.ts` - `DEFAULT_WORLD_SEED` (`'deity'`), `parseWorldSeed(search)`: reads `?seed=` from a URL query; decimal integers up to 9 digits become numbers, anything else stays a string (truncated to 64 chars), blank/missing gives the default.
 
 ### Coordinate conventions
 - Right-handed, **Y-up**. The planet is the unit sphere at the origin; terrain height and planet radius are applied on top.
@@ -89,18 +90,32 @@ Commands and events are plain JSON-serializable data (no classes, functions, Map
 
 ## Chunk mesh data (`src/world/faceMesh.ts`)
 Pure mesh building (no three.js), worker-ready: output is plain typed arrays.
-- `buildChunkMesh(id: ChunkId, { resolution = 33, radius = 1, heightFn? }) -> ChunkMeshData`.
-- `ChunkMeshData { id, resolution, positions: Float32Array, normals: Float32Array, indices: Uint16Array | Uint32Array }`.
+- `buildChunkMesh(id: ChunkId, { resolution = 33, radius = 1, heightFn?, colorFn? }) -> ChunkMeshData`.
+- `ChunkMeshData { id, resolution, positions: Float32Array, normals: Float32Array, colors?: Float32Array, indices: Uint16Array | Uint32Array }`.
+- `ColorFn = (x, y, z, out: Float32Array, offset) => void` writes linear RGB (3 floats) for a unit direction; `colors` is present only when a `colorFn` is given. Like `HeightFn`, it must depend only on the direction, so shared seam vertices get identical colors. Per vertex the order of calls is `heightFn(dir)`, `colorFn(dir)`, then the normal samples (a terrain may cache the last elevation).
 - Grid: `resolution x resolution` vertices, row-major, `i` along u (fastest), `j` along v; index = `j * resolution + i`. Vertex uv = `lerp(uMin, uMax, i / (res - 1))` (endpoints exact) within `chunkUvBounds(id)`, mapped with `faceUvToSphere`.
 - Positions are planet-centered world units: `dir * (radius + heightFn(dir))`. `HeightFn = (x, y, z) => radialOffset` takes a unit direction (scalar args to avoid allocation in hot loops) and must depend only on the direction.
-- Normals: the sphere direction when there is no `heightFn`; otherwise central differences of the displaced surface in a tangent frame derived from the direction alone. Both depend only on the direction, so vertices shared by two faces/chunks get identical positions and normals (seam-free; tested over all 12 cube edges).
+- Normals: the sphere direction when there is no `heightFn`; otherwise forward differences (the vertex itself plus two samples 1e-4 rad away, so 3 height evaluations per vertex) of the displaced surface in a tangent frame derived from the direction alone. Both depend only on the direction, so vertices shared by two faces/chunks get identical positions and normals (seam-free; tested over all 12 cube edges).
 - Triangles: `(i,j),(i+1,j),(i+1,j+1)` and `(i,j),(i+1,j+1),(i,j+1)`, counter-clockwise seen from outside. Uint16 indices when `res^2 <= 65536`.
 
 ## Rendering and camera (`src/render`)
-- `planetMesh.ts`: `chunkMeshToGeometry(data) -> BufferGeometry`; `createPlanetMesh(options) -> { object: Group, dispose() }` builds the 6 lod-0 face chunks (6 meshes, one shared `MeshStandardMaterial`). M1-03 only: synchronous, single fixed LOD; replaced by quadtree LOD (M1-06) and workers (M1-07).
+- `planetMesh.ts`: `chunkMeshToGeometry(data) -> BufferGeometry` (adds a `color` attribute when `data.colors` is set); `createPlanetMesh({ lod = 0, ...ChunkMeshOptions }) -> { object: Group, dispose() }` builds all `6 * 4^lod` chunks of one fixed LOD (one mesh each, one shared `MeshStandardMaterial`, `vertexColors` when a `colorFn` is given). Synchronous, single fixed LOD; replaced by quadtree LOD (M1-06) and workers (M1-07).
 - `orbitCamera.ts`: plain `OrbitState { yaw, pitch, distance }` (pitch = camera latitude, yaw = longitude, same conventions as lat/lon) with pure, tested helpers `clampOrbitState`, `rotateOrbit`, `zoomOrbit`, `orbitPosition`, `wrapAngle`, `orbitLimitsForRadius` (distance in `[1.2R, 6R]`, |pitch| <= 85 degrees). `OrbitCamera` applies the state to a `PerspectiveCamera` looking at the origin and exposes the input surface `rotate(dYaw, dPitch)`, `zoom(factor)`, `altitudeRatio()`.
 - `orbitInput.ts`: `attachOrbitInput(element, orbit) -> detach`. Single-pointer drag rotates, wheel zooms. Touch gestures (pinch, inertia, double-tap) arrive in M1-05 and call the same `rotate`/`zoom`.
-- `planetScene.ts`: `createPlanetScene(canvas) -> dispose` wires renderer, lights, planet, camera, input and resize (pixel ratio capped at 2; horizontal FOV kept >= 50 degrees on portrait screens). `main.ts` only calls this.
+- `planetScene.ts`: `createPlanetScene(canvas, { seed? }) -> dispose` wires terrain, renderer, lights, planet, camera, input and resize (pixel ratio capped at 2; horizontal FOV kept >= 50 degrees on portrait screens). The planet is `createTerrain(seed)` meshed at lod 1 with 49x49-vertex chunks: 24 chunks, 110,592 triangles, 24 draw calls, ~215 ms to build on the main thread (desktop Xeon 2.3 GHz, node). `main.ts` parses `?seed=` with `parseWorldSeed` and calls this.
+
+## Terrain and biomes (`src/world`)
+Pure, seeded, worker-safe functions of a unit direction `(x, y, z)` from the planet center (no three.js, no `Math.random()`). Noise is sampled in 3D on the unit sphere, so there are no face seams and no polar pinching.
+- `noise.ts`: `createSimplex3(seed) -> Noise3` (3D simplex, r^2 = 0.5 kernel so it is C1-continuous, output clamped to [-1, 1], permutation shuffled by `createRng(seed)`); `createFbm(noise, { octaves, frequency, lacunarity = 2, gain = 0.5 })` in [-1, 1]; `createRidged(noise, params)` ridged multifractal in [0, 1]. Octaves are offset in space to decorrelate them. ~35 ns per simplex sample in V8.
+- `biomes.ts`: `Biome` ids (`DeepOcean, Ocean, SeaIce, Beach, Desert, Savanna, Grassland, Forest, Rainforest, Taiga, Tundra, Snow, Mountain`), `BIOME_NAMES`, `BIOME_COLORS` (sRGB `0xRRGGBB`), `BIOME_COLORS_LINEAR` (flattened linear RGB for vertex colors), `hexToLinearRgb`, `temperatureFor(latitude, elevation)` (`cos(lat)` minus a 0.55 lapse rate above sea level, in [0, 1]) and `classifyBiome(elevation, latitude, moisture)`: below sea level SeaIce (t < 0.1) / DeepOcean (e < -0.35) / Ocean; above `MOUNTAIN_ELEVATION` (0.62) Snow or Mountain; then a Whittaker-style table over temperature and moisture, with Beach below `BEACH_ELEVATION` (0.05) where it is not cold.
+- `terrain.ts`: `createTerrain(seed, overrides?: Partial<TerrainParams>) -> Terrain`. Each noise field (`warp`, `continents`, `mountains`, `detail`, `moisture`, `climate`) is seeded from `createRng(seed).fork('terrain').fork(label)`, so retuning one field never changes the others.
+  - `elevationAt(x, y, z)`: normalized elevation in [-1, 1], **sea level = 0**. Domain-warped (2-octave fbm, strength 0.3) continent fbm (5 octaves, frequency 1.1) minus `seaLevel` (0.05); land rises with slope 1.0, ocean falls with slope 2.2; ridged mountains (5 octaves, frequency 2.4, strength 0.65) masked to land and fading in over 0.2 continent units from the coast; small detail fbm (3 octaves, frequency 9, strength 0.06).
+  - `heightAt(x, y, z)`: radial render offset in units of planet radius (a `HeightFn`): `elevation * landRelief` (0.04) on land, **0 on the ocean**: the sea is drawn as a flat surface at sea level and colored by depth. Bathymetry is kept in `elevationAt` for a real water surface (M1-09).
+  - `moistureAt` (fbm, wetter near coasts, [0, 1]), `temperatureAt` (latitude jittered by +-0.14 rad of noise, then `temperatureFor`), `biomeAt`, `sample(x, y, z, out?) -> { elevation, moisture, temperature, biome }`.
+  - `colorAt(x, y, z, out, offset)` (a `ColorFn`): biome color, ocean as a continuous shallow-to-deep gradient, land fading toward rock from elevation 0.35 to 0.62.
+  - `getHeightAt(lat, lon)`: `heightAt` at `latLonToVec3(lat, lon)`. This is the base layer of `World.getHeightAt(lat, lon)`; the future `World` adds the player edit delta on top.
+  - A one-entry elevation cache (keyed on the exact direction) lets mesh building reuse the vertex elevation for its color; results never depend on query order (tested).
+- Measured with default parameters: 35-46% of the surface is land across test seeds (tested range 25-55%).
 
 ## Planned systems (not yet built)
 Followers, faith economy, effigies, weather, volcanoes/disasters, settlements, hostile AI, god powers. Each will be a module under `src/sim/<system>/` with its own interface section added here before implementation.
@@ -140,3 +155,9 @@ Record decisions here as they are made. Format: `YYYY-MM-DD - decision - reason`
 - 2026-12-18 - M1-03 renders lod 0 as 6 face meshes (33x33 vertices each, ~12k triangles, 6 draw calls) built on the main thread - one fixed LOD is all M1-03 needs; LOD and workers come in M1-06/M1-07 and reuse `buildChunkMesh` unchanged.
 - 2026-12-18 - Chunk normals depend only on the surface direction (sphere direction, or finite differences in a direction-derived tangent frame with a height function) - shared edge vertices get bit-identical normals, so no lighting seams across faces or chunks.
 - 2026-12-18 - Hand-written orbit camera (no OrbitControls) with pure state math - no new dependency, unit-testable, and touch input (M1-05) plugs into `rotate`/`zoom`.
+- 2026-12-18 - Terrain noise is hand-written seeded 3D simplex (permutation shuffled by the seeded RNG) sampled on the unit-sphere direction - no new dependency, deterministic, and seamless across cube faces and poles.
+- 2026-12-18 - Terrain elevation is normalized with sea level = 0 and rendered with the ocean clamped flat at sea level (colored by depth), land relief 0.04 R - simple readable look until the water surface (M1-09); bathymetry stays available in `elevationAt`.
+- 2026-12-18 - Until the quadtree (M1-06) the planet renders at a fixed lod 1 with 49x49-vertex chunks (24 draw calls, 110,592 triangles, ~215 ms main-thread build on desktop) - lod 0 at 33x33 looked blobby, lod 2 at 33x33 is 196k triangles (over budget); lod 1 at 49 gives the same triangles as lod 2 at 25 with 4x fewer draw calls.
+- 2026-12-18 - Height-function normals use forward instead of central differences - 3 instead of 5 terrain evaluations per vertex (~40% faster build), still a pure function of the direction, so seams stay closed.
+- 2026-12-18 - Vertex colors are linear RGB floats computed in `src/world` from an sRGB biome table - colors are data, worker-ready, and three.js expects linear vertex colors.
+- 2026-12-18 - World seed comes from `?seed=` (default `'deity'`); numeric strings parse as integers - shareable worlds without UI.
