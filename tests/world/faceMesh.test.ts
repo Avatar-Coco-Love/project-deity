@@ -13,8 +13,10 @@ import {
   buildChunkMesh,
   chunkIndexCount,
   type ChunkMeshData,
+  type ColorFn,
   type HeightFn,
 } from '../../src/world/faceMesh';
+import { createTerrain } from '../../src/world/terrain';
 
 const lod0 = (face: FaceT): ChunkId => ({ face, lod: 0, x: 0, y: 0 });
 
@@ -184,6 +186,76 @@ describe('buildChunkMesh', () => {
     }
     // 12 edges x (res - 2) interior edge vertices + 8 corners x 2 extra occurrences.
     expect(shared).toBe(12 * (res - 2) + 8 * 2);
+  });
+
+  it('omits colors without a colorFn and fills them with one', () => {
+    expect(buildChunkMesh(lod0(Face.PX), { resolution: 5 }).colors).toBeUndefined();
+    const colorFn: ColorFn = (x, y, z, out, o) => {
+      out[o] = (x + 1) / 2;
+      out[o + 1] = (y + 1) / 2;
+      out[o + 2] = (z + 1) / 2;
+    };
+    const m = buildChunkMesh(lod0(Face.NY), { resolution: 5, colorFn });
+    expect(m.colors).toBeInstanceOf(Float32Array);
+    expect(m.colors?.length).toBe(25 * 3);
+    for (let i = 0; i < 25; i++) {
+      const p = vertex(m.positions, i);
+      const c = vertex(m.colors as Float32Array, i);
+      expect(c.x).toBeCloseTo((p.x + 1) / 2, 6);
+      expect(c.y).toBeCloseTo((p.y + 1) / 2, 6);
+      expect(c.z).toBeCloseTo((p.z + 1) / 2, 6);
+    }
+  });
+
+  it('has no seams with real terrain: shared vertices match in position, normal and color', () => {
+    const terrain = createTerrain('seams');
+    const res = 17;
+    const lod = 1;
+    const vertexByPos = new Map<string, string>();
+    let shared = 0;
+    for (const face of FACES) {
+      for (let y = 0; y < 2; y++) {
+        for (let x = 0; x < 2; x++) {
+          const m = buildChunkMesh(
+            { face, lod, x, y },
+            { resolution: res, heightFn: terrain.heightAt, colorFn: terrain.colorAt },
+          );
+          for (let i = 0; i < res * res; i++) {
+            const k = key(vertex(m.positions, i));
+            const attrs = `${key(vertex(m.normals, i))}|${key(vertex(m.colors as Float32Array, i))}`;
+            const prev = vertexByPos.get(k);
+            if (prev !== undefined) {
+              shared++;
+              expect(attrs, `vertex ${k}`).toBe(prev);
+            } else vertexByPos.set(k, attrs);
+          }
+        }
+      }
+    }
+    // Every chunk edge is shared: 6 faces * 4 chunks * 4 edges * res / 2, plus extra corner hits.
+    expect(shared).toBeGreaterThan((6 * 4 * 4 * (res - 2)) / 2);
+  });
+
+  it('builds the fixed-LOD terrain planet within the startup time budget', () => {
+    // Render uses lod 1 at 49x49 (24 chunks, 110,592 triangles). Generous CI limit; ~200 ms locally.
+    const terrain = createTerrain('deity');
+    const t0 = performance.now();
+    let triangles = 0;
+    for (const face of FACES) {
+      for (let y = 0; y < 2; y++) {
+        for (let x = 0; x < 2; x++) {
+          const m = buildChunkMesh(
+            { face, lod: 1, x, y },
+            { resolution: 49, heightFn: terrain.heightAt, colorFn: terrain.colorAt },
+          );
+          triangles += m.indices.length / 3;
+        }
+      }
+    }
+    const ms = performance.now() - t0;
+    expect(triangles).toBe(110_592);
+    expect(triangles).toBeLessThanOrEqual(150_000);
+    expect(ms).toBeLessThan(2000);
   });
 
   it('is deterministic', () => {

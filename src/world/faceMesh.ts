@@ -26,6 +26,12 @@ export const DEFAULT_CHUNK_RESOLUTION = 33;
  */
 export type HeightFn = (x: number, y: number, z: number) => number;
 
+/**
+ * Per-vertex color hook: writes linear RGB (3 floats, nominally [0, 1]) for a unit direction into
+ * `out[offset..offset+2]`. Like {@link HeightFn} it must depend only on the direction.
+ */
+export type ColorFn = (x: number, y: number, z: number, out: Float32Array, offset: number) => void;
+
 /** Options for {@link buildChunkMesh}. */
 export interface ChunkMeshOptions {
   /** Vertices per side, >= 2. Default {@link DEFAULT_CHUNK_RESOLUTION}. */
@@ -34,6 +40,8 @@ export interface ChunkMeshOptions {
   readonly radius?: number;
   /** Terrain height hook. Default: flat sphere (normals are then the exact sphere directions). */
   readonly heightFn?: HeightFn;
+  /** Vertex color hook. When set, {@link ChunkMeshData.colors} is filled. */
+  readonly colorFn?: ColorFn;
 }
 
 /** Mesh buffers for one chunk. Plain data, transferable to/from workers. */
@@ -44,6 +52,8 @@ export interface ChunkMeshData {
   readonly positions: Float32Array;
   /** Unit xyz per vertex, pointing outward. */
   readonly normals: Float32Array;
+  /** Linear RGB per vertex (3 floats), present only when a `colorFn` was given. */
+  readonly colors?: Float32Array;
   /** Triangle list, CCW from outside. Uint16 when the vertex count allows it. */
   readonly indices: Uint16Array | Uint32Array;
 }
@@ -61,6 +71,7 @@ export function buildChunkMesh(id: ChunkId, options: ChunkMeshOptions = {}): Chu
   const res = options.resolution ?? DEFAULT_CHUNK_RESOLUTION;
   const radius = options.radius ?? 1;
   const heightFn = options.heightFn;
+  const colorFn = options.colorFn;
   if (!isValidChunkId(id)) throw new RangeError(`Invalid ChunkId: ${JSON.stringify(id)}`);
   if (!Number.isInteger(res) || res < 2) {
     throw new RangeError(`resolution must be an integer >= 2, got ${res}`);
@@ -71,6 +82,7 @@ export function buildChunkMesh(id: ChunkId, options: ChunkMeshOptions = {}): Chu
   const vertexCount = res * res;
   const positions = new Float32Array(vertexCount * 3);
   const normals = new Float32Array(vertexCount * 3);
+  const colors = colorFn ? new Float32Array(vertexCount * 3) : undefined;
   const last = res - 1;
   const normal = [0, 0, 0];
 
@@ -84,8 +96,10 @@ export function buildChunkMesh(id: ChunkId, options: ChunkMeshOptions = {}): Chu
       positions[o] = d.x * r;
       positions[o + 1] = d.y * r;
       positions[o + 2] = d.z * r;
+      // Color before the normal samples, so a terrain can reuse the elevation it just computed.
+      if (colorFn) colorFn(d.x, d.y, d.z, colors as Float32Array, o);
       if (heightFn) {
-        surfaceNormal(d.x, d.y, d.z, radius, heightFn, normal);
+        surfaceNormal(d.x, d.y, d.z, r, radius, heightFn, normal);
         normals[o] = normal[0] as number;
         normals[o + 1] = normal[1] as number;
         normals[o + 2] = normal[2] as number;
@@ -118,7 +132,9 @@ export function buildChunkMesh(id: ChunkId, options: ChunkMeshOptions = {}): Chu
     }
   }
 
-  return { id, resolution: res, positions, normals, indices };
+  return colors
+    ? { id, resolution: res, positions, normals, colors, indices }
+    : { id, resolution: res, positions, normals, indices };
 }
 
 /**
@@ -131,15 +147,21 @@ function gridCoord(min: number, max: number, index: number, last: number): numbe
   return min + ((max - min) * index) / last;
 }
 
+/** Scratch points for {@link surfaceNormal} (no per-vertex allocation). */
+const P1 = [0, 0, 0];
+const P2 = [0, 0, 0];
+
 /**
- * Outward unit normal of the displaced surface at unit direction (x, y, z), by central
- * differences over a tangent frame that depends only on the direction (seam-consistent).
- * Writes into `out`.
+ * Outward unit normal of the displaced surface at unit direction (x, y, z), by forward
+ * differences over a tangent frame that depends only on the direction (seam-consistent). `r` is
+ * the already-computed displaced radius at the direction itself, so only two extra height samples
+ * are needed per vertex. Writes into `out`.
  */
 function surfaceNormal(
   x: number,
   y: number,
   z: number,
+  r: number,
   radius: number,
   heightFn: HeightFn,
   out: number[],
@@ -171,26 +193,20 @@ function surfaceNormal(
     const nx = sx / l;
     const ny = sy / l;
     const nz = sz / l;
-    const r = radius + heightFn(nx, ny, nz);
-    p[0] = nx * r;
-    p[1] = ny * r;
-    p[2] = nz * r;
+    const rr = radius + heightFn(nx, ny, nz);
+    p[0] = nx * rr;
+    p[1] = ny * rr;
+    p[2] = nz * rr;
   };
   const e = NORMAL_EPS;
-  const p1 = [0, 0, 0];
-  const p2 = [0, 0, 0];
-  const p3 = [0, 0, 0];
-  const p4 = [0, 0, 0];
-  sample(x + e * t1x, y + e * t1y, z + e * t1z, p1);
-  sample(x - e * t1x, y - e * t1y, z - e * t1z, p2);
-  sample(x + e * t2x, y + e * t2y, z + e * t2z, p3);
-  sample(x - e * t2x, y - e * t2y, z - e * t2z, p4);
-  const ax = (p1[0] as number) - (p2[0] as number);
-  const ay = (p1[1] as number) - (p2[1] as number);
-  const az = (p1[2] as number) - (p2[2] as number);
-  const bx = (p3[0] as number) - (p4[0] as number);
-  const by = (p3[1] as number) - (p4[1] as number);
-  const bz = (p3[2] as number) - (p4[2] as number);
+  sample(x + e * t1x, y + e * t1y, z + e * t1z, P1);
+  sample(x + e * t2x, y + e * t2y, z + e * t2z, P2);
+  const ax = (P1[0] as number) - x * r;
+  const ay = (P1[1] as number) - y * r;
+  const az = (P1[2] as number) - z * r;
+  const bx = (P2[0] as number) - x * r;
+  const by = (P2[1] as number) - y * r;
+  const bz = (P2[2] as number) - z * r;
   // a x b points along t1 x t2 = d (outward) for a gently displaced surface.
   let nx = ay * bz - az * by;
   let ny = az * bx - ax * bz;
