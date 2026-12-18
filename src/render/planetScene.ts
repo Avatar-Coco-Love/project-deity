@@ -37,7 +37,7 @@ export function createPlanetScene(
 
   const camera = new THREE.PerspectiveCamera(BASE_FOV, 1, 0.1, 100);
   const orbit = new OrbitCamera(camera, PLANET_RADIUS);
-  const detachInput = attachOrbitInput(canvas, orbit);
+  const input = attachOrbitInput(canvas, orbit);
 
   const terrain = createTerrain(options.seed ?? DEFAULT_WORLD_SEED);
   // Terrain heights are in units of planet radius.
@@ -72,14 +72,18 @@ export function createPlanetScene(
   window.addEventListener('resize', resize);
   resize();
 
+  let lastFrame = performance.now();
   renderer.setAnimationLoop(() => {
+    const now = performance.now();
+    input.update((now - lastFrame) / 1000, now);
+    lastFrame = now;
     renderer.render(scene, camera);
   });
 
   return () => {
     renderer.setAnimationLoop(null);
     window.removeEventListener('resize', resize);
-    detachInput();
+    input.detach();
     planet.dispose();
     renderer.dispose();
   };

@@ -19,6 +19,14 @@ Requires Node.js 22+.
 | `npm run build`     | Type check and build to `dist/`    |
 | `npm run preview`   | Serve the production build locally |
 
+## Controls
+
+| Action        | Touch                           | Mouse                |
+| ------------- | ------------------------------- | -------------------- |
+| Rotate        | Drag one finger (flick to spin) | Drag (flick to spin) |
+| Zoom          | Pinch                           | Wheel                |
+| Recenter view | Double-tap                      | Double-click         |
+
 ## World seed
 
 The planet is generated from a world seed. Add `?seed=<value>` to the URL to pick one (e.g. `?seed=42` or `?seed=atlantis`); without it the default seed is used. The same seed always gives the same planet.

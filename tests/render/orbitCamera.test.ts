@@ -11,7 +11,7 @@ import {
   zoomOrbit,
   type OrbitState,
 } from '../../src/render/orbitCamera';
-import { dragToRotation, wheelToZoomFactor } from '../../src/render/orbitInput';
+import { dragToRotation, wheelToZoomFactor } from '../../src/render/orbitController';
 
 const limits = orbitLimitsForRadius(2);
 
