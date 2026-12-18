@@ -1,0 +1,201 @@
+import { describe, expect, it } from 'vitest';
+import {
+  FACES,
+  Face,
+  faceBasis,
+  faceUvToSphere,
+  type Face as FaceT,
+} from '../../src/shared/cubeSphere';
+import { cross, dot, sub, vec3, type Vec3 } from '../../src/shared/math';
+import type { ChunkId } from '../../src/shared/chunk';
+import {
+  DEFAULT_CHUNK_RESOLUTION,
+  buildChunkMesh,
+  chunkIndexCount,
+  type ChunkMeshData,
+  type HeightFn,
+} from '../../src/world/faceMesh';
+
+const lod0 = (face: FaceT): ChunkId => ({ face, lod: 0, x: 0, y: 0 });
+
+function vertex(arr: Float32Array, i: number): Vec3 {
+  return vec3(arr[i * 3] as number, arr[i * 3 + 1] as number, arr[i * 3 + 2] as number);
+}
+
+/** Vertex indices along one edge of a res x res grid, in grid order. */
+function edgeIndices(res: number, side: 'u0' | 'u1' | 'v0' | 'v1'): number[] {
+  const out: number[] = [];
+  for (let k = 0; k < res; k++) {
+    if (side === 'u0') out.push(k * res);
+    else if (side === 'u1') out.push(k * res + res - 1);
+    else if (side === 'v0') out.push(k);
+    else out.push((res - 1) * res + k);
+  }
+  return out;
+}
+
+const SIDES = ['u0', 'u1', 'v0', 'v1'] as const;
+
+/** Cube-space position of the middle of an edge, to identify which edges are shared. */
+function edgeMidCube(face: FaceT, side: (typeof SIDES)[number]): Vec3 {
+  const { normal: n, uAxis: a, vAxis: b } = faceBasis(face);
+  const [u, v] =
+    side === 'u0' ? [-1, 0] : side === 'u1' ? [1, 0] : side === 'v0' ? [0, -1] : [0, 1];
+  return vec3(n.x + u * a.x + v * b.x, n.y + u * a.y + v * b.y, n.z + u * a.z + v * b.z);
+}
+
+/** Point-set key with Float32 exactness (positions are already Float32). */
+const key = (p: Vec3): string => `${p.x},${p.y},${p.z}`;
+
+describe('buildChunkMesh', () => {
+  it('produces the documented buffer sizes', () => {
+    const m = buildChunkMesh(lod0(Face.PX));
+    const res = DEFAULT_CHUNK_RESOLUTION;
+    expect(m.resolution).toBe(33);
+    expect(m.positions.length).toBe(res * res * 3);
+    expect(m.normals.length).toBe(res * res * 3);
+    expect(m.indices.length).toBe(chunkIndexCount(res));
+    expect(m.indices.length).toBe(32 * 32 * 6);
+    expect(m.indices).toBeInstanceOf(Uint16Array);
+    expect(Math.max(...m.indices)).toBe(res * res - 1);
+  });
+
+  it('uses 32-bit indices when the vertex count exceeds 16 bits', () => {
+    const m = buildChunkMesh(lod0(Face.PZ), { resolution: 257 });
+    expect(m.indices).toBeInstanceOf(Uint32Array);
+  });
+
+  it('places vertices on the sphere of the given radius with outward unit normals', () => {
+    const radius = 6.5;
+    for (const face of FACES) {
+      const m = buildChunkMesh(lod0(face), { radius, resolution: 9 });
+      for (let i = 0; i < 81; i++) {
+        const p = vertex(m.positions, i);
+        const n = vertex(m.normals, i);
+        expect(Math.hypot(p.x, p.y, p.z)).toBeCloseTo(radius, 5);
+        expect(Math.hypot(n.x, n.y, n.z)).toBeCloseTo(1, 6);
+        expect(dot(n, p) / radius).toBeCloseTo(1, 5);
+      }
+    }
+  });
+
+  it('matches faceUvToSphere at the grid points, including chunk corners', () => {
+    const id: ChunkId = { face: Face.NY, lod: 2, x: 1, y: 3 };
+    const m = buildChunkMesh(id, { resolution: 5 });
+    // chunk (1, 3) at lod 2 covers u in [-0.5, 0], v in [0.5, 1].
+    const first = faceUvToSphere(Face.NY, -0.5, 0.5);
+    const lastP = faceUvToSphere(Face.NY, 0, 1);
+    const mid = faceUvToSphere(Face.NY, -0.25, 0.75);
+    expect(vertex(m.positions, 0)).toEqual(
+      vec3(Math.fround(first.x), Math.fround(first.y), Math.fround(first.z)),
+    );
+    expect(vertex(m.positions, 24)).toEqual(
+      vec3(Math.fround(lastP.x), Math.fround(lastP.y), Math.fround(lastP.z)),
+    );
+    expect(vertex(m.positions, 12)).toEqual(
+      vec3(Math.fround(mid.x), Math.fround(mid.y), Math.fround(mid.z)),
+    );
+  });
+
+  it('winds every triangle counter-clockwise seen from outside', () => {
+    for (const face of FACES) {
+      for (const id of [lod0(face), { face, lod: 3, x: 5, y: 2 }]) {
+        const m = buildChunkMesh(id, { resolution: 17 });
+        for (let t = 0; t < m.indices.length; t += 3) {
+          const a = vertex(m.positions, m.indices[t] as number);
+          const b = vertex(m.positions, m.indices[t + 1] as number);
+          const c = vertex(m.positions, m.indices[t + 2] as number);
+          const n = cross(sub(b, a), sub(c, a));
+          const centroid = vec3(
+            (a.x + b.x + c.x) / 3,
+            (a.y + b.y + c.y) / 3,
+            (a.z + b.z + c.z) / 3,
+          );
+          expect(dot(n, centroid)).toBeGreaterThan(0);
+        }
+      }
+    }
+  });
+
+  it('has no seams: all 12 cube edges share identical vertices and normals', () => {
+    const res = DEFAULT_CHUNK_RESOLUTION;
+    const meshes = FACES.map((f) => buildChunkMesh(lod0(f)));
+    let sharedEdges = 0;
+    for (let fa = 0; fa < 6; fa++) {
+      for (let fb = fa + 1; fb < 6; fb++) {
+        for (const sa of SIDES) {
+          for (const sb of SIDES) {
+            const ma = edgeMidCube(fa as FaceT, sa);
+            const mb = edgeMidCube(fb as FaceT, sb);
+            if (key(ma) !== key(mb)) continue;
+            sharedEdges++;
+            const A = meshes[fa] as ChunkMeshData;
+            const B = meshes[fb] as ChunkMeshData;
+            const ia = edgeIndices(res, sa);
+            const ib = edgeIndices(res, sb);
+            const posB = new Map(ib.map((i) => [key(vertex(B.positions, i)), i]));
+            for (const i of ia) {
+              const j = posB.get(key(vertex(A.positions, i)));
+              expect(j, `face ${fa}.${sa} vs ${fb}.${sb}`).toBeDefined();
+              expect(vertex(B.normals, j as number)).toEqual(vertex(A.normals, i));
+            }
+          }
+        }
+      }
+    }
+    expect(sharedEdges).toBe(12);
+  });
+
+  it('keeps seams closed between neighbouring chunks of one face', () => {
+    const left = buildChunkMesh({ face: Face.PZ, lod: 1, x: 0, y: 0 }, { resolution: 9 });
+    const right = buildChunkMesh({ face: Face.PZ, lod: 1, x: 1, y: 0 }, { resolution: 9 });
+    const a = edgeIndices(9, 'u1').map((i) => key(vertex(left.positions, i)));
+    const b = edgeIndices(9, 'u0').map((i) => key(vertex(right.positions, i)));
+    expect(a).toEqual(b);
+  });
+
+  it('applies the height hook radially and keeps cube edges seam-free with it', () => {
+    const heightFn: HeightFn = (x, y, z) => 0.05 * Math.sin(5 * x) * Math.cos(3 * y + z);
+    const res = 9;
+    const meshes = FACES.map((f) => buildChunkMesh(lod0(f), { resolution: res, heightFn }));
+    for (const m of meshes) {
+      for (let i = 0; i < res * res; i++) {
+        const p = vertex(m.positions, i);
+        const r = Math.hypot(p.x, p.y, p.z);
+        expect(r).toBeCloseTo(1 + heightFn(p.x / r, p.y / r, p.z / r), 5);
+        const n = vertex(m.normals, i);
+        expect(Math.hypot(n.x, n.y, n.z)).toBeCloseTo(1, 6);
+        expect(dot(n, p)).toBeGreaterThan(0);
+      }
+    }
+    // Every position that occurs on more than one face carries the same normal everywhere.
+    const normalByPos = new Map<string, string>();
+    let shared = 0;
+    for (const m of meshes) {
+      for (let i = 0; i < res * res; i++) {
+        const k = key(vertex(m.positions, i));
+        const n = key(vertex(m.normals, i));
+        const prev = normalByPos.get(k);
+        if (prev !== undefined) {
+          shared++;
+          expect(n).toBe(prev);
+        } else normalByPos.set(k, n);
+      }
+    }
+    // 12 edges x (res - 2) interior edge vertices + 8 corners x 2 extra occurrences.
+    expect(shared).toBe(12 * (res - 2) + 8 * 2);
+  });
+
+  it('is deterministic', () => {
+    const a = buildChunkMesh(lod0(Face.NZ));
+    const b = buildChunkMesh(lod0(Face.NZ));
+    expect(a.positions).toEqual(b.positions);
+    expect(a.indices).toEqual(b.indices);
+  });
+
+  it('rejects invalid input', () => {
+    expect(() => buildChunkMesh({ face: Face.PX, lod: 0, x: 1, y: 0 })).toThrow(RangeError);
+    expect(() => buildChunkMesh(lod0(Face.PX), { resolution: 1 })).toThrow(RangeError);
+    expect(() => buildChunkMesh(lod0(Face.PX), { radius: 0 })).toThrow(RangeError);
+  });
+});

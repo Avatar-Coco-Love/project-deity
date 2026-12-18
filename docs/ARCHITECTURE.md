@@ -87,6 +87,21 @@ Pure TypeScript used by sim, world, workers, and render alike: no three.js, no D
 ### Commands and events
 Commands and events are plain JSON-serializable data (no classes, functions, Maps, or three.js objects) so they can be saved, replayed, and posted to workers. Switches over them end with `assertNever` for exhaustiveness.
 
+## Chunk mesh data (`src/world/faceMesh.ts`)
+Pure mesh building (no three.js), worker-ready: output is plain typed arrays.
+- `buildChunkMesh(id: ChunkId, { resolution = 33, radius = 1, heightFn? }) -> ChunkMeshData`.
+- `ChunkMeshData { id, resolution, positions: Float32Array, normals: Float32Array, indices: Uint16Array | Uint32Array }`.
+- Grid: `resolution x resolution` vertices, row-major, `i` along u (fastest), `j` along v; index = `j * resolution + i`. Vertex uv = `lerp(uMin, uMax, i / (res - 1))` (endpoints exact) within `chunkUvBounds(id)`, mapped with `faceUvToSphere`.
+- Positions are planet-centered world units: `dir * (radius + heightFn(dir))`. `HeightFn = (x, y, z) => radialOffset` takes a unit direction (scalar args to avoid allocation in hot loops) and must depend only on the direction.
+- Normals: the sphere direction when there is no `heightFn`; otherwise central differences of the displaced surface in a tangent frame derived from the direction alone. Both depend only on the direction, so vertices shared by two faces/chunks get identical positions and normals (seam-free; tested over all 12 cube edges).
+- Triangles: `(i,j),(i+1,j),(i+1,j+1)` and `(i,j),(i+1,j+1),(i,j+1)`, counter-clockwise seen from outside. Uint16 indices when `res^2 <= 65536`.
+
+## Rendering and camera (`src/render`)
+- `planetMesh.ts`: `chunkMeshToGeometry(data) -> BufferGeometry`; `createPlanetMesh(options) -> { object: Group, dispose() }` builds the 6 lod-0 face chunks (6 meshes, one shared `MeshStandardMaterial`). M1-03 only: synchronous, single fixed LOD; replaced by quadtree LOD (M1-06) and workers (M1-07).
+- `orbitCamera.ts`: plain `OrbitState { yaw, pitch, distance }` (pitch = camera latitude, yaw = longitude, same conventions as lat/lon) with pure, tested helpers `clampOrbitState`, `rotateOrbit`, `zoomOrbit`, `orbitPosition`, `wrapAngle`, `orbitLimitsForRadius` (distance in `[1.2R, 6R]`, |pitch| <= 85 degrees). `OrbitCamera` applies the state to a `PerspectiveCamera` looking at the origin and exposes the input surface `rotate(dYaw, dPitch)`, `zoom(factor)`, `altitudeRatio()`.
+- `orbitInput.ts`: `attachOrbitInput(element, orbit) -> detach`. Single-pointer drag rotates, wheel zooms. Touch gestures (pinch, inertia, double-tap) arrive in M1-05 and call the same `rotate`/`zoom`.
+- `planetScene.ts`: `createPlanetScene(canvas) -> dispose` wires renderer, lights, planet, camera, input and resize (pixel ratio capped at 2; horizontal FOV kept >= 50 degrees on portrait screens). `main.ts` only calls this.
+
 ## Planned systems (not yet built)
 Followers, faith economy, effigies, weather, volcanoes/disasters, settlements, hostile AI, god powers. Each will be a module under `src/sim/<system>/` with its own interface section added here before implementation.
 
@@ -122,3 +137,6 @@ Record decisions here as they are made. Format: `YYYY-MM-DD - decision - reason`
 - 2026-12-17 - Cube-sphere uses the spherified-cube mapping, not a normalized cube - far more uniform cell areas (~1.19 vs ~4.5 max/min), which helps chunk LOD and the fog grid; closed-form inverse exists.
 - 2026-12-17 - Coordinates: right-handed, Y-up; face order PX, NX, PY, NY, PZ, NZ with the basis table in "Shared module"; lat from equator with +Y north, lon = 0 at +Z increasing toward +X.
 - 2026-12-17 - Commands and events are JSON-serializable discriminated unions on `type` - enables save/replay and worker messaging.
+- 2026-12-18 - M1-03 renders lod 0 as 6 face meshes (33x33 vertices each, ~12k triangles, 6 draw calls) built on the main thread - one fixed LOD is all M1-03 needs; LOD and workers come in M1-06/M1-07 and reuse `buildChunkMesh` unchanged.
+- 2026-12-18 - Chunk normals depend only on the surface direction (sphere direction, or finite differences in a direction-derived tangent frame with a height function) - shared edge vertices get bit-identical normals, so no lighting seams across faces or chunks.
+- 2026-12-18 - Hand-written orbit camera (no OrbitControls) with pure state math - no new dependency, unit-testable, and touch input (M1-05) plugs into `rotate`/`zoom`.
