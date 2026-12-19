@@ -12,6 +12,9 @@ import {
   DEFAULT_CHUNK_RESOLUTION,
   buildChunkMesh,
   chunkIndexCount,
+  chunkTriangleCount,
+  skirtIndexCount,
+  skirtVertexCount,
   type ChunkMeshData,
   type ColorFn,
   type HeightFn,
@@ -269,5 +272,98 @@ describe('buildChunkMesh', () => {
     expect(() => buildChunkMesh({ face: Face.PX, lod: 0, x: 1, y: 0 })).toThrow(RangeError);
     expect(() => buildChunkMesh(lod0(Face.PX), { resolution: 1 })).toThrow(RangeError);
     expect(() => buildChunkMesh(lod0(Face.PX), { radius: 0 })).toThrow(RangeError);
+  });
+});
+
+describe('buildChunkMesh skirts', () => {
+  const terrain = createTerrain('skirts');
+  const opts = { resolution: 9, heightFn: terrain.heightAt, colorFn: terrain.colorAt };
+  const id: ChunkId = { face: Face.PY, lod: 2, x: 1, y: 2 };
+
+  it('adds 4 * res vertices and 4 * (res - 1) * 2 triangles, keeping the grid unchanged', () => {
+    const plain = buildChunkMesh(id, opts);
+    const skirted = buildChunkMesh(id, { ...opts, skirtDepth: 0.01 });
+    const res = 9;
+    expect(skirted.positions.length).toBe((res * res + skirtVertexCount(res)) * 3);
+    expect(skirted.indices.length).toBe(chunkIndexCount(res) + skirtIndexCount(res));
+    expect(chunkTriangleCount(res, true)).toBe(skirted.indices.length / 3);
+    expect(chunkTriangleCount(33, true)).toBe(2304);
+    // Grid vertices, normals, colors and triangles are identical to the plain mesh.
+    const n = res * res * 3;
+    expect(skirted.positions.subarray(0, n)).toEqual(plain.positions);
+    expect(skirted.normals.subarray(0, n)).toEqual(plain.normals);
+    expect(skirted.colors?.subarray(0, n)).toEqual(plain.colors);
+    expect(skirted.indices.subarray(0, chunkIndexCount(res))).toEqual(plain.indices);
+    // skirtDepth 0 is the plain mesh.
+    expect(buildChunkMesh(id, { ...opts, skirtDepth: 0 }).positions).toEqual(plain.positions);
+  });
+
+  it('hangs each skirt vertex radially below an edge vertex by the depth', () => {
+    const depth = 0.02;
+    const m = buildChunkMesh(id, { ...opts, skirtDepth: depth });
+    const res = 9;
+    const edge = new Map<string, number>();
+    for (let j = 0; j < res; j++) {
+      for (let i = 0; i < res; i++) {
+        if (i === 0 || j === 0 || i === res - 1 || j === res - 1)
+          edge.set(`${i},${j}`, j * res + i);
+      }
+    }
+    const edgeIdx = [...edge.values()];
+    for (let s = res * res; s < m.positions.length / 3; s++) {
+      const p = vertex(m.positions, s);
+      // Its top is some edge vertex along the same direction, `depth` higher.
+      const top = edgeIdx.find((e) => {
+        const q = vertex(m.positions, e);
+        const lp = Math.hypot(p.x, p.y, p.z);
+        const lq = Math.hypot(q.x, q.y, q.z);
+        return Math.abs(dot(p, q) / (lp * lq) - 1) < 1e-9 && Math.abs(lq - lp - depth) < 1e-5;
+      });
+      expect(top, `skirt vertex ${s}`).toBeDefined();
+      const t = top as number;
+      expect(vertex(m.normals, s)).toEqual(vertex(m.normals, t));
+      expect(vertex(m.colors as Float32Array, s)).toEqual(vertex(m.colors as Float32Array, t));
+    }
+  });
+
+  it('only connects edge vertices to skirt vertices, facing away from the chunk', () => {
+    const m = buildChunkMesh(id, { ...opts, skirtDepth: 0.02 });
+    const res = 9;
+    // Chunk center direction (on the surface).
+    const c = faceUvToSphere(id.face, -0.25, 0.25);
+    for (let t = chunkIndexCount(res); t < m.indices.length; t += 3) {
+      const ia = m.indices[t] as number;
+      const ib = m.indices[t + 1] as number;
+      const ic = m.indices[t + 2] as number;
+      const a = vertex(m.positions, ia);
+      const b = vertex(m.positions, ib);
+      const cc = vertex(m.positions, ic);
+      const nrm = cross(sub(b, a), sub(cc, a));
+      // Outward from the chunk: along the tangent pointing from the chunk center to the triangle.
+      const mid = vec3((a.x + b.x + cc.x) / 3, (a.y + b.y + cc.y) / 3, (a.z + b.z + cc.z) / 3);
+      const away = sub(mid, vec3(c.x * dot(mid, c), c.y * dot(mid, c), c.z * dot(mid, c)));
+      expect(dot(nrm, away)).toBeGreaterThan(0);
+      // Every skirt triangle uses at least one grid edge vertex and one skirt vertex.
+      const grid = [ia, ib, ic].filter((i) => i < res * res);
+      expect(grid.length).toBeGreaterThan(0);
+      expect(grid.length).toBeLessThan(3);
+    }
+  });
+
+  it('keeps the top edge a pure function of the direction (neighbours match)', () => {
+    const a = buildChunkMesh({ face: Face.PZ, lod: 1, x: 0, y: 0 }, { ...opts, skirtDepth: 0.03 });
+    const b = buildChunkMesh({ face: Face.PZ, lod: 1, x: 1, y: 0 }, { ...opts, skirtDepth: 0.01 });
+    const res = 9;
+    for (let k = 0; k < res; k++) {
+      const ia = k * res + res - 1; // a's u1 edge
+      const ib = k * res; // b's u0 edge
+      expect(vertex(a.positions, ia)).toEqual(vertex(b.positions, ib));
+      expect(vertex(a.normals, ia)).toEqual(vertex(b.normals, ib));
+    }
+  });
+
+  it('rejects invalid skirt depths', () => {
+    expect(() => buildChunkMesh(id, { skirtDepth: -1 })).toThrow(RangeError);
+    expect(() => buildChunkMesh(id, { skirtDepth: Number.NaN })).toThrow(RangeError);
   });
 });

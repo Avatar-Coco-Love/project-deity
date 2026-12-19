@@ -42,6 +42,14 @@ export interface ChunkMeshOptions {
   readonly heightFn?: HeightFn;
   /** Vertex color hook. When set, {@link ChunkMeshData.colors} is filled. */
   readonly colorFn?: ColorFn;
+  /**
+   * Skirt depth in world units (default 0 = no skirt). When > 0, a ring of `4 * resolution` extra
+   * vertices is appended after the grid: a copy of each edge vertex moved radially inward by this
+   * depth (same normal and color), plus triangles joining it to the edge. The top of the skirt is
+   * the grid edge itself, so it stays a pure function of the direction; skirts only hide cracks
+   * between chunks of different LOD.
+   */
+  readonly skirtDepth?: number;
 }
 
 /** Mesh buffers for one chunk. Plain data, transferable to/from workers. */
@@ -54,7 +62,10 @@ export interface ChunkMeshData {
   readonly normals: Float32Array;
   /** Linear RGB per vertex (3 floats), present only when a `colorFn` was given. */
   readonly colors?: Float32Array;
-  /** Triangle list, CCW from outside. Uint16 when the vertex count allows it. */
+  /**
+   * Triangle list, CCW from outside. Uint16 when the vertex count allows it. With a skirt, the
+   * grid triangles come first ({@link chunkIndexCount}), then {@link skirtIndexCount}.
+   */
   readonly indices: Uint16Array | Uint32Array;
 }
 
@@ -64,6 +75,21 @@ const NORMAL_EPS = 1e-4;
 /** Number of triangle indices for a chunk of the given resolution. */
 export function chunkIndexCount(resolution: number): number {
   return (resolution - 1) * (resolution - 1) * 6;
+}
+
+/** Number of extra vertices a skirt adds to a chunk of the given resolution. */
+export function skirtVertexCount(resolution: number): number {
+  return 4 * resolution;
+}
+
+/** Number of extra triangle indices a skirt adds to a chunk of the given resolution. */
+export function skirtIndexCount(resolution: number): number {
+  return 4 * (resolution - 1) * 6;
+}
+
+/** Triangles of one chunk mesh, with or without a skirt. */
+export function chunkTriangleCount(resolution: number, skirt: boolean): number {
+  return (chunkIndexCount(resolution) + (skirt ? skirtIndexCount(resolution) : 0)) / 3;
 }
 
 /** Builds the vertex and index buffers of one chunk. Throws on an invalid id or resolution. */
@@ -77,9 +103,15 @@ export function buildChunkMesh(id: ChunkId, options: ChunkMeshOptions = {}): Chu
     throw new RangeError(`resolution must be an integer >= 2, got ${res}`);
   }
   if (!(radius > 0)) throw new RangeError(`radius must be > 0, got ${radius}`);
+  const skirtDepth = options.skirtDepth ?? 0;
+  if (!(skirtDepth >= 0) || !Number.isFinite(skirtDepth)) {
+    throw new RangeError(`skirtDepth must be a finite number >= 0, got ${skirtDepth}`);
+  }
+  const skirt = skirtDepth > 0;
 
   const { uMin, uMax, vMin, vMax } = chunkUvBounds(id);
-  const vertexCount = res * res;
+  const gridVertexCount = res * res;
+  const vertexCount = gridVertexCount + (skirt ? skirtVertexCount(res) : 0);
   const positions = new Float32Array(vertexCount * 3);
   const normals = new Float32Array(vertexCount * 3);
   const colors = colorFn ? new Float32Array(vertexCount * 3) : undefined;
@@ -111,10 +143,9 @@ export function buildChunkMesh(id: ChunkId, options: ChunkMeshOptions = {}): Chu
     }
   }
 
+  const indexCount = chunkIndexCount(res) + (skirt ? skirtIndexCount(res) : 0);
   const indices =
-    vertexCount <= 0x10000
-      ? new Uint16Array(chunkIndexCount(res))
-      : new Uint32Array(chunkIndexCount(res));
+    vertexCount <= 0x10000 ? new Uint16Array(indexCount) : new Uint32Array(indexCount);
   let k = 0;
   for (let j = 0; j < last; j++) {
     for (let i = 0; i < last; i++) {
@@ -132,9 +163,75 @@ export function buildChunkMesh(id: ChunkId, options: ChunkMeshOptions = {}): Chu
     }
   }
 
+  if (skirt) writeSkirt(res, skirtDepth, positions, normals, colors, indices, k);
+
   return colors
     ? { id, resolution: res, positions, normals, colors, indices }
     : { id, resolution: res, positions, normals, indices };
+}
+
+/**
+ * Appends the skirt: for each side (v0, u1, v1, u0, walked counter-clockwise seen from outside so
+ * that the side runs `a -> b` with the chunk interior on its left), `res` bottom vertices at
+ * `edge * (|edge| - depth) / |edge|` (same normal and color as the edge vertex), and two triangles
+ * per edge segment facing away from the chunk interior.
+ */
+function writeSkirt(
+  res: number,
+  depth: number,
+  positions: Float32Array,
+  normals: Float32Array,
+  colors: Float32Array | undefined,
+  indices: Uint16Array | Uint32Array,
+  firstIndex: number,
+): void {
+  const last = res - 1;
+  // Grid index of the k-th vertex along each side, in counter-clockwise order.
+  const sides: ((k: number) => number)[] = [
+    (k) => k, // v0: (k, 0), u increasing
+    (k) => k * res + last, // u1: (last, k), v increasing
+    (k) => last * res + (last - k), // v1: (last - k, last), u decreasing
+    (k) => (last - k) * res, // u0: (0, last - k), v decreasing
+  ];
+  let next = res * res;
+  let w = firstIndex;
+  for (const along of sides) {
+    const base = next;
+    for (let k = 0; k < res; k++) {
+      const src = along(k) * 3;
+      const dst = next * 3;
+      const px = positions[src] as number;
+      const py = positions[src + 1] as number;
+      const pz = positions[src + 2] as number;
+      const len = Math.hypot(px, py, pz);
+      const s = len > depth ? (len - depth) / len : 0;
+      positions[dst] = px * s;
+      positions[dst + 1] = py * s;
+      positions[dst + 2] = pz * s;
+      normals[dst] = normals[src] as number;
+      normals[dst + 1] = normals[src + 1] as number;
+      normals[dst + 2] = normals[src + 2] as number;
+      if (colors) {
+        colors[dst] = colors[src] as number;
+        colors[dst + 1] = colors[src + 1] as number;
+        colors[dst + 2] = colors[src + 2] as number;
+      }
+      next++;
+    }
+    for (let k = 0; k < last; k++) {
+      const a = along(k); // top, start of the segment
+      const b = along(k + 1); // top, end
+      const a2 = base + k; // bottom under a
+      const b2 = base + k + 1; // bottom under b
+      // Interior is on the left of a -> b, so (a, a2, b2) / (a, b2, b) face outward (away from it).
+      indices[w++] = a;
+      indices[w++] = a2;
+      indices[w++] = b2;
+      indices[w++] = a;
+      indices[w++] = b2;
+      indices[w++] = b;
+    }
+  }
 }
 
 /**

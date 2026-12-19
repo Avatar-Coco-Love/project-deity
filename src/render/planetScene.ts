@@ -1,19 +1,12 @@
 import * as THREE from 'three';
 import { OrbitCamera } from './orbitCamera';
 import { attachOrbitInput } from './orbitInput';
-import { createPlanetMesh } from './planetMesh';
+import { createPlanetLod } from './planetLod';
 import { DEFAULT_WORLD_SEED } from '../shared/seed';
 import { createTerrain } from '../world/terrain';
 
 /** Planet radius in world units. Terrain heights are relative to radius 1, so they scale with it. */
 export const PLANET_RADIUS = 1;
-
-/**
- * Fixed LOD and chunk resolution until the quadtree (M1-06): lod 1 = 24 chunks of 49x49 vertices,
- * 110,592 triangles and 24 draw calls (budget: 150k / 150). See docs/ARCHITECTURE.md.
- */
-const PLANET_LOD = 1;
-const PLANET_CHUNK_RESOLUTION = 49;
 
 /** Options for {@link createPlanetScene}. */
 export interface PlanetSceneOptions {
@@ -35,16 +28,19 @@ export function createPlanetScene(
   const scene = new THREE.Scene();
   scene.background = new THREE.Color(0x0b0d17);
 
+  const terrain = createTerrain(options.seed ?? DEFAULT_WORLD_SEED);
+  // Terrain heights are in units of planet radius; the highest point is landRelief * radius.
+  const maxHeight = PLANET_RADIUS * terrain.params.landRelief;
+
   const camera = new THREE.PerspectiveCamera(BASE_FOV, 1, 0.1, 100);
-  const orbit = new OrbitCamera(camera, PLANET_RADIUS);
+  const orbit = new OrbitCamera(camera, PLANET_RADIUS, undefined, maxHeight);
   const input = attachOrbitInput(canvas, orbit);
 
-  const terrain = createTerrain(options.seed ?? DEFAULT_WORLD_SEED);
-  // Terrain heights are in units of planet radius.
-  const planet = createPlanetMesh({
+  // Quadtree LOD (M1-06): chunks are built on the main thread under a per-frame budget until
+  // worker generation (M1-07) replaces the builder.
+  const planet = createPlanetLod({
     radius: PLANET_RADIUS,
-    lod: PLANET_LOD,
-    resolution: PLANET_CHUNK_RESOLUTION,
+    maxHeight,
     heightFn: (x, y, z) => PLANET_RADIUS * terrain.heightAt(x, y, z),
     colorFn: terrain.colorAt,
   });
@@ -77,6 +73,7 @@ export function createPlanetScene(
     const now = performance.now();
     input.update((now - lastFrame) / 1000, now);
     lastFrame = now;
+    planet.update(camera, canvas.clientHeight);
     renderer.render(scene, camera);
   });
 
