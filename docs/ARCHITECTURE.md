@@ -124,6 +124,17 @@ Pure, seeded, worker-safe functions of a unit direction `(x, y, z)` from the pla
   - A one-entry elevation cache (keyed on the exact direction) lets mesh building reuse the vertex elevation for its color; results never depend on query order (tested).
 - Measured with default parameters: 35-46% of the surface is land across test seeds (tested range 25-55%).
 
+## Living planet (M2, planned)
+The world exists in full before any follower. Unlike Minecraft, whose per-point noise rivers do not need to flow anywhere because players only see ~200 blocks, a god game shows the whole planet, so drainage and climate must be globally consistent. Rivers, lakes and rain shadows depend on non-local information (everything uphill or upwind), which pure per-point noise cannot provide. The world therefore has two scales:
+
+1. **Planet data (coarse, built once per seed).** A cube-sphere cell grid (`PlanetGrid`, default 6 x 128 x 128 = 98,304 cells, ~72 m per cell at `PLANET_RADIUS_M` = 6371) holding typed-array fields: elevation, lake level, flow direction, discharge, seasonal temperature and precipitation, biome. Built by `generatePlanet(seed)` in a worker at world creation, in stages: elevation (M1-04 noise) -> hydrology (lakes by priority-flood, flow routing and accumulation, rivers, stream-power erosion) -> climate (insolation by latitude/tilt/season, lapse rate, ocean moderation, wind bands, moisture transport and orographic rain-out) -> biomes from climate. Deterministic from the seed and `PLANET_GEN_VERSION`, so it can always be regenerated; caching is an optimization.
+2. **Chunk detail (fine, on demand).** Chunk generation (M1-06/M1-07) stays a pure function of a direction, now also reading `PlanetData`: elevation = M1-04 noise + interpolated planet correction (eroded minus original at cell centers), plus river channels carved from the river network and lake beds below their water level. Nothing is stored unless the player edits it (delta layer).
+3. **Runtime systems (coarse, in workers).** World clock (day/night, seasons; planet fixed in world space, the sun orbits), dynamic weather on a coarser grid (default n = 32, 6,144 cells, ~1 Hz) driven by climate + season + time of day; rain feeds river discharge (floods), drought lowers it. All runtime systems share grid fields so they interact (pillar 4): e.g. volcanic ash lowers temperature, which moves the snow line and changes crops.
+
+Heightmap rule still holds: canyons, cliffs and gorges yes; caves and overhangs no.
+
+Followers and later systems read the world only through `World` queries (to be specified in M2-11): elevation, water (lake/river/ocean, discharge), temperature and precipitation now and per season, biome, fertility at a point.
+
 ## Planned systems (not yet built)
 Followers, faith economy, effigies, weather, volcanoes/disasters, settlements, hostile AI, god powers. Each will be a module under `src/sim/<system>/` with its own interface section added here before implementation.
 
@@ -174,3 +185,9 @@ Record decisions here as they are made. Format: `YYYY-MM-DD - decision - reason`
 - 2026-12-18 - Double-tap (and mouse double-click) recenters by animating to the home pitch (20 degrees) and distance (3R) while keeping yaw - restores a framed planet without losing the area the player was looking at.
 - 2026-12-18 - Taps emit immediately; a double-tap emits `tap` then `doubleTap` (not a delayed single tap) - no 300 ms latency on taps; future tap powers must tolerate the first tap of a double-tap or wait out `DOUBLE_TAP_INTERVAL_MS` themselves.
 - 2026-12-18 - Pinch scales camera distance by the finger-distance ratio and two-finger drag also rotates (midpoint) - simplest predictable mapping; anchoring zoom on the pinch point is deferred.
+- 2026-12-19 - World before people: a "Living planet" milestone (M2) comes before fog of war, effigies and followers - the world's systems (water, climate, weather, seasons) are what followers react to, and building them first keeps the follower layer consuming stable world queries.
+- 2026-12-19 - Two-scale world: a coarse planet grid built once per seed in a worker (hydrology, climate) plus on-demand per-point chunk detail sampled from it - real drainage and rain shadows need global computation that per-point noise cannot give; chunk detail stays worker-safe and cheap.
+- 2026-12-19 - Planet scale: radius 6,371 m (a 1:1000 Earth; circumference ~40 km, surface ~510 km^2), render units stay radius = 1 - big enough for hundreds of settlements and real climate bands, small enough for a ~72 m planet grid at 98k cells; terrain relief is stylized (exaggerated vs. Earth) for readability. Adjust with playtesting.
+- 2026-12-19 - Time: a day is 960 s (16 min) at 1x, a year is 8 days (~2 h 8 min), seasons are 2 days (32 min), axial tilt 23.44 degrees - a player sees day/night in one short session and a season change in one long one. Time speed (pause, fast-forward) is a sim command.
+- 2026-12-19 - The planet is fixed in world space and the sun orbits it - lat/lon, chunks and grids never move; only the light direction is time-dependent.
+- 2026-12-19 - Biomes will come from simulated climate (temperature, precipitation) instead of a noise moisture field (M2-06) - deserts and rainforests must be explainable by wind, mountains and latitude.
