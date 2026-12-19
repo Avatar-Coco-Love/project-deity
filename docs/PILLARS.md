@@ -16,11 +16,12 @@ You are a god. A vast, procedurally generated 3D world spins beneath your hands.
 Observe -> influence (miracles, weather, terrain) -> followers react -> faith grows -> build effigies -> reveal more world -> new threats and powers.
 
 ## v1 scope (base game)
-- Procedural rotatable 3D world
+- Procedural rotatable 3D world, built in full before any people: mountains, canyons, deserts, lakes and rivers that flow downhill, climate from sunlight, wind and moisture
+- Day/night cycle and seasons
 - Fog of war, lifted by effigies
 - Followers with simple needs and behavior
 - Faith economy
-- Weather and at least one major disaster (volcano)
+- Dynamic weather (rain, snow, storms, floods) and at least one major disaster (volcano)
 - Hostile settlements
 - God powers gated by faith
 
