@@ -61,7 +61,7 @@ Depends on M1-06/M1-07 for M2-07 onward; M2-01 to M2-03 are pure modules and may
   Acceptance: `shared/scale.ts` exports `PLANET_RADIUS_M` (6371) and helpers converting normalized elevation and render units to metres; `sim/clock/` exports a pure `WorldClock` view derived from the tick: time of day, day of year, year, season, and `sunDirection(tick)` (planet fixed in world space, sun orbits; axial tilt 23.44 degrees; northern summer solstice at day-of-year fraction 0.25 of `YEAR_LENGTH_DAYS`); constants `DAY_LENGTH_S` (960 s at 1x), `YEAR_LENGTH_DAYS` (8); tests: noon sun is overhead at the subsolar latitude, solstice subsolar latitude = +-tilt, equinox = 0, day length exact, values are pure functions of the tick.
   Notes: no rendering in this task. Time-speed control (pause/1x/fast) is a later sim command.
 
-- [ ] **M2-02 - Planet grid**
+- [x] **M2-02 - Planet grid**
   Goal: a coarse, seam-free cell grid over the sphere for planet-scale data (elevation, water, climate, weather).
   Acceptance: `world/planetGrid.ts`: `createPlanetGrid(n)` over the cube-sphere (6 * n * n cells, default n = 128 = 98,304 cells), cell centers as unit directions, cell areas (solid angle), neighbour table (8-neighbour, correct across all 12 face edges and 8 corners, corner cells have 7), `cellOf(x, y, z)`, and `sampleField(field: Float32Array, x, y, z)` with bilinear interpolation that is continuous across face edges; tests: every neighbour relation is symmetric, areas sum to 4*pi, `cellOf(center(i)) === i`, sampling is continuous across every face edge (difference -> 0 as points converge), sampling a constant field returns the constant.
   Notes: pure TypeScript with typed arrays; must run in a worker.

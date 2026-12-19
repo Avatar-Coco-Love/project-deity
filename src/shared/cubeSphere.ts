@@ -26,7 +26,7 @@
  *   i.e. counter-clockwise seen from above the north pole). At the poles lon is reported as 0.
  */
 
-import { dot, type Vec3 } from './math';
+import type { Vec3 } from './math';
 
 /** Cube face ids. A `const` object rather than an enum (isolatedModules). */
 export const Face = {
@@ -129,19 +129,61 @@ export interface FaceUv {
  * (the cancellation-free form of the smaller quadratic root).
  */
 export function sphereToFaceUv(p: Vec3): FaceUv {
-  const face = faceOf(p);
-  const { uAxis, vAxis } = faceBasis(face);
-  const su = dot(p, uAxis);
-  const sv = dot(p, vAxis);
+  const face = sphereToFaceUvInto(p.x, p.y, p.z, UV_SCRATCH);
+  return { face, u: UV_SCRATCH[0] as number, v: UV_SCRATCH[1] as number };
+}
+
+const UV_SCRATCH = new Float64Array(2);
+
+/**
+ * Allocation-free {@link sphereToFaceUv} for hot loops: writes `u` to `out[0]` and `v` to
+ * `out[1]` and returns the face. Same face choice (ties X, Y, Z) and results.
+ */
+export function sphereToFaceUvInto(x: number, y: number, z: number, out: Float64Array): Face {
+  const ax = Math.abs(x);
+  const ay = Math.abs(y);
+  const az = Math.abs(z);
+  let face: Face;
+  let su: number;
+  let sv: number;
+  // su = dot(p, uAxis), sv = dot(p, vAxis) per the face basis table.
+  if (ax >= ay && ax >= az) {
+    if (x >= 0) {
+      face = Face.PX;
+      su = -z;
+    } else {
+      face = Face.NX;
+      su = z;
+    }
+    sv = y;
+  } else if (ay >= az) {
+    su = x;
+    if (y >= 0) {
+      face = Face.PY;
+      sv = -z;
+    } else {
+      face = Face.NY;
+      sv = z;
+    }
+  } else {
+    if (z >= 0) {
+      face = Face.PZ;
+      su = x;
+    } else {
+      face = Face.NZ;
+      su = -x;
+    }
+    sv = y;
+  }
   const su2 = su * su;
   const sv2 = sv * sv;
   const d = 2 * (su2 - sv2);
   const root = Math.sqrt(Math.max(0, (3 + d) * (3 + d) - 24 * su2));
-  const u2 = (12 * su2) / (3 + d + root);
-  const v2 = (12 * sv2) / (3 - d + root);
-  const u = Math.min(1, Math.sqrt(u2));
-  const v = Math.min(1, Math.sqrt(v2));
-  return { face, u: su < 0 ? -u : u, v: sv < 0 ? -v : v };
+  const u = Math.min(1, Math.sqrt((12 * su2) / (3 + d + root)));
+  const v = Math.min(1, Math.sqrt((12 * sv2) / (3 - d + root)));
+  out[0] = su < 0 ? -u : u;
+  out[1] = sv < 0 ? -v : v;
+  return face;
 }
 
 /** Unit vector for latitude/longitude in radians (conventions in the file header). */
