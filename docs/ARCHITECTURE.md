@@ -58,6 +58,7 @@ Pure TypeScript used by sim, world, workers, and render alike: no three.js, no D
 - `types.ts` - `SurfacePoint`, `EntityId` (branded number, `entityId(n)`), `Tick`, `assertNever`.
 - `commands.ts` / `events.ts` - `Command` and `GameEvent` discriminated unions (on `type`), `CommandType`, `CommandOf<T>`, `GameEventType`, `EventOf<T>`, `EventHandler<T>` (the handler type for `Sim.on(type, handler)`).
 - `constants.ts` - global constants (e.g. `SIM_TICKS_PER_SECOND`).
+- `scale.ts` - physical scale: `PLANET_RADIUS_M`, `DEFAULT_LAND_RELIEF`, metre conversions (see "Scale and world clock").
 - `seed.ts` - `DEFAULT_WORLD_SEED` (`'deity'`), `parseWorldSeed(search)`: reads `?seed=` from a URL query; decimal integers up to 9 digits become numbers, anything else stays a string (truncated to 64 chars), blank/missing gives the default.
 
 ### Coordinate conventions
@@ -123,6 +124,25 @@ Pure, seeded, worker-safe functions of a unit direction `(x, y, z)` from the pla
   - `getHeightAt(lat, lon)`: `heightAt` at `latLonToVec3(lat, lon)`. This is the base layer of `World.getHeightAt(lat, lon)`; the future `World` adds the player edit delta on top.
   - A one-entry elevation cache (keyed on the exact direction) lets mesh building reuse the vertex elevation for its color; results never depend on query order (tested).
 - Measured with default parameters: 35-46% of the surface is land across test seeds (tested range 25-55%).
+
+## Scale and world clock (`src/shared/scale.ts`, `src/sim/clock/`)
+One source of truth for physical size and time. Both are pure (no three.js, no DOM, no state).
+
+**Scale** (`shared/scale.ts`):
+- `PLANET_RADIUS_M = 6371`. Render units: planet radius = 1, so 1 render unit = 6,371 m. `renderUnitsToMetres(u)`, `metresToRenderUnits(m)`.
+- `DEFAULT_LAND_RELIEF = 0.04`: render units of radial displacement at normalized elevation 1. It lives in `shared` (not `world/terrain.ts`) because `shared` must not import `world`; `DEFAULT_TERRAIN_PARAMS.landRelief` uses it.
+- `elevationToMetres(e, landRelief = DEFAULT_LAND_RELIEF) = e * landRelief * PLANET_RADIUS_M` (elevation 1 = 254.84 m by default) and its inverse `metresToElevation(m, landRelief?)`. Negative elevation gives a nominal depth below sea level with the same factor (the ocean surface is drawn flat).
+
+**World clock** (`sim/clock/`, exported from `sim/clock/index.ts`). Every value is a pure function of the tick; time speed only changes how fast ticks advance.
+- Constants: `DAY_LENGTH_S = 960` (solar day at 1x), `YEAR_LENGTH_DAYS = 8`, `SEASON_LENGTH_DAYS = 2`, `AXIAL_TILT_DEG = 23.44` / `AXIAL_TILT_RAD`, `TICKS_PER_DAY = DAY_LENGTH_S * SIM_TICKS_PER_SECOND` (9,600), `TICKS_PER_YEAR` (76,800).
+- Epoch: tick 0 is midnight at longitude 0 on the northern vernal equinox (year 0, day 0).
+- `timeOfDay(tick) = (tick mod TICKS_PER_DAY) / TICKS_PER_DAY` in [0, 1), 0 = midnight at lon 0, 0.5 = noon. `localTimeOfDay(tick, lon) = (timeOfDay + lon / 2pi) mod 1`: with lon increasing eastward (toward +X from +Z), places further east see noon earlier; the sun moves westward.
+- `yearFraction(tick) = (tick mod TICKS_PER_YEAR) / TICKS_PER_YEAR`: 0 vernal equinox, 0.25 northern summer solstice, 0.5 autumnal equinox, 0.75 northern winter solstice.
+- `worldClock(tick) -> WorldClock { tick, timeOfDay, dayIndex, dayOfYear, year, yearFraction, season, seasonProgress }` (day, day of year and year are 0-based integers).
+- `Season` (`Spring=0, Summer=1, Autumn=2, Winter=3`, `SEASON_NAMES`), northern-hemisphere naming, **centred** on the solstices/equinoxes: Spring [0.875, 0.125) (wraps over the new year), Summer [0.125, 0.375), Autumn [0.375, 0.625), Winter [0.625, 0.875). `season(tick)`; `seasonAt(tick, lat)` gives the opposite season for lat < 0.
+- Sun (planet fixed, sun orbits, sun at infinity): `solarDeclination(tick) = asin(sin(tilt) * sin(2pi * yearFraction))`; `subsolarPoint(tick) -> { lat: declination, lon: 2pi * (0.5 - timeOfDay) }` (lon in (-pi, pi]); `sunDirection(tick) = latLonToVec3(subsolarPoint)` (unit vector, world space).
+- `solarElevation(tick, x, y, z)`: sine of the sun's altitude at surface direction (x, y, z) = `dot(sunDirection, normalize(p))` (1 overhead, 0 horizon, < 0 night). `solarElevationFor(sun, x, y, z)` takes a precomputed sun direction for hot loops. These drive lighting, day/night and insolation (M2-06).
+- Simplifications: the solar day is exactly `DAY_LENGTH_S` (no separate sidereal day, no equation of time, circular orbit).
 
 ## Living planet (M2, planned)
 The world exists in full before any follower. Unlike Minecraft, whose per-point noise rivers do not need to flow anywhere because players only see ~200 blocks, a god game shows the whole planet, so drainage and climate must be globally consistent. Rivers, lakes and rain shadows depend on non-local information (everything uphill or upwind), which pure per-point noise cannot provide. The world therefore has two scales:
@@ -191,3 +211,6 @@ Record decisions here as they are made. Format: `YYYY-MM-DD - decision - reason`
 - 2026-12-19 - Time: a day is 960 s (16 min) at 1x, a year is 8 days (~2 h 8 min), seasons are 2 days (32 min), axial tilt 23.44 degrees - a player sees day/night in one short session and a season change in one long one. Time speed (pause, fast-forward) is a sim command.
 - 2026-12-19 - The planet is fixed in world space and the sun orbits it - lat/lon, chunks and grids never move; only the light direction is time-dependent.
 - 2026-12-19 - Biomes will come from simulated climate (temperature, precipitation) instead of a noise moisture field (M2-06) - deserts and rainforests must be explainable by wind, mountains and latitude.
+- 2026-12-19 - Clock epoch and sun model: tick 0 is midnight at longitude 0 on the northern vernal equinox; the solar day is exactly `DAY_LENGTH_S` (no sidereal day or equation of time); subsolar latitude = asin(sin(tilt) sin(2pi * yearFraction)) - simplest model that still gives correct day length, seasons and polar day/night; everything is a pure function of the tick.
+- 2026-12-19 - Seasons are centred on their solstice/equinox (northern summer solstice at year fraction 0.25 is mid-summer; Spring spans the new year) - the hottest/brightest part of the year reads as the middle of summer; southern hemisphere gets the opposite season via `seasonAt`.
+- 2026-12-19 - `DEFAULT_LAND_RELIEF` (0.04) moved to `shared/scale.ts` and reused by terrain defaults - the metre conversion needs it and `shared` must not import `world`.

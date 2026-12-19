@@ -21,6 +21,7 @@
 import { latLonToVec3 } from '../shared/cubeSphere';
 import { clamp, smoothstep } from '../shared/math';
 import { createRng } from '../shared/rng';
+import { DEFAULT_LAND_RELIEF } from '../shared/scale';
 import {
   BIOME_COLORS_LINEAR,
   Biome,
@@ -58,7 +59,10 @@ export interface TerrainParams {
   readonly moistureOctaves: number;
   /** Latitude jitter (radians) applied before temperature, so climate bands are not perfect rings. */
   readonly climateJitter: number;
-  /** World units of radial displacement at elevation 1 (planet radius = 1). */
+  /**
+   * World units of radial displacement at elevation 1 (planet radius = 1). Default
+   * `DEFAULT_LAND_RELIEF` from `shared/scale.ts` (convert to metres there).
+   */
   readonly landRelief: number;
 }
 
@@ -82,7 +86,7 @@ export const DEFAULT_TERRAIN_PARAMS: TerrainParams = {
   moistureFrequency: 1.4,
   moistureOctaves: 4,
   climateJitter: 0.14,
-  landRelief: 0.04,
+  landRelief: DEFAULT_LAND_RELIEF,
 };
 
 /** Everything known about one surface point. */

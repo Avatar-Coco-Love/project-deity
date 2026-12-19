@@ -56,7 +56,7 @@ Goal: a complete, physically plausible planet exists before any follower does: r
 Design: "Living planet" in ARCHITECTURE.md (two scales: a coarse planet grid built once per seed, plus on-demand chunk detail sampled from it). Scale and time defaults are in the decisions log (2026-12-19).
 Depends on M1-06/M1-07 for M2-07 onward; M2-01 to M2-03 are pure modules and may start earlier.
 
-- [ ] **M2-01 - Planet scale and world clock**
+- [x] **M2-01 - Planet scale and world clock**
   Goal: one source of truth for physical scale and time.
   Acceptance: `shared/scale.ts` exports `PLANET_RADIUS_M` (6371) and helpers converting normalized elevation and render units to metres; `sim/clock/` exports a pure `WorldClock` view derived from the tick: time of day, day of year, year, season, and `sunDirection(tick)` (planet fixed in world space, sun orbits; axial tilt 23.44 degrees; northern summer solstice at day-of-year fraction 0.25 of `YEAR_LENGTH_DAYS`); constants `DAY_LENGTH_S` (960 s at 1x), `YEAR_LENGTH_DAYS` (8); tests: noon sun is overhead at the subsolar latitude, solstice subsolar latitude = +-tilt, equinox = 0, day length exact, values are pure functions of the tick.
   Notes: no rendering in this task. Time-speed control (pause/1x/fast) is a later sim command.
