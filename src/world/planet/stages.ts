@@ -1,12 +1,13 @@
 /**
  * Planet generation stages. Each stage reads earlier results from the context and writes its own
- * (the grid, or fields). Later tasks append stages: hydrology (M2-05), climate and biomes (M2-06).
+ * (the grid, or fields). Later tasks append stages: climate and biomes (M2-06).
  * Pure: no DOM, no three.js, no Math.random (seeded RNG forks only). See docs/ARCHITECTURE.md,
  * "Planet generation".
  */
 
 import { type PlanetGrid, createPlanetGrid } from '../planetGrid';
 import { createTerrain } from '../terrain';
+import { runHydrology } from './hydrology';
 import type { PlanetFields } from './planetData';
 
 /** Mutable state passed through the stages. */
@@ -71,5 +72,26 @@ export const elevationStage: PlanetStage = {
   },
 };
 
+/**
+ * Lakes, flow routing, discharge, rivers and stream-power erosion (`hydrology/`). Erodes
+ * `elevation` in place and keeps the pre-erosion copy in `elevationBase`. Deterministic, no RNG.
+ */
+export const hydrologyStage: PlanetStage = {
+  name: 'hydrology',
+  weight: 150,
+  run(ctx, report) {
+    const grid = requireGrid(ctx);
+    const elevation = ctx.fields.elevation;
+    if (!elevation) throw new Error('hydrology stage needs the elevation stage to run first');
+    const h = runHydrology(grid, elevation, undefined, report);
+    ctx.fields.elevationBase = h.elevationBase;
+    ctx.fields.lakeId = h.lakeId;
+    ctx.fields.lakeLevel = h.lakeLevel;
+    ctx.fields.flowTo = h.flowTo;
+    ctx.fields.discharge = h.discharge;
+    ctx.fields.river = h.river;
+  },
+};
+
 /** The pipeline, in order. Append new stages here (and fields in `PLANET_FIELD_INFO`). */
-export const PLANET_STAGES: readonly PlanetStage[] = [gridStage, elevationStage];
+export const PLANET_STAGES: readonly PlanetStage[] = [gridStage, elevationStage, hydrologyStage];

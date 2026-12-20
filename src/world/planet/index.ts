@@ -9,6 +9,7 @@ export {
   type PlanetFieldArray,
   type PlanetFieldInfo,
   type PlanetFieldName,
+  type PlanetFloatFieldName,
   type PlanetFields,
 } from './planetData';
 export {
@@ -20,8 +21,20 @@ export {
   PLANET_STAGES,
   elevationStage,
   gridStage,
+  hydrologyStage,
   requireGrid,
   type PlanetBuildContext,
   type PlanetStage,
 } from './stages';
 export { createPlanetView, type PlanetView } from './planetView';
+export {
+  DEFAULT_HYDROLOGY_PARAMS,
+  NO_FLOW,
+  NO_LAKE,
+  RIVER_MIN_DISCHARGE,
+  classifyRivers,
+  computeDischarge,
+  runHydrology,
+  type HydrologyParams,
+  type HydrologyResult,
+} from './hydrology';

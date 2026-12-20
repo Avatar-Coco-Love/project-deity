@@ -33,7 +33,7 @@ describe('generatePlanet', () => {
     }
   });
 
-  it('samples the M1-04 terrain elevation at the cell centers', () => {
+  it('keeps the M1-04 terrain elevation at the cell centers as elevationBase', () => {
     const data = generatePlanet(42, { gridN: SMALL_N });
     const terrain = createTerrain(42);
     const grid = createPlanetGrid(SMALL_N);
@@ -43,14 +43,25 @@ describe('generatePlanet', () => {
         grid.centers[3 * c + 1] as number,
         grid.centers[3 * c + 2] as number,
       );
-      expect(data.fields.elevation[c]).toBe(Math.fround(e));
+      expect(data.fields.elevationBase[c]).toBe(Math.fround(e));
     }
   });
 
   it('matches the snapshot hash (bump PLANET_GEN_VERSION and this hash together)', () => {
     const data = generatePlanet('deity', { gridN: SMALL_N });
-    expect(PLANET_GEN_VERSION).toBe(1);
-    expect(hashPlanetField(data.fields.elevation)).toBe(2370972986);
+    expect(PLANET_GEN_VERSION).toBe(2);
+    const hashes = Object.fromEntries(
+      PLANET_FIELD_NAMES.map((name) => [name, hashPlanetField(data.fields[name])]),
+    );
+    expect(hashes).toEqual({
+      elevation: 93120391,
+      elevationBase: 2370972986,
+      lakeId: 3074890997,
+      lakeLevel: 61877037,
+      flowTo: 1429815696,
+      discharge: 1010815979,
+      river: 3467551976,
+    });
   });
 
   it('different seeds give different planets', () => {
@@ -95,7 +106,9 @@ describe('generatePlanet', () => {
     const b = generatePlanet('deity');
     expect(a.gridN).toBe(128);
     expect(a.cellCount).toBe(98_304);
-    expect(hashPlanetField(a.fields.elevation)).toBe(hashPlanetField(b.fields.elevation));
+    for (const name of PLANET_FIELD_NAMES) {
+      expect(hashPlanetField(a.fields[name])).toBe(hashPlanetField(b.fields[name]));
+    }
     expect(a.fields.elevation).toEqual(b.fields.elevation);
     // Target < 3 s on a mid-range phone (~0.2 s in node); generous for slow CI machines.
     expect(ms).toBeLessThan(10_000);
@@ -139,6 +152,23 @@ describe('PlanetData transfer and view', () => {
       );
     }
     expect(view.field('elevation')).toBe(received.fields.elevation);
+  });
+
+  it('reads integer fields with cellValue and refuses to interpolate them', () => {
+    const data = generatePlanet('deity', { gridN: 16 });
+    const view = createPlanetView(data);
+    for (let c = 0; c < view.grid.cellCount; c += 3) {
+      const x = view.grid.centers[3 * c] as number;
+      const y = view.grid.centers[3 * c + 1] as number;
+      const z = view.grid.centers[3 * c + 2] as number;
+      expect(view.cellValue('flowTo', x, y, z)).toBe(data.fields.flowTo[c]);
+      expect(view.cellValue('lakeId', x, y, z)).toBe(data.fields.lakeId[c]);
+      expect(view.cellValue('river', x, y, z)).toBe(data.fields.river[c]);
+    }
+    // Compile-time error for typed callers; runtime guard for untyped ones.
+    const untyped = view.sample as (name: string, x: number, y: number, z: number) => number;
+    expect(() => untyped('flowTo', 0, 1, 0)).toThrow(/cellValue/);
+    expect(view.sample('discharge', 0, 1, 0)).toBeGreaterThanOrEqual(0);
   });
 
   it('rejects data from another generator version', () => {
