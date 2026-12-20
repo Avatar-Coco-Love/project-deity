@@ -1,9 +1,9 @@
 import { describe, expect, it } from 'vitest';
 import { generatePlanet, hashPlanetField } from '../../../../src/world/planet';
+import { CLIMATE_RIVER_MIN_DISCHARGE } from '../../../../src/world/planet/climate';
 import {
   DEFAULT_HYDROLOGY_PARAMS,
   NO_LAKE,
-  RIVER_MIN_DISCHARGE,
   classifyRivers,
   computeDischarge,
   runHydrology,
@@ -121,7 +121,8 @@ describe('hydrology on the real planet', () => {
       if (!river[c]) continue;
       riverCells++;
       cutRiver += cut;
-      expect(discharge[c]).toBeGreaterThanOrEqual(RIVER_MIN_DISCHARGE);
+      // The final `discharge` stage reclassifies rivers with climate rain (M2-06).
+      expect(discharge[c]).toBeGreaterThanOrEqual(CLIMATE_RIVER_MIN_DISCHARGE);
       const to = flowTo[c] as number;
       if ((elevation[to] as number) < 0) {
         mouths++;

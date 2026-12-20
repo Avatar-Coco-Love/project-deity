@@ -8,6 +8,9 @@ export const STAGE_LABELS: Readonly<Record<string, string>> = {
   grid: 'Laying out the world',
   elevation: 'Raising continents',
   hydrology: 'Carving rivers',
+  climate: 'Turning the seasons',
+  biomes: 'Seeding the wilds',
+  discharge: 'Filling the rivers',
 };
 
 export function stageLabel(stage: string): string {
