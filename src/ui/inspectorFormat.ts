@@ -62,7 +62,9 @@ export function formatFieldValue(reading: FieldReading): string {
   if (v === null || !Number.isFinite(v)) return NO_DATA_TEXT;
   if (reading.info.array !== 'f32') {
     const id = Math.round(v);
-    return reading.name === BIOME_FIELD ? `${biomeName(id)} (${id})` : String(id);
+    if (reading.name === BIOME_FIELD) return `${biomeName(id)} (${id})`;
+    const name = reading.info.categories?.[id];
+    return name !== undefined ? `${name} (${id})` : String(id);
   }
   return formatNumber(v);
 }
@@ -129,8 +131,35 @@ export function overlayValueAt(spec: OverlaySpec, t: number): number {
   return spec.min + (spec.max - spec.min) * t;
 }
 
+/**
+ * Legend of a categorical overlay (M3-01): one hard colour segment per shown category, the first
+ * and last names under the bar and all names (in bar order) in the note.
+ */
+function categoricalLegend(spec: OverlaySpec): LegendModel {
+  const colors = spec.categoryColors ?? [];
+  const names = spec.categoryNames ?? [];
+  const shown: { color: number; name: string }[] = [];
+  colors.forEach((c, i) => {
+    if (c !== null) shown.push({ color: c, name: names[i] ?? String(i) });
+  });
+  const css = (c: number): string => `#${c.toString(16).padStart(6, '0')}`;
+  const stops = shown.flatMap((s, i) => {
+    const a = ((i / shown.length) * 100).toFixed(1);
+    const b = (((i + 1) / shown.length) * 100).toFixed(1);
+    return [`${css(s.color)} ${a}%`, `${css(s.color)} ${b}%`];
+  });
+  return {
+    title: spec.label,
+    unitsNote: shown.map((s) => s.name).join(' · '),
+    minText: shown[0]?.name ?? '',
+    maxText: shown.length > 1 ? (shown.at(-1)?.name ?? '') : '',
+    gradient: `linear-gradient(to right, ${stops.join(', ')})`,
+  };
+}
+
 /** Legend for `spec`: min/max (and mid) in display units, and the ramp gradient. */
 export function legendModel(spec: OverlaySpec): LegendModel {
+  if (spec.scale === 'categorical') return categoricalLegend(spec);
   const k = spec.displayScale ?? 1;
   const shown = displayUnits(spec.units);
   const units = shown.length <= 12 ? ` ${shown}` : '';

@@ -1,6 +1,5 @@
 import { describe, expect, it } from 'vitest';
 import { createPlanetGrid } from '../../../src/world/planetGrid';
-import { createTerrain } from '../../../src/world/terrain';
 import {
   PLANET_FIELD_INFO,
   PLANET_FIELD_NAMES,
@@ -8,6 +7,7 @@ import {
   PLANET_STAGES,
   type PlanetData,
   type PlanetStage,
+  createNoiseDetail,
   createPlanetView,
   generatePlanet,
   gridStage,
@@ -33,47 +33,58 @@ describe('generatePlanet', () => {
     }
   });
 
-  it('keeps the M1-04 terrain elevation at the cell centers as elevationBase', () => {
+  it('composes elevationBase from the tectonic base and the M1-04 noise detail (M3-01)', () => {
     const data = generatePlanet(42, { gridN: SMALL_N });
-    const terrain = createTerrain(42);
+    const detail = createNoiseDetail(42);
     const grid = createPlanetGrid(SMALL_N);
+    const f = data.fields;
     for (let c = 0; c < grid.cellCount; c += 7) {
-      const e = terrain.elevationAt(
+      const e = f.elevationBase[c] as number;
+      if (Math.abs(e) >= 0.999) continue;
+      const d = detail.at(
         grid.centers[3 * c] as number,
         grid.centers[3 * c + 1] as number,
         grid.centers[3 * c + 2] as number,
+        f.uplift[c] as number,
       );
-      expect(data.fields.elevationBase[c]).toBe(Math.fround(e));
+      expect(Math.abs(e - ((f.tectonicElevation[c] as number) + d))).toBeLessThan(1e-6);
     }
   });
 
   it('matches the snapshot hash (bump PLANET_GEN_VERSION and this hash together)', () => {
     const data = generatePlanet('deity', { gridN: SMALL_N });
-    expect(PLANET_GEN_VERSION).toBe(3);
+    expect(PLANET_GEN_VERSION).toBe(4);
     const hashes = Object.fromEntries(
       PLANET_FIELD_NAMES.map((name) => [name, hashPlanetField(data.fields[name])]),
     );
     expect(hashes).toEqual({
-      elevation: 93120391,
-      elevationBase: 2370972986,
+      elevation: 2348753943,
+      elevationBase: 2499633508,
+      plateId: 2639511978,
+      crust: 3964623165,
+      boundary: 3722712671,
+      boundarySpeed: 4230373329,
+      landform: 1638857545,
+      tectonicElevation: 1265083291,
+      uplift: 2751764080,
       lakeId: 3074890997,
       lakeLevel: 61877037,
-      flowTo: 1429815696,
-      discharge: 1082092718,
-      river: 4009497854,
-      temperatureSpring: 2562224364,
-      temperatureSummer: 247025296,
-      temperatureAutumn: 19399812,
-      temperatureWinter: 2462977744,
-      temperatureMean: 564252622,
+      flowTo: 1828323614,
+      discharge: 1736025679,
+      river: 296009916,
+      temperatureSpring: 2133431411,
+      temperatureSummer: 3058537573,
+      temperatureAutumn: 4157920105,
+      temperatureWinter: 3453702481,
+      temperatureMean: 3713651812,
       windEast: 3599923637,
       windNorth: 593963754,
-      precipitationSpring: 67244008,
-      precipitationSummer: 910332712,
-      precipitationAutumn: 714663781,
-      precipitationWinter: 4199337426,
-      precipitationAnnual: 3114591954,
-      biome: 2169012386,
+      precipitationSpring: 3622801444,
+      precipitationSummer: 538856391,
+      precipitationAutumn: 2181529077,
+      precipitationWinter: 1444538962,
+      precipitationAnnual: 2339480437,
+      biome: 155337330,
     });
   });
 

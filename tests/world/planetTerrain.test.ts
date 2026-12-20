@@ -60,6 +60,10 @@ function fieldsOf(d: PlanetData): NonNullable<ReturnType<typeof planetDetailFiel
 
 const planetT = (): PlanetTerrain => planet as PlanetTerrain;
 
+/** The per-vertex noise detail the chunk terrain adds to the correction (M3-01). */
+const noiseAt = (x: number, y: number, z: number): number =>
+  detail.noiseDetail.at(x, y, z, grid.sampleField(detail.uplift, x, y, z));
+
 const center = (c: number): [number, number, number] => [
   grid.centers[3 * c] as number,
   grid.centers[3 * c + 1] as number,
@@ -96,14 +100,33 @@ function lakeInfluenced(): Uint8Array {
   return out;
 }
 
-describe('planet elevation = noise + interpolated correction', () => {
-  it('noise and elevationBase agree at cell centres', () => {
+describe('planet elevation = noise detail + interpolated correction', () => {
+  it('the noise detail at cell centres is elevationBase - tectonicElevation (M3-01)', () => {
+    const f = data.fields;
+    let checked = 0;
     for (let c = 0; c < grid.cellCount; c += 7) {
+      const e = f.elevationBase[c] as number;
+      if (Math.abs(e) >= 0.999) continue; // clamped
       const [x, y, z] = center(c);
-      expect(
-        Math.abs(base.elevationAt(x, y, z) - (data.fields.elevationBase[c] as number)),
-      ).toBeLessThan(1e-6);
+      expect(Math.abs(noiseAt(x, y, z) - (e - (f.tectonicElevation[c] as number)))).toBeLessThan(
+        1e-6,
+      );
+      checked++;
     }
+    expect(checked).toBeGreaterThan(10_000);
+  });
+
+  it('keeps the tectonic relief in the correction (not washed out by the noise base)', () => {
+    // Mountain belts: the correction carries most of their height, the noise only detail.
+    let n = 0;
+    let corr = 0;
+    for (let c = 0; c < grid.cellCount; c++) {
+      if ((data.fields.uplift[c] as number) < 0.3) continue;
+      corr += detail.correction[c] as number;
+      n++;
+    }
+    expect(n).toBeGreaterThan(100);
+    expect(corr / n).toBeGreaterThan(0.4);
   });
 
   it('reproduces the eroded elevation at cell centres away from rivers and lakes', () => {
@@ -121,11 +144,12 @@ describe('planet elevation = noise + interpolated correction', () => {
     expect(checked).toBeGreaterThan(20_000);
   });
 
-  it('is exactly the noise terrain when nothing was eroded (zero correction, no water)', () => {
+  it('is exactly the noise detail when the planet adds nothing (zero correction, no water)', () => {
     const f = fieldsOf(data);
     const flat: typeof f = {
       ...f,
       elevation: f.elevationBase.slice(),
+      tectonicElevation: new Float32Array(grid.cellCount),
       lakeId: new Int32Array(grid.cellCount).fill(-1),
       river: new Uint8Array(grid.cellCount),
     };
@@ -136,7 +160,7 @@ describe('planet elevation = noise + interpolated correction', () => {
       const y = rng.next() * 2 - 1;
       const z = rng.next() * 2 - 1;
       const l = Math.hypot(x, y, z);
-      expect(t.elevationAt(x / l, y / l, z / l)).toBe(base.elevationAt(x / l, y / l, z / l));
+      expect(t.elevationAt(x / l, y / l, z / l)).toBe(noiseAt(x / l, y / l, z / l));
     }
   });
 
@@ -151,10 +175,10 @@ describe('planet elevation = noise + interpolated correction', () => {
       if (rivers[c] || lakes[c]) continue;
       const [x, y, z] = center(c);
       const d = 1e-4;
-      const a = planet.elevationAt(x, y, z) - base.elevationAt(x, y, z);
+      const a = planet.elevationAt(x, y, z) - noiseAt(x, y, z);
       const bx = x + d;
       const l = Math.hypot(bx, y, z);
-      const b = planet.elevationAt(bx / l, y / l, z / l) - base.elevationAt(bx / l, y / l, z / l);
+      const b = planet.elevationAt(bx / l, y / l, z / l) - noiseAt(bx / l, y / l, z / l);
       expect(Math.abs(a - b)).toBeLessThan(0.01);
       checked++;
     }
@@ -256,7 +280,7 @@ describe('rivers in the chunk terrain', () => {
     return [x / l, y / l, z / l];
   }
   const surface = (x: number, y: number, z: number): number =>
-    base.elevationAt(x, y, z) + grid.sampleField(detail.correction, x, y, z);
+    noiseAt(x, y, z) + grid.sampleField(detail.correction, x, y, z);
 
   it('lowers heights on channel centrelines and leaves land far from rivers untouched', () => {
     const r = detail.rivers;
@@ -276,7 +300,7 @@ describe('rivers in the chunk terrain', () => {
       const cell = grid.cellOf(far[0], far[1], far[2]);
       if ((r.bucketStart[cell + 1] as number) === (r.bucketStart[cell] as number)) {
         const fw = grid.sampleField(detail.lakeWeight, far[0], far[1], far[2]);
-        if (fw <= 0.25) expect(planet.elevationAt(...far)).toBe(surface(...far));
+        if (fw === 0) expect(planet.elevationAt(...far)).toBe(surface(...far));
       }
     }
     expect(land).toBeGreaterThan(500);
@@ -541,8 +565,9 @@ describe('drawn lake and river water (M2-09)', () => {
     }
     expect(mouths).toBeGreaterThan(50);
     expect(outlets).toBeGreaterThan(5);
-    // Samples are ~0.4 m apart: the surface slopes gently, it never jumps.
-    expect(maxStep).toBeLessThan(0.3);
+    // Samples are ~0.4 m apart: the surface slopes, it never jumps (M3-01: rivers from coastal
+    // ranges reach the sea steeply, up to ~1:1 over the last metres).
+    expect(maxStep).toBeLessThan(0.5);
     expect(gaps / ((mouths + outlets) * 200)).toBeLessThan(0.01);
   });
 
@@ -792,7 +817,7 @@ describe('colours from the climate biome', () => {
         ice++;
       } else if (allNeighbours(c, (nb) => data.fields.biome[nb] !== Biome.SeaIce)) {
         // Same depth gradient as M1-04 in open ocean.
-        const t = Math.abs(base.elevationAt(...center(c)) - e) < 1e-6;
+        const t = Math.abs(base.elevationAt(...center(c)) - e) < 1e-6; // rare since M3-01
         if (t) for (let i = 0; i < 3; i++) expect(out[i]).toBeCloseTo(ref[i] as number, 5);
       }
     }
@@ -863,7 +888,15 @@ describe('planet-aware chunks', () => {
   /** A lod-6 chunk on a river, and its east neighbour. */
   function riverChunks(): ChunkId[] {
     const r = detail.rivers;
-    const k = Math.floor(r.nodeCount / 2);
+    // A big river on land (M3-01: the middle node can be a thin, undrawn headwater).
+    let k = 0;
+    for (let i = 0; i < r.nodeCount; i++) {
+      const c = r.nodeCell[i] as number;
+      if ((data.fields.elevation[c] as number) <= 0 || (data.fields.lakeId[c] as number) >= 0) {
+        continue;
+      }
+      if ((r.nodeDischarge[i] as number) > (r.nodeDischarge[k] as number)) k = i;
+    }
     const fu = sphereToFaceUv({
       x: r.nodePos[3 * k] as number,
       y: r.nodePos[3 * k + 1] as number,

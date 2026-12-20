@@ -7,13 +7,14 @@
 
 import { hash32 } from '../../shared/rng';
 import type { PlanetGridBuffers } from '../planetGrid';
+import { BOUNDARY_NAMES, CRUST_NAMES, LANDFORM_NAMES } from './tectonics';
 
 /**
  * Version of the generation output. **Bump whenever `generatePlanet` output changes for any seed**
  * (new or changed stage, field, parameter or terrain tweak), so caches and saves can tell stale
  * data from current data.
  */
-export const PLANET_GEN_VERSION = 3;
+export const PLANET_GEN_VERSION = 4;
 
 /** Typed arrays a field may use (all transferable). */
 export type PlanetFieldArray = Float32Array | Int32Array | Uint16Array | Uint8Array;
@@ -27,12 +28,29 @@ export type PlanetFieldArray = Float32Array | Int32Array | Uint16Array | Uint8Ar
  */
 export interface PlanetFields {
   /**
-   * Normalized elevation at the cell center, sea level = 0, in [-1, 1]: the M1-04 terrain after
-   * hydrology (small pits filled, stream-power erosion, diffusion).
+   * Normalized elevation at the cell center, sea level = 0, in [-1, 1]: tectonic relief + M1-04
+   * noise detail (M3-01), after hydrology (small pits filled, stream-power erosion, diffusion).
    */
   elevation: Float32Array;
-  /** `elevation` before hydrology (M1-04 terrain at the cell center). */
+  /**
+   * `elevation` before hydrology (tectonic relief + noise detail at the cell center). M2-07's
+   * correction is `elevation - (elevationBase - tectonicElevation)` (everything but the detail).
+   */
   elevationBase: Float32Array;
+  /** Tectonic plate index (0..plateCount-1). */
+  plateId: Uint8Array;
+  /** Crust type: 0 oceanic, 1 continental (`tectonics` `Crust`). */
+  crust: Uint8Array;
+  /** Plate boundary type: 0 none, 1 convergent, 2 divergent, 3 transform (`BoundaryType`). */
+  boundary: Uint8Array;
+  /** Relative plate speed at boundary cells (cm/yr), 0 elsewhere. */
+  boundarySpeed: Float32Array;
+  /** Boundary landform of boundary cells (`tectonics` `Landform`), 0 elsewhere. */
+  landform: Uint8Array;
+  /** Tectonic base elevation (normalized), before the noise detail and hydrology. */
+  tectonicElevation: Float32Array;
+  /** Mountain-building uplift included in `tectonicElevation` (normalized, >= 0). */
+  uplift: Float32Array;
   /** Lake index (0..lakeCount-1) of lake cells, -1 elsewhere. */
   lakeId: Int32Array;
   /** Water surface (normalized elevation) of lake cells, NaN elsewhere. */
@@ -96,21 +114,78 @@ export interface PlanetFieldInfo {
    * Default `'linear'`. Units containing `°C` get a diverging ramp centred on 0.
    */
   readonly scale?: 'linear' | 'log';
+  /**
+   * Integer category ids (M3-01): the inspector shows the name (`categories[value]`, if given)
+   * and the field gets a categorical overlay (one colour per id).
+   */
+  readonly categorical?: boolean;
+  /** Category names indexed by value. */
+  readonly categories?: readonly string[];
 }
 
 /** Field registry: one entry per {@link PlanetFields} key. */
 export const PLANET_FIELD_INFO: { readonly [K in PlanetFieldName]: PlanetFieldInfo } = {
   elevation: {
-    stage: 'elevation',
+    stage: 'tectonics',
     array: 'f32',
     units: 'normalized elevation, sea level 0, [-1, 1] (metres: shared/scale elevationToMetres)',
-    description: 'M1-04 terrain at the cell center after hydrology (pit filling, erosion)',
+    description:
+      'tectonic relief + noise detail at the cell center after hydrology (pits, erosion)',
   },
   elevationBase: {
     stage: 'hydrology',
     array: 'f32',
     units: 'normalized elevation, sea level 0',
-    description: 'elevation before hydrology (M1-04 terrain); M2-07 correction = elevation - this',
+    description: 'elevation before hydrology (tectonicElevation + noise detail)',
+  },
+  plateId: {
+    stage: 'tectonics',
+    array: 'u8',
+    units: 'plate index',
+    description: 'tectonic plate the cell belongs to',
+    categorical: true,
+  },
+  crust: {
+    stage: 'tectonics',
+    array: 'u8',
+    units: '0 oceanic, 1 continental',
+    description: 'crust type (continental crust stands high, oceanic crust forms the ocean floor)',
+    categorical: true,
+    categories: CRUST_NAMES,
+  },
+  boundary: {
+    stage: 'tectonics',
+    array: 'u8',
+    units: '0 none, 1 convergent, 2 divergent, 3 transform',
+    description: 'plate boundary type (cells next to another plate)',
+    categorical: true,
+    categories: BOUNDARY_NAMES,
+  },
+  boundarySpeed: {
+    stage: 'tectonics',
+    array: 'f32',
+    units: 'cm/yr',
+    description: 'relative speed of the two plates at a boundary cell (0 away from boundaries)',
+  },
+  landform: {
+    stage: 'tectonics',
+    array: 'u8',
+    units: 'landform id (tectonics Landform)',
+    description: 'what the boundary builds on this side: mountains, trench, arc, ridge, rift...',
+    categorical: true,
+    categories: LANDFORM_NAMES,
+  },
+  tectonicElevation: {
+    stage: 'tectonics',
+    array: 'f32',
+    units: 'normalized elevation, sea level 0',
+    description: 'tectonic base elevation: crust, shelves, ocean age and boundary landforms',
+  },
+  uplift: {
+    stage: 'tectonics',
+    array: 'f32',
+    units: 'normalized elevation',
+    description: 'mountain-building uplift (collisions, coastal ranges, island arcs)',
   },
   lakeId: {
     stage: 'hydrology',

@@ -64,7 +64,18 @@ export interface OverlaySpec {
   /** Field name when `source` is `'field'`. */
   readonly field?: string;
   readonly ramp: RampId;
-  readonly scale: 'linear' | 'log';
+  /**
+   * `linear` / `log`: ramp position by {@link overlayT}. `categorical` (M3-01): integer ids of the
+   * containing planet cell, coloured by {@link OverlaySpec.categoryColors} (ramp unused).
+   */
+  readonly scale: 'linear' | 'log' | 'categorical';
+  /**
+   * Categorical overlays: sRGB colour per id (`0xRRGGBB`; ids beyond the list cycle through it),
+   * null = show the terrain's own colour (e.g. "none").
+   */
+  readonly categoryColors?: readonly (number | null)[];
+  /** Categorical overlays: names per id, for the legend. */
+  readonly categoryNames?: readonly string[];
   /** Value range in the source's units (for log: `min > 0`). */
   readonly min: number;
   readonly max: number;
@@ -174,6 +185,7 @@ export interface OverlayInputs {
  * reads as transparent there.
  */
 export function createOverlayColorFn(spec: OverlaySpec, inputs: OverlayInputs): ColorFn | null {
+  if (spec.scale === 'categorical') return createCategoricalColorFn(spec, inputs);
   let valueAt: (x: number, y: number, z: number) => number;
   if (spec.source === 'terrainElevation') {
     const terrain = inputs.terrain;
@@ -196,6 +208,99 @@ export function createOverlayColorFn(spec: OverlaySpec, inputs: OverlayInputs): 
     out[offset] = lut[i] as number;
     out[offset + 1] = lut[i + 1] as number;
     out[offset + 2] = lut[i + 2] as number;
+  };
+}
+
+/** Linear RGB of an sRGB `0xRRGGBB` colour. */
+function srgbHexToLinear(hex: number): [number, number, number] {
+  const ch = (shift: number): number => {
+    const c = ((hex >> shift) & 0xff) / 255;
+    return c <= 0.04045 ? c / 12.92 : ((c + 0.055) / 1.055) ** 2.4;
+  };
+  return [ch(16), ch(8), ch(0)];
+}
+
+/**
+ * Categorical overlay (M3-01): the id of the cell containing the vertex (`cellOf`, no
+ * interpolation: ids are not numbers on a scale), coloured by `categoryColors`.
+ */
+function createCategoricalColorFn(spec: OverlaySpec, inputs: OverlayInputs): ColorFn | null {
+  const grid = inputs.grid;
+  const field = spec.field !== undefined ? inputs.fields?.[spec.field] : undefined;
+  const colors = spec.categoryColors;
+  if (!grid || !field || field instanceof Float32Array || field.length !== grid.cellCount) {
+    return null;
+  }
+  if (!colors || colors.length === 0) return null;
+  const lut = new Float32Array(colors.length * 3);
+  const show = new Uint8Array(colors.length);
+  colors.forEach((c, i) => {
+    if (c === null) return;
+    lut.set(srgbHexToLinear(c), 3 * i);
+    show[i] = 1;
+  });
+  const base = inputs.terrain.colorAt;
+  const n = colors.length;
+  return (x, y, z, out, offset) => {
+    const v = field[grid.cellOf(x, y, z)] as number;
+    const i = v >= 0 ? v % n : -1;
+    if (i < 0 || show[i] === 0) {
+      base(x, y, z, out, offset);
+      return;
+    }
+    out[offset] = lut[3 * i] as number;
+    out[offset + 1] = lut[3 * i + 1] as number;
+    out[offset + 2] = lut[3 * i + 2] as number;
+  };
+}
+
+/** Qualitative palette (sRGB) for categorical ids without their own colours (e.g. plates). */
+export const CATEGORY_PALETTE: readonly number[] = [
+  0x4e79a7, 0xf28e2b, 0xe15759, 0x76b7b2, 0x59a14f, 0xedc948, 0xb07aa1, 0xff9da7, 0x9c755f,
+  0xbab0ac, 0x1f77b4, 0x8c564b, 0x17becf, 0xbcbd22, 0x7f3c8d, 0x11a579,
+];
+
+/** Fixed colours of named categorical fields (null = terrain colour). */
+export const CATEGORY_COLORS: Readonly<Record<string, readonly (number | null)[]>> = {
+  crust: [0x2166ac, 0xa6761d],
+  boundary: [null, 0xd7301f, 0x2b8cbe, 0xfec44f],
+  landform: [null, 0x8c2d04, 0xe6550d, 0x08306b, 0xc51b8a, 0x41b6c4, 0x31a354, 0xfec44f],
+};
+
+/**
+ * Categorical overlay for an integer field flagged `categorical` in the registry (M3-01): fixed
+ * colours from {@link CATEGORY_COLORS}, else the qualitative palette for ids 0..max; category
+ * names from the registry (or the ids).
+ */
+export function categoricalOverlay(
+  name: string,
+  info: PlanetFieldInfo,
+  field: PlanetFieldArray,
+): OverlaySpec {
+  let max = 0;
+  for (let i = 0; i < field.length; i++) if ((field[i] as number) > max) max = field[i] as number;
+  const count = Math.max(max + 1, info.categories?.length ?? 0);
+  const fixed = CATEGORY_COLORS[name];
+  const categoryColors: (number | null)[] = [];
+  const categoryNames: string[] = [];
+  for (let i = 0; i < count; i++) {
+    categoryColors.push(
+      fixed ? (fixed[i] ?? null) : (CATEGORY_PALETTE[i % CATEGORY_PALETTE.length] as number),
+    );
+    categoryNames.push(info.categories?.[i] ?? String(i));
+  }
+  return {
+    id: `field:${name}`,
+    label: name,
+    source: 'field',
+    field: name,
+    ramp: 'viridis',
+    scale: 'categorical',
+    min: 0,
+    max: count - 1,
+    units: info.units,
+    categoryColors,
+    categoryNames,
   };
 }
 
@@ -223,6 +328,9 @@ export function overlayForPlanetField(
   info: PlanetFieldInfo,
   field: PlanetFieldArray | undefined,
 ): OverlaySpec | null {
+  if (info.categorical && field && !(field instanceof Float32Array)) {
+    return categoricalOverlay(name, info, field);
+  }
   if (info.array !== 'f32' || !(field instanceof Float32Array)) return null;
   let min = Infinity;
   let max = -Infinity;
@@ -275,9 +383,10 @@ export interface OverlayChoice {
 }
 
 /**
- * Overlays the player can pick: terrain height always, plus one per Float32 field in
- * `registry` (default `PLANET_FIELD_INFO`) present in `data` (registry order) once the planet
- * data exists. Cheap: no field is scanned until its `spec()` is asked for.
+ * Overlays the player can pick: terrain height always, plus one per Float32 field and per
+ * `categorical` integer field (M3-01) in `registry` (default `PLANET_FIELD_INFO`) present in
+ * `data` (registry order) once the planet data exists. Cheap: no field is scanned until its
+ * `spec()` is asked for.
  */
 export function overlayChoices(
   data: PlanetData | null,
@@ -295,7 +404,11 @@ export function overlayChoices(
   for (const name of Object.keys(registry)) {
     const info = registry[name] as PlanetFieldInfo;
     const field = fields[name];
-    if (info.array !== 'f32' || !(field instanceof Float32Array)) continue;
+    const usable =
+      field instanceof Float32Array
+        ? info.array === 'f32'
+        : field !== undefined && info.categorical === true;
+    if (!usable) continue;
     let memo: OverlaySpec | null = null;
     out.push({
       id: `field:${name}`,

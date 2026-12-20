@@ -181,3 +181,41 @@ describe('legendModel', () => {
     expect(m.unitsNote).toBe('normalized elevation, sea level 0');
   });
 });
+
+describe('categorical fields (M3-01)', () => {
+  const cat: PlanetFieldInfo = {
+    ...info('u8', 'id'),
+    categorical: true,
+    categories: ['none', 'convergent'],
+  };
+
+  it('shows category names with the id', () => {
+    const r: FieldReading = { name: 'boundary', info: cat, value: 1, interpolated: false };
+    expect(formatFieldValue(r)).toBe('convergent (1)');
+    expect(formatFieldValue({ ...r, value: 7 })).toBe('7');
+  });
+
+  it('legends a categorical overlay as hard colour segments with the names', () => {
+    const spec: OverlaySpec = {
+      id: 'field:boundary',
+      label: 'boundary',
+      source: 'field',
+      field: 'boundary',
+      ramp: 'viridis',
+      scale: 'categorical',
+      min: 0,
+      max: 2,
+      units: 'id',
+      categoryColors: [null, 0xff0000, 0x0000ff],
+      categoryNames: ['none', 'convergent', 'divergent'],
+    };
+    const m = legendModel(spec);
+    expect(m.title).toBe('boundary');
+    expect(m.minText).toBe('convergent');
+    expect(m.maxText).toBe('divergent');
+    expect(m.unitsNote).toBe('convergent · divergent');
+    expect(m.gradient).toBe(
+      'linear-gradient(to right, #ff0000 0.0%, #ff0000 50.0%, #0000ff 50.0%, #0000ff 100.0%)',
+    );
+  });
+});

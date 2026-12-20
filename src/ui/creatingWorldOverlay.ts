@@ -6,7 +6,7 @@
 /** Player-facing text per generation stage name; unknown stages show their name. */
 export const STAGE_LABELS: Readonly<Record<string, string>> = {
   grid: 'Laying out the world',
-  elevation: 'Raising continents',
+  tectonics: 'Raising continents',
   hydrology: 'Carving rivers',
   climate: 'Turning the seasons',
   biomes: 'Seeding the wilds',

@@ -1,13 +1,13 @@
 /**
  * Planet generation stages. Each stage reads earlier results from the context and writes its own
- * (the grid, or fields). Order: grid, elevation, hydrology, climate, biomes, discharge.
+ * (the grid, or fields). Order: grid, tectonics, hydrology, climate, biomes, discharge.
  * Pure: no DOM, no three.js, no Math.random (seeded RNG forks only). See docs/ARCHITECTURE.md,
  * "Planet generation".
  */
 
 import { type PlanetGrid, createPlanetGrid } from '../planetGrid';
-import { createTerrain } from '../terrain';
-import { classifyRivers, computeDischarge, runHydrology } from './hydrology';
+import { type TerrainNoiseSample, createTerrainNoise } from '../terrain';
+import { classifyRivers, computeDischarge, floodFromOcean, runHydrology } from './hydrology';
 import {
   CLIMATE_RIVER_MIN_DISCHARGE,
   computeBiomes,
@@ -15,6 +15,7 @@ import {
   precipitationWeights,
 } from './climate';
 import type { PlanetFields } from './planetData';
+import { computeTectonics, noiseDetail } from './tectonics';
 
 /** Mutable state passed through the stages. */
 export interface PlanetBuildContext {
@@ -28,7 +29,7 @@ export interface PlanetBuildContext {
 
 /** One named generation step. */
 export interface PlanetStage {
-  /** Stable id, reported via `onProgress` (e.g. `'grid'`, `'elevation'`). */
+  /** Stable id, reported via `onProgress` (e.g. `'grid'`, `'tectonics'`). */
   readonly name: string;
   /** Relative cost, for the overall progress fraction (roughly: milliseconds at n = 128). */
   readonly weight: number;
@@ -57,24 +58,75 @@ export const gridStage: PlanetStage = {
 /** Rows of cells between progress reports in per-cell loops. */
 const REPORT_EVERY_CELLS = 4096;
 
-/** Samples the M1-04 terrain elevation at every cell center. */
-export const elevationStage: PlanetStage = {
-  name: 'elevation',
-  weight: 140,
+/** Share of a closed land depression's depth filled by sediment (M3-01, tectonics stage). */
+export const SEDIMENT_FILL = 0.8;
+
+/**
+ * Tectonics + elevation (M3-01): samples the M1-04 noise at every cell centre, runs the tectonics
+ * model (`tectonics/`, see docs/ARCHITECTURE.md, "Tectonics") with the M1-04 continent noise as
+ * its crust noise, and writes `elevation` = tectonic base + noise detail (`noiseDetail`), clamped
+ * to [-1, 1], plus the tectonic fields.
+ */
+export const tectonicsStage: PlanetStage = {
+  name: 'tectonics',
+  weight: 260,
   run(ctx, report) {
     const grid = requireGrid(ctx);
-    const terrain = createTerrain(ctx.seed);
-    const { cellCount, centers } = grid;
-    const elevation = new Float32Array(cellCount);
-    for (let c = 0; c < cellCount; c++) {
-      elevation[c] = terrain.elevationAt(
+    const { cellCount: n, centers } = grid;
+    const noise = createTerrainNoise(ctx.seed);
+    const s: TerrainNoiseSample = { continent: 0, ridge: 0, detail: 0 };
+    const continent = new Float32Array(n);
+    const detail = new Float32Array(n);
+    for (let c = 0; c < n; c++) {
+      noise.sample(
         centers[3 * c] as number,
         centers[3 * c + 1] as number,
         centers[3 * c + 2] as number,
+        s,
+        false,
       );
-      if (c % REPORT_EVERY_CELLS === REPORT_EVERY_CELLS - 1) report((c + 1) / cellCount);
+      continent[c] = s.continent;
+      detail[c] = s.detail;
+      if (c % REPORT_EVERY_CELLS === REPORT_EVERY_CELLS - 1) report((0.3 * (c + 1)) / n);
     }
-    ctx.fields.elevation = elevation;
+    const t = computeTectonics(grid, ctx.seed, undefined, (f) => report(0.3 + 0.6 * f), continent);
+    const f = ctx.fields;
+    f.plateId = t.plateId;
+    f.crust = t.crust;
+    f.boundary = t.boundary;
+    f.boundarySpeed = t.boundarySpeed;
+    f.landform = t.landform;
+    f.tectonicElevation = t.elevation;
+    f.uplift = t.uplift;
+    const elevation = new Float32Array(n);
+    for (let c = 0; c < n; c++) {
+      const up = t.uplift[c] as number;
+      let ridge = 0;
+      if (up > 0) {
+        const x = centers[3 * c] as number;
+        const y = centers[3 * c + 1] as number;
+        const z = centers[3 * c + 2] as number;
+        ridge = noise.sample(x, y, z, s, true).ridge;
+      }
+      const e =
+        (t.elevation[c] as number) +
+        noiseDetail(continent[c] as number, ridge, detail[c] as number, up);
+      elevation[c] = e < -1 ? -1 : e > 1 ? 1 : e;
+    }
+    // Sedimentary basins: closed land depressions fill up to SEDIMENT_FILL of their depth (the
+    // flat floors of interior basins), so only the deepest keep lakes. The fill is part of the
+    // tectonic base, so `elevationBase - tectonicElevation` stays the noise detail (M2-07).
+    const flood = floodFromOcean(grid, elevation);
+    const tect = t.elevation;
+    for (let c = 0; c < n; c++) {
+      const e = elevation[c] as number;
+      const spill = flood.filled[c] as number;
+      if (e < 0 || !(spill > e)) continue;
+      const raised = Math.fround(e + SEDIMENT_FILL * (spill - e));
+      tect[c] = (tect[c] as number) + (raised - e);
+      elevation[c] = raised;
+    }
+    f.elevation = elevation;
   },
 };
 
@@ -177,7 +229,7 @@ export const dischargeStage: PlanetStage = {
 /** The pipeline, in order. Append new stages here (and fields in `PLANET_FIELD_INFO`). */
 export const PLANET_STAGES: readonly PlanetStage[] = [
   gridStage,
-  elevationStage,
+  tectonicsStage,
   hydrologyStage,
   climateStage,
   biomeStage,
