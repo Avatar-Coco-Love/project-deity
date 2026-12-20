@@ -153,6 +153,8 @@ const overlay = createCreatingWorldOverlay();
 overlay.setProgress('', 0);
 const planet: Promise<PlanetResult> = requestPlanet(seed, {
   onProgress: (stage, _fraction, overall) => overlay.setProgress(stage, overall),
+  // `?cache=0` bypasses the planet cache (M2-13): always generate (perf comparisons, debugging).
+  cache: new URLSearchParams(window.location.search).get('cache') !== '0',
 });
 planet.then(
   (result) => {
@@ -161,9 +163,9 @@ planet.then(
     console.info(
       `[planet] seed=${String(data.seed)} v${data.version} n=${data.gridN} cells=${data.cellCount} ` +
         `worker ${result.workerMs.toFixed(0)} ms (terrain detail ${result.detailMs.toFixed(0)} ms), ` +
-        `total ${result.totalMs.toFixed(0)} ms`,
+        `total ${result.totalMs.toFixed(0)} ms${result.fromCache ? ' (from cache)' : ''}`,
     );
-    perfHud?.setPlanetTiming(result.workerMs, result.totalMs);
+    perfHud?.setPlanetTiming(result.workerMs, result.totalMs, result.fromCache);
     planetView = result.view;
     const t0 = performance.now();
     scene.setPlanet(result.view, result.detail);

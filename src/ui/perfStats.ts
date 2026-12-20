@@ -191,7 +191,12 @@ export interface PerfSnapshot extends PerfCounters {
   /** Used JS heap (MB), or null where the browser does not report it. */
   readonly heapMb: number | null;
   /** Planet generation time once known. */
-  readonly planet: { readonly workerMs: number; readonly totalMs: number } | null;
+  readonly planet: {
+    readonly workerMs: number;
+    readonly totalMs: number;
+    /** Loaded from the planet cache (M2-13) instead of generated. */
+    readonly fromCache?: boolean;
+  } | null;
 }
 
 /** Budget state of a HUD row: within budget, below target, or over budget. */
@@ -317,7 +322,8 @@ export function perfRows(s: PerfSnapshot, budgets = PERF_BUDGETS): PerfRow[] {
     {
       label: 'Planet gen',
       value: s.planet
-        ? `${fixed(s.planet.workerMs, 0)} ms worker / ${fixed(s.planet.totalMs, 0)} ms total`
+        ? `${fixed(s.planet.workerMs, 0)} ms worker${s.planet.fromCache ? ' (cached)' : ''} / ` +
+          `${fixed(s.planet.totalMs, 0)} ms total`
         : 'pending',
       level: 'ok',
     },

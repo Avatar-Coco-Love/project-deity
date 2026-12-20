@@ -32,8 +32,8 @@ export interface PerfHudOptions {
 export interface PerfHud {
   /** Records a frame (call once per animation frame). Refreshes the DOM when due and visible. */
   frame(startMs: number, workMs: number): void;
-  /** Planet generation timings (worker / total ms) once the planet is built. */
-  setPlanetTiming(workerMs: number, totalMs: number): void;
+  /** Planet generation timings (worker / total ms) once the planet is built; `fromCache` (M2-13). */
+  setPlanetTiming(workerMs: number, totalMs: number, fromCache?: boolean): void;
   /** The current figures (allocates; for debugging and automated reads). */
   snapshot(): PerfSnapshot;
   toggle(visible?: boolean): void;
@@ -169,8 +169,8 @@ export function createPerfHud(options: PerfHudOptions): PerfHud {
         refresh();
       }
     },
-    setPlanetTiming(workerMs, totalMs) {
-      planet = { workerMs, totalMs };
+    setPlanetTiming(workerMs, totalMs, fromCache = false) {
+      planet = { workerMs, totalMs, fromCache };
       if (visible) refresh();
     },
     snapshot,
