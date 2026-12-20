@@ -102,18 +102,50 @@ Depends on M1-06/M1-07 for M2-07 onward; M2-01 to M2-03 are pure modules and may
   Goal: weather that moves, changes with the seasons and feeds the rivers.
   Acceptance: a coarse weather grid (default n = 32, 6,144 cells) advanced in a worker at ~1 Hz: temperature, humidity, wind, cloud, precipitation, driven by the M2-06 climate, season and time of day; deterministic from seed + tick; emits events (e.g. `StormStarted`, `SnowfallStarted`); recent rain raises river discharge (floods possible), drought lowers it; clouds and rain/snow rendered within budgets; tests for determinism and that seasonal averages track the climate fields.
 
-- [ ] **M2-11 - Milestone review**
-  Goal: measure and decide.
-  Acceptance: real-device generation time and frame budget notes in ARCHITECTURE.md; world queries for followers documented (`World` interface: climate, water, fertility at a point); M3+ tasks refined.
+- [x] **M2-11 - World queries and M3 refinement**
+  Goal: give followers and later systems a stable way to read the world, and plan M3 concretely.
+  Acceptance: `World` query interface for followers implemented and documented (climate, water, fertility at a point; `world/worldQuery.ts`, "World queries" in ARCHITECTURE.md); M3 outline refined into concrete tasks.
+  Notes: split from the original "Milestone review"; the real-device part moved to M2-12.
+
+- [ ] **M2-12 - Real-device measurements**
+  Goal: check the M2 budgets on real hardware.
+  Acceptance: real-device planet generation time and frame budget notes in ARCHITECTURE.md (worker and total generation time, main-thread frame work and FPS while rotating, at the surface, with weather on); budgets or generation stages adjusted with evidence (e.g. the IndexedDB cache if generation exceeds 3 s cold).
+  Notes: needs a physical mid-range phone; can be done together with M1-10.
 
 ---
 
-## Milestone 3: Fog of war and effigies (outline; refine after M2)
-- Fog grid and terrain shader lookup
-- Effigy placement command and reveal radius
-- Simple faith resource and HUD
-- First god power (e.g. raise/lower land)
-- Save/load (IndexedDB, versioned)
+## Milestone 3: Fog of war and effigies
+Goal: reach is earned (pillar 2): the planet starts hidden except around the god's first effigy, effigies lift the fog, faith pays for them, and the first god power works inside the revealed area. The world can be saved and resumed.
+Design: "Fog of war" and "Save system" in ARCHITECTURE.md; followers do not exist yet, so effigies are placed directly by the player (M4 hands this to settlements).
+
+- [ ] **M3-01 - Fog grid and terrain shader lookup**
+  Goal: a revealed/unrevealed state over the sphere that the terrain draws.
+  Acceptance: pure `sim/fog/` module: `createFogGrid(n = 64)` on a `PlanetGrid` of its own (6 * n * n cells, separate from chunk resolution) holding a `Uint8Array` reveal value per cell (0 = hidden, 255 = revealed); `reveal(center, radiusRad)` marks every cell whose centre is within the great-circle radius (returns the number of newly revealed cells, idempotent), `isRevealed(x, y, z)` and `revealedFraction()` (area-weighted); `FogView` is plain data (`n`, the `Uint8Array`, a version counter that changes only when cells change). Render: the terrain, water and river materials sample the fog as a texture (or per-vertex attribute rebuilt only when the version changes) and draw hidden ground as a dark, desaturated cloud layer with a soft edge (~1 fog cell) that is continuous across cube faces; `?fog=0` disables it for debugging. Tests: reveal radius is exact at cell centres (cells inside revealed, outside not), reveal across face edges and at a pole, idempotence, area fraction of a full reveal = 1, version changes only on change, determinism. Budgets met (no chunk rebuilds on reveal; at most one texture upload per reveal).
+  Notes: no effigies yet: a debug reveal at the start-up point is enough to see it. The `FogRevealed` event already exists in `shared/events.ts`.
+
+- [ ] **M3-02 - Effigy placement command and reveal radius**
+  Goal: placing an effigy lifts the fog around it.
+  Acceptance: the existing `PlaceEffigy { position }` command is handled by a pure `sim/effigies/` system stepped from `Sim.tick()`: it validates the point through the `World` queries (rejects ocean and lake points, slopes above a documented limit, and points outside the revealed area except for the first effigy), creates an effigy (`EntityId`, position, level 1, tick), emits `EffigyBuilt` and then `FogRevealed { center, radius }` with `radius = effigyRevealRadius(level)` (documented constant, e.g. 0.12 rad at level 1) and reveals the fog grid; rejected placements emit a `CommandRejected { command, reason }` event (new, documented). `SimView` exposes the effigies (read-only) and the `FogView`. Render draws a simple low-poly effigy marker at each effigy (instanced, 1-2 draw calls total); UI: a long-press (hold) on revealed land places an effigy, with a short confirmation. Tests: valid placement emits both events and reveals exactly the cells in the radius, invalid placements are rejected with the right reason and change nothing, effigies and fog are deterministic for the same command sequence, first-effigy rule. Budgets met.
+  Depends on: M3-01, M2-11.
+
+- [ ] **M3-03 - Faith resource and HUD**
+  Goal: a simple faith economy that gates effigies.
+  Acceptance: faith is sim state (`SimView.faith`), starting at a documented value and growing per tick from effigies (rate per effigy, documented; followers replace this source in M4); placing an effigy costs faith (rejected with `CommandRejected { reason: 'faith' }` when short); HUD shows faith and its rate, readable on a phone; tests for accrual over N ticks, cost, rejection and pause (no accrual while paused).
+  Depends on: M3-02.
+
+- [ ] **M3-04 - First god power: raise/lower land**
+  Goal: the first miracle the god can cast.
+  Acceptance: `CastMiracle { miracle: 'raiseLand' | 'lowerLand', target }` (extend `MiracleKind`) costs faith and only works in revealed area; edits are stored as a sim-owned delta layer (a list of radial brush edits: centre, radius, metres) applied on top of the generated terrain by `elevationAt`, so the generated base stays a pure function of the seed; only chunks overlapping an edit rebuild; the `World` queries see the edited elevation (slope and fertility change), and the `applyTerrainEdit` interface is documented; hold-and-drag on touch (raise) and a toggle for lower; tests: edit is local and continuous at its rim, chunks outside the radius are untouched, cost and fog gating, determinism of the edit list. Rivers, lakes and climate are not re-derived in this task (noted as a follow-up).
+  Depends on: M3-02, M3-03.
+
+- [ ] **M3-05 - Save/load (IndexedDB, versioned)**
+  Goal: leave and come back to the same world.
+  Acceptance: save = seed + `PLANET_GEN_VERSION` + sim tick + time speed + faith + effigies + fog grid + terrain edit list, as plain versioned JSON + typed arrays (`SAVE_VERSION` with a migration table from version 1); stored in IndexedDB (autosave every N seconds of real time and on `visibilitychange` to hidden; one slot plus "new world"); load regenerates the planet from the seed and reapplies the deltas; a stale `PLANET_GEN_VERSION` is reported (world regenerated, deltas kept where valid); tests: save -> load round trip gives an identical `SimView` and fog, migration from a v1 fixture, corrupt data is rejected without crashing (fake IndexedDB in tests, no new dependency unless justified).
+  Depends on: M3-02, M3-03, M3-04.
+
+- [ ] **M3-06 - Milestone review**
+  Goal: check the loop on a phone and decide on M4.
+  Acceptance: play the M3 loop on a real phone (place effigies, reveal, spend faith, raise land, close and resume); notes and measured costs (fog texture upload, effigy system per tick, save size and save/load time) in ARCHITECTURE.md; M4 tasks refined into concrete tasks.
 
 ## Milestone 4: Followers and settlements (outline)
 - Follower entities with needs and simple behavior, reading climate, water and fertility from the `World` queries

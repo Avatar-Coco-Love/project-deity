@@ -1,0 +1,337 @@
+/**
+ * World queries (M2-11): the stable, read-only interface through which followers and later
+ * systems read the generated planet at a point: elevation, water, climate, biome and a derived
+ * fertility. Built from `PlanetData` (via `PlanetView`), optionally with the planet-aware terrain
+ * for full chunk-detail elevation. Pure, deterministic, allocation-free per query except
+ * {@link World.sample}; worker-safe (no DOM, no three.js, no randomness). See
+ * docs/ARCHITECTURE.md, "World queries".
+ */
+
+import { latLonToVec3 } from '../shared/cubeSphere';
+import { clamp, smoothstep } from '../shared/math';
+import { PLANET_RADIUS_M, elevationToMetres } from '../shared/scale';
+import { Biome } from './biomes';
+import { distanceToOcean } from './planet/climate/continentality';
+import { SEASONAL_PRECIPITATION_FIELDS, SEASONAL_TEMPERATURE_FIELDS } from './planet/planetData';
+import type { PlanetView } from './planet/planetView';
+import type { Terrain } from './terrain';
+
+/** Season index 0..3 (Spring, Summer, Autumn, Winter): the `sim/clock` `Season` ids. */
+export type WorldSeason = 0 | 1 | 2 | 3;
+
+/** Surface water at a point. `none` = dry land. */
+export type WaterKind = 'ocean' | 'lake' | 'river' | 'none';
+
+/** Fresh-water distances are capped here (metres); farther land reads this value. */
+export const FRESH_WATER_MAX_DISTANCE_M = 2000;
+
+/** Fertility formula constants (documented in ARCHITECTURE.md, "World queries"). */
+export const FERTILITY_PARAMS = {
+  /** Warmest-season temperature (C) ramp: no growing season below `warmMin`, full at `warmFull`. */
+  warmMin: 4,
+  warmFull: 16,
+  /** Heat stress: warmest season above `heatStart` C reduces fertility, to 0 at `heatEnd`. */
+  heatStart: 34,
+  heatEnd: 44,
+  /** Annual precipitation (mm/yr) ramp for rain-fed growth. */
+  rainMin: 100,
+  rainFull: 700,
+  /** Irrigation from fresh water: bonus `irrigation * exp(-distance / irrigationScaleM)`. */
+  irrigation: 0.7,
+  irrigationScaleM: 200,
+  /** Slope (rise over run) ramp: flat below `slopeFlat`, unfarmable above `slopeSteep`. */
+  slopeFlat: 0.1,
+  slopeSteep: 0.6,
+} as const;
+
+/** Inputs of {@link fertility}. */
+export interface FertilityInputs {
+  readonly water: WaterKind;
+  readonly biome: number;
+  /** Warmest season temperature, C. */
+  readonly warmestC: number;
+  /** Annual precipitation, mm/yr. */
+  readonly precipitationAnnualMm: number;
+  /** Distance to the nearest lake or river cell, metres. */
+  readonly freshWaterDistanceM: number;
+  /** Ground slope, rise over run (dimensionless). */
+  readonly slope: number;
+}
+
+/**
+ * Fertility in [0, 1]: `temperature * moisture * flatness`, 0 on the ocean, lakes, sea ice and
+ * ice caps. `temperature = smoothstep(4, 16, warmest) * (1 - smoothstep(34, 44, warmest))`;
+ * `moisture = 1 - (1 - smoothstep(100, 700, rain)) * (1 - 0.7 exp(-d / 200 m))` (a river or lake
+ * irrigates dry land); `flatness = 1 - smoothstep(0.1, 0.6, slope)`.
+ */
+export function fertility(i: FertilityInputs): number {
+  if (i.water === 'ocean' || i.water === 'lake') return 0;
+  if (i.biome === Biome.SeaIce || i.biome === Biome.Snow) return 0;
+  const p = FERTILITY_PARAMS;
+  const temp =
+    smoothstep(p.warmMin, p.warmFull, i.warmestC) *
+    (1 - smoothstep(p.heatStart, p.heatEnd, i.warmestC));
+  const rain = smoothstep(p.rainMin, p.rainFull, i.precipitationAnnualMm);
+  const d = Number.isFinite(i.freshWaterDistanceM) ? Math.max(0, i.freshWaterDistanceM) : Infinity;
+  const irrigated = p.irrigation * Math.exp(-d / p.irrigationScaleM);
+  const moisture = 1 - (1 - rain) * (1 - irrigated);
+  const flat = 1 - smoothstep(p.slopeFlat, p.slopeSteep, i.slope);
+  const f = temp * moisture * flat;
+  return f === f ? clamp(f, 0, 1) : 0;
+}
+
+/** Everything the world knows at one point. */
+export interface WorldSample {
+  /** Unit direction. */
+  readonly x: number;
+  readonly y: number;
+  readonly z: number;
+  /** Planet-grid cell containing the point. */
+  readonly cell: number;
+  /** Ground elevation in metres above sea level (negative = sea floor). */
+  readonly elevationM: number;
+  readonly water: WaterKind;
+  /** Lake water surface in metres above sea level on lake cells, else NaN. */
+  readonly lakeLevelM: number;
+  /** River discharge (km^2-equivalent drainage area, the `discharge` field); 0 on the ocean. */
+  readonly discharge: number;
+  /** Distance to the nearest lake or river cell, metres, capped at {@link FRESH_WATER_MAX_DISTANCE_M}. */
+  readonly freshWaterDistanceM: number;
+  /** Annual mean temperature, C. */
+  readonly temperatureMeanC: number;
+  /** Temperature per season (Spring..Winter), C. */
+  readonly temperatureSeasonsC: readonly [number, number, number, number];
+  /** Annual precipitation, mm/yr. */
+  readonly precipitationAnnualMm: number;
+  /** Precipitation per season (Spring..Winter), mm per season. */
+  readonly precipitationSeasonsMm: readonly [number, number, number, number];
+  /** `Biome` id (M2-06 climate biome of the cell). */
+  readonly biome: number;
+  /** Ground slope, rise over run. */
+  readonly slope: number;
+  /** {@link fertility} in [0, 1]. */
+  readonly fertility: number;
+}
+
+/**
+ * Read-only world queries. All `(x, y, z)` arguments are **unit** directions from the planet
+ * centre; `lat`/`lon` are radians (shared conventions). Values are interpolated (`sampleField`,
+ * seam-free) for continuous fields and the containing cell's value for ids and masks.
+ */
+export interface World {
+  readonly view: PlanetView;
+  /** Planet-grid cell containing the direction. */
+  cellAt(x: number, y: number, z: number): number;
+  /** Ground elevation in metres (terrain detail when created with a terrain, else the planet field). */
+  elevationM(x: number, y: number, z: number): number;
+  waterAt(x: number, y: number, z: number): WaterKind;
+  isOcean(x: number, y: number, z: number): boolean;
+  /** River discharge (km^2-equivalent), 0 on the ocean. */
+  dischargeAt(x: number, y: number, z: number): number;
+  /** Distance to the nearest lake or river cell in metres (capped). */
+  freshWaterDistanceM(x: number, y: number, z: number): number;
+  /** Temperature in C: the given season's, or the annual mean when `season` is omitted. */
+  temperatureC(x: number, y: number, z: number, season?: WorldSeason): number;
+  /** Precipitation: mm in the given season, or mm/yr when `season` is omitted. */
+  precipitationMm(x: number, y: number, z: number, season?: WorldSeason): number;
+  biomeAt(x: number, y: number, z: number): number;
+  /** Ground slope (rise over run) by central differences over {@link WorldOptions.slopeStepRad}. */
+  slopeAt(x: number, y: number, z: number): number;
+  fertilityAt(x: number, y: number, z: number): number;
+  /** Every query at once (allocates the result). */
+  sample(x: number, y: number, z: number): WorldSample;
+  sampleLatLon(latRad: number, lonRad: number): WorldSample;
+}
+
+export interface WorldOptions {
+  /**
+   * Planet-aware terrain (`createPlanetTerrain`) for elevation and slope at chunk detail. Without
+   * it the interpolated planet `elevation` field is used.
+   */
+  readonly terrain?: Terrain;
+  /** Angular step (radians) of the slope differences; default half a planet-grid cell. */
+  readonly slopeStepRad?: number;
+}
+
+/**
+ * Per-cell distance (metres) to the nearest lake or river cell, capped at `maxM`. Reuses the
+ * climate stage's multi-source Dijkstra (`distanceToOcean`) with fresh water as the sources.
+ */
+export function freshWaterDistanceField(
+  view: PlanetView,
+  maxM = FRESH_WATER_MAX_DISTANCE_M,
+): Float32Array {
+  const { lakeId, river } = view.data.fields;
+  const n = view.data.cellCount;
+  const sources = new Uint8Array(n);
+  for (let c = 0; c < n; c++) {
+    sources[c] = (lakeId[c] as number) >= 0 || river[c] === 1 ? 1 : 0;
+  }
+  const dist = distanceToOcean(view.grid, sources, PLANET_RADIUS_M, maxM);
+  const out = new Float32Array(n);
+  for (let c = 0; c < n; c++) {
+    const d = dist[c] as number;
+    out[c] = d <= maxM ? d : maxM;
+  }
+  return out;
+}
+
+/** Creates the world queries over a planet view. The fresh-water distance field is built lazily. */
+export function createWorld(view: PlanetView, options: WorldOptions = {}): World {
+  const { grid } = view;
+  const f = view.data.fields;
+  const terrain = options.terrain;
+  const step = options.slopeStepRad ?? (0.5 * (Math.PI / 2)) / grid.n;
+  const stepLen = Math.atan(step) * PLANET_RADIUS_M;
+  const tSeasons = SEASONAL_TEMPERATURE_FIELDS.map((name) => f[name]);
+  const pSeasons = SEASONAL_PRECIPITATION_FIELDS.map((name) => f[name]);
+  let freshDist: Float32Array | null = null;
+
+  const elevationN = terrain
+    ? (x: number, y: number, z: number): number => terrain.elevationAt(x, y, z)
+    : (x: number, y: number, z: number): number => grid.sampleField(f.elevation, x, y, z);
+
+  const elevationM = (x: number, y: number, z: number): number =>
+    elevationToMetres(elevationN(x, y, z));
+
+  const waterAt = (x: number, y: number, z: number): WaterKind => {
+    const c = grid.cellOf(x, y, z);
+    if ((f.lakeId[c] as number) >= 0) return 'lake';
+    if (elevationN(x, y, z) < 0) return 'ocean';
+    return f.river[c] === 1 ? 'river' : 'none';
+  };
+
+  const freshWaterDistanceM = (x: number, y: number, z: number): number => {
+    freshDist ??= freshWaterDistanceField(view);
+    return grid.sampleField(freshDist, x, y, z);
+  };
+
+  const temperatureC = (x: number, y: number, z: number, season?: WorldSeason): number =>
+    grid.sampleField(
+      season === undefined ? f.temperatureMean : (tSeasons[season] as Float32Array),
+      x,
+      y,
+      z,
+    );
+
+  const precipitationMm = (x: number, y: number, z: number, season?: WorldSeason): number =>
+    grid.sampleField(
+      season === undefined ? f.precipitationAnnual : (pSeasons[season] as Float32Array),
+      x,
+      y,
+      z,
+    );
+
+  const biomeAt = (x: number, y: number, z: number): number =>
+    f.biome[grid.cellOf(x, y, z)] as number;
+
+  /** Elevation (m) at p + step * d, renormalized. */
+  const offsetM = (x: number, y: number, z: number, dx: number, dy: number, dz: number): number => {
+    const px = x + step * dx;
+    const py = y + step * dy;
+    const pz = z + step * dz;
+    const pl = Math.hypot(px, py, pz);
+    return elevationM(px / pl, py / pl, pz / pl);
+  };
+
+  const slopeAt = (x: number, y: number, z: number): number => {
+    // Tangent basis (e1, e2) at p; any reference axis not parallel to p.
+    const ay = Math.abs(y) < 0.9;
+    let e1x = ay ? z : 0;
+    let e1y = ay ? 0 : -z;
+    let e1z = ay ? -x : y;
+    const l = Math.hypot(e1x, e1y, e1z);
+    e1x /= l;
+    e1y /= l;
+    e1z /= l;
+    const e2x = y * e1z - z * e1y;
+    const e2y = z * e1x - x * e1z;
+    const e2z = x * e1y - y * e1x;
+    const g1 =
+      (offsetM(x, y, z, e1x, e1y, e1z) - offsetM(x, y, z, -e1x, -e1y, -e1z)) / (2 * stepLen);
+    const g2 =
+      (offsetM(x, y, z, e2x, e2y, e2z) - offsetM(x, y, z, -e2x, -e2y, -e2z)) / (2 * stepLen);
+    return Math.hypot(g1, g2);
+  };
+
+  const warmestC = (x: number, y: number, z: number): number => {
+    let warm = -Infinity;
+    for (const t of tSeasons) warm = Math.max(warm, grid.sampleField(t, x, y, z));
+    return warm;
+  };
+
+  const fertilityAt = (x: number, y: number, z: number): number => {
+    const water = waterAt(x, y, z);
+    if (water === 'ocean' || water === 'lake') return 0;
+    return fertility({
+      water,
+      biome: biomeAt(x, y, z),
+      warmestC: warmestC(x, y, z),
+      precipitationAnnualMm: precipitationMm(x, y, z),
+      freshWaterDistanceM: freshWaterDistanceM(x, y, z),
+      slope: slopeAt(x, y, z),
+    });
+  };
+
+  const sample = (x: number, y: number, z: number): WorldSample => {
+    const cell = grid.cellOf(x, y, z);
+    const water = waterAt(x, y, z);
+    const temperatureSeasonsC = tSeasons.map((t) =>
+      grid.sampleField(t, x, y, z),
+    ) as unknown as WorldSample['temperatureSeasonsC'];
+    const precipitationSeasonsMm = pSeasons.map((p) =>
+      grid.sampleField(p, x, y, z),
+    ) as unknown as WorldSample['precipitationSeasonsMm'];
+    const precipitationAnnualMm = precipitationMm(x, y, z);
+    const freshWaterDistance = freshWaterDistanceM(x, y, z);
+    const slope = slopeAt(x, y, z);
+    const biome = f.biome[cell] as number;
+    const lakeLevel = f.lakeLevel[cell] as number;
+    return {
+      x,
+      y,
+      z,
+      cell,
+      elevationM: elevationM(x, y, z),
+      water,
+      lakeLevelM: water === 'lake' ? elevationToMetres(lakeLevel) : NaN,
+      discharge: water === 'ocean' ? 0 : Math.max(0, grid.sampleField(f.discharge, x, y, z)),
+      freshWaterDistanceM: freshWaterDistance,
+      temperatureMeanC: temperatureC(x, y, z),
+      temperatureSeasonsC,
+      precipitationAnnualMm,
+      precipitationSeasonsMm,
+      biome,
+      slope,
+      fertility: fertility({
+        water,
+        biome,
+        warmestC: Math.max(...temperatureSeasonsC),
+        precipitationAnnualMm,
+        freshWaterDistanceM: freshWaterDistance,
+        slope,
+      }),
+    };
+  };
+
+  return {
+    view,
+    cellAt: (x, y, z) => grid.cellOf(x, y, z),
+    elevationM,
+    waterAt,
+    isOcean: (x, y, z) => waterAt(x, y, z) === 'ocean',
+    dischargeAt: (x, y, z) =>
+      waterAt(x, y, z) === 'ocean' ? 0 : Math.max(0, grid.sampleField(f.discharge, x, y, z)),
+    freshWaterDistanceM,
+    temperatureC,
+    precipitationMm,
+    biomeAt,
+    slopeAt,
+    fertilityAt,
+    sample,
+    sampleLatLon: (latRad, lonRad) => {
+      const p = latLonToVec3(latRad, lonRad);
+      return sample(p.x, p.y, p.z);
+    },
+  };
+}
