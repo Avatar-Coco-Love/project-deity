@@ -21,6 +21,8 @@ import {
   type ChunkMeshData,
   type ColorFn,
   type HeightFn,
+  CURVATURE_SHADE_MAX,
+  quantizeUnit,
 } from '../../src/world/faceMesh';
 import { createTerrain } from '../../src/world/terrain';
 
@@ -293,6 +295,132 @@ describe('buildChunkMesh', () => {
     }
     // Every chunk edge is shared: 6 faces * 4 chunks * 4 edges * res / 2, plus extra corner hits.
     expect(shared).toBeGreaterThan((6 * 4 * 4 * (res - 2)) / 2);
+  });
+
+  it('also keeps curvature-shaded colours and ribbons seam-free (M3-10)', () => {
+    const terrain = createTerrain('seams');
+    const res = 9;
+    const vertexByPos = new Map<string, string>();
+    let shared = 0;
+    const ribbonFn = (x: number, y: number, z: number, out: Float32Array, o: number): void => {
+      out[o] = (x + 1) / 2;
+      out[o + 1] = (y * z + 1) / 2;
+    };
+    for (const face of FACES) {
+      for (let y = 0; y < 2; y++) {
+        for (let x = 0; x < 2; x++) {
+          const m = buildChunkMesh(
+            { face, lod: 1, x, y },
+            {
+              resolution: res,
+              heightFn: terrain.heightAt,
+              colorFn: terrain.colorAt,
+              ribbonFn,
+              curvatureShade: 3,
+            },
+          );
+          for (let i = 0; i < res * res; i++) {
+            const k = key(vertex(m.positions, i));
+            const rib = `${m.ribbon?.[2 * i]},${m.ribbon?.[2 * i + 1]}`;
+            const attrs = `${key(vertex(m.normals, i))}|${key(vertex(m.colors as Float32Array, i))}|${rib}`;
+            const prev = vertexByPos.get(k);
+            if (prev !== undefined) {
+              shared++;
+              expect(attrs, `vertex ${k}`).toBe(prev);
+            } else vertexByPos.set(k, attrs);
+          }
+        }
+      }
+    }
+    expect(shared).toBeGreaterThan((6 * 4 * 4 * (res - 2)) / 2);
+  });
+
+  it('computes normals from the grid itself, filtered to the vertex spacing (M3-10)', () => {
+    // Detail far finer than the vertex spacing: a sampled normal would follow it, the grid normal
+    // follows the drawn triangles.
+    const heightFn: HeightFn = (x, y, z) => 0.002 * Math.sin(4000 * x) * Math.cos(3000 * y + z);
+    const res = 9;
+    const m = buildChunkMesh({ face: Face.PZ, lod: 2, x: 1, y: 2 }, { resolution: res, heightFn });
+    for (let j = 1; j < res - 1; j++) {
+      for (let i = 1; i < res - 1; i++) {
+        const p = (di: number, dj: number): Vec3 => vertex(m.positions, (j + dj) * res + i + di);
+        const n = cross(sub(p(1, 0), p(-1, 0)), sub(p(0, 1), p(0, -1)));
+        const l = Math.hypot(n.x, n.y, n.z);
+        const got = vertex(m.normals, j * res + i);
+        expect(got.x).toBeCloseTo(n.x / l, 5);
+        expect(got.y).toBeCloseTo(n.y / l, 5);
+        expect(got.z).toBeCloseTo(n.z / l, 5);
+      }
+    }
+    // A bump narrower than a vertex spacing between vertices leaves the normals unchanged.
+    const c = faceUvToSphere(Face.PZ, 0.3, 0.1);
+    const bump: HeightFn = (x, y, z) => {
+      const d = Math.hypot(x - c.x, y - c.y, z - c.z);
+      return d < 1e-4 ? 0.01 * (1 - d / 1e-4) : 0;
+    };
+    const id = { face: Face.PZ, lod: 2, x: 2, y: 2 };
+    const flat = buildChunkMesh(id, { resolution: res, heightFn: () => 0 });
+    const bumped = buildChunkMesh(id, { resolution: res, heightFn: bump });
+    expect(bumped.normals).toEqual(flat.normals);
+    expect(bump(c.x, c.y, c.z)).toBeCloseTo(0.01, 12);
+  });
+
+  it('shades valleys darker and crests lighter with curvatureShade (M3-10)', () => {
+    const c = faceUvToSphere(Face.PZ, 0, 0);
+    // A Gaussian dip: concave at the centre, convex on its rim.
+    const heightFn: HeightFn = (x, y, z) => {
+      const d2 = (x - c.x) ** 2 + (y - c.y) ** 2 + (z - c.z) ** 2;
+      return -0.02 * Math.exp(-d2 / 0.04);
+    };
+    const colorFn: ColorFn = (_x, _y, _z, out, o) => out.fill(0.5, o, o + 3);
+    const res = 17;
+    const id = { face: Face.PZ, lod: 0, x: 0, y: 0 };
+    const plain = buildChunkMesh(id, { resolution: res, heightFn, colorFn });
+    const shaded = buildChunkMesh(id, { resolution: res, heightFn, colorFn, curvatureShade: 2 });
+    expect(Array.from(plain.colors as Float32Array).every((v) => v === 0.5)).toBe(true);
+    const centre = ((res - 1) / 2) * res + (res - 1) / 2;
+    const col = shaded.colors as Float32Array;
+    expect(col[3 * centre] as number).toBeLessThan(0.5);
+    let lighter = 0;
+    for (let i = 0; i < res * res; i++) {
+      const v = col[3 * i] as number;
+      expect(v).toBeGreaterThanOrEqual(0.5 * (1 - CURVATURE_SHADE_MAX) - 1e-6);
+      expect(v).toBeLessThanOrEqual(0.5 * (1 + CURVATURE_SHADE_MAX) + 1e-6);
+      if (v > 0.5) lighter++;
+    }
+    expect(lighter).toBeGreaterThan(0);
+    // Positions, normals and the rest are unchanged.
+    expect(shaded.positions).toEqual(plain.positions);
+    expect(shaded.normals).toEqual(plain.normals);
+  });
+
+  it('fills the ribbon attribute (quantized to bytes) and copies it to the skirt (M3-10)', () => {
+    const res = 5;
+    const m = buildChunkMesh(lod0(Face.PY), {
+      resolution: res,
+      skirtDepth: 0.01,
+      ribbonFn: (x, _y, z, out, o) => {
+        out[o] = (x + 1) / 2;
+        out[o + 1] = z > 0 ? 1 : 0;
+      },
+    });
+    const r = m.ribbon as Uint8Array;
+    expect(r).toHaveLength((res * res + 4 * res) * 2);
+    const p = vertex(m.positions, 7);
+    const l = Math.hypot(p.x, p.y, p.z);
+    expect(r[14]).toBe(quantizeUnit((p.x / l + 1) / 2));
+    // Skirt side v0 copies the v0 edge.
+    for (let k = 0; k < res; k++) {
+      expect(r[(res * res + k) * 2]).toBe(r[k * 2]);
+      expect(r[(res * res + k) * 2 + 1]).toBe(r[k * 2 + 1]);
+    }
+    expect(buildChunkMesh(lod0(Face.PY), { resolution: res }).ribbon).toBeUndefined();
+    expect([
+      quantizeUnit(-1),
+      quantizeUnit(0.5),
+      quantizeUnit(2),
+      quantizeUnit(Number.NaN),
+    ]).toEqual([0, 128, 255, 0]);
   });
 
   it('builds the fixed-LOD terrain planet within the startup time budget', () => {

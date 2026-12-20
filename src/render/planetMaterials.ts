@@ -20,11 +20,12 @@ import {
   glslVec3 as v3,
 } from './atmosphere';
 import { LAKE_ICE_ALBEDO, SEA_ICE_ALBEDO, SEASONS_GLSL } from './seasons';
-import { RELIEF_GLSL } from './relief';
+import { FACET_STRENGTH, RELIEF_GLSL } from './relief';
 import { PLANET_RADIUS_M } from '../shared/scale';
 import { WATER_EDGE_M, WATER_GLSL } from './water';
 import { seasonBlendWeights, seasonTrendWeights } from '../shared/solar';
 import { TEMPERATURE_SCALE } from '../world/faceMesh';
+import { RIBBON_EDGE_END, RIBBON_EDGE_START, RIVER_WATER_LINEAR } from '../world/planetTerrain';
 
 /** Uniform values shared by the terrain and sky materials. */
 export interface PlanetUniforms {
@@ -123,9 +124,18 @@ uniform float uRiverRise;
 attribute vec2 water;
 varying highp float vWaterLevel;
 varying mediump float vFlow;
+// River ribbon (M3-10): weight (falls with the distance from the centreline) and opacity.
+attribute vec2 ribbon;
+varying mediump vec2 vRibbon;
+// 1 on skirt vertices (M3-10, set by chunkMeshToGeometry), 0 on the grid.
+attribute float skirt;
+varying mediump float vSkirt;
 // Seasonal temperatures (Spring, Summer, Autumn, Winter) in hundredths of a degree C (M2-08).
 attribute vec4 seasonT;
 varying highp vec3 vWorldPos;
+// Camera-relative position (M3-10 facets): small near the camera, so its screen derivatives keep
+// their precision.
+varying highp vec3 vRel;
 varying mediump vec3 vNormal;
 varying mediump vec3 vColor;
 // Temperature now (C), its change over the quarter year around now, seasonal amplitude.
@@ -145,8 +155,11 @@ void main() {
     nrm = wp.xyz / uPlanetRadius;
   }
   vWorldPos = wp.xyz;
+  vRel = wp.xyz - cameraPosition;
   vWaterLevel = water.x + uRiverRise * water.y;
   vFlow = water.y;
+  vRibbon = ribbon;
+  vSkirt = skirt;
   vNormal = normalize(mat3(modelMatrix) * nrm);
 #ifdef USE_COLOR
   vColor = color;
@@ -162,11 +175,14 @@ uniform float uPlanetRadius;
 uniform float uOverlay;
 uniform float uReveal;
 varying highp vec3 vWorldPos;
+varying highp vec3 vRel;
 varying mediump vec3 vNormal;
 varying mediump vec3 vColor;
 varying mediump vec3 vClimate;
 varying highp float vWaterLevel;
 varying mediump float vFlow;
+varying mediump vec2 vRibbon;
+varying mediump float vSkirt;
 ${ATMOSPHERE_GLSL}
 ${WATER_GLSL}
 ${SEASONS_GLSL}
@@ -178,6 +194,20 @@ void main() {
   mediump vec3 up = normalize(vWorldPos);
   mediump vec3 n = normalize(vNormal);
   mediump vec3 V = -rd;
+  highp float camDist = length(cameraPosition) / uPlanetRadius;
+  mediump float facet = facetAmount(camDist) * (1.0 - uOverlay) * (1.0 - step(0.001, vSkirt));
+  if (facet > 0.0) {
+    // Facets (M3-10): lean toward the flat triangle normal (screen derivatives), facing the
+    // camera.
+    highp vec3 fn = cross(dFdx(vRel), dFdy(vRel));
+    highp float fl = length(fn);
+    if (fl > 0.0) {
+      mediump vec3 nf = fn / fl;
+      if (dot(nf, V) < 0.0) nf = -nf;
+      // Steep faces are skirts seen through LOD cracks: keep their (edge) normal.
+      n = normalize(mix(n, nf, facet * smoothstep(0.3, 0.6, dot(nf, up))));
+    }
+  }
   mediump float cosSun = dot(up, uSunDir);
   mediump vec3 sky = skyColor(cosSun);
   mediump vec3 col;
@@ -193,6 +223,11 @@ void main() {
     // where the terrain crosses it, per pixel, as for the sea. Otherwise the sea sphere applies.
     highp float fragR = length(vWorldPos);
     highp float localR = uPlanetRadius + vWaterLevel;
+    // Skirts (seen through cracks between lods) hang below their top edge: where that edge is on
+    // land (its level is above the sea), shade them as dry land, not as water or sea (M3-10;
+    // they used to show as dark dotted lines along chunk borders).
+    bool dryTop = vSkirt > 0.0 && vWaterLevel > 0.0;
+    if (dryTop) fragR = max(fragR, localR * 1.000001);
     bool local = vWaterLevel > 0.0 && fragR < localR;
     // Seasons (M2-08): autumn / winter vegetation and snow above sea level (not under water).
     mediump float land = local ? 0.0 : step(uPlanetRadius, fragR);
@@ -200,10 +235,19 @@ void main() {
     // lighting normal tilted more from orbit so mountain belts read (shading only).
     mediump float nUp = dot(n, up);
     mediump vec3 base = mix(vColor, ROCK_COLOR, slopeRock(nUp) * land);
+    if (facet > 0.0) base *= groundGrain(vWorldPos, ${f(PLANET_RADIUS_M)} / uPlanetRadius, facet / ${f(FACET_STRENGTH)});
     mediump vec3 albedo = seasonalAlbedo(base, vClimate, nUp, land);
-    mediump vec3 nl = tiltNormal(n, up, reliefTilt(length(cameraPosition) / uPlanetRadius, dot(up, V)));
+    // River ribbons (M3-10): river water where the interpolated ribbon weight crosses the edge,
+    // on dry land only (drawn lake and river water cover the rest); frozen like a river.
+    mediump float rib = smoothstep(${f(RIBBON_EDGE_START)}, ${f(RIBBON_EDGE_END)}, vRibbon.x) * vRibbon.y * land;
+    if (rib > 0.0) {
+      mediump vec3 riverAlbedo = mix(${v3(RIVER_WATER_LINEAR)}, ${v3(LAKE_ICE_ALBEDO)},
+        freshIceCover(vClimate.x, 1.0));
+      albedo = mix(albedo, riverAlbedo, rib);
+    }
+    mediump vec3 nl = tiltNormal(n, up, reliefTilt(camDist, dot(up, V)));
     col = albedo * (sun * max(dot(nl, uSunDir), 0.0) + ambient * (0.75 + 0.25 * dot(nl, up)));
-    highp float path = oceanPath(cameraPosition, rd, tFrag, local ? localR : uPlanetRadius);
+    highp float path = dryTop ? 0.0 : oceanPath(cameraPosition, rd, tFrag, local ? localR : uPlanetRadius);
     if (path > 0.0) {
       // The light at the fragment stands in for the light at the entry point (they differ only
       // at the limb, where the haze dominates).

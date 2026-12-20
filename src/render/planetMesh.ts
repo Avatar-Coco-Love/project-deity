@@ -22,6 +22,15 @@ export function chunkMeshToGeometry(data: ChunkMeshData): THREE.BufferGeometry {
     'water',
     new THREE.BufferAttribute(data.water ?? new Float32Array(vertexCount * 2), 2),
   );
+  // River ribbons (M3-10): weight and opacity, normalized bytes; zeros = no painted river.
+  geometry.setAttribute(
+    'ribbon',
+    new THREE.BufferAttribute(data.ribbon ?? new Uint8Array(vertexCount * 2), 2, true),
+  );
+  // Skirt flag (M3-10): vertices after the res x res grid are the skirt (faceMesh layout).
+  const skirt = new Uint8Array(vertexCount);
+  skirt.fill(1, Math.min(vertexCount, data.resolution * data.resolution));
+  geometry.setAttribute('skirt', new THREE.BufferAttribute(skirt, 1, true));
   geometry.setIndex(new THREE.BufferAttribute(data.indices, 1));
   geometry.computeBoundingSphere();
   return geometry;

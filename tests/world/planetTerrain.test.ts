@@ -1,5 +1,5 @@
 import { beforeAll, describe, expect, it } from 'vitest';
-import { chunkKey, type ChunkId } from '../../src/shared/chunk';
+import { chunkKey, chunkUvBounds, type ChunkId } from '../../src/shared/chunk';
 import { FACES, sphereToFaceUv } from '../../src/shared/cubeSphere';
 import { createRng } from '../../src/shared/rng';
 import { BIOME_COLORS_LINEAR, Biome } from '../../src/world/biomes';
@@ -12,6 +12,9 @@ import { TEMPERATURE_SCALE, buildChunkMesh, type ChunkMeshData } from '../../src
 import { generatePlanet, type PlanetData } from '../../src/world/planet';
 import { PlanetGrid } from '../../src/world/planetGrid';
 import {
+  COLOR_DETAIL_MIN_SPACINGS,
+  COLOR_DETAIL_OCTAVES,
+  COLOR_DETAIL_WAVELENGTH_M,
   COLOR_SMOOTH_PASSES,
   LAKE_BED_MARGIN_M,
   LAKE_WEIGHT_SURE,
@@ -26,6 +29,8 @@ import {
   primePlanetDetail,
   smoothCellFields,
   chunkVertexSpacing,
+  colorDetailWeights,
+  ribbonOpacity,
   riverDrawWeight,
   type PlanetDetail,
   type PlanetTerrain,
@@ -385,10 +390,10 @@ describe('rivers in the chunk terrain', () => {
     expect(pairs).toBeGreaterThan(20);
   });
 
-  it('paints channels too narrow to draw at a coarse lod and draws water in them up close (M2-09)', () => {
-    const out = new Float32Array(3);
+  it('ribbons channels too narrow to draw at a coarse lod and draws water in them up close (M3-10)', () => {
+    const out = new Float32Array(2);
     const coarse = planetT().chunkSurface(chunkVertexSpacing(2, 33));
-    let painted = 0;
+    let ribboned = 0;
     let drawn = 0;
     let land = 0;
     for (let g = 0; g < detail.rivers.segmentCount; g += 5) {
@@ -396,15 +401,26 @@ describe('rivers in the chunk terrain', () => {
       const e = planet.elevationAt(...p);
       if (e <= 0) continue;
       land++;
-      coarse.colorAt(...p, out, 0);
-      // Water is blue: blue channel dominates red (no land biome colour does).
-      if ((out[2] as number) > (out[0] as number) * 2) painted++;
+      coarse.prepareChunk(...p, 0);
+      coarse.ribbonAt(...p, out, 0);
+      // On the centreline: full ramp weight and some opacity.
+      if ((out[0] as number) > 0.99 && (out[1] as number) > 0) ribboned++;
       if (planetT().waterLevelAt(...p) > e) drawn++;
     }
     expect(land).toBeGreaterThan(300);
+    expect(ribboned / land).toBeGreaterThan(0.95);
     // Except where a lake's drawn water covers the channel.
-    expect(painted / land).toBeGreaterThan(0.9);
     expect(drawn / land).toBeGreaterThan(0.9);
+    // The vertex colours no longer paint water (the ribbon does, in the shader).
+    const c = new Float32Array(3);
+    let blue = 0;
+    for (let g = 0; g < detail.rivers.segmentCount; g += 5) {
+      const p = segmentPoint(g, 0.5);
+      if (planet.elevationAt(...p) <= 0 || grid.sampleField(detail.lakeWeight, ...p) > 0) continue;
+      coarse.colorAt(...p, c, 0);
+      if ((c[2] as number) > (c[0] as number) * 2) blue++;
+    }
+    expect(blue).toBe(0);
   });
 });
 
@@ -963,6 +979,7 @@ describe('planet-aware chunks', () => {
       }
       for (let i = 0; i < 2; i++) {
         expect((ma.water as Float32Array)[2 * ia + i]).toBe((mb.water as Float32Array)[2 * ib + i]);
+        expect((ma.ribbon as Uint8Array)[2 * ia + i]).toBe((mb.ribbon as Uint8Array)[2 * ib + i]);
       }
     }
     // The chunk is on a river: some vertices are under drawn water (level above the ground).
@@ -1049,5 +1066,184 @@ describe('planet-aware chunks', () => {
   it('planetDetail is merged like other shared keys', () => {
     expect(mergeChunkShared({}, { planetDetail: true }).planetDetail).toBe(true);
     expect(mergeChunkShared({ planetDetail: true }, { overlay: null }).planetDetail).toBe(true);
+  });
+});
+
+describe('close-up terrain quality (M3-10)', () => {
+  const config = { seed: SEED, radius: 1, resolution: 33 };
+  const S = RIVER_SEGMENT_STRIDE;
+  function along(g: number, t: number): [number, number, number] {
+    const seg = detail.rivers.segments;
+    const o = g * S;
+    const p: [number, number, number] = [0, 0, 0];
+    for (let i = 0; i < 3; i++) {
+      p[i] = (seg[o + i] as number) + ((seg[o + 3 + i] as number) - (seg[o + i] as number)) * t;
+    }
+    const l = Math.hypot(...p);
+    return [p[0] / l, p[1] / l, p[2] / l];
+  }
+  /** Ribbon weight (0..1) interpolated over the chunk's triangles at p, or NaN outside it. */
+  function interpolatedRibbon(m: ChunkMeshData, p: [number, number, number]): number {
+    const fu = sphereToFaceUv({ x: p[0], y: p[1], z: p[2] });
+    if (fu.face !== m.id.face) return NaN;
+    const { uMin, uMax, vMin, vMax } = chunkUvBounds(m.id);
+    const last = m.resolution - 1;
+    const gu = ((fu.u - uMin) / (uMax - uMin)) * last;
+    const gv = ((fu.v - vMin) / (vMax - vMin)) * last;
+    if (!(gu >= 0 && gu < last && gv >= 0 && gv < last)) return NaN;
+    const i = Math.floor(gu);
+    const j = Math.floor(gv);
+    const fx = gu - i;
+    const fy = gv - j;
+    const r = m.ribbon as Uint8Array;
+    const at = (ii: number, jj: number): number =>
+      (r[2 * (jj * m.resolution + ii)] as number) / 255;
+    const a = at(i, j);
+    const b = at(i + 1, j);
+    const c = at(i, j + 1);
+    const e = at(i + 1, j + 1);
+    // Triangles (a, b, e) and (a, e, c), as faceMesh winds them.
+    return fx >= fy ? a + (b - a) * fx + (e - b) * fy : a + (e - c) * fx + (c - a) * fy;
+  }
+
+  it('river ribbons are continuous along the river centrelines at every lod', () => {
+    const build = createTerrainChunkBuild(config, base, { detail, grid });
+    const r = detail.rivers;
+    for (let lod = 0; lod <= 6; lod++) {
+      const spacing = chunkVertexSpacing(lod, config.resolution);
+      let chunks = 0;
+      let samples = 0;
+      for (let g = 0; g < r.segmentCount && chunks < 4; g += 97) {
+        const half = r.segments[g * S + 8] as number;
+        if (ribbonOpacity((2 * half) / spacing) < 0.2) continue;
+        const mid = along(g, 0.5);
+        if (planet.elevationAt(...mid) <= 0.01) continue;
+        const fu = sphereToFaceUv({ x: mid[0], y: mid[1], z: mid[2] });
+        const n = 2 ** lod;
+        const id = {
+          face: fu.face,
+          lod,
+          x: Math.min(n - 1, Math.floor(((fu.u + 1) / 2) * n)),
+          y: Math.min(n - 1, Math.floor(((fu.v + 1) / 2) * n)),
+        };
+        const m = build(id);
+        chunks++;
+        for (let gg = g; gg < Math.min(r.segmentCount, g + 4); gg++) {
+          for (let t = 0; t <= 1; t += 0.05) {
+            const p = along(gg, t);
+            if (planet.elevationAt(...p) <= 0.01) continue;
+            if (grid.sampleField(detail.lakeWeight, ...p) > 0) continue;
+            const v = interpolatedRibbon(m, p);
+            if (v !== v) continue;
+            samples++;
+            // The shader paints from RIBBON_EDGE_START (0.4), half at 0.5.
+            expect(v, `lod ${lod}, segment ${gg}, t ${t.toFixed(2)}`).toBeGreaterThanOrEqual(0.5);
+          }
+        }
+      }
+      expect(chunks, `lod ${lod}`).toBeGreaterThan(0);
+      expect(samples, `lod ${lod}`).toBeGreaterThan(10);
+    }
+  });
+
+  it('planet chunks stay seam-free with detail colours, ribbons and grid normals (all faces)', () => {
+    const res = 17;
+    const build = createTerrainChunkBuild({ ...config, resolution: res }, base, { detail, grid });
+    const key3 = (a: Float32Array, i: number): string =>
+      `${a[3 * i]},${a[3 * i + 1]},${a[3 * i + 2]}`;
+    const byPos = new Map<string, string>();
+    let shared = 0;
+    for (const face of FACES) {
+      for (let y = 0; y < 2; y++) {
+        for (let x = 0; x < 2; x++) {
+          const m = build({ face, lod: 1, x, y });
+          for (let i = 0; i < res * res; i++) {
+            const k = key3(m.positions, i);
+            const rib = `${m.ribbon?.[2 * i]},${m.ribbon?.[2 * i + 1]}`;
+            const attrs = `${key3(m.normals, i)}|${key3(m.colors as Float32Array, i)}|${rib}`;
+            const prev = byPos.get(k);
+            if (prev !== undefined) {
+              shared++;
+              expect(attrs).toBe(prev);
+            } else byPos.set(k, attrs);
+          }
+        }
+      }
+    }
+    expect(shared).toBeGreaterThan((6 * 4 * 4 * (res - 2)) / 2);
+  });
+
+  it('colour detail is band-limited to each lod and adds finer octaves closer in', () => {
+    let prevActive = -1;
+    for (let lod = 0; lod <= 6; lod++) {
+      const spacing = chunkVertexSpacing(lod, 33);
+      const w = colorDetailWeights(spacing);
+      const active = w ? Array.from(w).filter((x) => x > 0).length : 0;
+      expect(active).toBeGreaterThanOrEqual(prevActive);
+      prevActive = active;
+      for (let k = 0; k < COLOR_DETAIL_OCTAVES; k++) {
+        const wavelength = COLOR_DETAIL_WAVELENGTH_M / 2 ** k / 6371;
+        if (wavelength < COLOR_DETAIL_MIN_SPACINGS * spacing) expect(w?.[k] ?? 0).toBe(0);
+      }
+    }
+    expect(prevActive).toBe(COLOR_DETAIL_OCTAVES);
+    expect(colorDetailWeights(1)).toBeNull();
+    // The terrain's own colorAt (overlays, inspector) is the base colour without detail; chunks
+    // add it, deterministically.
+    const s6 = planetT().chunkSurface(chunkVertexSpacing(6, 33));
+    const other = createPlanetTerrain(base, createPlanetDetail(grid, fieldsOf(data), base, SEED));
+    const s6b = (other as PlanetTerrain).chunkSurface(chunkVertexSpacing(6, 33));
+    const rng = createRng('detail');
+    const a = new Float32Array(3);
+    const b = new Float32Array(3);
+    const c = new Float32Array(3);
+    let differs = 0;
+    for (let i = 0; i < 300; i++) {
+      const v = [rng.next() * 2 - 1, rng.next() * 2 - 1, rng.next() * 2 - 1];
+      const l = Math.hypot(v[0] as number, v[1] as number, v[2] as number);
+      const p: [number, number, number] = [
+        (v[0] as number) / l,
+        (v[1] as number) / l,
+        (v[2] as number) / l,
+      ];
+      if (planet.elevationAt(...p) <= 0.01) continue;
+      s6.colorAt(...p, a, 0);
+      s6b.colorAt(...p, b, 0);
+      planet.colorAt(...p, c, 0);
+      expect(Array.from(b)).toEqual(Array.from(a));
+      if (Math.abs((a[1] as number) - (c[1] as number)) > 1e-3) differs++;
+    }
+    expect(differs).toBeGreaterThan(50);
+  });
+
+  it('chunk colours stay continuous across the waterline with the detail', () => {
+    const surface = planetT().chunkSurface(chunkVertexSpacing(6, 33));
+    const rng = createRng('shore-detail');
+    const a = new Float32Array(3);
+    const b = new Float32Array(3);
+    const norm = (v: number[]): [number, number, number] => {
+      const l = Math.hypot(v[0] as number, v[1] as number, v[2] as number);
+      return [(v[0] as number) / l, (v[1] as number) / l, (v[2] as number) / l];
+    };
+    const span = 20 / 6371;
+    let pairs = 0;
+    for (let s = 0; s < 400_000 && pairs < 200; s++) {
+      let p = norm([rng.next() * 2 - 1, rng.next() * 2 - 1, rng.next() * 2 - 1]);
+      let q = norm([p[0] + span, p[1], p[2]]);
+      if (planet.elevationAt(...p) > 0 === planet.elevationAt(...q) > 0) continue;
+      if (grid.sampleField(detail.lakeWeight, ...p) > 0) continue;
+      for (let i = 0; i < 12; i++) {
+        const m = norm([(p[0] + q[0]) / 2, (p[1] + q[1]) / 2, (p[2] + q[2]) / 2]);
+        if (planet.elevationAt(...m) > 0 === planet.elevationAt(...p) > 0) p = m;
+        else q = m;
+      }
+      surface.colorAt(...p, a, 0);
+      surface.colorAt(...q, b, 0);
+      for (let c = 0; c < 3; c++) {
+        expect(Math.abs((a[c] as number) - (b[c] as number))).toBeLessThan(0.02);
+      }
+      pairs++;
+    }
+    expect(pairs).toBeGreaterThan(20);
   });
 });

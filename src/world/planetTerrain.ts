@@ -11,9 +11,9 @@
 
 import { latLonToVec3 } from '../shared/cubeSphere';
 import { createRng } from '../shared/rng';
-import { metresToElevation } from '../shared/scale';
+import { PLANET_RADIUS_M, metresToElevation } from '../shared/scale';
 import { BIOME_COLORS_LINEAR, Biome, MOUNTAIN_ELEVATION } from './biomes';
-import type { ColorFn, WaterFn } from './faceMesh';
+import type { ColorFn, RibbonFn, WaterFn } from './faceMesh';
 import { createFbm, createSimplex3, type Noise3 } from './noise';
 import type { PlanetFieldArray } from './planet/planetData';
 import type { PlanetData } from './planet/planetData';
@@ -25,6 +25,7 @@ import {
   buildRiverNetwork,
   carveRivers,
   createRiverCarveInfo,
+  RIVER_SEGMENT_STRIDE,
   type RiverNetwork,
   type RiverParams,
 } from './riverNetwork';
@@ -118,6 +119,33 @@ export const COAST_CARVE_SLOPE = 3;
  */
 export const LAKE_SHORE_NOISE = 0.12;
 const LAKE_SHORE_WAVELENGTH_CELLS = 1.5;
+/**
+ * Colour detail (M3-10): per-vertex tints so close-up ground is not one smooth blend of cell
+ * colours. Octave k of two simplex noises has a wavelength of
+ * `COLOR_DETAIL_WAVELENGTH_M / 2^k` (1,280 m down to 20 m) and amplitude `COLOR_DETAIL_GAIN^k`;
+ * a chunk keeps only octaves at least {@link COLOR_DETAIL_MIN_SPACINGS} vertex spacings long (fully
+ * from {@link COLOR_DETAIL_FULL_SPACINGS}), so the detail is band-limited to what its vertices can
+ * show (no aliasing; coarse lods keep the coarse octaves, close lods add the fine ones). Noise A
+ * scales brightness by up to +-{@link COLOR_DETAIL_BRIGHTNESS}; noise B mixes in dry soil up to
+ * {@link COLOR_DETAIL_SOIL} where it is above `PATCH_START..PATCH_FULL` and shifts toward
+ * {@link LUSH_TINT} by up to {@link COLOR_DETAIL_LUSH} where it is below minus that (patches with
+ * edges a vertex or two wide; both less on snow and ice, `rockable`).
+ */
+export const COLOR_DETAIL_OCTAVES = 7;
+export const COLOR_DETAIL_WAVELENGTH_M = 1280;
+export const COLOR_DETAIL_GAIN = 0.8;
+export const COLOR_DETAIL_MIN_SPACINGS = 2;
+export const COLOR_DETAIL_FULL_SPACINGS = 4;
+export const COLOR_DETAIL_BRIGHTNESS = 0.4;
+export const COLOR_DETAIL_SOIL = 0.4;
+export const COLOR_DETAIL_LUSH = 0.5;
+/** Noise B range over which a soil or lush patch fades in (sharp edges). */
+const PATCH_START = 0.12;
+const PATCH_FULL = 0.3;
+/** Multiplier toward which negative noise B shifts colours (deeper, greener: lush patches). */
+export const LUSH_TINT: readonly [number, number, number] = [0.7, 0.9, 0.6];
+/** Dry soil / bare ground (linear RGB) mixed in by the colour detail. */
+export const SOIL_LINEAR: readonly [number, number, number] = [0.25, 0.16, 0.08];
 /** Raw lake weight over which the shape push fades in at the edge of the lake region. */
 const LAKE_SHAPE_EDGE = 0.15;
 /** Water depth (metres) over which lake/river colour fades in at the waterline. */
@@ -173,6 +201,12 @@ export interface PlanetDetail extends PlanetDetailData {
   readonly colorWarpAmplitude: number;
   /** Lake shore noise (fbm in [-1, 1], M2-09). */
   readonly shoreNoise: Noise3;
+  /**
+   * Colour detail noises (M3-10, simplex in [-1, 1]): brightness and dry-soil patches, summed
+   * over {@link COLOR_DETAIL_OCTAVES} octaves band-limited to a chunk's vertex spacing.
+   */
+  readonly colorDetailA: Noise3;
+  readonly colorDetailB: Noise3;
   /** Per-vertex noise detail on top of `correction` (M3-01, `createNoiseDetail(seed)`). */
   readonly noiseDetail: NoiseDetailFn;
 }
@@ -384,6 +418,8 @@ export function planetDetailFromData(
       frequency: 1 / (LAKE_SHORE_WAVELENGTH_CELLS * cellAngle),
     }),
     noiseDetail: createNoiseDetail(seed),
+    colorDetailA: createSimplex3(createRng(seed).fork('colorDetailA').seed),
+    colorDetailB: createSimplex3(createRng(seed).fork('colorDetailB').seed),
   };
 }
 
@@ -526,8 +562,11 @@ const color = (b: number): [number, number, number] => [
   BIOME_COLORS_LINEAR[3 * b + 2] as number,
 ];
 const ROCK = color(Biome.Mountain);
-/** River water colour painted on channels too narrow for the drawn water at a chunk's lod. */
-export const RIVER_WATER_LINEAR: readonly [number, number, number] = [0.045, 0.16, 0.3];
+/**
+ * River ribbon colour (linear RGB, M3-10; until then painted into the vertex colours of channels
+ * too narrow for the drawn water at a chunk's lod), close to how the drawn water reads.
+ */
+export const RIVER_WATER_LINEAR: readonly [number, number, number] = [0.03, 0.1, 0.19];
 /** Lake and river bed sediment (linear RGB, dark silt), seen through the drawn water (M2-09). */
 export const WATER_BED_LINEAR: readonly [number, number, number] = [0.09, 0.075, 0.05];
 /** Elevation where land colours start fading toward rock (as in M1-04 `terrain.colorAt`). */
@@ -539,7 +578,7 @@ const ROCK_START = 0.35;
 /** Margin (metres) below the ground of the level written where there is no water. */
 export const DRY_WATER_MARGIN_M = 1;
 /** Lake weight over which the lake level fades in at the edge of the lake region. */
-export const LAKE_WATER_FADE = 0.2;
+export const LAKE_WATER_FADE = 0.05;
 /** Lake weight band where a river's level hands over to the lake's (inlets and outlets). */
 export const LAKE_CORE_START = 0.4;
 export const LAKE_CORE_FULL = 0.6;
@@ -547,8 +586,37 @@ export const LAKE_CORE_FULL = 0.6;
  * River water is drawn where the channel is at least this many vertex spacings wide (fully from
  * the second value); narrower channels keep the painted water colour (coarse lods, orbit).
  */
-export const RIVER_DRAW_MIN_SPACINGS = 0.8;
-export const RIVER_DRAW_FULL_SPACINGS = 1.6;
+export const RIVER_DRAW_MIN_SPACINGS = 1.2;
+export const RIVER_DRAW_FULL_SPACINGS = 2.2;
+/**
+ * River ribbons (M3-10): every vertex gets a ribbon weight `max(0, 1 - d / L)` (d = distance to
+ * the river centreline, `L = RIBBON_RAMP_SPACINGS * spacing + half width`, max over the rivers
+ * reached) and an opacity, and the terrain shader paints river water where the interpolated weight
+ * crosses `RIBBON_EDGE_START..END` (render/planetMaterials). A linear ramp interpolates to a value
+ * >= `1 - 0.71 / RIBBON_RAMP_SPACINGS` (0.53) everywhere on the centreline for any line through
+ * the grid, so the ribbon is continuous at every lod (about 1.5 spacings wide) where the M2-09
+ * per-vertex paint showed dashes. Opacity: `smoothstep(RIBBON_ALPHA_START, RIBBON_ALPHA_FULL,
+ * width / spacing)`, so rivers much thinner than the vertex spacing fade out with distance
+ * instead of drawing as fat lines, times `1 - smoothstep(RIBBON_DRAWN_START, RIBBON_DRAWN_FULL,
+ * width / spacing)`: where the drawn water is reliably resolved the ribbon steps back (it is also
+ * hidden under any drawn water in the shader).
+ */
+export const RIBBON_RAMP_SPACINGS = 1.5;
+export const RIBBON_EDGE_START = 0.4;
+export const RIBBON_EDGE_END = 0.6;
+export const RIBBON_ALPHA_START = 0.05;
+export const RIBBON_ALPHA_FULL = 0.25;
+export const RIBBON_DRAWN_START = 2.5;
+export const RIBBON_DRAWN_FULL = 4;
+
+/** Ribbon opacity for a channel `width / spacing` (see {@link RIBBON_RAMP_SPACINGS}). */
+export function ribbonOpacity(widthOverSpacing: number): number {
+  return (
+    smooth(RIBBON_ALPHA_START, RIBBON_ALPHA_FULL, widthOverSpacing) *
+    (1 - smooth(RIBBON_DRAWN_START, RIBBON_DRAWN_FULL, widthOverSpacing))
+  );
+}
+
 /** Depth (metres) below the waterline over which beds fade to {@link WATER_BED_LINEAR}. */
 const BED_FADE_M = 2;
 /** Height above the waterline (metres) of the wet shore band, and how much it darkens. */
@@ -570,6 +638,33 @@ export function riverDrawWeight(half: number, spacing: number): number {
   return smooth(RIVER_DRAW_MIN_SPACINGS, RIVER_DRAW_FULL_SPACINGS, (2 * half) / spacing);
 }
 
+/**
+ * Octave weights of the colour detail (M3-10) at vertex spacing `spacing` (unit-sphere units; 0 =
+ * full detail): `COLOR_DETAIL_GAIN^k` times a fade from {@link COLOR_DETAIL_MIN_SPACINGS} to
+ * {@link COLOR_DETAIL_FULL_SPACINGS} spacings per wavelength, divided by the root of the sum of
+ * squared amplitudes over all octaves (the sum's spread is then that of one octave at full detail)
+ * (so finer lods add contrast instead of rescaling the coarse octaves). Null when no octave is
+ * resolved.
+ */
+export function colorDetailWeights(spacing: number): Float64Array | null {
+  const w = new Float64Array(COLOR_DETAIL_OCTAVES);
+  let norm = 0;
+  let any = false;
+  for (let k = 0, a = 1; k < COLOR_DETAIL_OCTAVES; k++, a *= COLOR_DETAIL_GAIN) {
+    norm += a * a;
+    const wavelength = COLOR_DETAIL_WAVELENGTH_M / 2 ** k / PLANET_RADIUS_M;
+    const f =
+      spacing > 0
+        ? smooth(COLOR_DETAIL_MIN_SPACINGS, COLOR_DETAIL_FULL_SPACINGS, wavelength / spacing)
+        : 1;
+    w[k] = a * f;
+    if (f > 0) any = true;
+  }
+  norm = Math.sqrt(norm);
+  for (let k = 0; k < COLOR_DETAIL_OCTAVES; k++) w[k] = (w[k] as number) / norm;
+  return any ? w : null;
+}
+
 /** Vertex spacing (unit-sphere units) of a chunk at `lod` with `resolution` vertices per side. */
 export function chunkVertexSpacing(lod: number, resolution: number): number {
   return Math.PI / 2 / 2 ** lod / (resolution - 1);
@@ -577,8 +672,20 @@ export function chunkVertexSpacing(lod: number, resolution: number): number {
 
 /** The vertex hooks of planet chunks at one vertex spacing. */
 export interface PlanetChunkSurface {
-  /** Biome colours; channels too narrow for drawn water at this spacing are painted. */
+  /** Biome colours with colour detail band-limited to this spacing (M3-10). */
   readonly colorAt: ColorFn;
+  /**
+   * River ribbon weight and opacity (M3-10, see {@link RIBBON_RAMP_SPACINGS}). Call
+   * {@link PlanetChunkSurface.prepareChunk} for the chunk first: it selects the river segments
+   * that can reach it, so a vertex costs only those.
+   */
+  readonly ribbonAt: RibbonFn;
+  /**
+   * Selects the river segments that can reach the cap of directions within `angle` (radians) of
+   * the unit direction (cx, cy, cz) (a chunk's bounds). `ribbonAt` is exact for any direction in
+   * the cap (the same value whichever chunk asks), so seams stay identical.
+   */
+  prepareChunk(cx: number, cy: number, cz: number, angle: number): void;
   /**
    * The water attribute (M2-09): `out[offset]` = the water surface level as a render height
    * (`heightAt` units for radius 1: `level * landRelief` above sea level), `out[offset + 1]` =
@@ -645,6 +752,8 @@ export function createPlanetTerrain(base: Terrain, detail: PlanetDetail): Planet
     shoreNoise,
     noiseDetail,
     uplift,
+    colorDetailA,
+    colorDetailB,
   } = detail;
   const bedShape = detail.riverParams.bedShape;
   const lakeMargin = metresToElevation(LAKE_BED_MARGIN_M, params.landRelief);
@@ -789,6 +898,50 @@ export function createPlanetTerrain(base: Terrain, detail: PlanetDetail): Planet
     return biome[grid.cellOf(wx, wy, wz)] as Biome;
   }
 
+  // Colour detail result (M3-10).
+  let dR = 0;
+  let dG = 0;
+  let dB = 0;
+  /** Colour detail (M3-10) of (r, g, b) at the direction, band-limited by `weights`: into dR/dG/dB. */
+  function colorDetail(
+    x: number,
+    y: number,
+    z: number,
+    r: number,
+    g: number,
+    b: number,
+    rockableHere: number,
+    weights: Float64Array,
+  ): void {
+    let na = 0;
+    let nb = 0;
+    for (let k = 0; k < COLOR_DETAIL_OCTAVES; k++) {
+      const wk = weights[k] as number;
+      if (wk <= 0) continue;
+      const f = detailFrequency[k] as number;
+      const off = 7.31 * k;
+      na += wk * colorDetailA(x * f + off, y * f - off, z * f + off);
+      nb += wk * colorDetailB(x * f - off, y * f + off, z * f - off);
+    }
+    const veg = 0.25 + 0.75 * rockableHere;
+    // Patches with fairly sharp edges (a vertex or two wide): crisp, low-poly-style ground.
+    if (nb > 0) {
+      const soil = COLOR_DETAIL_SOIL * smooth(PATCH_START, PATCH_FULL, nb) * veg;
+      r += (SOIL_LINEAR[0] - r) * soil;
+      g += (SOIL_LINEAR[1] - g) * soil;
+      b += (SOIL_LINEAR[2] - b) * soil;
+    } else {
+      const lush = COLOR_DETAIL_LUSH * smooth(PATCH_START, PATCH_FULL, -nb) * veg;
+      r *= 1 - (1 - LUSH_TINT[0]) * lush;
+      g *= 1 - (1 - LUSH_TINT[1]) * lush;
+      b *= 1 - (1 - LUSH_TINT[2]) * lush;
+    }
+    const k = 1 + COLOR_DETAIL_BRIGHTNESS * na;
+    dR = r * k;
+    dG = g * k;
+    dB = b * k;
+  }
+
   function colorFor(
     x: number,
     y: number,
@@ -796,6 +949,7 @@ export function createPlanetTerrain(base: Terrain, detail: PlanetDetail): Planet
     out: Float32Array,
     offset: number,
     spacing: number,
+    detailWeights: Float64Array | null,
   ): void {
     evaluate(x, y, z);
     const e = cE;
@@ -811,25 +965,41 @@ export function createPlanetTerrain(base: Terrain, detail: PlanetDetail): Planet
       g = out[offset + 1] as number;
       b = out[offset + 2] as number;
       if (-e < sandDepth) {
-        // The shore: the land colour continues below the waterline and fades to sand, so the
-        // colour is continuous where the drawn water meets the land (no per-vertex sand teeth).
+        // The shore: the land colour (with its detail) continues below the waterline and fades
+        // to sand, so the colour is continuous where the drawn water meets the land (no
+        // per-vertex sand teeth).
         warp(x, y, z);
         const t = smooth(0, sandDepth, -e);
-        r = grid.sampleField(colorR, wx, wy, wz) * (1 - t) + r * t;
-        g = grid.sampleField(colorG, wx, wy, wz) * (1 - t) + g * t;
-        b = grid.sampleField(colorB, wx, wy, wz) * (1 - t) + b * t;
+        let lr = grid.sampleField(colorR, wx, wy, wz);
+        let lg = grid.sampleField(colorG, wx, wy, wz);
+        let lb = grid.sampleField(colorB, wx, wy, wz);
+        if (detailWeights) {
+          colorDetail(x, y, z, lr, lg, lb, grid.sampleField(rockable, wx, wy, wz), detailWeights);
+          lr = dR;
+          lg = dG;
+          lb = dB;
+        }
+        r = lr * (1 - t) + r * t;
+        g = lg * (1 - t) + g * t;
+        b = lb * (1 - t) + b * t;
       }
     } else {
       warp(x, y, z);
       r = grid.sampleField(colorR, wx, wy, wz);
       g = grid.sampleField(colorG, wx, wy, wz);
       b = grid.sampleField(colorB, wx, wy, wz);
-      const rock =
-        grid.sampleField(rockable, wx, wy, wz) * smooth(ROCK_START, MOUNTAIN_ELEVATION, e);
+      const rockableHere = grid.sampleField(rockable, wx, wy, wz);
+      const rock = rockableHere * smooth(ROCK_START, MOUNTAIN_ELEVATION, e);
       if (rock > 0) {
         r += (ROCK[0] - r) * rock;
         g += (ROCK[1] - g) * rock;
         b += (ROCK[2] - b) * rock;
+      }
+      if (detailWeights) {
+        colorDetail(x, y, z, r, g, b, rockableHere, detailWeights);
+        r = dR;
+        g = dG;
+        b = dB;
       }
       // Under drawn water (M2-09): silt beds and a darker wet band along the shore. Rivers too
       // narrow to draw at this spacing keep the painted water colour (faded out toward sea level,
@@ -838,11 +1008,11 @@ export function createPlanetTerrain(base: Terrain, detail: PlanetDetail): Planet
       // How much drawn water covers this vertex (its interpolated level over the ground): beds
       // where it does, painted water where a channel is not drawn at this spacing.
       let drawn = 0;
-      let paintK = 0;
+      let drawnRiver = 0;
       if (wetR > 0) {
         waterOf(spacing);
         drawn = smooth(0, waterline, wLevel - e);
-        paintK = (1 - drawn) * (1 - smooth(0.5, 1, riverWeight(spacing)));
+        drawnRiver = riverWeight(spacing);
       }
       let bed = 0;
       let wetTint = 0;
@@ -852,9 +1022,12 @@ export function createPlanetTerrain(base: Terrain, detail: PlanetDetail): Planet
         wetTint = lakeP * smooth(-wetBand, 0, lakeDepth);
       }
       if (wetR > 0) {
+        // Only along channels drawn at this spacing (M3-10): thinner ones are the shader's
+        // ribbons, and a per-vertex band would show as dots between coarse vertices.
         const rb = wetR * drawn;
         if (rb > bed) bed = rb;
-        if (wetR > wetTint) wetTint = wetR;
+        const wt = wetR * drawnRiver;
+        if (wt > wetTint) wetTint = wt;
       }
       if (bed > 0) {
         r += (WATER_BED_LINEAR[0] - r) * bed;
@@ -867,16 +1040,149 @@ export function createPlanetTerrain(base: Terrain, detail: PlanetDetail): Planet
         g *= k;
         b *= k;
       }
-      const paint = wetR * paintK;
-      if (paint > 0) {
-        r += (RIVER_WATER_LINEAR[0] - r) * paint;
-        g += (RIVER_WATER_LINEAR[1] - g) * paint;
-        b += (RIVER_WATER_LINEAR[2] - b) * paint;
-      }
     }
     out[offset] = r;
     out[offset + 1] = g;
     out[offset + 2] = b;
+  }
+
+  const detailFrequency = new Float64Array(COLOR_DETAIL_OCTAVES);
+  for (let k = 0; k < COLOR_DETAIL_OCTAVES; k++) {
+    detailFrequency[k] = (PLANET_RADIUS_M * 2 ** k) / COLOR_DETAIL_WAVELENGTH_M;
+  }
+  // River ribbons (M3-10): segment bounds for the per-chunk candidate selection (lazy).
+  let segBounds: Float64Array | null = null;
+  function segmentBounds(): Float64Array {
+    if (segBounds) return segBounds;
+    const seg = rivers.segments;
+    const S = RIVER_SEGMENT_STRIDE;
+    const b = new Float64Array(rivers.segmentCount * 5);
+    for (let k = 0; k < rivers.segmentCount; k++) {
+      const o = k * S;
+      const ax = seg[o] as number;
+      const ay = seg[o + 1] as number;
+      const az = seg[o + 2] as number;
+      const bx = seg[o + 3] as number;
+      const by = seg[o + 4] as number;
+      const bz = seg[o + 5] as number;
+      const mx = (ax + bx) / 2;
+      const my = (ay + by) / 2;
+      const mz = (az + bz) / 2;
+      const ml = Math.hypot(mx, my, mz);
+      b[5 * k] = mx / ml;
+      b[5 * k + 1] = my / ml;
+      b[5 * k + 2] = mz / ml;
+      b[5 * k + 3] = Math.hypot(bx - ax, by - ay, bz - az) / 2;
+      const ha = seg[o + 8] as number;
+      const hb = seg[o + 9] as number;
+      b[5 * k + 4] = ha > hb ? ha : hb;
+    }
+    segBounds = b;
+    return b;
+  }
+  let candidates = new Int32Array(64);
+  let candidateBox = new Float64Array(64 * 6);
+  let candidateCount = 0;
+  function prepareRibbon(spacing: number, cx: number, cy: number, cz: number, angle: number): void {
+    candidateCount = 0;
+    if (!(spacing > 0) || rivers.segmentCount === 0) return;
+    const b = segmentBounds();
+    for (let k = 0; k < rivers.segmentCount; k++) {
+      const maxHalf = b[5 * k + 4] as number;
+      if (ribbonOpacityMax(2 * maxHalf, spacing) <= 0) continue;
+      // Reach: the ramp length of the widest end, plus the segment's half length (chord ~ angle
+      // at these scales; 2% + 1e-6 rad slack).
+      const reach = RIBBON_RAMP_SPACINGS * spacing + maxHalf + (b[5 * k + 3] as number);
+      const lim = Math.min(Math.PI, (angle + reach) * 1.02 + 1e-6);
+      const dot =
+        cx * (b[5 * k] as number) + cy * (b[5 * k + 1] as number) + cz * (b[5 * k + 2] as number);
+      if (dot < Math.cos(lim)) continue;
+      if (candidateCount === candidates.length) {
+        const grown = new Int32Array(candidates.length * 2);
+        grown.set(candidates);
+        candidates = grown;
+        const grownBox = new Float64Array(candidates.length * 6);
+        grownBox.set(candidateBox);
+        candidateBox = grownBox;
+      }
+      // Axis-aligned box of every point within the ramp of the segment: a cheap per-vertex
+      // reject (exact: the box only skips segments that cannot reach the vertex).
+      const seg = rivers.segments;
+      const o = k * RIVER_SEGMENT_STRIDE;
+      const m = RIBBON_RAMP_SPACINGS * spacing + maxHalf;
+      const q = candidateCount * 6;
+      for (let a = 0; a < 3; a++) {
+        const pa = seg[o + a] as number;
+        const pb = seg[o + 3 + a] as number;
+        candidateBox[q + 2 * a] = (pa < pb ? pa : pb) - m;
+        candidateBox[q + 2 * a + 1] = (pa < pb ? pb : pa) + m;
+      }
+      candidates[candidateCount++] = k;
+    }
+  }
+  /** Largest opacity a segment whose ends are at most `maxWidth` wide can reach at `spacing`. */
+  function ribbonOpacityMax(maxWidth: number, spacing: number): number {
+    // Opacity rises then falls with width / spacing: the segment's widths span [0, maxWidth].
+    const ratio = maxWidth / spacing;
+    if (ratio <= RIBBON_ALPHA_START) return 0;
+    return ratio >= RIBBON_ALPHA_FULL ? 1 : ribbonOpacity(ratio);
+  }
+  function ribbonFor(
+    x: number,
+    y: number,
+    z: number,
+    out: Float32Array,
+    offset: number,
+    spacing: number,
+  ): void {
+    let v = 0;
+    let alpha = 0;
+    const seg = rivers.segments;
+    const S = RIVER_SEGMENT_STRIDE;
+    const ramp = RIBBON_RAMP_SPACINGS * spacing;
+    const box = candidateBox;
+    for (let c = 0; c < candidateCount; c++) {
+      const q = c * 6;
+      if (
+        x < (box[q] as number) ||
+        x > (box[q + 1] as number) ||
+        y < (box[q + 2] as number) ||
+        y > (box[q + 3] as number) ||
+        z < (box[q + 4] as number) ||
+        z > (box[q + 5] as number)
+      ) {
+        continue;
+      }
+      const o = (candidates[c] as number) * S;
+      const ax = seg[o] as number;
+      const ay = seg[o + 1] as number;
+      const az = seg[o + 2] as number;
+      const abx = (seg[o + 3] as number) - ax;
+      const aby = (seg[o + 4] as number) - ay;
+      const abz = (seg[o + 5] as number) - az;
+      const apx = x - ax;
+      const apy = y - ay;
+      const apz = z - az;
+      const ab2 = abx * abx + aby * aby + abz * abz;
+      let t = ab2 > 0 ? (apx * abx + apy * aby + apz * abz) / ab2 : 0;
+      t = t < 0 ? 0 : t > 1 ? 1 : t;
+      const halfA = seg[o + 8] as number;
+      const half = halfA + ((seg[o + 9] as number) - halfA) * t;
+      const len = ramp + half;
+      const qx = apx - abx * t;
+      const qy = apy - aby * t;
+      const qz = apz - abz * t;
+      const d2 = qx * qx + qy * qy + qz * qz;
+      if (d2 >= len * len) continue;
+      const a = ribbonOpacity((2 * half) / spacing);
+      if (a <= 0) continue;
+      const w = 1 - Math.sqrt(d2) / len;
+      if (w > v) v = w;
+      const aw = a * (w >= 0.5 ? 1 : 2 * w);
+      if (aw > alpha) alpha = aw;
+    }
+    out[offset] = v;
+    out[offset + 1] = alpha;
   }
 
   const landRelief = params.landRelief;
@@ -886,8 +1192,13 @@ export function createPlanetTerrain(base: Terrain, detail: PlanetDetail): Planet
     const key = spacing > 0 ? spacing : 0;
     let s = surfaces.get(key);
     if (!s) {
+      // The terrain's own colorAt (spacing 0) is the base colour without detail (overlays,
+      // tests); chunks get the detail band-limited to their spacing.
+      const weights = key > 0 ? colorDetailWeights(key) : null;
       s = {
-        colorAt: (x, y, z, out, offset) => colorFor(x, y, z, out, offset, key),
+        colorAt: (x, y, z, out, offset) => colorFor(x, y, z, out, offset, key, weights),
+        ribbonAt: (x, y, z, out, offset) => ribbonFor(x, y, z, out, offset, key),
+        prepareChunk: (cx, cy, cz, angle) => prepareRibbon(key, cx, cy, cz, angle),
         waterAt: (x, y, z, out, offset) => {
           evaluate(x, y, z);
           waterOf(key);
