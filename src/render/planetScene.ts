@@ -24,6 +24,13 @@ import { createTerrain, type Terrain } from '../world/terrain';
 import type { WorkerChunkBuilderStats } from '../world/workerChunkBuilder';
 import { createTerrainChunkBuilder, parseChunkWorkers } from '../workers/chunkWorkerClient';
 import { createSurfaceMarker } from './surfaceMarker';
+import {
+  createRevealState,
+  revealNow,
+  revealPlanetSet,
+  revealWantsChunks,
+  updateReveal,
+} from './reveal';
 import { SPACE_COLOR } from './atmosphere';
 import {
   createPlanetUniforms,
@@ -74,6 +81,11 @@ export interface PlanetSceneOptions {
   readonly beforeFrame?: (dtSeconds: number) => void;
   /** Tick to light the planet at until the first `setTime`. Default `DEFAULT_START_TICK`. */
   readonly startTick?: Tick;
+  /**
+   * Called once when the terrain starts to fade in over the bare ocean globe (M3-01a): the
+   * planet-aware chunks under the camera are built (or the wait timed out), or `showTerrain`.
+   */
+  readonly onReveal?: () => void;
 }
 
 /** Renderer and chunk counters of the last frame (perf HUD, M1-08). */
@@ -106,6 +118,11 @@ export interface PlanetScene {
    * detail; without it the detail is derived here (main-thread work, a fallback).
    */
   setPlanet(view: PlanetView, detail?: PlanetDetailData | null): void;
+  /**
+   * Until `setPlanet` the scene draws a featureless ocean globe and builds no chunks (M3-01a);
+   * this shows the M1-04 noise terrain instead (e.g. when planet generation failed).
+   */
+  showTerrain(): void;
   /**
    * Recolors the terrain by `overlay` (null = biome colors): the chunk builders are reconfigured
    * (a field is sent to the workers the first time it is needed) and every chunk is rebuilt in the
@@ -183,6 +200,8 @@ export function createPlanetScene(
   const minHeight = -PLANET_RADIUS * baseTerrain.params.oceanRelief;
 
   const camera = new THREE.PerspectiveCamera(BASE_FOV, 1, 0.1, 100);
+  // Start-up reveal (M3-01a): ocean globe until the planet-aware chunks exist.
+  const reveal = createRevealState();
   const initialView = parseViewParam(window.location.search, PLANET_RADIUS) ?? undefined;
   const orbit = new OrbitCamera(camera, PLANET_RADIUS, initialView, maxHeight);
   const heightFn = (x: number, y: number, z: number): number =>
@@ -190,6 +209,8 @@ export function createPlanetScene(
   // Picking and the marker use the visible surface: the water over the sea floor, and (M2-09)
   // the lake and river water over their beds (full detail, like the terrain).
   const surfaceFn = (x: number, y: number, z: number): number => {
+    // The bare ocean globe before the terrain is shown (M3-01a).
+    if (!revealWantsChunks(reveal)) return 0;
     const h = Math.max(0, heightFn(x, y, z));
     if (!isPlanetTerrain(terrain)) return h;
     const level = terrain.waterLevelAt(x, y, z);
@@ -252,6 +273,8 @@ export function createPlanetScene(
     builder,
     material: createTerrainMaterial(uniforms),
   });
+  planet.object.visible = false;
+  uniforms.setReveal(0);
   scene.add(planet.object);
   const sky = createSkyMesh(uniforms);
   scene.add(sky);
@@ -364,7 +387,13 @@ export function createPlanetScene(
     if (beforeFrame) beforeFrame((now - lastFrame) / 1000);
     input.update((now - lastFrame) / 1000, now);
     lastFrame = now;
-    planet.update(camera, canvas.clientHeight);
+    if (revealWantsChunks(reveal)) {
+      planet.update(camera, canvas.clientHeight);
+      const r = updateReveal(reveal, now, planet.stats);
+      planet.object.visible = r.amount > 0;
+      uniforms.setReveal(r.amount);
+      if (r.started) options.onReveal?.();
+    }
     marker.update(camera);
     camera.updateMatrixWorld();
     updateSkyCamera(uniforms, camera);
@@ -400,6 +429,7 @@ export function createPlanetScene(
       }
       if (!detail) {
         console.warn('[planet] data lacks the terrain detail fields; keeping the noise terrain');
+        revealNow(reveal, performance.now());
         return;
       }
       terrain = createPlanetTerrain(baseTerrain, detail);
@@ -409,6 +439,10 @@ export function createPlanetScene(
         withPlanetData({ planetDetail: true, seasonTemperature }, view, PLANET_DETAIL_FIELDS),
       );
       planet.invalidate();
+      revealPlanetSet(reveal, performance.now());
+    },
+    showTerrain() {
+      revealNow(reveal, performance.now());
     },
     setOverlay,
     setSunDirection: (dir) => uniforms.setSunDirection(dir),

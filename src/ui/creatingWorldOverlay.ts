@@ -11,6 +11,8 @@ export const STAGE_LABELS: Readonly<Record<string, string>> = {
   climate: 'Turning the seasons',
   biomes: 'Seeding the wilds',
   discharge: 'Filling the rivers',
+  // After generation, while the first planet-aware chunks are built (M3-01a).
+  terrain: 'Shaping the land',
 };
 
 export function stageLabel(stage: string): string {

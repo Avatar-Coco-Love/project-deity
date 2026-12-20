@@ -4,8 +4,8 @@
  * seed (seeded RNG forks only). See docs/ARCHITECTURE.md, "Tectonics".
  *
  * Pipeline:
- * 1. Plates: seeds, a contiguous partition grown from them (noisy Dijkstra region growth), and an
- *    Euler pole + rate per plate.
+ * 1. Plates: seeds, a contiguous partition around them (domain-warped weighted Voronoi with the
+ *    cut-off fragments absorbed, M3-01a), and an Euler pole + rate per plate.
  * 2. Boundaries: closing and shear speed across every cross-plate cell pair, per cell
  *    convergent / divergent / transform with the relative speed.
  * 3. Crust: continental where a score (plate bias + noise, lowered near fast divergent
@@ -22,7 +22,7 @@ import { createRng } from '../../../shared/rng';
 import { type Noise3, createFbm, createSimplex3 } from '../../noise';
 import { NO_NEIGHBOUR, type PlanetGrid } from '../../planetGrid';
 import { BoundaryType, classifyBoundaries } from './boundaries';
-import { BucketQueue, multiSourceDistance, neighbourAngles } from './graph';
+import { DistanceScratch, latticeField, nearestSourceDistance } from './graph';
 import { DEFAULT_TECTONICS_PARAMS, type TectonicsParams } from './params';
 import { type Plate, createPlates, partitionPlates, plateVelocity } from './plates';
 
@@ -88,6 +88,37 @@ const smoothstep = (a: number, b: number, x: number): number => {
 };
 /** Features are not evaluated farther than this from their boundary (radians). */
 const FEATURE_REACH = 0.25;
+/** Planet-grid cells per coarse noise lattice step (see `latticeField`). */
+const LATTICE_CELLS = 4;
+
+/**
+ * The `k`-th smallest value of `a` (0-based; Hoare quickselect, reorders `a`). Same value as
+ * `a.sort()[k]`, in O(n).
+ */
+function selectKth(a: Float64Array, k: number): number {
+  let lo = 0;
+  let hi = a.length - 1;
+  while (lo < hi) {
+    const pivot = a[(lo + hi) >> 1] as number;
+    let i = lo;
+    let j = hi;
+    while (i <= j) {
+      while ((a[i] as number) < pivot) i++;
+      while ((a[j] as number) > pivot) j--;
+      if (i <= j) {
+        const t = a[i] as number;
+        a[i] = a[j] as number;
+        a[j] = t;
+        i++;
+        j--;
+      }
+    }
+    if (k <= j) hi = j;
+    else if (k >= i) lo = i;
+    else return a[k] as number;
+  }
+  return a[k] as number;
+}
 
 /** Runs the tectonics model on `grid` for `seed`. `report(fraction)` is called as work proceeds. */
 export function computeTectonics(
@@ -101,26 +132,45 @@ export function computeTectonics(
   const rng = createRng(seed).fork('tectonics');
   const noiseFor = (label: string, octaves: number, frequency: number) =>
     createFbm(createSimplex3(rng.fork(label).seed), { octaves, frequency });
-  const growthNoise = noiseFor('growth', 2, params.growthNoiseFrequency);
   const crustNoise = crustNoiseField ? null : noiseFor('crust', 4, params.crustNoiseFrequency);
-  const basinNoise = noiseFor('basins', 2, params.basinFrequency);
   const alongNoise = noiseFor('along', 3, 4);
   const arcNoise = noiseFor('arcs', 2, 22);
+  // Low-frequency noise is evaluated on a coarse face lattice (~4 cells per step at n = 128) and
+  // interpolated per cell: the plate warp (3 channels), continental basins and old fold belts.
+  const lattice = Math.max(4, Math.ceil(grid.n / LATTICE_CELLS));
+  const warpNoise = [0, 1, 2].map((k) =>
+    noiseFor(`plateWarp${k}`, params.plateWarpOctaves, params.plateWarpFrequency),
+  ) as [Noise3, Noise3, Noise3];
+  const warp = new Float32Array(cellCount * 3);
+  latticeField(
+    grid,
+    lattice,
+    3,
+    (x, y, z, out) => {
+      out[0] = warpNoise[0](x, y, z);
+      out[1] = warpNoise[1](x, y, z);
+      out[2] = warpNoise[2](x, y, z);
+    },
+    warp,
+  );
+  const basinNoise = noiseFor('basins', 2, params.basinFrequency);
   const orogenNoise = noiseFor('orogens', 2, params.orogenFrequency);
-
-  const angles = neighbourAngles(grid);
-  const heap = new BucketQueue(cellCount * 4);
+  const continental = new Float32Array(cellCount * 2);
+  latticeField(
+    grid,
+    lattice,
+    2,
+    (x, y, z, out) => {
+      out[0] = basinNoise(x, y, z);
+      out[1] = orogenNoise(x, y, z);
+    },
+    continental,
+  );
+  const scratch = new DistanceScratch(grid);
 
   // 1. Plates.
   const plates = createPlates(grid, rng.fork('plates'), params);
-  const cost = new Float32Array(cellCount);
-  for (let c = 0; c < cellCount; c++) {
-    const x = centers[3 * c] as number;
-    const y = centers[3 * c + 1] as number;
-    const z = centers[3 * c + 2] as number;
-    cost[c] = 1 + params.growthNoise * growthNoise(x, y, z);
-  }
-  const plateId = partitionPlates(grid, angles, plates, cost, heap);
+  const plateId = partitionPlates(grid, plates, warp, params.plateWarp);
   report(0.2);
 
   // 2. Boundaries.
@@ -134,16 +184,16 @@ export function computeTectonics(
   const { boundary, speed, closing, opposite } = b;
   const isSource = new Uint8Array(cellCount);
   for (let c = 0; c < cellCount; c++) isSource[c] = boundary[c] !== BoundaryType.None ? 1 : 0;
-  const dB = new Float64Array(cellCount);
+  const dB = new Float32Array(cellCount);
   const srcB = new Int32Array(cellCount);
-  multiSourceDistance(grid, angles, isSource, heap, dB, srcB, {
+  nearestSourceDistance(grid, isSource, scratch, dB, srcB, {
     region: plateId,
     maxDistance: FEATURE_REACH,
   });
   for (let c = 0; c < cellCount; c++) isSource[c] = boundary[c] === BoundaryType.Divergent ? 1 : 0;
-  const dDiv = new Float64Array(cellCount);
+  const dDiv = new Float32Array(cellCount);
   const srcDiv = new Int32Array(cellCount);
-  multiSourceDistance(grid, angles, isSource, heap, dDiv, srcDiv, {
+  nearestSourceDistance(grid, isSource, scratch, dDiv, srcDiv, {
     region: plateId,
     maxDistance: params.oceanAge,
   });
@@ -169,12 +219,11 @@ export function computeTectonics(
     }
     score[c] = s;
   }
-  const sorted = Float64Array.from(score).sort();
   const thIndex = Math.min(
     cellCount - 1,
     Math.max(0, Math.floor((1 - params.continentalCrust) * cellCount)),
   );
-  const threshold = sorted[thIndex] as number;
+  const threshold = selectKth(Float64Array.from(score), thIndex);
   const crust = new Uint8Array(cellCount);
   for (let c = 0; c < cellCount; c++) crust[c] = (score[c] as number) >= threshold ? 1 : 0;
   fillSmallBasins(grid, crust, Math.round(params.minOceanBasin * cellCount));
@@ -187,9 +236,9 @@ export function computeTectonics(
     }
     isSource[c] = edge;
   }
-  const dEdge = new Float64Array(cellCount);
+  const dEdge = new Float32Array(cellCount);
   const srcEdge = new Int32Array(cellCount);
-  multiSourceDistance(grid, angles, isSource, heap, dEdge, srcEdge, {
+  nearestSourceDistance(grid, isSource, scratch, dEdge, srcEdge, {
     region: crust,
     maxDistance: Math.max(params.slopeWidth, params.interiorWidth),
   });
@@ -245,9 +294,9 @@ export function computeTectonics(
       e = params.coastHeight + params.interiorRise * inland;
       const basin = smoothstep(0, 0.5 * params.interiorWidth, de);
       if (basin > 0) {
-        e += params.basinNoise * basinNoise(x, y, z) * basin;
+        e += params.basinNoise * (continental[2 * c] as number) * basin;
         // Worn ancient fold belts (old sutures): thin ridge lines of a low-frequency noise.
-        const r = 1 - Math.abs(orogenNoise(x, y, z));
+        const r = 1 - Math.abs(continental[2 * c + 1] as number);
         const r2 = r * r;
         old = params.orogenHeight * r2 * r2 * r2 * basin;
       }

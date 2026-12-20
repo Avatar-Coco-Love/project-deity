@@ -16,9 +16,14 @@ export interface TectonicsParams {
   /** Plate growth rate range (larger grows faster: big and small plates, like Earth's). */
   readonly growthMin: number;
   readonly growthMax: number;
-  /** Per-cell growth-cost noise (cost 1 + k * fbm, k < 1): irregular plate boundaries. */
-  readonly growthNoise: number;
-  readonly growthNoiseFrequency: number;
+  /**
+   * Domain warp of the plate partition (M3-01a): directions are displaced by `plateWarp` (radians,
+   * roughly) x a 3-channel fbm of `plateWarpOctaves` octaves from `plateWarpFrequency`, so plate
+   * outlines are irregular curves at several scales.
+   */
+  readonly plateWarp: number;
+  readonly plateWarpFrequency: number;
+  readonly plateWarpOctaves: number;
   /** Surface speed (cm/yr at 90 degrees from the Euler pole) of continental / oceanic plates. */
   readonly continentalSpeed: readonly [number, number];
   readonly oceanicSpeed: readonly [number, number];
@@ -79,8 +84,9 @@ export const DEFAULT_TECTONICS_PARAMS: TectonicsParams = {
   seedSeparation: 0.45,
   growthMin: 0.55,
   growthMax: 1.6,
-  growthNoise: 0.75,
-  growthNoiseFrequency: 2.2,
+  plateWarp: 0.28,
+  plateWarpFrequency: 2.2,
+  plateWarpOctaves: 3,
   continentalSpeed: [1.5, 4.5],
   oceanicSpeed: [3, 9],
   obliquity: 0.35,

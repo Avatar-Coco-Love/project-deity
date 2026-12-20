@@ -2,15 +2,15 @@ import { describe, expect, it } from 'vitest';
 import { generatePlanet } from '../../../../src/world/planet';
 import {
   BoundaryType,
-  BucketQueue,
   Crust,
   DEFAULT_TECTONICS_PARAMS,
   Landform,
   NOISE_DETAIL,
   classifyMotion,
   computeTectonics,
-  growRegions,
-  neighbourAngles,
+  DistanceScratch,
+  latticeField,
+  nearestSourceDistance,
   noiseDetail,
   pairMotion,
   type TectonicsResult,
@@ -78,6 +78,55 @@ describe('plate partition', () => {
       const { plates, plateId } = tect(seed);
       for (let p = 0; p < plates.length; p++) expect(components(grid, plateId, p)).toBe(1);
     }
+  });
+});
+
+describe('plate outlines (M3-01a)', () => {
+  /**
+   * Share of plate-boundary length in straight runs of >= 6 cells along a grid row, column or
+   * diagonal (within a face): shortest-path growth on the 8-neighbour grid made polygonal outlines
+   * (M3-01: 0.17-0.18 at n = 64 for these seeds); the warped partition is irregular (~0.10-0.12).
+   */
+  function straightShare(g: PlanetGrid, plateId: Uint8Array): number {
+    let total = 0;
+    let long = 0;
+    const onEdge = (x: number, perp: number): boolean => {
+      const d = g.neighbours[8 * x + perp] as number;
+      return d !== NO_NEIGHBOUR && plateId[d] !== plateId[x];
+    };
+    for (let k = 0; k < 4; k++) {
+      const perp = (k + 2) % 8;
+      for (let c = 0; c < g.cellCount; c++) {
+        if (!onEdge(c, perp)) continue;
+        const prev = g.neighbours[8 * c + ((k + 4) % 8)] as number;
+        if (prev !== NO_NEIGHBOUR && onEdge(prev, perp) && g.faceOfCell(prev) === g.faceOfCell(c)) {
+          continue;
+        }
+        let len = 1;
+        for (let x = c; ;) {
+          const nx = g.neighbours[8 * x + k] as number;
+          if (nx === NO_NEIGHBOUR || !onEdge(nx, perp) || g.faceOfCell(nx) !== g.faceOfCell(x)) {
+            break;
+          }
+          x = nx;
+          len++;
+        }
+        total += len;
+        if (len >= 6) long += len;
+      }
+    }
+    return long / total;
+  }
+
+  it('are irregular: little of the boundary runs straight along the grid', () => {
+    const g = createPlanetGrid(64);
+    let sum = 0;
+    for (const seed of SEEDS) {
+      const share = straightShare(g, computeTectonics(g, seed).plateId);
+      expect(share).toBeLessThan(0.15);
+      sum += share;
+    }
+    expect(sum / SEEDS.length).toBeLessThan(0.13);
   });
 });
 
@@ -212,39 +261,91 @@ describe('planet ocean/land fraction (documented range 30-50% land)', () => {
 });
 
 describe('graph helpers', () => {
-  it('growRegions matches a brute-force shortest-path reference', () => {
-    const g = createPlanetGrid(6);
-    const na = neighbourAngles(g);
-    const src = new Int32Array(g.cellCount).fill(-1);
-    src[0] = 0;
-    src[100] = 1;
-    src[171] = 2;
-    const cost = new Float32Array(g.cellCount);
-    for (let c = 0; c < g.cellCount; c++) cost[c] = 1 + ((c * 7919) % 13) / 13;
-    const dist = new Float64Array(g.cellCount);
-    const label = new Int32Array(g.cellCount);
-    growRegions(g, na, src, new BucketQueue(16), dist, label, { cellCost: cost });
-    // Bellman-Ford reference.
-    const ref = new Float64Array(g.cellCount).fill(Infinity);
-    for (let c = 0; c < g.cellCount; c++) if ((src[c] as number) >= 0) ref[c] = 0;
-    for (let changed = true; changed;) {
-      changed = false;
-      for (let c = 0; c < g.cellCount; c++) {
-        for (let k = 0; k < 8; k++) {
-          const d = g.neighbours[8 * c + k] as number;
-          if (d === NO_NEIGHBOUR) continue;
-          const w = (na.angles[8 * c + k] as number) * (cost[d] as number);
-          if ((ref[c] as number) + w < (ref[d] as number) - 1e-12) {
-            ref[d] = (ref[c] as number) + w;
-            changed = true;
-          }
-        }
+  it('nearestSourceDistance matches the brute-force nearest source', () => {
+    const g = createPlanetGrid(24);
+    const isSource = new Uint8Array(g.cellCount);
+    for (let c = 0; c < g.cellCount; c += 97) isSource[c] = 1;
+    const dist = new Float32Array(g.cellCount);
+    const src = new Int32Array(g.cellCount);
+    nearestSourceDistance(g, isSource, new DistanceScratch(g), dist, src);
+    const cellAngle = Math.PI / 2 / 24;
+    let exact = 0;
+    for (let c = 0; c < g.cellCount; c++) {
+      const x = g.centers[3 * c] as number;
+      const y = g.centers[3 * c + 1] as number;
+      const z = g.centers[3 * c + 2] as number;
+      let best = Infinity;
+      for (let s = 0; s < g.cellCount; s++) {
+        if (!isSource[s]) continue;
+        const dot =
+          x * (g.centers[3 * s] as number) +
+          y * (g.centers[3 * s + 1] as number) +
+          z * (g.centers[3 * s + 2] as number);
+        best = Math.min(best, Math.acos(Math.max(-1, Math.min(1, dot))));
+      }
+      const s = src[c] as number;
+      expect(isSource[s]).toBe(1);
+      // The reported source is at the reported distance, close to the true nearest one.
+      const ds = Math.acos(
+        Math.min(
+          1,
+          x * (g.centers[3 * s] as number) +
+            y * (g.centers[3 * s + 1] as number) +
+            z * (g.centers[3 * s + 2] as number),
+        ),
+      );
+      expect(dist[c]).toBeCloseTo(ds, 4);
+      expect((dist[c] as number) - best).toBeLessThan(0.25 * cellAngle);
+      if ((dist[c] as number) - best < 1e-6) exact++;
+    }
+    expect(exact / g.cellCount).toBeGreaterThan(0.97);
+  });
+
+  it('nearestSourceDistance stays inside a region and respects the cut-off', () => {
+    const g = createPlanetGrid(16);
+    const region = new Uint8Array(g.cellCount);
+    for (let c = 0; c < g.cellCount; c++) region[c] = (g.centers[3 * c] as number) > 0 ? 1 : 0;
+    const isSource = new Uint8Array(g.cellCount);
+    isSource[g.cellOf(1, 0, 0)] = 1;
+    const dist = new Float32Array(g.cellCount);
+    const src = new Int32Array(g.cellCount);
+    nearestSourceDistance(g, isSource, new DistanceScratch(g), dist, src, {
+      region,
+      maxDistance: 1,
+    });
+    for (let c = 0; c < g.cellCount; c++) {
+      if (region[c] === 0) {
+        expect(dist[c]).toBe(Infinity);
+        expect(src[c]).toBe(-1);
+      } else if ((g.centers[3 * c] as number) > Math.cos(0.9)) {
+        // Within 0.9 rad of the source (the region is convex there): reached, under the cut-off.
+        expect(dist[c]).toBeLessThanOrEqual(1 + 1e-6);
+        expect(src[c]).toBe(g.cellOf(1, 0, 0));
+      } else if (dist[c] !== Infinity) {
+        expect(dist[c]).toBeLessThanOrEqual(1 + 1e-6);
       }
     }
+    expect(Array.from(dist).some((d) => d > 0.8 && d < Infinity)).toBe(true);
+  });
+
+  it('latticeField interpolates smooth functions accurately and continuously across faces', () => {
+    const g = createPlanetGrid(32);
+    const out = new Float32Array(g.cellCount);
+    latticeField(g, 8, 1, (x, y, z, o) => (o[0] = Math.sin(3 * x + 2 * y) + z), out);
+    let maxJump = 0;
     for (let c = 0; c < g.cellCount; c++) {
-      expect(dist[c]).toBeCloseTo(ref[c] as number, 9);
-      expect(label[c]).toBeGreaterThanOrEqual(0);
+      const x = g.centers[3 * c] as number;
+      const y = g.centers[3 * c + 1] as number;
+      const z = g.centers[3 * c + 2] as number;
+      expect(Math.abs((out[c] as number) - (Math.sin(3 * x + 2 * y) + z))).toBeLessThan(0.08);
+      for (let k = 0; k < 8; k++) {
+        const d = g.neighbours[8 * c + k] as number;
+        if (d !== NO_NEIGHBOUR)
+          maxJump = Math.max(maxJump, Math.abs((out[c] as number) - (out[d] as number)));
+      }
     }
+    // Neighbours (also across face edges) differ by about one cell's worth of slope only.
+    expect(maxJump).toBeLessThan(0.3);
   });
 
   it('noise detail is continuous where uplift starts', () => {

@@ -13,8 +13,9 @@ import {
   type PlanetFieldArray,
   type PlanetFieldInfo,
 } from './planet/planetData';
-import type { PlanetGrid } from './planetGrid';
+import { NO_NEIGHBOUR, type PlanetGrid } from './planetGrid';
 import type { Terrain } from './terrain';
+import { createFbm, createSimplex3 } from './noise';
 
 /** Color ramps. `viridis` sequential (perceptually uniform), `coolwarm` diverging, `topo` hypsometric. */
 export type RampId = 'viridis' | 'coolwarm' | 'topo';
@@ -221,10 +222,40 @@ function srgbHexToLinear(hex: number): [number, number, number] {
 }
 
 /**
- * Categorical overlay (M3-01): the id of the cell containing the vertex (`cellOf`, no
- * interpolation: ids are not numbers on a scale), coloured by `categoryColors`.
+ * Width of the colour transition at a categorical overlay edge (M3-01a), in units of the
+ * normalized weight margin between the two strongest categories (0 = on the edge, 1 = one
+ * category alone): small, so edges stay sharp but antialiased (~0.1 cell wide).
  */
-function createCategoricalColorFn(spec: OverlaySpec, inputs: OverlayInputs): ColorFn | null {
+export const CATEGORY_EDGE_SOFTNESS = 0.25;
+
+/**
+ * Categorical overlay edges are drawn at a direction displaced by a 2-octave fbm warp of this
+ * amplitude (cells) and wavelength (cells), so they read as irregular lines instead of tracing the
+ * cell rows (M3-01a). Below half a cell, so the shown category is always the cell's own or a
+ * neighbour's; at > 95% of cell centres it is the cell's own (tested).
+ */
+export const CATEGORY_WARP_CELLS = 0.4;
+const CATEGORY_WARP_WAVELENGTH_CELLS = 2.5;
+
+/**
+ * Categorical overlay (M3-01; smooth edges since M3-01a). Ids are not numbers on a scale, so they
+ * are never interpolated; instead the vertex is given the category with the largest weight among
+ * the cell containing it and that cell's 8 neighbours (the planet grid's neighbour table, so also
+ * across face edges), each weighted by a radial kernel `(1 - d / s)^2` of the angle `d` to its
+ * centre (`s` = nominal cell spacing, pi / 2n). The 50% contour between two categories is a smooth
+ * curve instead of the cell squares' stair steps, and within {@link CATEGORY_EDGE_SOFTNESS} of
+ * it the two colours blend (antialiasing). A cell that could enter the 3 x 3 neighbourhood only
+ * after the containing cell changes is farther than `s` from the point, so its weight is already
+ * 0: the colour is continuous everywhere, also across faces. At a cell centre the cell's own
+ * category wins (its weight is 1; the neighbours' sum stays below 1 on this grid, tested). The
+ * point is first displaced by a small warp ({@link CATEGORY_WARP_CELLS}; `options.warp = false`
+ * turns it off, for tests).
+ */
+export function createCategoricalColorFn(
+  spec: OverlaySpec,
+  inputs: OverlayInputs,
+  options: { readonly warp?: boolean } = {},
+): ColorFn | null {
   const grid = inputs.grid;
   const field = spec.field !== undefined ? inputs.fields?.[spec.field] : undefined;
   const colors = spec.categoryColors;
@@ -241,16 +272,91 @@ function createCategoricalColorFn(spec: OverlaySpec, inputs: OverlayInputs): Col
   });
   const base = inputs.terrain.colorAt;
   const n = colors.length;
-  return (x, y, z, out, offset) => {
-    const v = field[grid.cellOf(x, y, z)] as number;
-    const i = v >= 0 ? v % n : -1;
-    if (i < 0 || show[i] === 0) {
-      base(x, y, z, out, offset);
-      return;
+  const { centers, neighbours } = grid;
+  const spacing = Math.PI / (2 * grid.n);
+  const invSpacing = 1 / spacing;
+  const warp = createFbm(createSimplex3('categoryWarp'), {
+    octaves: 2,
+    frequency: 1 / (CATEGORY_WARP_WAVELENGTH_CELLS * spacing),
+  });
+  const warpAmp = (options.warp ?? true) ? CATEGORY_WARP_CELLS * spacing : 0;
+  // Up to 9 (category, weight) pairs per vertex.
+  const cats = new Int32Array(9);
+  const weights = new Float64Array(9);
+  const terrainColor = new Float32Array(3);
+  let px = 0;
+  let py = 0;
+  let pz = 0;
+  let count = 0;
+  const add = (cell: number): void => {
+    const dx = px - (centers[3 * cell] as number);
+    const dy = py - (centers[3 * cell + 1] as number);
+    const dz = pz - (centers[3 * cell + 2] as number);
+    const t = 1 - Math.sqrt(dx * dx + dy * dy + dz * dz) * invSpacing;
+    if (t <= 0) return;
+    const v = field[cell] as number;
+    const cat = v >= 0 ? v % n : -1;
+    const w = t * t;
+    for (let i = 0; i < count; i++) {
+      if (cats[i] === cat) {
+        weights[i] = (weights[i] as number) + w;
+        return;
+      }
     }
-    out[offset] = lut[3 * i] as number;
-    out[offset + 1] = lut[3 * i + 1] as number;
-    out[offset + 2] = lut[3 * i + 2] as number;
+    cats[count] = cat;
+    weights[count] = w;
+    count++;
+  };
+  return (x, y, z, out, offset) => {
+    let wx = x;
+    let wy = y;
+    let wz = z;
+    if (warpAmp > 0) {
+      wx += warpAmp * warp(x + 13.1, y, z);
+      wy += warpAmp * warp(x, y + 23.7, z);
+      wz += warpAmp * warp(x, y, z + 37.3);
+    }
+    const l = Math.sqrt(wx * wx + wy * wy + wz * wz);
+    px = wx / l;
+    py = wy / l;
+    pz = wz / l;
+    count = 0;
+    const c0 = grid.cellOf(px, py, pz);
+    add(c0);
+    for (let k = 0; k < 8; k++) {
+      const d = neighbours[c0 * 8 + k] as number;
+      if (d !== NO_NEIGHBOUR) add(d);
+    }
+    // Strongest and second-strongest category (ties: the first found, i.e. the own cell's).
+    let i1 = 0;
+    let i2 = -1;
+    let total = weights[0] as number;
+    for (let i = 1; i < count; i++) {
+      const w = weights[i] as number;
+      total += w;
+      if (w > (weights[i1] as number)) {
+        i2 = i1;
+        i1 = i;
+      } else if (i2 < 0 || w > (weights[i2] as number)) {
+        i2 = i;
+      }
+    }
+    let a = 1;
+    if (i2 >= 0 && total > 0) {
+      const margin = ((weights[i1] as number) - (weights[i2] as number)) / total;
+      const t = margin >= CATEGORY_EDGE_SOFTNESS ? 1 : margin / CATEGORY_EDGE_SOFTNESS;
+      a = 0.5 + 0.5 * t * t * (3 - 2 * t);
+    }
+    const k1 = cats[i1] as number;
+    const k2 = a < 1 ? (cats[i2] as number) : k1;
+    const show1 = k1 >= 0 && show[k1] === 1;
+    const show2 = k2 >= 0 && show[k2] === 1;
+    if (!show1 || !show2) base(x, y, z, terrainColor, 0);
+    for (let ch = 0; ch < 3; ch++) {
+      const c1 = show1 ? (lut[3 * k1 + ch] as number) : (terrainColor[ch] as number);
+      const c2 = show2 ? (lut[3 * k2 + ch] as number) : (terrainColor[ch] as number);
+      out[offset + ch] = c2 + (c1 - c2) * a;
+    }
   };
 }
 

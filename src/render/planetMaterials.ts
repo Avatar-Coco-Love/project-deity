@@ -20,6 +20,7 @@ import {
   glslVec3 as v3,
 } from './atmosphere';
 import { LAKE_ICE_ALBEDO, SEA_ICE_ALBEDO, SEASONS_GLSL } from './seasons';
+import { RELIEF_GLSL } from './relief';
 import { PLANET_RADIUS_M } from '../shared/scale';
 import { WATER_EDGE_M, WATER_GLSL } from './water';
 import { seasonBlendWeights, seasonTrendWeights } from '../shared/solar';
@@ -51,6 +52,11 @@ export interface PlanetUniforms {
      * lakes and the sea do not). Set by {@link PlanetUniforms.setRiverRise}.
      */
     readonly uRiverRise: THREE.IUniform<number>;
+    /**
+     * Terrain opacity over the bare ocean globe (M3-01a start-up reveal): 0 = the terrain is
+     * drawn as open sea, 1 = normal. Set by {@link PlanetUniforms.setReveal}.
+     */
+    readonly uReveal: THREE.IUniform<number>;
   };
   /** Points the sun along the (normalized) direction. */
   setSunDirection(dir: Vec3): void;
@@ -63,6 +69,8 @@ export interface PlanetUniforms {
    * rise floods the banks but not the valley.
    */
   setRiverRise(metres: number): void;
+  /** Terrain opacity over the bare ocean globe (start-up reveal, M3-01a), clamped to [0, 1]. */
+  setReveal(amount: number): void;
 }
 
 const W: [number, number, number, number] = [0, 0, 0, 0];
@@ -77,6 +85,7 @@ export function createPlanetUniforms(radius: number, sun: Vec3): PlanetUniforms 
     uSeasonW: { value: new THREE.Vector4(1, 0, 0, 0) },
     uSeasonTrendW: { value: new THREE.Vector4(0, 0, 0, 0) },
     uRiverRise: { value: 0 },
+    uReveal: { value: 1 },
   };
   return {
     values,
@@ -86,6 +95,9 @@ export function createPlanetUniforms(radius: number, sun: Vec3): PlanetUniforms 
     },
     setOverlay(on) {
       values.uOverlay.value = on ? 1 : 0;
+    },
+    setReveal(amount) {
+      values.uReveal.value = Math.min(1, Math.max(0, Number.isFinite(amount) ? amount : 1));
     },
     setRiverRise(metres) {
       values.uRiverRise.value = Number.isFinite(metres) ? (radius * metres) / PLANET_RADIUS_M : 0;
@@ -148,6 +160,7 @@ void main() {
 const TERRAIN_FRAGMENT = /* glsl */ `
 uniform float uPlanetRadius;
 uniform float uOverlay;
+uniform float uReveal;
 varying highp vec3 vWorldPos;
 varying mediump vec3 vNormal;
 varying mediump vec3 vColor;
@@ -157,6 +170,7 @@ varying mediump float vFlow;
 ${ATMOSPHERE_GLSL}
 ${WATER_GLSL}
 ${SEASONS_GLSL}
+${RELIEF_GLSL}
 void main() {
   highp vec3 toFrag = vWorldPos - cameraPosition;
   highp float tFrag = length(toFrag);
@@ -182,8 +196,13 @@ void main() {
     bool local = vWaterLevel > 0.0 && fragR < localR;
     // Seasons (M2-08): autumn / winter vegetation and snow above sea level (not under water).
     mediump float land = local ? 0.0 : step(uPlanetRadius, fragR);
-    mediump vec3 albedo = seasonalAlbedo(vColor, vClimate, dot(n, up), land);
-    col = albedo * (sun * max(dot(n, uSunDir), 0.0) + ambient * (0.75 + 0.25 * dot(n, up)));
+    // Relief accent (M3-01a): bare rock on steep land (true slope), then the seasons; lit with a
+    // lighting normal tilted more from orbit so mountain belts read (shading only).
+    mediump float nUp = dot(n, up);
+    mediump vec3 base = mix(vColor, ROCK_COLOR, slopeRock(nUp) * land);
+    mediump vec3 albedo = seasonalAlbedo(base, vClimate, nUp, land);
+    mediump vec3 nl = tiltNormal(n, up, reliefTilt(length(cameraPosition) / uPlanetRadius, dot(up, V)));
+    col = albedo * (sun * max(dot(nl, uSunDir), 0.0) + ambient * (0.75 + 0.25 * dot(nl, up)));
     highp float path = oceanPath(cameraPosition, rd, tFrag, local ? localR : uPlanetRadius);
     if (path > 0.0) {
       // The light at the fragment stands in for the light at the entry point (they differ only
@@ -200,6 +219,13 @@ void main() {
         col = mix(col, iceLit, ice * smoothstep(0.0, ${f(WATER_EDGE_M)}, path * PLANET_RADIUS_M));
       }
     }
+  }
+  if (uReveal < 1.0) {
+    // Start-up reveal (M3-01a): fade from open sea (as the sky pass draws it) to the terrain.
+    mediump float cs = dot(up, uSunDir);
+    mediump vec3 sea = waterShade(vec3(0.0), 1000.0, up, V, sunlightColor(cs), ambientColor(cs),
+      sky);
+    col = mix(sea, col, uReveal);
   }
   col = mix(col, sky, hazeAmount(dot(up, V)) * haze);
   gl_FragColor = vec4(col, 1.0);
