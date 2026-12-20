@@ -71,7 +71,7 @@ Depends on M1-06/M1-07 for M2-07 onward; M2-01 to M2-03 are pure modules and may
   Acceptance: `world/planet/generatePlanet(seed, { onProgress }) -> PlanetData` (typed-array fields on the M2-02 grid, starting with elevation sampled from the M1-04 terrain); runs in a worker (`workers/planetWorker.ts`) with progress reporting and a simple "Creating world..." overlay; deterministic (snapshot hash test); measured generation time recorded in ARCHITECTURE.md (target < 3 s on a mid-range phone, CI smoke test with a generous limit); `PlanetData` is versioned (`PLANET_GEN_VERSION`) so caches and saves can detect changes.
   Notes: caching to IndexedDB is optional here; regeneration from the seed must always be possible.
 
-- [ ] **M2-04 - World inspector and map overlays**
+- [x] **M2-04 - World inspector and map overlays**
   Goal: see the planet data (debug tool now, god-view information later).
   Acceptance: tapping the planet raycasts to a surface point and shows a small panel: lat/lon, elevation (m), biome, and any PlanetData fields present; overlay toggle recolors the terrain by a chosen field (elevation, temperature, precipitation, discharge) with a legend; works on touch; no frame budget regression.
 

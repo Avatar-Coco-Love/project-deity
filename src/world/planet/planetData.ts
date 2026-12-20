@@ -91,6 +91,11 @@ export interface PlanetFieldInfo {
   /** Units / encoding. */
   readonly units: string;
   readonly description: string;
+  /**
+   * Display hint for map overlays (M2-04): `'log'` for heavy-tailed fields such as discharge.
+   * Default `'linear'`. Units containing `°C` get a diverging ramp centred on 0.
+   */
+  readonly scale?: 'linear' | 'log';
 }
 
 /** Field registry: one entry per {@link PlanetFields} key. */
@@ -130,6 +135,7 @@ export const PLANET_FIELD_INFO: { readonly [K in PlanetFieldName]: PlanetFieldIn
     array: 'f32',
     units: 'km^2 at land-mean precipitation (precipitation-weighted upstream area); 0 on ocean',
     description: 'flow accumulation including the cell itself (computeDischarge)',
+    scale: 'log',
   },
   river: {
     stage: 'discharge',

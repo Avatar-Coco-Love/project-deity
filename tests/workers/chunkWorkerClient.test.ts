@@ -2,6 +2,8 @@ import { afterEach, describe, expect, it, vi } from 'vitest';
 import { chunkKey, type ChunkId } from '../../src/shared/chunk';
 import { createTerrainChunkBuilder, parseChunkWorkers } from '../../src/workers/chunkWorkerClient';
 import { createTerrainChunkBuild } from '../../src/world/terrainChunk';
+import { TERRAIN_ELEVATION_OVERLAY, type OverlaySpec } from '../../src/world/overlay';
+import { createPlanetGrid } from '../../src/world/planetGrid';
 
 const config = { seed: 'deity', radius: 1, resolution: 5 };
 const root: ChunkId = { face: 0, lod: 0, x: 0, y: 0 };
@@ -52,5 +54,34 @@ describe('createTerrainChunkBuilder', () => {
     expect(b.poll()).toHaveLength(1);
     expect(err).toHaveBeenCalled();
     err.mockRestore();
+  });
+
+  it('the synchronous builder is configurable (overlay colors, planet grid from the caller)', () => {
+    const grid = createPlanetGrid(4);
+    const b = createTerrainChunkBuilder(config, { workers: 0, planetGrid: () => grid });
+    b.configure({ overlay: TERRAIN_ELEVATION_OVERLAY });
+    b.setWanted([root]);
+    const [mesh] = b.poll();
+    expect(mesh?.colors).toEqual(
+      createTerrainChunkBuild(config, undefined, { overlay: TERRAIN_ELEVATION_OVERLAY })(root)
+        .colors,
+    );
+    const spec: OverlaySpec = {
+      ...TERRAIN_ELEVATION_OVERLAY,
+      id: 'field:t',
+      source: 'field',
+      field: 't',
+    };
+    b.configure({ fields: { t: new Float32Array(grid.cellCount) }, overlay: spec });
+    b.setWanted([root]);
+    const [m2] = b.poll();
+    expect(m2?.colors).toEqual(
+      createTerrainChunkBuild(config, undefined, {
+        overlay: spec,
+        grid,
+        fields: { t: new Float32Array(grid.cellCount) },
+      })(root).colors,
+    );
+    b.dispose();
   });
 });

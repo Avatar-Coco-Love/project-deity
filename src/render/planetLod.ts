@@ -61,6 +61,8 @@ export interface PlanetLod {
   /** Runs LOD selection, chunk building (budgeted) and visibility for the camera. */
   update(camera: THREE.PerspectiveCamera, viewportHeightCss: number): ChunkLodStats;
   readonly stats: ChunkLodStats;
+  /** Rebuilds every chunk (builder inputs changed); old meshes stay drawn until replaced. */
+  invalidate(): void;
   dispose(): void;
 }
 
@@ -147,6 +149,9 @@ export function createPlanetLod(options: PlanetLodOptions): PlanetLod {
     },
     get stats() {
       return lod.stats;
+    },
+    invalidate() {
+      lod.invalidate();
     },
     dispose() {
       lod.dispose();
