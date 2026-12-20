@@ -3,7 +3,7 @@
  * Pure TypeScript: no three.js, no DOM, no wall-clock time, no `Math.random()`, so it runs
  * headless in tests with a fixed seed and a fixed number of ticks. For now it owns only the world
  * time (tick and time speed), emits calendar events and advances the weather (M2-10, a
- * `WeatherSystem`, worker-backed in the app); later systems (followers M4) become sim systems
+ * `WeatherSystem`, worker-backed in the app); later systems (followers M5) become sim systems
  * stepped from {@link Sim.tick}, and heavy ones move to a worker behind the same interface. See docs/ARCHITECTURE.md, "Simulation loop" and "Day/night and seasons".
  */
 
@@ -102,7 +102,7 @@ export function createSim(options: SimOptions = {}): Sim {
       }
       case 'PlaceEffigy':
       case 'CastMiracle':
-        // No system handles these yet (M3/M5); accepted and ignored.
+        // No system handles these yet (M4/M6); accepted and ignored.
         return;
       default:
         assertNever(command);

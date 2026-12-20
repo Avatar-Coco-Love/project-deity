@@ -52,7 +52,7 @@ Goal: prove a procedurally generated planet can be rotated and zoomed smoothly o
 ---
 
 ## Milestone 2: Living planet (world before people)
-Goal: a complete, physically plausible planet exists before any follower does: real drainage (lakes, rivers, canyons), climate from sunlight, wind and moisture, biomes that follow from climate, day/night, seasons and dynamic weather. Followers (M4) read the world through stable queries, so the world can keep deepening later without breaking them.
+Goal: a complete, physically plausible planet exists before any follower does: real drainage (lakes, rivers, canyons), climate from sunlight, wind and moisture, biomes that follow from climate, day/night, seasons and dynamic weather. Followers (M5) read the world through stable queries, so the world can keep deepening later without breaking them.
 Design: "Living planet" in ARCHITECTURE.md (two scales: a coarse planet grid built once per seed, plus on-demand chunk detail sampled from it). Scale and time defaults are in the decisions log (2026-12-19).
 Depends on M1-06/M1-07 for M2-07 onward; M2-01 to M2-03 are pure modules and may start earlier.
 
@@ -102,9 +102,9 @@ Depends on M1-06/M1-07 for M2-07 onward; M2-01 to M2-03 are pure modules and may
   Goal: weather that moves, changes with the seasons and feeds the rivers.
   Acceptance: a coarse weather grid (default n = 32, 6,144 cells) advanced in a worker at ~1 Hz: temperature, humidity, wind, cloud, precipitation, driven by the M2-06 climate, season and time of day; deterministic from seed + tick; emits events (e.g. `StormStarted`, `SnowfallStarted`); recent rain raises river discharge (floods possible), drought lowers it; clouds and rain/snow rendered within budgets; tests for determinism and that seasonal averages track the climate fields.
 
-- [x] **M2-11 - World queries and M3 refinement**
-  Goal: give followers and later systems a stable way to read the world, and plan M3 concretely.
-  Acceptance: `World` query interface for followers implemented and documented (climate, water, fertility at a point; `world/worldQuery.ts`, "World queries" in ARCHITECTURE.md); M3 outline refined into concrete tasks.
+- [x] **M2-11 - World queries and M4 refinement**
+  Goal: give followers and later systems a stable way to read the world, and plan M4 concretely.
+  Acceptance: `World` query interface for followers implemented and documented (climate, water, fertility at a point; `world/worldQuery.ts`, "World queries" in ARCHITECTURE.md); M4 outline refined into concrete tasks.
   Notes: split from the original "Milestone review"; the real-device part moved to M2-12.
 
 - [ ] **M2-12 - Real-device measurements**
@@ -114,46 +114,96 @@ Depends on M1-06/M1-07 for M2-07 onward; M2-01 to M2-03 are pure modules and may
 
 ---
 
-## Milestone 3: Fog of war and effigies
-Goal: reach is earned (pillar 2): the planet starts hidden except around the god's first effigy, effigies lift the fog, faith pays for them, and the first god power works inside the revealed area. The world can be saved and resumed.
-Design: "Fog of war" and "Save system" in ARCHITECTURE.md; followers do not exist yet, so effigies are placed directly by the player (M4 hands this to settlements).
+## Milestone 3: Breathtaking world
+Goal: a believable planet people want to explore before any follower exists: geography shaped by plate tectonics, varied coasts, oceans that steer the climate, forests and grasslands you can see up close, and wildlife that moves with the seasons. Every new layer is also exposed through the `World` queries (landform, coast, vegetation, wildlife), so the gameplay milestones (fog and effigies M4, followers M5) build on it without rework.
+Design: decisions log entry 2026-12-20 ("Breathtaking world milestone"). Each task keeps the M1/M2 rules: pure world/sim data from the seed, generation in workers, budgets met, seam-free across cube faces.
 
-- [ ] **M3-01 - Fog grid and terrain shader lookup**
+- [ ] **M3-01 - Tectonic plates and landforms**
+  Goal: continents, mountain ranges, rifts and island arcs that come from plate motion instead of pure noise.
+  Acceptance: `world/planet/tectonics/`: a seeded plate partition of the planet grid (documented count, e.g. 10-16 plates, mix of continental and oceanic) with a motion per plate (rotation pole + rate); boundary classification per cell (convergent / divergent / transform, with the relative speed); base elevation from crust type plus boundary features: fold mountains at continent-continent collisions, coastal ranges and trenches at ocean-continent subduction, island arcs at ocean-ocean subduction, mid-ocean ridges and rift valleys at divergent boundaries, smoothed with distance from the boundary; the M1-04 noise stays as detail on top; the result feeds the existing hydrology, erosion and climate stages unchanged; `PlanetData` gains `plateId` and `boundary` fields (shown in the inspector and as an overlay); `PLANET_GEN_VERSION` bumped; tests: every cell belongs to exactly one plate, plates are contiguous, boundaries are symmetric, collision zones are higher than plate interiors on average, ocean/land fraction within a documented range across test seeds, determinism; generation time stays within the M2-03 budget (CI smoke test).
+
+- [ ] **M3-02 - Coastlines and shores**
+  Goal: coasts that read as places: beaches, cliffs, shelves and surf.
+  Acceptance: per-cell coast classification (beach, cliff, rocky, marsh/delta at river mouths, coral/tropical shallows) from slope, wave exposure (open fetch along the prevailing wind) and temperature; continental shelf depth profile so shallow water is lighter; chunk detail: sandy beach band, cliff faces where steep; render: depth-tinted water near shore and a shoreline foam/wave band animated in the water shader; `World.coastAt(dir)`; tests for the classification on synthetic coasts; budgets met.
+  Depends on: M3-01.
+
+- [ ] **M3-03 - Ocean currents and climate coupling**
+  Goal: oceans that move heat, so coasts differ (warm western Europe, cold-current deserts).
+  Acceptance: coarse surface currents from wind stress and continents (gyres, equatorial currents, boundary currents), sea surface temperature anomaly from them feeding the M2-06 coastal temperature and moisture; currents overlay with arrows; tests: subtropical gyres turn clockwise in the north and counter-clockwise in the south on an aquaplanet-with-continents fixture, west coasts beside cold currents are drier than east coasts at the same latitude; generation time within budget.
+  Depends on: M3-01.
+
+- [ ] **M3-04 - Vegetation data**
+  Goal: where plants grow and what they look like, as pure data.
+  Acceptance: per-biome plant palettes (tree, shrub and grass types with density, height and colour ranges, seasonal behaviour: evergreen, deciduous, dry-season); density from fertility, slope, water and altitude; deterministic scatter per chunk in the chunk worker (blue-noise / jittered grid from the seeded RNG keyed by chunk id, identical across LOD and rebuilds); `World.vegetationAt(dir)` (cover fraction, dominant type, wood/forage estimates for later gameplay); tests: determinism, no scatter in water or on ice, density ranks by fertility, chunk borders have no duplicated or missing instances.
+  Depends on: M2-11.
+
+- [ ] **M3-05 - Vegetation rendering**
+  Goal: forests, savannas and meadows that look good up close and from orbit.
+  Acceptance: instanced low-poly trees and shrubs near the camera, impostor/billboard or terrain-tint far away with a smooth crossfade, grass tufts at the lowest altitudes; seasonal colour (autumn, bare winter, snow on conifers) from the M2-08 season, gentle wind sway from the weather wind; draw calls and triangles within budget at every camera distance (measured numbers in ARCHITECTURE.md).
+  Depends on: M3-04.
+
+- [ ] **M3-06 - Explorer camera and close-up beauty**
+  Goal: make exploring the surface feel breathtaking.
+  Acceptance: as the camera descends it tilts toward the horizon (smooth blend from orbit to a low ground view, touch-first: pinch to descend, drag to look/move); aerial perspective (distance haze coloured by the atmosphere and time of day), sun glare and sky colour visible from the ground; terrain detail texture/normal variation by biome so close ground is not flat colour; no clipping into terrain; budgets met.
+  Depends on: M3-05 (can start earlier without vegetation).
+
+- [ ] **M3-07 - Wildlife: herds and ecology**
+  Goal: animals that make the world feel alive and later feed followers.
+  Acceptance: pure `sim/wildlife/` system: species per biome (grazers, predators, birds, fish shoals) with populations per region driven by vegetation and water; herds as entities that wander and migrate with the seasons toward forage and water; deterministic from seed + tick, stepped coarsely (documented rate) and cheap at 100x; `World`/`SimView` expose wildlife density per region (food for M5); tests: determinism, herds avoid water/ice, migration follows seasonal forage, populations stay bounded.
+  Depends on: M3-04.
+
+- [ ] **M3-08 - Wildlife rendering**
+  Goal: see the herds.
+  Acceptance: instanced low-poly animals with simple vertex animation near the camera, flocks of birds and dots/trails from orbit; a herd in the inspector shows species and size; budgets met.
+  Depends on: M3-07.
+
+- [ ] **M3-09 - Milestone review**
+  Goal: check the world is worth exploring and decide on M4.
+  Acceptance: visual and performance pass on a real phone (with M1-10 and M2-12 if not done yet); screenshots of several seeds in the README; generation time and frame budgets updated with measurements; M4 tasks re-checked against the new world queries.
+
+---
+
+## Milestone 4: Fog of war and effigies
+Depends on: Milestone 3 (the world comes first).
+Goal: reach is earned (pillar 2): the planet starts hidden except around the god's first effigy, effigies lift the fog, faith pays for them, and the first god power works inside the revealed area. The world can be saved and resumed.
+Design: "Fog of war" and "Save system" in ARCHITECTURE.md; followers do not exist yet, so effigies are placed directly by the player (M5 hands this to settlements).
+
+- [ ] **M4-01 - Fog grid and terrain shader lookup**
   Goal: a revealed/unrevealed state over the sphere that the terrain draws.
   Acceptance: pure `sim/fog/` module: `createFogGrid(n = 64)` on a `PlanetGrid` of its own (6 * n * n cells, separate from chunk resolution) holding a `Uint8Array` reveal value per cell (0 = hidden, 255 = revealed); `reveal(center, radiusRad)` marks every cell whose centre is within the great-circle radius (returns the number of newly revealed cells, idempotent), `isRevealed(x, y, z)` and `revealedFraction()` (area-weighted); `FogView` is plain data (`n`, the `Uint8Array`, a version counter that changes only when cells change). Render: the terrain, water and river materials sample the fog as a texture (or per-vertex attribute rebuilt only when the version changes) and draw hidden ground as a dark, desaturated cloud layer with a soft edge (~1 fog cell) that is continuous across cube faces; `?fog=0` disables it for debugging. Tests: reveal radius is exact at cell centres (cells inside revealed, outside not), reveal across face edges and at a pole, idempotence, area fraction of a full reveal = 1, version changes only on change, determinism. Budgets met (no chunk rebuilds on reveal; at most one texture upload per reveal).
   Notes: no effigies yet: a debug reveal at the start-up point is enough to see it. The `FogRevealed` event already exists in `shared/events.ts`.
 
-- [ ] **M3-02 - Effigy placement command and reveal radius**
+- [ ] **M4-02 - Effigy placement command and reveal radius**
   Goal: placing an effigy lifts the fog around it.
   Acceptance: the existing `PlaceEffigy { position }` command is handled by a pure `sim/effigies/` system stepped from `Sim.tick()`: it validates the point through the `World` queries (rejects ocean and lake points, slopes above a documented limit, and points outside the revealed area except for the first effigy), creates an effigy (`EntityId`, position, level 1, tick), emits `EffigyBuilt` and then `FogRevealed { center, radius }` with `radius = effigyRevealRadius(level)` (documented constant, e.g. 0.12 rad at level 1) and reveals the fog grid; rejected placements emit a `CommandRejected { command, reason }` event (new, documented). `SimView` exposes the effigies (read-only) and the `FogView`. Render draws a simple low-poly effigy marker at each effigy (instanced, 1-2 draw calls total); UI: a long-press (hold) on revealed land places an effigy, with a short confirmation. Tests: valid placement emits both events and reveals exactly the cells in the radius, invalid placements are rejected with the right reason and change nothing, effigies and fog are deterministic for the same command sequence, first-effigy rule. Budgets met.
-  Depends on: M3-01, M2-11.
+  Depends on: M4-01, M2-11.
 
-- [ ] **M3-03 - Faith resource and HUD**
+- [ ] **M4-03 - Faith resource and HUD**
   Goal: a simple faith economy that gates effigies.
-  Acceptance: faith is sim state (`SimView.faith`), starting at a documented value and growing per tick from effigies (rate per effigy, documented; followers replace this source in M4); placing an effigy costs faith (rejected with `CommandRejected { reason: 'faith' }` when short); HUD shows faith and its rate, readable on a phone; tests for accrual over N ticks, cost, rejection and pause (no accrual while paused).
-  Depends on: M3-02.
+  Acceptance: faith is sim state (`SimView.faith`), starting at a documented value and growing per tick from effigies (rate per effigy, documented; followers replace this source in M5); placing an effigy costs faith (rejected with `CommandRejected { reason: 'faith' }` when short); HUD shows faith and its rate, readable on a phone; tests for accrual over N ticks, cost, rejection and pause (no accrual while paused).
+  Depends on: M4-02.
 
-- [ ] **M3-04 - First god power: raise/lower land**
+- [ ] **M4-04 - First god power: raise/lower land**
   Goal: the first miracle the god can cast.
   Acceptance: `CastMiracle { miracle: 'raiseLand' | 'lowerLand', target }` (extend `MiracleKind`) costs faith and only works in revealed area; edits are stored as a sim-owned delta layer (a list of radial brush edits: centre, radius, metres) applied on top of the generated terrain by `elevationAt`, so the generated base stays a pure function of the seed; only chunks overlapping an edit rebuild; the `World` queries see the edited elevation (slope and fertility change), and the `applyTerrainEdit` interface is documented; hold-and-drag on touch (raise) and a toggle for lower; tests: edit is local and continuous at its rim, chunks outside the radius are untouched, cost and fog gating, determinism of the edit list. Rivers, lakes and climate are not re-derived in this task (noted as a follow-up).
-  Depends on: M3-02, M3-03.
+  Depends on: M4-02, M4-03.
 
-- [ ] **M3-05 - Save/load (IndexedDB, versioned)**
+- [ ] **M4-05 - Save/load (IndexedDB, versioned)**
   Goal: leave and come back to the same world.
   Acceptance: save = seed + `PLANET_GEN_VERSION` + sim tick + time speed + faith + effigies + fog grid + terrain edit list, as plain versioned JSON + typed arrays (`SAVE_VERSION` with a migration table from version 1); stored in IndexedDB (autosave every N seconds of real time and on `visibilitychange` to hidden; one slot plus "new world"); load regenerates the planet from the seed and reapplies the deltas; a stale `PLANET_GEN_VERSION` is reported (world regenerated, deltas kept where valid); tests: save -> load round trip gives an identical `SimView` and fog, migration from a v1 fixture, corrupt data is rejected without crashing (fake IndexedDB in tests, no new dependency unless justified).
-  Depends on: M3-02, M3-03, M3-04.
+  Depends on: M4-02, M4-03, M4-04.
 
-- [ ] **M3-06 - Milestone review**
-  Goal: check the loop on a phone and decide on M4.
-  Acceptance: play the M3 loop on a real phone (place effigies, reveal, spend faith, raise land, close and resume); notes and measured costs (fog texture upload, effigy system per tick, save size and save/load time) in ARCHITECTURE.md; M4 tasks refined into concrete tasks.
+- [ ] **M4-06 - Milestone review**
+  Goal: check the loop on a phone and decide on M5.
+  Acceptance: play the M4 loop on a real phone (place effigies, reveal, spend faith, raise land, close and resume); notes and measured costs (fog texture upload, effigy system per tick, save size and save/load time) in ARCHITECTURE.md; M5 tasks refined into concrete tasks.
 
-## Milestone 4: Followers and settlements (outline)
+## Milestone 5: Followers and settlements (outline)
 - Follower entities with needs and simple behavior, reading climate, water and fertility from the `World` queries
 - Settlements that build effigies
 - Faith generation and belief model
 - Weather and seasons affect followers (crops, shelter, floods)
 
-## Milestone 5: Threats and disasters (outline)
+## Milestone 6: Threats and disasters (outline)
 - Volcano and terrain-affecting disasters (ash cools climate locally, lava edits terrain and rivers)
 - Hostile settlements
 - Power gating by faith
