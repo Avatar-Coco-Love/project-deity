@@ -162,7 +162,8 @@ planet.then(
     const { data } = result;
     console.info(
       `[planet] seed=${String(data.seed)} v${data.version} n=${data.gridN} cells=${data.cellCount} ` +
-        `worker ${result.workerMs.toFixed(0)} ms (terrain detail ${result.detailMs.toFixed(0)} ms), ` +
+        `worker ${result.workerMs.toFixed(0)} ms (terrain detail ${result.detailMs.toFixed(0)} ms` +
+        `${result.detailFromCache ? ', cached' : ''}), ` +
         `total ${result.totalMs.toFixed(0)} ms${result.fromCache ? ' (from cache)' : ''}`,
     );
     perfHud?.setPlanetTiming(result.workerMs, result.totalMs, result.fromCache);

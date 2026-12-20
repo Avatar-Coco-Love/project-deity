@@ -1,13 +1,19 @@
 /**
  * The planet worker's message handling, separated from the `self` binding so it is testable in
- * node. Looks the planet up in the cache (M2-13) or runs `generatePlanet`, posts throttled
- * progress, then the result with its buffers transferred; cache writes happen after the post.
+ * node. Looks the planet (M2-13) and its terrain detail (M3-14) up in the cache or runs
+ * `generatePlanet` / the detail derivation, posts throttled progress, then the result with its
+ * buffers transferred; cache writes happen after the post.
  */
 
 import { DEFAULT_PLANET_GRID_N } from '../world/planetGrid';
 import type { GeneratePlanetOptions, PlanetData } from '../world/planet';
 import type { PlanetDetailData } from '../world/planetTerrain';
 import type { PlanetCacheRecord } from './planetCache';
+import {
+  type CachedPlanetDetail,
+  type PlanetDetailCacheRecord,
+  withPlanetFields,
+} from './planetDetailCache';
 import type { PlanetWorkerRequest, PlanetWorkerResponse } from './planetProtocol';
 
 /** Minimum overall-progress step between progress messages (stage changes always post). */
@@ -24,6 +30,12 @@ export interface PlanetCacheLike {
   touch(seed: number | string, gridN: number): Promise<void>;
 }
 
+/** The slice of `PlanetDetailCache` the handler uses (M3-14). */
+export interface PlanetDetailCacheLike {
+  load(seed: number | string, gridN: number): Promise<CachedPlanetDetail | null>;
+  save(record: PlanetDetailCacheRecord): Promise<void>;
+}
+
 export interface PlanetHandlerDeps {
   generate(seed: number | string, options: GeneratePlanetOptions): PlanetData;
   transferables(data: PlanetData): ArrayBuffer[];
@@ -35,6 +47,13 @@ export interface PlanetHandlerDeps {
   cache?: PlanetCacheLike;
   /** Copies `data` into a cache record before its buffers are transferred (with `cache`). */
   pack?(data: PlanetData): PlanetCacheRecord;
+  /**
+   * Optional M3-14 terrain-detail cache (with `cache`; absent where the detail code has no
+   * version, e.g. the dev server): a hit skips `detail`.
+   */
+  detailCache?: PlanetDetailCacheLike;
+  /** Copies a derived detail into a record before it is transferred (with `detailCache`). */
+  packDetail?(detail: PlanetDetailData, data: PlanetData): PlanetDetailCacheRecord;
 }
 
 export type PostFn = (message: PlanetWorkerResponse, transfer?: Transferable[]) => void;
@@ -53,7 +72,9 @@ export function handlePlanetRequest(
   if (!cache) {
     try {
       const t0 = deps.now();
-      postDone(req, post, deps, generate(req, post, deps), t0, false, false);
+      const data = generate(req, post, deps);
+      const t1 = deps.now();
+      postDone(req, post, deps, data, t0, false, false, deriveDetail(deps, data), t1, false);
     } catch (err) {
       postError(req, post, err);
     }
@@ -70,20 +91,39 @@ async function handleCached(
 ): Promise<void> {
   const { requestId, seed } = req;
   const gridN = req.gridN ?? DEFAULT_PLANET_GRID_N;
+  const detailCache = deps.detailCache;
   let background: Promise<void> | null = null;
   try {
     const t0 = deps.now();
-    const cached = await withTimeout(cache.load(seed, gridN), CACHE_LOOKUP_TIMEOUT_MS);
+    // Both reads at once (M3-14); the detail is only used with its planet.
+    const [cached, cachedDetail] = (await withTimeout(
+      Promise.all([cache.load(seed, gridN), detailCache?.load(seed, gridN) ?? null]),
+      CACHE_LOOKUP_TIMEOUT_MS,
+    )) ?? [null, null];
     if (cached) {
       post({ type: 'progress', requestId, stage: CACHE_LOAD_STAGE, fraction: 1, overall: 1 });
-      postDone(req, post, deps, cached, t0, true, true);
-      background = cache.touch(seed, gridN);
+      const t1 = deps.now();
+      const fromCache = cachedDetail ? withPlanetFields(cachedDetail, cached) : null;
+      const detail = fromCache ?? deriveDetail(deps, cached);
+      // A detail derived now (new code version, or none stored yet) is stored for next time.
+      const detailRecord = fromCache ? null : packDetail(deps, detail, cached);
+      postDone(req, post, deps, cached, t0, true, true, detail, t1, fromCache !== null);
+      const touched = cache.touch(seed, gridN);
+      background =
+        detailRecord && detailCache ? touched.then(() => detailCache.save(detailRecord)) : touched;
     } else {
       const data = generate(req, post, deps);
       // Copy before the buffers are transferred; seal and write after the post.
       const record = deps.pack ? safePack(deps.pack, data) : null;
-      postDone(req, post, deps, data, t0, false, record !== null);
-      if (record) background = cache.save(record);
+      const t1 = deps.now();
+      const detail = deriveDetail(deps, data);
+      const detailRecord = record ? packDetail(deps, detail, data) : null;
+      postDone(req, post, deps, data, t0, false, record !== null, detail, t1, false);
+      if (record) {
+        const saved = cache.save(record);
+        background =
+          detailRecord && detailCache ? saved.then(() => detailCache.save(detailRecord)) : saved;
+      }
     }
   } catch (err) {
     postError(req, post, err);
@@ -91,6 +131,30 @@ async function handleCached(
   if (background) {
     await background.catch(() => undefined);
     post({ type: 'idle', requestId });
+  }
+}
+
+/** The terrain detail for `data` (null without a detail step or if it fails). */
+function deriveDetail(deps: PlanetHandlerDeps, data: PlanetData): PlanetDetailData | null {
+  try {
+    return deps.detail?.(data) ?? null;
+  } catch {
+    // The main thread falls back to deriving the detail itself.
+    return null;
+  }
+}
+
+/** A detail cache record copied from `detail`, or null (no detail cache, or packing failed). */
+function packDetail(
+  deps: PlanetHandlerDeps,
+  detail: PlanetDetailData | null,
+  data: PlanetData,
+): PlanetDetailCacheRecord | null {
+  if (!detail || !deps.detailCache || !deps.packDetail) return null;
+  try {
+    return deps.packDetail(detail, data);
+  } catch {
+    return null;
   }
 }
 
@@ -118,21 +182,17 @@ function postDone(
   t0: number,
   fromCache: boolean,
   background: boolean,
+  detail: PlanetDetailData | null,
+  t1: number,
+  detailFromCache: boolean,
 ): void {
   const { requestId } = req;
-  const t1 = deps.now();
-  let detail: PlanetDetailData | null;
-  try {
-    detail = deps.detail?.(data) ?? null;
-  } catch {
-    // The main thread falls back to deriving the detail itself.
-    detail = null;
-  }
   const ms = deps.now() - t0;
   const transfer = deps.transferables(data);
   const extra = {
     ...(fromCache ? { fromCache: true } : {}),
     ...(background ? { background: true } : {}),
+    ...(detail && detailFromCache ? { detailFromCache: true } : {}),
   };
   if (detail) {
     for (const b of deps.detailTransferables?.(detail) ?? []) {

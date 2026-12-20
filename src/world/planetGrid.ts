@@ -267,6 +267,39 @@ export class PlanetGrid {
   }
 
   /**
+   * The interior bilinear stencil of {@link sampleField} at the unit direction (M3-14), for
+   * sampling several fields at one point: returns the base cell (the stencil reads `base`,
+   * `base + 1`, `base + n` and `base + n + 1`, all on the point's face) and writes the fractions
+   * to `out[0]` (along u) and `out[1]` (along v); returns -1 within half a cell of a face edge
+   * (edge strips and corners: use `sampleField` there). Same arithmetic as `sampleField`, so
+   * `sampleStencil(field, base, out[0], out[1])` equals `sampleField(field, x, y, z)` bit for bit.
+   */
+  stencilOf(x: number, y: number, z: number, out: Float64Array): number {
+    const n = this.n;
+    const face = sphereToFaceUvInto(x, y, z, UV);
+    const s = ((UV[0] as number) + 1) * 0.5 * n - 0.5;
+    const t = ((UV[1] as number) + 1) * 0.5 * n - 0.5;
+    if (s < 0 || s >= n - 1 || t < 0 || t >= n - 1) return -1;
+    const i0 = Math.floor(s);
+    const j0 = Math.floor(t);
+    out[0] = s - i0;
+    out[1] = t - j0;
+    return face * n * n + j0 * n + i0;
+  }
+
+  /** `field` interpolated with a stencil from {@link stencilOf} (`base` >= 0). */
+  sampleStencil(field: Float32Array, base: number, fs: number, ft: number): number {
+    const n = this.n;
+    const a = field[base] as number;
+    const b = field[base + 1] as number;
+    const c = field[base + n] as number;
+    const d = field[base + n + 1] as number;
+    const bottom = a + (b - a) * fs;
+    const top = c + (d - c) * fs;
+    return bottom + (top - bottom) * ft;
+  }
+
+  /**
    * Value on a face edge at along-edge coordinate `w` (the face's v for E/W edges, u for N/S),
    * shared by both faces of the edge: piecewise linear in w through the pair means at their
    * edge positions `edgeTau`, with the cube-corner values at w = -1 and w = +1.

@@ -17,6 +17,7 @@ import {
   type PlanetFields,
 } from '../world/planet';
 import { createPlanetGrid } from '../world/planetGrid';
+import type { PlanetDetailCacheRecord } from './planetDetailCache';
 
 /** Record layout version (bump when {@link PlanetCacheRecord} changes shape). */
 export const PLANET_CACHE_FORMAT = 1;
@@ -64,9 +65,19 @@ export interface PlanetCacheStore {
   put(record: PlanetCacheRecord, meta: PlanetCacheMeta): Promise<void>;
   /** Updates the metadata only (LRU touch). */
   putMeta(meta: PlanetCacheMeta): Promise<void>;
-  /** Removes the record and its metadata (no-op if absent). */
+  /** Removes the record, its metadata and its terrain detail (no-op if absent). */
   delete(key: string): Promise<void>;
   listMeta(): Promise<PlanetCacheMeta[]>;
+  /** The terrain-detail record (M3-14, `planetDetailCache.ts`) of planet `key`, if any. */
+  getDetail(key: string): Promise<PlanetDetailCacheRecord | undefined>;
+  /**
+   * Writes a detail record (replacing the planet's previous one) **only if** its planet's
+   * metadata is still stored, checked in the same transaction, so no detail outlives its planet.
+   * Resolves whether it was written.
+   */
+  putDetail(record: PlanetDetailCacheRecord): Promise<boolean>;
+  /** Removes the detail record of planet `key` only (no-op if absent). */
+  deleteDetail(key: string): Promise<void>;
 }
 
 /** Cache key: generation version, grid size and the seed (with its type: 1 and '1' differ). */

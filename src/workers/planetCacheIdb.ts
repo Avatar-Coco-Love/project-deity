@@ -1,16 +1,20 @@
 /**
  * IndexedDB implementation of {@link PlanetCacheStore} (M2-13), used inside the planet worker.
- * Database `deity-planet-cache`, object stores `planets` (records, out-of-line key) and `meta`
- * (small LRU metadata, keyPath `key`). Not unit-tested in node (no IndexedDB there); the cache logic
+ * Database `deity-planet-cache`, object stores `planets` (records, out-of-line key), `meta`
+ * (small LRU metadata, keyPath `key`) and, since version 2 (M3-14), `details` (terrain-detail
+ * records, out-of-line key = the planet's key). Not unit-tested in node (no IndexedDB there); the cache logic
  * is tested through the store interface, and this adapter in the browser measurement.
  */
 
 import type { PlanetCacheMeta, PlanetCacheRecord, PlanetCacheStore } from './planetCache';
+import type { PlanetDetailCacheRecord } from './planetDetailCache';
 
 export const PLANET_CACHE_DB = 'deity-planet-cache';
-const DB_VERSION = 1;
+/** 2 since M3-14 (adds `details`; an upgrade from 1 keeps the stored planets). */
+const DB_VERSION = 2;
 const RECORDS = 'planets';
 const META = 'meta';
+const DETAILS = 'details';
 
 function request<T>(req: IDBRequest<T>): Promise<T> {
   return new Promise((resolve, reject) => {
@@ -46,6 +50,7 @@ export function openPlanetCacheStore(
       const db = open.result;
       if (!db.objectStoreNames.contains(RECORDS)) db.createObjectStore(RECORDS);
       if (!db.objectStoreNames.contains(META)) db.createObjectStore(META, { keyPath: 'key' });
+      if (!db.objectStoreNames.contains(DETAILS)) db.createObjectStore(DETAILS);
     };
     open.onsuccess = () => resolve(open.result);
     open.onerror = () => reject(open.error ?? new Error('IndexedDB open failed'));
@@ -76,14 +81,35 @@ function createStore(db: IDBDatabase): PlanetCacheStore {
       await done(tx);
     },
     async delete(key) {
-      const tx = db.transaction([RECORDS, META], 'readwrite');
+      const tx = db.transaction([RECORDS, META, DETAILS], 'readwrite');
       tx.objectStore(RECORDS).delete(key);
       tx.objectStore(META).delete(key);
+      tx.objectStore(DETAILS).delete(key);
       await done(tx);
     },
     async listMeta() {
       const tx = db.transaction(META, 'readonly');
       return (await request(tx.objectStore(META).getAll())) as PlanetCacheMeta[];
+    },
+    async getDetail(key) {
+      const tx = db.transaction(DETAILS, 'readonly');
+      return (await request(tx.objectStore(DETAILS).get(key))) as
+        PlanetDetailCacheRecord | undefined;
+    },
+    async putDetail(record) {
+      // One transaction: the planet's metadata is checked and the detail written atomically.
+      const tx = db.transaction([META, DETAILS], 'readwrite');
+      const finished = done(tx);
+      finished.catch(() => undefined); // still awaited below; avoids an unhandled rejection
+      const meta: unknown = await request(tx.objectStore(META).get(record.key));
+      if (meta !== undefined) tx.objectStore(DETAILS).put(record, record.key);
+      await finished;
+      return meta !== undefined;
+    },
+    async deleteDetail(key) {
+      const tx = db.transaction(DETAILS, 'readwrite');
+      tx.objectStore(DETAILS).delete(key);
+      await done(tx);
     },
   };
 }

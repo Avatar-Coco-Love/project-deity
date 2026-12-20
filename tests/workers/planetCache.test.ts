@@ -3,7 +3,6 @@ import {
   PLANET_CACHE_MAX_PLANETS,
   PLANET_CACHE_STORES_GRID,
   PlanetCache,
-  type PlanetCacheMeta,
   type PlanetCacheRecord,
   type PlanetCacheStore,
   checksumWords,
@@ -13,6 +12,7 @@ import {
   unpackPlanetCacheRecord,
 } from '../../src/workers/planetCache';
 import { openPlanetCacheStore } from '../../src/workers/planetCacheIdb';
+import { MemoryStore } from './memoryStore';
 import { BACKGROUND_TIMEOUT_MS, requestPlanet } from '../../src/workers/planetClient';
 import type { PlanetWorkerRequest, PlanetWorkerResponse } from '../../src/workers/planetProtocol';
 import {
@@ -31,33 +31,6 @@ import {
   planetTransferables,
 } from '../../src/world/planet';
 import { PlanetGrid } from '../../src/world/planetGrid';
-
-/** In-memory {@link PlanetCacheStore}; clones on the way in and out, like IndexedDB. */
-class MemoryStore implements PlanetCacheStore {
-  readonly records = new Map<string, PlanetCacheRecord>();
-  readonly meta = new Map<string, PlanetCacheMeta>();
-  get(key: string): Promise<PlanetCacheRecord | undefined> {
-    const r = this.records.get(key);
-    return Promise.resolve(r === undefined ? undefined : structuredClone(r));
-  }
-  put(record: PlanetCacheRecord, meta: PlanetCacheMeta): Promise<void> {
-    this.records.set(record.key, structuredClone(record));
-    this.meta.set(meta.key, { ...meta });
-    return Promise.resolve();
-  }
-  putMeta(meta: PlanetCacheMeta): Promise<void> {
-    this.meta.set(meta.key, { ...meta });
-    return Promise.resolve();
-  }
-  delete(key: string): Promise<void> {
-    this.records.delete(key);
-    this.meta.delete(key);
-    return Promise.resolve();
-  }
-  listMeta(): Promise<PlanetCacheMeta[]> {
-    return Promise.resolve([...this.meta.values()].map((m) => ({ ...m })));
-  }
-}
 
 const N = 16;
 const planets = new Map<string, PlanetData>();
@@ -247,6 +220,9 @@ describe('PlanetCache', () => {
       putMeta: fail,
       delete: fail,
       listMeta: fail,
+      getDetail: fail,
+      putDetail: fail,
+      deleteDetail: fail,
     };
     const rec = packPlanetCacheRecord(planet());
     for (const store of [

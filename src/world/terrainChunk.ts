@@ -23,6 +23,7 @@ import {
   createPlanetTerrain,
   isPlanetTerrain,
   type PlanetDetail,
+  type PlanetTerrainOptions,
 } from './planetTerrain';
 import { nodeBounds } from './quadtree';
 import { createTemperatureFn } from './seasonalTemperature';
@@ -73,6 +74,11 @@ export interface TerrainChunkExtras {
    * when present (with `grid`, and no overlay), chunks carry per-vertex seasonal temperatures.
    */
   readonly seasonTemperature?: Int8Array | null;
+  /**
+   * Options of the planet-aware terrain (M3-14); default: the fast, output-identical sampling.
+   * Tests pass `{ fastSampling: false }` for the reference build.
+   */
+  readonly planetTerrain?: PlanetTerrainOptions;
 }
 
 /**
@@ -118,7 +124,9 @@ export function createTerrainChunkBuild(
   extras: TerrainChunkExtras = {},
 ): (id: ChunkId) => ChunkMeshData {
   const { radius, resolution } = config;
-  const terrain = extras.detail ? createPlanetTerrain(baseTerrain, extras.detail) : baseTerrain;
+  const terrain = extras.detail
+    ? createPlanetTerrain(baseTerrain, extras.detail, extras.planetTerrain)
+    : baseTerrain;
   const heightFn = (x: number, y: number, z: number): number => radius * terrain.heightAt(x, y, z);
   const overlayColor = extras.overlay
     ? createOverlayColorFn(extras.overlay, {
