@@ -15,8 +15,12 @@ export const NOISE_DETAIL = {
   ridge: 0.42,
   /** Uplift (normalized) at which the ridges reach full weight. */
   upliftFull: 0.45,
-  /** Subtracted from the ridged noise (in [0, 1]) so it roughens without lifting on average. */
-  ridgeMean: 0.3,
+  /**
+   * Subtracted from the ridged noise (in [0, 1]) so it roughens without lifting much on average.
+   * 0.3 until M3-13, whose band-limited ridges are ~0.035 higher on average (rounded high-octave
+   * creases): raised by the same amount so the mean mountain lift is unchanged.
+   */
+  ridgeMean: 0.335,
   /** Weight of the small detail fbm. */
   detail: 0.05,
 } as const;
