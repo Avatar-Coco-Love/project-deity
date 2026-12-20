@@ -16,6 +16,12 @@ export function chunkMeshToGeometry(data: ChunkMeshData): THREE.BufferGeometry {
     data.temperatures ??
     new Int16Array(vertexCount * 4).fill(NO_CLIMATE_TEMPERATURE * TEMPERATURE_SCALE);
   geometry.setAttribute('seasonT', new THREE.BufferAttribute(temperatures, 4));
+  // Lake and river water (M2-09): level (world units above the radius) and flow. Meshes without
+  // it (the noise terrain, overlays) get level 0: only the sea is drawn there.
+  geometry.setAttribute(
+    'water',
+    new THREE.BufferAttribute(data.water ?? new Float32Array(vertexCount * 2), 2),
+  );
   geometry.setIndex(new THREE.BufferAttribute(data.indices, 1));
   geometry.computeBoundingSphere();
   return geometry;

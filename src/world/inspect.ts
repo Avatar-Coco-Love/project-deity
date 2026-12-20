@@ -15,7 +15,18 @@ import {
   type PlanetFloatFieldName,
 } from './planet/planetData';
 import type { PlanetView } from './planet/planetView';
+import { isPlanetTerrain } from './planetTerrain';
 import type { Terrain } from './terrain';
+
+/** Lake or river water over an inspected point (M2-09). */
+export interface WaterReading {
+  /** `lake` where the point's cell is a lake cell, else `river` (channels, outlets, mouths). */
+  readonly kind: 'lake' | 'river';
+  /** Water surface in metres above sea level. */
+  readonly levelM: number;
+  /** Water depth over the ground, metres (> 0). */
+  readonly depthM: number;
+}
 
 /** One PlanetData field at the inspected point. */
 export interface FieldReading {
@@ -50,6 +61,8 @@ export interface PointInspection {
   readonly cell: number | null;
   /** Readings in registry order, or null before the planet data exists. */
   readonly fields: readonly FieldReading[] | null;
+  /** Lake or river water over the point (M2-09), absent or null where dry or in the sea. */
+  readonly water?: WaterReading | null;
 }
 
 /** Name of the PlanetData field holding biome ids (M2-06), if a stage provides it. */
@@ -113,7 +126,21 @@ export function inspectPoint(
     }
   }
 
+  let water: WaterReading | null = null;
+  if (isPlanetTerrain(terrain)) {
+    const level = terrain.waterLevelAt(x, y, z);
+    if (level === level) {
+      const lake = view ? view.cellValue('lakeId', x, y, z) : NaN;
+      water = {
+        kind: lake >= 0 ? 'lake' : 'river',
+        levelM: elevationToMetres(level),
+        depthM: elevationToMetres(level - elevation),
+      };
+    }
+  }
+
   return {
+    water,
     x,
     y,
     z,

@@ -14,7 +14,7 @@ import { PlanetGrid } from '../../src/world/planetGrid';
 import {
   COLOR_SMOOTH_PASSES,
   LAKE_BED_MARGIN_M,
-  LAKE_WEIGHT_FULL,
+  LAKE_WEIGHT_SURE,
   PLANET_DETAIL_FIELDS,
   computePlanetDetailData,
   createPlanetDetail,
@@ -25,7 +25,10 @@ import {
   planetDetailFromData,
   primePlanetDetail,
   smoothCellFields,
+  chunkVertexSpacing,
+  riverDrawWeight,
   type PlanetDetail,
+  type PlanetTerrain,
 } from '../../src/world/planetTerrain';
 import { RIVER_SEGMENT_STRIDE } from '../../src/world/riverNetwork';
 import { createTerrain, type Terrain } from '../../src/world/terrain';
@@ -54,6 +57,8 @@ function fieldsOf(d: PlanetData): NonNullable<ReturnType<typeof planetDetailFiel
   if (!f) throw new Error('missing fields');
   return f;
 }
+
+const planetT = (): PlanetTerrain => planet as PlanetTerrain;
 
 const center = (c: number): [number, number, number] => [
   grid.centers[3 * c] as number,
@@ -356,20 +361,26 @@ describe('rivers in the chunk terrain', () => {
     expect(pairs).toBeGreaterThan(20);
   });
 
-  it('paints river channels with water colour', () => {
+  it('paints channels too narrow to draw at a coarse lod and draws water in them up close (M2-09)', () => {
     const out = new Float32Array(3);
-    let wet = 0;
+    const coarse = planetT().chunkSurface(chunkVertexSpacing(2, 33));
+    let painted = 0;
+    let drawn = 0;
     let land = 0;
     for (let g = 0; g < detail.rivers.segmentCount; g += 5) {
       const p = segmentPoint(g, 0.5);
-      if (planet.elevationAt(...p) <= 0) continue;
+      const e = planet.elevationAt(...p);
+      if (e <= 0) continue;
       land++;
-      planet.colorAt(...p, out, 0);
+      coarse.colorAt(...p, out, 0);
       // Water is blue: blue channel dominates red (no land biome colour does).
-      if ((out[2] as number) > (out[0] as number) * 2) wet++;
+      if ((out[2] as number) > (out[0] as number) * 2) painted++;
+      if (planetT().waterLevelAt(...p) > e) drawn++;
     }
     expect(land).toBeGreaterThan(300);
-    expect(wet / land).toBeGreaterThan(0.95);
+    // Except where a lake's drawn water covers the channel.
+    expect(painted / land).toBeGreaterThan(0.9);
+    expect(drawn / land).toBeGreaterThan(0.9);
   });
 });
 
@@ -391,7 +402,7 @@ describe('lakes in the chunk terrain', () => {
         const pz = z + (rng.next() * 2 - 1) * off;
         const l = Math.hypot(px, py, pz);
         const w = grid.sampleField(detail.lakeWeight, px / l, py / l, pz / l);
-        if (w < LAKE_WEIGHT_FULL) continue;
+        if (w < LAKE_WEIGHT_SURE) continue;
         const lvl = grid.sampleField(detail.lakeSurface, px / l, py / l, pz / l);
         expect(planet.elevationAt(px / l, py / l, pz / l)).toBeLessThanOrEqual(lvl - margin + 1e-6);
         checked++;
@@ -400,13 +411,16 @@ describe('lakes in the chunk terrain', () => {
     expect(checked).toBeGreaterThan(50);
   });
 
-  it('colours lake water', () => {
+  it('puts the drawn water at the lake level over every lake cell, over a silt bed (M2-09)', () => {
     const out = new Float32Array(3);
     let lakes = 0;
     for (let c = 0; c < grid.cellCount; c++) {
       if ((data.fields.lakeId[c] as number) < 0) continue;
+      const level = data.fields.lakeLevel[c] as number;
+      expect(planetT().waterLevelAt(...center(c))).toBeCloseTo(level, 6);
       planet.colorAt(...center(c), out, 0);
-      expect(out[2] as number).toBeGreaterThan((out[0] as number) * 2);
+      // The bed is silt (no painted blue); the shader draws the water over it.
+      expect(out[2] as number).toBeLessThan(out[0] as number);
       lakes++;
     }
     expect(lakes).toBeGreaterThan(100);
@@ -432,6 +446,215 @@ function allNeighbours(c: number, pred: (nb: number) => boolean, rings = 1): boo
   }
   return true;
 }
+
+describe('drawn lake and river water (M2-09)', () => {
+  const toM = (e: number): number => e * base.params.landRelief * 6371;
+  const S = RIVER_SEGMENT_STRIDE;
+  function along(g: number, t: number): [number, number, number] {
+    const seg = detail.rivers.segments;
+    const o = g * S;
+    const p: [number, number, number] = [0, 0, 0];
+    for (let i = 0; i < 3; i++) {
+      p[i] = (seg[o + i] as number) + ((seg[o + 3 + i] as number) - (seg[o + i] as number)) * t;
+    }
+    const l = Math.hypot(...p);
+    return [p[0] / l, p[1] / l, p[2] / l];
+  }
+  /** Visible water surface over a point (normalized): lake / river level, else sea level, else NaN. */
+  function visibleWater(p: [number, number, number]): number {
+    const level = planetT().waterLevelAt(...p);
+    if (level === level) return level;
+    return planet.elevationAt(...p) <= 0 ? 0 : NaN;
+  }
+  /** Segment index -> its link's node pair (a, b). */
+  function linkNodes(): Int32Array {
+    const r = detail.rivers;
+    const out = new Int32Array(2 * r.segmentCount);
+    let g = 0;
+    const sub = detail.riverParams.subdivisions;
+    for (let a = 0; a < r.nodeCount; a++) {
+      const b = r.nodeNext[a] as number;
+      if (b < 0) continue;
+      for (let s2 = 0; s2 < sub; s2++, g++) {
+        out[2 * g] = a;
+        out[2 * g + 1] = b;
+      }
+    }
+    return out;
+  }
+
+  it('river water surfaces never rise downstream along the channel centrelines', () => {
+    const r = detail.rivers;
+    for (let g = 0; g < r.segmentCount; g++) {
+      expect(r.segments[g * S + 15]).toBeLessThanOrEqual(r.segments[g * S + 14] as number);
+      // Above the bed at both ends.
+      expect(r.segments[g * S + 14]).toBeGreaterThan(r.segments[g * S + 6] as number);
+      expect(r.segments[g * S + 15]).toBeGreaterThan(r.segments[g * S + 7] as number);
+    }
+    // Sampled drawn level along whole rivers (centreline, 2 m steps, away from lakes).
+    let rises = 0;
+    let samples = 0;
+    const nodes = linkNodes();
+    for (let g = 0; g < r.segmentCount; g += 7) {
+      const a = nodes[2 * g] as number;
+      if (detail.lakeWeight[r.nodeCell[a] as number] !== 0) continue;
+      let prev = NaN;
+      for (let i = 0; i <= 10; i++) {
+        const level = planetT().waterLevelAt(...along(g, i / 10));
+        if (level === level && prev === prev && toM(level - prev) > 0.05) rises++;
+        if (level === level) prev = level;
+        samples++;
+      }
+    }
+    expect(samples).toBeGreaterThan(1000);
+    // Only where a confluence's tributary averages in (a few cm), never a step.
+    expect(rises / samples).toBeLessThan(0.01);
+  });
+
+  it('keeps water continuous from rivers into the sea and out of lakes (no gaps or steps)', () => {
+    const r = detail.rivers;
+    const nodes = linkNodes();
+    const sea = (k: number): boolean =>
+      (data.fields.elevation[r.nodeCell[k] as number] as number) < 0 &&
+      (data.fields.lakeId[r.nodeCell[k] as number] as number) < 0;
+    const lake = (k: number): boolean =>
+      (data.fields.lakeId[r.nodeCell[k] as number] as number) >= 0;
+    let mouths = 0;
+    let outlets = 0;
+    let maxStep = 0;
+    let gaps = 0;
+    for (let g = 0; g < r.segmentCount; g++) {
+      const a = nodes[2 * g] as number;
+      const b = nodes[2 * g + 1] as number;
+      const isMouth = sea(b) && !sea(a);
+      const isOutlet = lake(a) && !lake(b);
+      if (!isMouth && !isOutlet) continue;
+      if (isMouth) mouths++;
+      else outlets++;
+      let prev = visibleWater(along(g, 0));
+      for (let i = 1; i <= 200; i++) {
+        const w = visibleWater(along(g, i / 200));
+        if (w !== w || prev !== prev) gaps++;
+        else maxStep = Math.max(maxStep, Math.abs(toM(w - prev)));
+        prev = w;
+      }
+    }
+    expect(mouths).toBeGreaterThan(50);
+    expect(outlets).toBeGreaterThan(5);
+    // Samples are ~0.4 m apart: the surface slopes gently, it never jumps.
+    expect(maxStep).toBeLessThan(0.3);
+    expect(gaps / ((mouths + outlets) * 200)).toBeLessThan(0.01);
+  });
+
+  it('lake water is flat at the lake level across the lake (shores come from the terrain)', () => {
+    const rng = createRng('flat lakes');
+    let checked = 0;
+    let shore = 0;
+    for (let c = 0; c < grid.cellCount; c++) {
+      if ((data.fields.lakeId[c] as number) < 0) continue;
+      const level = data.fields.lakeLevel[c] as number;
+      const [x, y, z] = center(c);
+      for (let k = 0; k < 4; k++) {
+        const off = 0.8 * (Math.PI / 2 / grid.n);
+        const px = x + (rng.next() * 2 - 1) * off;
+        const py = y + (rng.next() * 2 - 1) * off;
+        const pz = z + (rng.next() * 2 - 1) * off;
+        const l = Math.hypot(px, py, pz);
+        const p: [number, number, number] = [px / l, py / l, pz / l];
+        const w = grid.sampleField(detail.lakeWeight, ...p);
+        if (
+          w < 0.6 ||
+          detail.rivers.bucketStart[grid.cellOf(...p)] !==
+            detail.rivers.bucketStart[grid.cellOf(...p) + 1]
+        )
+          continue;
+        const lvl = planetT().waterLevelAt(...p);
+        if (lvl !== lvl) {
+          // Dry only where the ground rises above the level (an island or the shore).
+          expect(planet.elevationAt(...p)).toBeGreaterThanOrEqual(level - 1e-9);
+          shore++;
+        } else expect(lvl).toBeCloseTo(grid.sampleField(detail.lakeSurface, ...p), 9);
+        checked++;
+      }
+    }
+    expect(checked).toBeGreaterThan(300);
+    expect(shore / checked).toBeLessThan(0.05);
+  });
+
+  it('writes the water attribute: dry vertices sit above their level, levels are render heights', () => {
+    const surface = planetT().chunkSurface(chunkVertexSpacing(6, 33));
+    const out = new Float32Array(2);
+    const rng = createRng('water attr');
+    let dry = 0;
+    let wet = 0;
+    for (let s2 = 0; s2 < 20_000; s2++) {
+      const g = Math.floor(rng.next() * detail.rivers.segmentCount);
+      const p = along(g, rng.next());
+      // Jitter sideways up to ~40 m so banks and dry land are sampled too.
+      const q: [number, number, number] = [
+        p[0] + ((rng.next() * 2 - 1) * 40) / 6371,
+        p[1] + ((rng.next() * 2 - 1) * 40) / 6371,
+        p[2] + ((rng.next() * 2 - 1) * 40) / 6371,
+      ];
+      const l = Math.hypot(...q);
+      const d: [number, number, number] = [q[0] / l, q[1] / l, q[2] / l];
+      const h = planet.heightAt(...d);
+      surface.waterAt(...d, out, 0);
+      expect(out[1] as number).toBeGreaterThanOrEqual(0);
+      expect(out[1] as number).toBeLessThanOrEqual(1);
+      if ((out[0] as number) > h) wet++;
+      else dry++;
+      // Dry land (no lake or river water at full detail) gets a level below its ground. In the
+      // sea a river mouth's level is sea level (0), above the floor.
+      if (h > 0 && planetT().waterLevelAt(...d) !== planetT().waterLevelAt(...d)) {
+        expect(out[0] as number).toBeLessThanOrEqual(h);
+      }
+    }
+    expect(wet).toBeGreaterThan(2000);
+    expect(dry).toBeGreaterThan(2000);
+    // waterLevelAt agrees with the full-detail attribute (render height = level * landRelief).
+    const full = planetT().chunkSurface(0);
+    for (let s2 = 0; s2 < 2000; s2++) {
+      const p = along(Math.floor(rng.next() * detail.rivers.segmentCount), rng.next());
+      full.waterAt(...p, out, 0);
+      const level = planetT().waterLevelAt(...p);
+      if (level === level) expect(out[0] as number).toBeCloseTo(level * base.params.landRelief, 7);
+    }
+  });
+
+  it('fades narrow rivers out of the drawn water at coarse lods (painted instead)', () => {
+    expect(riverDrawWeight(10 / 6371, 0)).toBe(1);
+    const half = 8 / 6371; // a 16 m wide river
+    const w = [6, 5, 4, 3, 2].map((lod) => riverDrawWeight(half, chunkVertexSpacing(lod, 33)));
+    expect(w[0]).toBe(1);
+    for (let i = 1; i < w.length; i++) expect(w[i]).toBeLessThanOrEqual(w[i - 1] as number);
+    expect(w[4]).toBe(0);
+    // ~4.9 m between lod-6 vertices on the 6,371 m planet.
+    expect(chunkVertexSpacing(6, 33) * 6371).toBeCloseTo(4.89, 1);
+  });
+
+  it('is deterministic and order-independent', () => {
+    const other = createPlanetTerrain(base, createPlanetDetail(grid, fieldsOf(data), base, SEED));
+    const a = new Float32Array(2);
+    const b = new Float32Array(2);
+    const sa = planetT().chunkSurface(chunkVertexSpacing(5, 33));
+    const sb = (other as PlanetTerrain).chunkSurface(chunkVertexSpacing(5, 33));
+    const rng = createRng('order');
+    const pts: [number, number, number][] = [];
+    for (let i = 0; i < 500; i++)
+      pts.push(along(Math.floor(rng.next() * detail.rivers.segmentCount), rng.next()));
+    const first = pts.map((p) => {
+      sa.waterAt(...p, a, 0);
+      return [a[0], a[1]];
+    });
+    for (let i = pts.length - 1; i >= 0; i--) {
+      const p = pts[i] as [number, number, number];
+      other.heightAt(p[1], p[0], p[2] > 0 ? p[2] : -p[2]); // scramble the cache
+      sb.waterAt(...p, b, 0);
+      expect([b[0], b[1]]).toEqual(first[i]);
+    }
+  });
+});
 
 describe('colour field smoothing (M1-09)', () => {
   it('keeps constant fields constant and spreads a step into a ramp', () => {
@@ -705,7 +928,21 @@ describe('planet-aware chunks', () => {
           (mb.temperatures as Int16Array)[4 * ib + i],
         );
       }
+      for (let i = 0; i < 2; i++) {
+        expect((ma.water as Float32Array)[2 * ia + i]).toBe((mb.water as Float32Array)[2 * ib + i]);
+      }
     }
+    // The chunk is on a river: some vertices are under drawn water (level above the ground).
+    let wet = 0;
+    for (let v = 0; v < res * res; v++) {
+      const r = Math.hypot(
+        ma.positions[3 * v] as number,
+        ma.positions[3 * v + 1] as number,
+        ma.positions[3 * v + 2] as number,
+      );
+      if (1 + ((ma.water as Float32Array)[2 * v] as number) > r) wet++;
+    }
+    expect(wet).toBeGreaterThan(0);
   });
 
   it('the worker handler builds the same planet-aware chunks as the sync path', () => {
@@ -745,6 +982,9 @@ describe('planet-aware chunks', () => {
       expect(msg.mesh.normals).toEqual(ref.normals);
       expect(msg.mesh.colors).toEqual(ref.colors);
       expect(msg.mesh.temperatures).toEqual(ref.temperatures);
+      expect(msg.mesh.water).toBeInstanceOf(Float32Array);
+      expect(msg.mesh.water).toEqual(ref.water);
+      expect((polled[i] as ChunkMeshData).water).toEqual(ref.water);
       expect((polled[i] as ChunkMeshData).positions).toEqual(ref.positions);
       expect((polled[i] as ChunkMeshData).colors).toEqual(ref.colors);
       expect((polled[i] as ChunkMeshData).temperatures).toEqual(ref.temperatures);
@@ -769,6 +1009,8 @@ describe('planet-aware chunks', () => {
     );
     const t = m.temperatures as Int16Array;
     expect(t.every((v) => v === NO_CLIMATE_TEMPERATURE * TEMPERATURE_SCALE)).toBe(true);
+    // No drawn lake / river water under overlays either (flat, like the sea).
+    expect(m.water).toBeUndefined();
   });
 
   it('planetDetail is merged like other shared keys', () => {

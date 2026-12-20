@@ -46,6 +46,14 @@ export type TemperatureFn = (
   offset: number,
 ) => void;
 
+/**
+ * Per-vertex water hook (M2-09): writes the water surface height (world units, like
+ * {@link HeightFn}: a radial offset from the radius) and the flow (0 still water, 1 river) for a
+ * unit direction into `out[offset..offset+1]`. Like {@link HeightFn} it must depend only on the
+ * direction. Called after the colour hook and before the temperature hook.
+ */
+export type WaterFn = (x: number, y: number, z: number, out: Float32Array, offset: number) => void;
+
 /** Fixed-point scale of {@link ChunkMeshData.temperatures}: stored value = round(C * 100). */
 export const TEMPERATURE_SCALE = 100;
 
@@ -59,6 +67,8 @@ export interface ChunkMeshOptions {
   readonly heightFn?: HeightFn;
   /** Vertex color hook. When set, {@link ChunkMeshData.colors} is filled. */
   readonly colorFn?: ColorFn;
+  /** Water surface hook (M2-09). When set, {@link ChunkMeshData.water} is filled. */
+  readonly waterFn?: WaterFn;
   /** Seasonal temperature hook. When set, {@link ChunkMeshData.temperatures} is filled. */
   readonly temperatureFn?: TemperatureFn;
   /**
@@ -87,6 +97,12 @@ export interface ChunkMeshData {
    * when a `temperatureFn` was given. 8 bytes per vertex.
    */
   readonly temperatures?: Int16Array;
+  /**
+   * Water per vertex (M2-09): surface height (world units, radial offset from the radius; below
+   * the vertex where it is dry) and flow (0 lake, 1 river), 2 floats; present only when a
+   * `waterFn` was given. 8 bytes per vertex.
+   */
+  readonly water?: Float32Array;
   /**
    * Triangle list, CCW from outside. Uint16 when the vertex count allows it. With a skirt, the
    * grid triangles come first ({@link chunkIndexCount}), then {@link skirtIndexCount}.
@@ -142,6 +158,8 @@ export function buildChunkMesh(id: ChunkId, options: ChunkMeshOptions = {}): Chu
   const colors = colorFn ? new Float32Array(vertexCount * 3) : undefined;
   const temperatureFn = options.temperatureFn;
   const temperatures = temperatureFn ? new Int16Array(vertexCount * 4) : undefined;
+  const waterFn = options.waterFn;
+  const water = waterFn ? new Float32Array(vertexCount * 2) : undefined;
   const last = res - 1;
   const normal = [0, 0, 0];
 
@@ -157,6 +175,7 @@ export function buildChunkMesh(id: ChunkId, options: ChunkMeshOptions = {}): Chu
       positions[o + 2] = d.z * r;
       // Color before the normal samples, so a terrain can reuse the elevation it just computed.
       if (colorFn) colorFn(d.x, d.y, d.z, colors as Float32Array, o);
+      if (waterFn) waterFn(d.x, d.y, d.z, water as Float32Array, (j * res + i) * 2);
       if (temperatureFn) {
         temperatureFn(d.x, d.y, d.z, T_SCRATCH, 0);
         const t = (j * res + i) * 4;
@@ -197,7 +216,9 @@ export function buildChunkMesh(id: ChunkId, options: ChunkMeshOptions = {}): Chu
     }
   }
 
-  if (skirt) writeSkirt(res, skirtDepth, positions, normals, colors, temperatures, indices, k);
+  if (skirt) {
+    writeSkirt(res, skirtDepth, positions, normals, colors, temperatures, water, indices, k);
+  }
 
   return {
     id,
@@ -206,6 +227,7 @@ export function buildChunkMesh(id: ChunkId, options: ChunkMeshOptions = {}): Chu
     normals,
     ...(colors ? { colors } : {}),
     ...(temperatures ? { temperatures } : {}),
+    ...(water ? { water } : {}),
     indices,
   };
 }
@@ -232,6 +254,7 @@ function writeSkirt(
   normals: Float32Array,
   colors: Float32Array | undefined,
   temperatures: Int16Array | undefined,
+  water: Float32Array | undefined,
   indices: Uint16Array | Uint32Array,
   firstIndex: number,
 ): void {
@@ -270,6 +293,11 @@ function writeSkirt(
         const ts = (src / 3) * 4;
         const td = next * 4;
         for (let c = 0; c < 4; c++) temperatures[td + c] = temperatures[ts + c] as number;
+      }
+      if (water) {
+        const ws = (src / 3) * 2;
+        water[next * 2] = water[ws] as number;
+        water[next * 2 + 1] = water[ws + 1] as number;
       }
       next++;
     }

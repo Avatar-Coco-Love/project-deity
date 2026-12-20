@@ -178,7 +178,14 @@ export type ChunkWorkerPost = (msg: ChunkWorkerResponse, transfer: ArrayBuffer[]
 /** The typed-array buffers of a mesh, for the transfer list. */
 export function meshTransferables(mesh: ChunkMeshData): ArrayBuffer[] {
   const out: ArrayBuffer[] = [];
-  for (const a of [mesh.positions, mesh.normals, mesh.colors, mesh.temperatures, mesh.indices]) {
+  for (const a of [
+    mesh.positions,
+    mesh.normals,
+    mesh.colors,
+    mesh.temperatures,
+    mesh.water,
+    mesh.indices,
+  ]) {
     if (a && a.buffer instanceof ArrayBuffer && !out.includes(a.buffer)) out.push(a.buffer);
   }
   return out;

@@ -107,6 +107,26 @@ describe('inspectionRows', () => {
   });
 });
 
+describe('inspectionRows water (M2-09)', () => {
+  it('shows lake or river water with its surface and depth', () => {
+    const rows = inspectionRows({
+      x: 0,
+      y: 1,
+      z: 0,
+      latDeg: 10,
+      lonDeg: 0,
+      elevation: 0.4,
+      elevationM: 98.2,
+      biome: 'Forest',
+      biomeSource: 'planet',
+      cell: 3,
+      fields: [],
+      water: { kind: 'lake', levelM: 104.9, depthM: 6.73 },
+    });
+    expect(rows[3]).toMatchObject({ label: 'Water', value: 'Lake, surface 105 m, 6.7 m deep' });
+  });
+});
+
 describe('legendModel', () => {
   it('shows terrain height in metres with the sea-level centre', () => {
     const m = legendModel(TERRAIN_ELEVATION_OVERLAY);

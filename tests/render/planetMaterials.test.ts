@@ -79,4 +79,29 @@ describe('planet materials', () => {
     });
     expect(chunkMeshToGeometry(mesh).getAttribute('seasonT').array).toBe(mesh.temperatures);
   });
+
+  it('every chunk geometry carries the water attribute (level 0 = sea only when absent, M2-09)', () => {
+    const id = { face: 0, lod: 0, x: 0, y: 0 } as const;
+    const plain = chunkMeshToGeometry(buildChunkMesh(id, { resolution: 3 })).getAttribute('water');
+    expect(plain.itemSize).toBe(2);
+    expect(plain.count).toBe(9);
+    expect(Array.from(plain.array as Float32Array).every((v) => v === 0)).toBe(true);
+    const mesh = buildChunkMesh(id, {
+      resolution: 3,
+      waterFn: (_x, _y, _z, out, o) => out.fill(0.01, o, o + 2),
+    });
+    expect(chunkMeshToGeometry(mesh).getAttribute('water').array).toBe(mesh.water);
+  });
+
+  it('draws lakes and rivers in the terrain shader, with a river-rise hook for weather', () => {
+    const u = createPlanetUniforms(1, { x: 0, y: 0, z: 1 });
+    expect(u.values.uRiverRise.value).toBe(0);
+    u.setRiverRise(6.371);
+    expect(u.values.uRiverRise.value).toBeCloseTo(0.001, 12);
+    u.setRiverRise(Number.NaN);
+    expect(u.values.uRiverRise.value).toBe(0);
+    const m = createTerrainMaterial(u);
+    expect(m.vertexShader).toContain('attribute vec2 water;');
+    expect(m.fragmentShader).toContain('freshIceCover(vClimate.x, vFlow)');
+  });
 });

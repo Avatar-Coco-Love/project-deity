@@ -78,6 +78,14 @@ export function inspectionRows(p: PointInspection): InspectorRow[] {
       title: p.biomeSource === 'planet' ? 'from planet data' : 'from terrain noise',
     },
   ];
+  if (p.water) {
+    const w = p.water;
+    rows.push({
+      label: 'Water',
+      value: `${w.kind === 'lake' ? 'Lake' : 'River'}, surface ${formatElevation(w.levelM)}, ${w.depthM.toFixed(1)} m deep`,
+      title: 'drawn lake or river water over the ground (M2-09)',
+    });
+  }
   if (p.fields === null) {
     rows.push({ label: 'Planet data', value: 'generating...' });
     return rows;

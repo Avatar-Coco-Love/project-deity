@@ -9,6 +9,11 @@ import {
   SNOW_START_C,
   autumnAmount,
   seaIceCover,
+  freshIceCover,
+  LAKE_ICE_START_C,
+  LAKE_ICE_FULL_C,
+  RIVER_ICE_START_C,
+  RIVER_ICE_FULL_C,
   seasonalAlbedo,
   snowCover,
   vegetationWeight,
@@ -43,6 +48,21 @@ describe('seasonal look', () => {
     expect(seaIceCover(SEA_ICE_FULL_C)).toBe(1);
     expect(seaIceCover(-30)).toBe(1);
     expect(seaIceCover(NO_CLIMATE_TEMPERATURE)).toBe(0);
+  });
+
+  it('fresh-water ice: still lakes freeze before rivers, both well below 0 C (M2-09)', () => {
+    expect(freshIceCover(0, 0)).toBe(0);
+    expect(freshIceCover(LAKE_ICE_START_C, 0)).toBe(0);
+    expect(freshIceCover(LAKE_ICE_FULL_C, 0)).toBe(1);
+    expect(freshIceCover(RIVER_ICE_START_C, 1)).toBe(0);
+    expect(freshIceCover(RIVER_ICE_FULL_C, 1)).toBe(1);
+    for (let t = -14; t < 2; t += 0.5) {
+      expect(freshIceCover(t, 0)).toBeGreaterThanOrEqual(freshIceCover(t, 0.5));
+      expect(freshIceCover(t, 0.5)).toBeGreaterThanOrEqual(freshIceCover(t, 1));
+      expect(freshIceCover(t, 0)).toBeGreaterThanOrEqual(freshIceCover(t + 0.5, 0));
+    }
+    expect(freshIceCover(NO_CLIMATE_TEMPERATURE, 0)).toBe(0);
+    expect(SEASONS_GLSL).toContain('freshIceCover');
   });
 
   it('vegetation weight: green biomes yes; desert, rock, snow, sand, water no', () => {

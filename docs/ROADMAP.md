@@ -93,7 +93,7 @@ Depends on M1-06/M1-07 for M2-07 onward; M2-01 to M2-03 are pure modules and may
   Goal: the planet visibly turns through days and years.
   Acceptance: the sun light follows `sunDirection` from the clock; night side has dim moon/ambient light and a readable terminator; seasonal visuals: snow line and sea ice follow seasonal temperature, vegetation tint shifts with season; HUD shows time of day and season; time controls: pause, 1x, fast-forward (sim command); budgets met.
 
-- [ ] **M2-09 - Rivers and lakes rendering**
+- [x] **M2-09 - Rivers and lakes rendering**
   Goal: water you can read from orbit and admire up close.
   Acceptance: lake surfaces at their water level, river ribbons following the channels with width from discharge, both LOD-aware and seam-free; shares the water look with M1-09; budgets met.
   Depends on: M1-09, M2-07.
