@@ -156,6 +156,15 @@ export interface PerfPoolStats {
   readonly usingFallback: boolean;
 }
 
+/** Sim counters (M2-08): time speed and the main-thread cost of stepping it per frame. */
+export interface PerfSimStats {
+  readonly tick: number;
+  readonly speed: number;
+  /** Mean / max ms per frame spent in the sim driver + `setTime` (last 5 s). */
+  readonly stepMeanMs: number;
+  readonly stepMaxMs: number;
+}
+
 /** Renderer and chunk counters (the scene's `PlanetScene.perf` fits this structurally). */
 export interface PerfCounters {
   readonly triangles: number;
@@ -163,6 +172,8 @@ export interface PerfCounters {
   readonly chunks: PerfChunkStats;
   /** Null when chunks are built on the main thread (no workers). */
   readonly pool: PerfPoolStats | null;
+  /** Sim stepping cost, when the app reports it (M2-08). */
+  readonly sim?: PerfSimStats | null;
 }
 
 /** Everything the HUD shows; also what `window.__deityPerf()` returns. */
@@ -193,6 +204,7 @@ export const PERF_ROW_LABELS = [
   'Chunks',
   'Workers',
   'Chunk build',
+  'Sim',
   'Heap',
   'Planet gen',
 ] as const;
@@ -270,6 +282,13 @@ export function perfRows(s: PerfSnapshot, budgets = PERF_BUDGETS): PerfRow[] {
     {
       label: 'Chunk build',
       value: pool && pool.built > 0 ? `${pool.built} @ ${fixed(pool.meanBuildMs, 1)} ms` : '-',
+      level: 'ok',
+    },
+    {
+      label: 'Sim',
+      value: s.sim
+        ? `x${s.sim.speed}: ${fixed(s.sim.stepMeanMs, 3)} ms/frame (max ${fixed(s.sim.stepMaxMs, 2)})`
+        : '-',
       level: 'ok',
     },
     {

@@ -1,0 +1,172 @@
+/**
+ * The simulation (M2-08): the documented `Sim` interface (`enqueue`, `tick`, `on`, `getView`).
+ * Pure TypeScript: no three.js, no DOM, no wall-clock time, no `Math.random()`, so it runs
+ * headless in tests with a fixed seed and a fixed number of ticks. For now it owns only the world
+ * time (tick and time speed) and emits calendar events; later systems (weather M2-10, followers M4)
+ * become sim systems stepped from {@link Sim.tick}, and heavy ones move to a worker behind the same
+ * interface. See docs/ARCHITECTURE.md, "Simulation loop" and "Day/night and seasons".
+ */
+
+import { type Command, type TimeSpeed, isTimeSpeed } from '../shared/commands';
+import type { EventHandler, GameEvent, GameEventType } from '../shared/events';
+import { DEFAULT_WORLD_SEED } from '../shared/seed';
+import { assertNever, type Tick } from '../shared/types';
+import {
+  TICKS_PER_DAY,
+  TICKS_PER_YEAR,
+  type Season,
+  type WorldClock,
+  season as seasonOfTick,
+  worldClock,
+} from './clock';
+
+/**
+ * Default start tick: the northern summer solstice (year fraction 0.25), time of day 0.32 at
+ * longitude 0 (07:41 local at the home view, lon 0): morning at the home camera, with the
+ * subsolar point ~65 degrees east and the terminator across the view's left half (the M1-09
+ * display sun, `DISPLAY_TICK`, now the clock's starting point).
+ */
+export const DEFAULT_START_TICK: Tick = Math.round(0.25 * TICKS_PER_YEAR + 0.32 * TICKS_PER_DAY);
+
+/** Default time speed (1x: a 960 s day). */
+export const DEFAULT_TIME_SPEED: TimeSpeed = 1;
+
+/** Options for {@link createSim}. */
+export interface SimOptions {
+  /** World seed (systems fork their RNG streams from it). Default `DEFAULT_WORLD_SEED`. */
+  readonly seed?: number | string;
+  /** First tick (integer >= 0). Default {@link DEFAULT_START_TICK}. */
+  readonly startTick?: Tick;
+  /** Initial time speed. Default {@link DEFAULT_TIME_SPEED}. */
+  readonly timeSpeed?: TimeSpeed;
+}
+
+/** Immutable snapshot of the sim state for render and UI (a new object whenever it changes). */
+export interface SimView {
+  readonly seed: number | string;
+  readonly tick: Tick;
+  readonly timeSpeed: TimeSpeed;
+  /** `timeSpeed === 0`. */
+  readonly paused: boolean;
+  /** Calendar of {@link tick} (`worldClock(tick)`). */
+  readonly clock: WorldClock;
+}
+
+/** The simulation. Commands go in, events and views come out (data flows sim -> render). */
+export interface Sim {
+  /** Queues a command; it is applied at the start of the next {@link tick}. */
+  enqueue(command: Command): void;
+  /**
+   * One fixed step: applies the queued commands (in order), then advances the tick by one and
+   * emits the step's events, unless the time speed is 0 (paused: commands are still applied, the
+   * tick does not move). How many steps run per real second is the driver's job (`sim/loop.ts`).
+   */
+  tick(): void;
+  /** Subscribes to events of type `type`; returns the unsubscribe function. */
+  on<T extends GameEventType>(type: T, handler: EventHandler<T>): () => void;
+  /** The current state snapshot (cached: the same object until the state changes). */
+  getView(): SimView;
+}
+
+/** Creates a sim at `startTick` (default {@link DEFAULT_START_TICK}). */
+export function createSim(options: SimOptions = {}): Sim {
+  const seed = options.seed ?? DEFAULT_WORLD_SEED;
+  const startTick = options.startTick ?? DEFAULT_START_TICK;
+  if (!Number.isInteger(startTick) || startTick < 0) {
+    throw new RangeError(`startTick must be an integer >= 0, got ${startTick}`);
+  }
+  let tick: Tick = startTick;
+  let speed: TimeSpeed = options.timeSpeed ?? DEFAULT_TIME_SPEED;
+  let season: Season = seasonOfTick(tick);
+  let view: SimView | null = null;
+  const queue: Command[] = [];
+  const pending: GameEvent[] = [];
+  const handlers = new Map<GameEventType, Set<(event: GameEvent) => void>>();
+
+  function apply(command: Command): void {
+    switch (command.type) {
+      case 'SetTimeSpeed': {
+        const next = command.speed;
+        if (!isTimeSpeed(next) || next === speed) return;
+        pending.push({ type: 'TimeSpeedChanged', speed: next, previous: speed, tick });
+        speed = next;
+        view = null;
+        return;
+      }
+      case 'PlaceEffigy':
+      case 'CastMiracle':
+        // No system handles these yet (M3/M5); accepted and ignored.
+        return;
+      default:
+        assertNever(command);
+    }
+  }
+
+  function advance(): void {
+    const next = tick + 1;
+    if (Math.floor(next / TICKS_PER_DAY) !== Math.floor(tick / TICKS_PER_DAY)) {
+      pending.push({ type: 'DayStarted', day: Math.floor(next / TICKS_PER_DAY), tick: next });
+    }
+    const nextSeason = seasonOfTick(next);
+    if (nextSeason !== season) {
+      season = nextSeason;
+      pending.push({
+        type: 'SeasonChanged',
+        season: nextSeason,
+        year: Math.floor(next / TICKS_PER_YEAR),
+        tick: next,
+      });
+    }
+    tick = next;
+    view = null;
+  }
+
+  function emit(): void {
+    // Handlers run after the step, so they see the advanced state in `getView()`; events a
+    // handler causes (e.g. by enqueueing a command) belong to a later tick.
+    for (let i = 0; i < pending.length; i++) {
+      const event = pending[i] as GameEvent;
+      const set = handlers.get(event.type);
+      if (set) for (const h of [...set]) h(event);
+    }
+    pending.length = 0;
+  }
+
+  return {
+    enqueue(command) {
+      queue.push(command);
+    },
+    tick() {
+      if (queue.length > 0) {
+        const commands = queue.splice(0, queue.length);
+        for (const c of commands) apply(c);
+      }
+      if (speed > 0) advance();
+      if (pending.length > 0) emit();
+    },
+    on(type, handler) {
+      let set = handlers.get(type);
+      if (!set) {
+        set = new Set();
+        handlers.set(type, set);
+      }
+      const h = handler as (event: GameEvent) => void;
+      set.add(h);
+      return () => {
+        set.delete(h);
+      };
+    },
+    getView() {
+      if (!view) {
+        view = Object.freeze({
+          seed,
+          tick,
+          timeSpeed: speed,
+          paused: speed === 0,
+          clock: Object.freeze(worldClock(tick)),
+        });
+      }
+      return view;
+    },
+  };
+}

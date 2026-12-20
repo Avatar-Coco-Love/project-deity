@@ -128,6 +128,9 @@ describe('perfRows', () => {
     expect(row(snapshot(), 'Workers').value).toBe('3: 2 in flight, 4 queued');
     expect(row(snapshot(), 'Chunk build').value).toBe('120 @ 4.2 ms');
     expect(row(snapshot(), 'Planet gen').value).toBe('900 ms worker / 1000 ms total');
+    expect(row(snapshot(), 'Sim').value).toBe('-');
+    const sim = { tick: 5, speed: 100, stepMeanMs: 0.0123, stepMaxMs: 0.25 };
+    expect(row({ ...snapshot(), sim }, 'Sim').value).toBe('x100: 0.012 ms/frame (max 0.25)');
   });
 
   it('flags every budget violation', () => {

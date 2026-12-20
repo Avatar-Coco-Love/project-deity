@@ -1,28 +1,13 @@
 /**
  * Lighting and atmosphere model (M1-09, visual only): sunlight, ambient and sky/haze colours as
- * functions of the local sun elevation, the haze amount along a view ray, and the display sun
- * direction. Pure TypeScript (no three.js) so the curves are unit-tested; {@link ATMOSPHERE_GLSL}
- * is the shader mirror built from the same constants (keep the two in step). Colours are linear
- * RGB. See docs/ARCHITECTURE.md, "Water and atmosphere".
+ * functions of the local sun elevation, and the haze amount along a view ray (the sun direction
+ * itself comes from the world clock, M2-08). Pure TypeScript (no three.js) so the curves are
+ * unit-tested; {@link ATMOSPHERE_GLSL} is the shader mirror built from the same constants (keep
+ * the two in step). Colours are linear RGB. See docs/ARCHITECTURE.md, "Water and atmosphere".
  */
-
-import type { Vec3 } from '../shared/math';
-import { TICKS_PER_DAY, TICKS_PER_YEAR, sunDirection } from '../sim/clock';
 
 /** Linear-RGB triple. */
 export type Rgb = readonly [number, number, number];
-
-/**
- * Display time until M2-08 drives the sun from the clock: northern summer solstice (year
- * fraction 0.25, declination +23.4 degrees), time of day 0.32, so the subsolar point is ~65
- * degrees east of the home camera (lon 0) and the terminator crosses the home view's left half.
- */
-export const DISPLAY_TICK = Math.round(0.25 * TICKS_PER_YEAR + 0.32 * TICKS_PER_DAY);
-
-/** The sun direction (unit, world space) drawn until M2-08 (`sunDirection(DISPLAY_TICK)`). */
-export function displaySunDirection(): Vec3 {
-  return sunDirection(DISPLAY_TICK);
-}
 
 /** Direct sunlight at noon and at sunset (linear RGB, intensity included). */
 export const SUN_NOON: Rgb = [1.15, 1.1, 1.0];

@@ -79,9 +79,15 @@ describe('createChunkWorkerHandler', () => {
     const { msg, transfer } = out[0] as { msg: ChunkWorkerResponse; transfer: ArrayBuffer[] };
     if (msg.type !== 'built') throw new Error('expected built');
     const m = msg.mesh;
-    expect(transfer).toHaveLength(4);
+    expect(transfer).toHaveLength(5);
     expect(new Set(transfer)).toEqual(
-      new Set([m.positions.buffer, m.normals.buffer, m.colors?.buffer, m.indices.buffer]),
+      new Set([
+        m.positions.buffer,
+        m.normals.buffer,
+        m.colors?.buffer,
+        m.temperatures?.buffer,
+        m.indices.buffer,
+      ]),
     );
     expect(meshTransferables(m)).toEqual(transfer);
   });

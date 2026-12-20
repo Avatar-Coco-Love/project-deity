@@ -89,7 +89,7 @@ Depends on M1-06/M1-07 for M2-07 onward; M2-01 to M2-03 are pure modules and may
   Acceptance: `elevationAt` = M1-04 noise + interpolated planet correction (eroded minus original at cell centers), so fine noise detail is kept and macro changes appear; river channels carved into chunk heights with width/depth from discharge; lake beds below their water level; biome and colors from M2-06 climate; all seam tests still pass; chunk generation time within budget; still a pure function of direction + PlanetData (worker-safe).
   Depends on: M1-06, M1-07, M2-05, M2-06.
 
-- [ ] **M2-08 - Day/night and seasons**
+- [x] **M2-08 - Day/night and seasons**
   Goal: the planet visibly turns through days and years.
   Acceptance: the sun light follows `sunDirection` from the clock; night side has dim moon/ambient light and a readable terminator; seasonal visuals: snow line and sea ice follow seasonal temperature, vegetation tint shifts with season; HUD shows time of day and season; time controls: pause, 1x, fast-forward (sim command); budgets met.
 

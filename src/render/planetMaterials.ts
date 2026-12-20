@@ -19,7 +19,10 @@ import {
   glslFloat as f,
   glslVec3 as v3,
 } from './atmosphere';
-import { WATER_GLSL } from './water';
+import { SEA_ICE_ALBEDO, SEASONS_GLSL } from './seasons';
+import { WATER_EDGE_M, WATER_GLSL } from './water';
+import { seasonBlendWeights, seasonTrendWeights } from '../shared/solar';
+import { TEMPERATURE_SCALE } from '../world/faceMesh';
 
 /** Uniform values shared by the terrain and sky materials. */
 export interface PlanetUniforms {
@@ -34,11 +37,22 @@ export interface PlanetUniforms {
      */
     readonly uSkyRight: THREE.IUniform<THREE.Vector3>;
     readonly uSkyUp: THREE.IUniform<THREE.Vector3>;
+    /**
+     * Season blend (M2-08): weights of the vertex's 4 season-centre temperatures for "now"
+     * (`seasonBlendWeights`) and for the quarter-year trend (`seasonTrendWeights`), set by
+     * {@link PlanetUniforms.setYearFraction}.
+     */
+    readonly uSeasonW: THREE.IUniform<THREE.Vector4>;
+    readonly uSeasonTrendW: THREE.IUniform<THREE.Vector4>;
   };
   /** Points the sun along the (normalized) direction. */
   setSunDirection(dir: Vec3): void;
   setOverlay(on: boolean): void;
+  /** Sets the season (year fraction, 0 = vernal equinox): snow, sea ice and vegetation follow. */
+  setYearFraction(yearFraction: number): void;
 }
+
+const W: [number, number, number, number] = [0, 0, 0, 0];
 
 export function createPlanetUniforms(radius: number, sun: Vec3): PlanetUniforms {
   const values = {
@@ -47,6 +61,8 @@ export function createPlanetUniforms(radius: number, sun: Vec3): PlanetUniforms 
     uOverlay: { value: 0 },
     uSkyRight: { value: new THREE.Vector3(1, 0, 0) },
     uSkyUp: { value: new THREE.Vector3(0, 1, 0) },
+    uSeasonW: { value: new THREE.Vector4(1, 0, 0, 0) },
+    uSeasonTrendW: { value: new THREE.Vector4(0, 0, 0, 0) },
   };
   return {
     values,
@@ -57,16 +73,34 @@ export function createPlanetUniforms(radius: number, sun: Vec3): PlanetUniforms 
     setOverlay(on) {
       values.uOverlay.value = on ? 1 : 0;
     },
+    setYearFraction(yearFraction) {
+      // Temperatures are stored in hundredths of a degree: fold the scale into the weights.
+      const k = 1 / TEMPERATURE_SCALE;
+      seasonBlendWeights(yearFraction, W);
+      values.uSeasonW.value.set(W[0] * k, W[1] * k, W[2] * k, W[3] * k);
+      seasonTrendWeights(yearFraction, W);
+      values.uSeasonTrendW.value.set(W[0] * k, W[1] * k, W[2] * k, W[3] * k);
+    },
   };
 }
 
 const TERRAIN_VERTEX = /* glsl */ `
 uniform float uPlanetRadius;
 uniform float uOverlay;
+uniform vec4 uSeasonW;
+uniform vec4 uSeasonTrendW;
+// Seasonal temperatures (Spring, Summer, Autumn, Winter) in hundredths of a degree C (M2-08).
+attribute vec4 seasonT;
 varying highp vec3 vWorldPos;
 varying mediump vec3 vNormal;
 varying mediump vec3 vColor;
+// Temperature now (C), its change over the quarter year around now, seasonal amplitude.
+varying mediump vec3 vClimate;
 void main() {
+  float tMax = max(max(seasonT.x, seasonT.y), max(seasonT.z, seasonT.w));
+  float tMin = min(min(seasonT.x, seasonT.y), min(seasonT.z, seasonT.w));
+  vClimate = vec3(dot(seasonT, uSeasonW), dot(seasonT, uSeasonTrendW),
+    (tMax - tMin) * ${f(1 / TEMPERATURE_SCALE)});
   vec4 wp = modelMatrix * vec4(position, 1.0);
   vec3 nrm = normal;
   // Overlays read the sea as a flat surface (as before M1-09): the sea floor is lifted to the
@@ -93,8 +127,10 @@ uniform float uOverlay;
 varying highp vec3 vWorldPos;
 varying mediump vec3 vNormal;
 varying mediump vec3 vColor;
+varying mediump vec3 vClimate;
 ${ATMOSPHERE_GLSL}
 ${WATER_GLSL}
+${SEASONS_GLSL}
 void main() {
   highp vec3 toFrag = vWorldPos - cameraPosition;
   highp float tFrag = length(toFrag);
@@ -112,13 +148,24 @@ void main() {
   } else {
     mediump vec3 sun = sunlightColor(cosSun);
     mediump vec3 ambient = ambientColor(cosSun);
-    col = vColor * (sun * max(dot(n, uSunDir), 0.0) + ambient * (0.75 + 0.25 * dot(n, up)));
+    // Seasons (M2-08): autumn / winter vegetation and snow above sea level.
+    mediump float land = step(uPlanetRadius, length(vWorldPos));
+    mediump vec3 albedo = seasonalAlbedo(vColor, vClimate, dot(n, up), land);
+    col = albedo * (sun * max(dot(n, uSunDir), 0.0) + ambient * (0.75 + 0.25 * dot(n, up)));
     highp float path = oceanPath(cameraPosition, rd, tFrag, uPlanetRadius);
     if (path > 0.0) {
       // The light at the fragment stands in for the light at the entry point (they differ only
       // at the limb, where the haze dominates).
       highp vec3 entry = cameraPosition + rd * oceanEntry;
-      col = waterShade(col, path * PLANET_RADIUS_M, normalize(entry), V, sun, ambient, sky);
+      mediump vec3 ne = normalize(entry);
+      col = waterShade(col, path * PLANET_RADIUS_M, ne, V, sun, ambient, sky);
+      // Seasonal sea ice on the water surface, from the floor vertex's temperature (sea level).
+      mediump float ice = seaIceCover(vClimate.x);
+      if (ice > 0.0) {
+        mediump vec3 iceLit = ${v3(SEA_ICE_ALBEDO)} *
+          (sun * max(dot(ne, uSunDir), 0.0) + ambient);
+        col = mix(col, iceLit, ice * smoothstep(0.0, ${f(WATER_EDGE_M)}, path * PLANET_RADIUS_M));
+      }
     }
   }
   col = mix(col, sky, hazeAmount(dot(up, V)) * haze);
