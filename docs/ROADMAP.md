@@ -29,7 +29,7 @@ Goal: prove a procedurally generated planet can be rotated and zoomed smoothly o
   Goal: phone-quality rotation and zoom.
   Acceptance: one-finger drag rotates with inertia; pinch zooms; double-tap recenters; works with mouse as secondary; no page scroll or browser zoom interference.
 
-- [ ] **M1-06 - Chunked quadtree LOD**
+- [x] **M1-06 - Chunked quadtree LOD**
   Goal: detail where the camera is close, cheap elsewhere.
   Acceptance: per-face quadtree with distance-based splitting; no cracks between LOD levels (skirts acceptable); chunk cache with LRU disposal and no memory growth over a long camera session.
 

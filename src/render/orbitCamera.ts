@@ -30,8 +30,11 @@ export interface OrbitLimits {
   readonly maxPitch: number;
 }
 
-/** Default min distance as a multiple of the planet radius. */
-export const MIN_DISTANCE_FACTOR = 1.2;
+/**
+ * Default min distance as a multiple of the planet radius: 1.07R keeps the camera 0.03R above the
+ * highest possible terrain (land relief 0.04R), close enough for the quadtree LOD to matter.
+ */
+export const MIN_DISTANCE_FACTOR = 1.07;
 /** Default max distance as a multiple of the planet radius. */
 export const MAX_DISTANCE_FACTOR = 6;
 /** Default pitch limit: 85 degrees. */
@@ -42,7 +45,12 @@ export const HOME_PITCH = degToRad(20);
 /** Home (initial and recenter) camera distance as a multiple of the planet radius. */
 export const HOME_DISTANCE_FACTOR = 3;
 
-/** Default limits for a planet of `radius`: distance in [1.2R, 6R], pitch within +-85 degrees. */
+/** Default highest terrain above the radius, as a multiple of it (terrain `landRelief`). */
+export const DEFAULT_MAX_SURFACE_HEIGHT_FACTOR = 0.04;
+/** Near plane = this fraction of the camera's height above the highest possible terrain. */
+export const NEAR_PLANE_FRACTION = 0.8;
+
+/** Default limits for a planet of `radius`: distance in [1.07R, 6R], pitch within +-85 degrees. */
 export function orbitLimitsForRadius(radius: number): OrbitLimits {
   return {
     minDistance: radius * MIN_DISTANCE_FACTOR,
@@ -119,6 +127,24 @@ export function approachOrbit(
   return { state: next, done: false };
 }
 
+/**
+ * Near/far clip planes for a camera at `distance` from the center looking at it. Every surface point
+ * (radius <= `radius + maxSurfaceHeight`) is at least `distance - radius - maxSurfaceHeight` away
+ * along the view axis, so the near plane scales with altitude (good depth precision near the
+ * ground); nothing visible lies beyond the planet center, so `far = distance + radius` is ample.
+ */
+export function clipPlanesForDistance(
+  distance: number,
+  radius: number,
+  maxSurfaceHeight: number,
+): { near: number; far: number } {
+  const clearance = distance - radius - maxSurfaceHeight;
+  return {
+    near: Math.max(radius * 1e-4, NEAR_PLANE_FRACTION * clearance),
+    far: distance + radius,
+  };
+}
+
 /** Cartesian camera position for `state`, orbiting the origin. */
 export function orbitPosition(state: OrbitState): Vec3 {
   const d = latLonToVec3(state.pitch, state.yaw);
@@ -135,20 +161,25 @@ export class OrbitCamera {
   readonly limits: OrbitLimits;
   /** Default view: {@link HOME_PITCH}, {@link HOME_DISTANCE_FACTOR} x radius, yaw 0. */
   readonly home: OrbitState;
+  /** Highest terrain above the radius (world units); bounds the near plane. */
+  readonly maxSurfaceHeight: number;
   #state: OrbitState;
 
-  constructor(camera: PerspectiveCamera, radius: number, initial?: Partial<OrbitState>) {
+  constructor(
+    camera: PerspectiveCamera,
+    radius: number,
+    initial?: Partial<OrbitState>,
+    maxSurfaceHeight = radius * DEFAULT_MAX_SURFACE_HEIGHT_FACTOR,
+  ) {
     this.camera = camera;
     this.radius = radius;
+    this.maxSurfaceHeight = maxSurfaceHeight;
     this.limits = orbitLimitsForRadius(radius);
     this.home = clampOrbitState(
       { yaw: 0, pitch: HOME_PITCH, distance: radius * HOME_DISTANCE_FACTOR },
       this.limits,
     );
     this.#state = clampOrbitState({ ...this.home, ...initial }, this.limits);
-    this.camera.near = radius * 0.01;
-    this.camera.far = this.limits.maxDistance + radius * 2;
-    this.camera.updateProjectionMatrix();
     this.apply();
   }
 
@@ -178,11 +209,21 @@ export class OrbitCamera {
     return (this.#state.distance - this.radius) / this.radius;
   }
 
-  /** Writes the current state into the camera transform. */
+  /** Writes the current state into the camera transform and its clip planes. */
   apply(): void {
     const p = orbitPosition(this.#state);
     this.camera.position.set(p.x, p.y, p.z);
     this.camera.up.set(0, 1, 0);
     this.camera.lookAt(0, 0, 0);
+    const { near, far } = clipPlanesForDistance(
+      this.#state.distance,
+      this.radius,
+      this.maxSurfaceHeight,
+    );
+    if (near !== this.camera.near || far !== this.camera.far) {
+      this.camera.near = near;
+      this.camera.far = far;
+      this.camera.updateProjectionMatrix();
+    }
   }
 }

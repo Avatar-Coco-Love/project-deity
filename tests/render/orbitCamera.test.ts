@@ -2,7 +2,9 @@ import { describe, expect, it } from 'vitest';
 import * as THREE from 'three';
 import {
   DEFAULT_MAX_PITCH,
+  MIN_DISTANCE_FACTOR,
   OrbitCamera,
+  clipPlanesForDistance,
   clampOrbitState,
   orbitLimitsForRadius,
   orbitPosition,
@@ -17,7 +19,7 @@ const limits = orbitLimitsForRadius(2);
 
 describe('orbit camera math', () => {
   it('derives distance limits from the planet radius', () => {
-    expect(limits.minDistance).toBeCloseTo(2.4);
+    expect(limits.minDistance).toBeCloseTo(2.14);
     expect(limits.maxDistance).toBeCloseTo(12);
     expect(limits.maxPitch).toBeLessThan(Math.PI / 2);
   });
@@ -83,6 +85,26 @@ describe('orbit camera math', () => {
   });
 });
 
+describe('clip planes', () => {
+  it('keeps the near plane in front of the highest terrain and scales it with altitude', () => {
+    const h = 0.04;
+    let prevNear = 0;
+    for (const d of [MIN_DISTANCE_FACTOR, 1.1, 1.5, 3, 6]) {
+      const { near, far } = clipPlanesForDistance(d, 1, h);
+      expect(near).toBeGreaterThan(0);
+      expect(near).toBeLessThan(d - 1 - h); // highest possible terrain is never clipped
+      expect(near).toBeGreaterThan(prevNear);
+      expect(far).toBeGreaterThanOrEqual(d); // the whole visible hemisphere is in range
+      expect(far / near).toBeLessThan(200); // depth precision
+      prevNear = near;
+    }
+    // The min distance stays above the highest terrain (land relief 0.04 R).
+    expect(MIN_DISTANCE_FACTOR - 1).toBeGreaterThan(h);
+    // Degenerate: inside the terrain band, near stays positive.
+    expect(clipPlanesForDistance(1.01, 1, h).near).toBeGreaterThan(0);
+  });
+});
+
 describe('OrbitCamera', () => {
   it('drives a PerspectiveCamera looking at the planet center', () => {
     const cam = new THREE.PerspectiveCamera();
@@ -96,6 +118,15 @@ describe('OrbitCamera', () => {
     orbit.rotate(0, 10);
     expect(orbit.state.pitch).toBe(DEFAULT_MAX_PITCH);
     expect(cam.near).toBeGreaterThan(0);
-    expect(cam.far).toBeGreaterThan(orbit.limits.maxDistance + 1);
+    expect(cam.far).toBeGreaterThan(orbit.limits.maxDistance + 0.5);
+    // Clip planes follow the distance.
+    const farNear = cam.near;
+    orbit.zoom(0.01);
+    expect(cam.near).toBeLessThan(farNear);
+    expect(cam.near).toBeLessThan(orbit.state.distance - 1 - orbit.maxSurfaceHeight);
+    expect(cam.projectionMatrix.elements[10]).toBeCloseTo(
+      new THREE.PerspectiveCamera(cam.fov, cam.aspect, cam.near, cam.far).projectionMatrix
+        .elements[10] as number,
+    );
   });
 });
