@@ -57,3 +57,58 @@ export function dailyMeanInsolation(
   const q = (solarConstant / Math.PI) * (h0 * sl * sd + cl * cd * Math.sin(h0));
   return q > 0 ? q : 0;
 }
+
+/**
+ * Season-blend weights at a year fraction (M2-08): the seasonal fields (Spring, Summer, Autumn,
+ * Winter, centred on {@link SEASON_CENTRE_YEAR_FRACTIONS}) are interpolated linearly between the
+ * two nearest season centres, so a value moves smoothly through the year instead of jumping 4
+ * times. Writes 4 weights (two non-zero, summing to 1) into `out[offset..offset+3]` and returns
+ * `out`. `yearFraction` may be any real (wrapped to [0, 1)).
+ */
+export function seasonBlendWeights(
+  yearFraction: number,
+  out: Float32Array | number[] = [0, 0, 0, 0],
+  offset = 0,
+): Float32Array | number[] {
+  const s = (((yearFraction % 1) + 1) % 1) * 4;
+  const i = Math.min(3, Math.floor(s));
+  const t = s - i;
+  for (let k = 0; k < 4; k++) out[offset + k] = 0;
+  out[offset + i] = 1 - t;
+  out[offset + ((i + 1) % 4)] = t;
+  return out;
+}
+
+/**
+ * Seasonal value at a year fraction from its 4 season-centre samples (`[spring, summer, autumn,
+ * winter]`), blended with {@link seasonBlendWeights}.
+ */
+export function seasonalValue(
+  spring: number,
+  summer: number,
+  autumn: number,
+  winter: number,
+  yearFraction: number,
+): number {
+  const s = (((yearFraction % 1) + 1) % 1) * 4;
+  const i = Math.min(3, Math.floor(s));
+  const t = s - i;
+  const v = [spring, summer, autumn, winter];
+  return (v[i] as number) * (1 - t) + (v[(i + 1) % 4] as number) * t;
+}
+
+/**
+ * Seasonal trend weights (M2-08): `w(f + 1/8) - w(f - 1/8)` of {@link seasonBlendWeights}, so
+ * `dot(values, trend)` is the change of the blended value over the quarter year centred on `f`
+ * (continuous in `f`; negative while the value falls, e.g. temperature in autumn).
+ */
+export function seasonTrendWeights(
+  yearFraction: number,
+  out: Float32Array | number[] = [0, 0, 0, 0],
+  offset = 0,
+): Float32Array | number[] {
+  const a = seasonBlendWeights(yearFraction + 0.125, [0, 0, 0, 0]);
+  const b = seasonBlendWeights(yearFraction - 0.125, [0, 0, 0, 0]);
+  for (let k = 0; k < 4; k++) out[offset + k] = (a[k] as number) - (b[k] as number);
+  return out;
+}

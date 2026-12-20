@@ -9,6 +9,9 @@ import {
 import { cross, dot, sub, vec3, type Vec3 } from '../../src/shared/math';
 import type { ChunkId } from '../../src/shared/chunk';
 import {
+  TEMPERATURE_SCALE,
+  quantizeTemperature,
+  type TemperatureFn,
   DEFAULT_CHUNK_RESOLUTION,
   buildChunkMesh,
   chunkIndexCount,
@@ -208,6 +211,35 @@ describe('buildChunkMesh', () => {
       expect(c.y).toBeCloseTo((p.y + 1) / 2, 6);
       expect(c.z).toBeCloseTo((p.z + 1) / 2, 6);
     }
+  });
+
+  it('quantizes seasonal temperatures per vertex and copies them to the skirt (M2-08)', () => {
+    expect(buildChunkMesh(lod0(Face.PX), { resolution: 5 }).temperatures).toBeUndefined();
+    const temperatureFn: TemperatureFn = (x, y, _z, out, o) => {
+      out[o] = 10 * x;
+      out[o + 1] = 10 * y + 0.004;
+      out[o + 2] = -400; // clamped to the Int16 range
+      out[o + 3] = NaN; // no data -> 0
+    };
+    const m = buildChunkMesh(lod0(Face.PY), { resolution: 5, temperatureFn, skirtDepth: 0.01 });
+    const t = m.temperatures as Int16Array;
+    expect(t).toBeInstanceOf(Int16Array);
+    expect(t.length).toBe((25 + 4 * 5) * 4);
+    for (let i = 0; i < 25; i++) {
+      const p = vertex(m.positions, i);
+      const l = Math.hypot(p.x, p.y, p.z);
+      expect(t[4 * i]).toBe(Math.round((1000 * p.x) / l));
+      expect(t[4 * i + 1]).toBe(Math.round((1000 * p.y) / l + 0.4));
+      expect(t[4 * i + 2]).toBe(-32768);
+      expect(t[4 * i + 3]).toBe(0);
+    }
+    // Skirt vertex k of side v0 copies grid vertex k.
+    for (let k = 0; k < 5; k++) {
+      for (let c = 0; c < 4; c++) expect(t[(25 + k) * 4 + c]).toBe(t[k * 4 + c]);
+    }
+    expect(TEMPERATURE_SCALE).toBe(100);
+    expect(quantizeTemperature(-1.234)).toBe(-123);
+    expect(quantizeTemperature(1e9)).toBe(32767);
   });
 
   it('has no seams with real terrain: shared vertices match in position, normal and color', () => {

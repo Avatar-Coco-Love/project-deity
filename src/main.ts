@@ -5,7 +5,9 @@ import { inspectionRows } from './ui/inspectorFormat';
 import { createInspectorPanel } from './ui/inspectorPanel';
 import { createOverlayControl } from './ui/overlayControl';
 import { createPerfHud, type PerfHud } from './ui/perfHud';
-import { parsePerfFlag } from './ui/perfStats';
+import { FrameStats, parsePerfFlag } from './ui/perfStats';
+import { createTimeControl } from './ui/timeControl';
+import { createSim, createSimDriver, parseStartTick, parseTimeSpeed } from './sim';
 import { inspectPoint } from './world/inspect';
 import { overlayChoices } from './world/overlay';
 import type { PlanetView } from './world/planet';
@@ -37,8 +39,34 @@ const refreshInspector = (): void => {
 // Perf HUD (M1-08): toggle with the corner button or backquote; `?perf=1` starts it visible.
 let perfHud: PerfHud | null = null;
 
+// The sim (M2-08) runs on the main thread for now (it only keeps the world time); it is stepped at
+// the start of every animation frame and the scene is lit at the interpolated tick. Debug:
+// `?tick=N` start tick, `?speed=0|1|10|100` start speed.
+const startTick = parseStartTick(window.location.search);
+const startSpeed = parseTimeSpeed(window.location.search);
+const sim = createSim({
+  seed,
+  ...(startTick !== null ? { startTick } : {}),
+  ...(startSpeed !== null ? { timeSpeed: startSpeed } : {}),
+});
+const driver = createSimDriver(sim);
+const simStats = new FrameStats(600);
+const timeControl = createTimeControl({
+  onSpeed: (speed) => sim.enqueue({ type: 'SetTimeSpeed', speed }),
+});
+
 const scene = createPlanetScene(canvas, {
   seed,
+  startTick: sim.getView().tick,
+  beforeFrame: (dt) => {
+    const t0 = performance.now();
+    driver.frame(dt);
+    scene.setTime(driver.renderTick);
+    const view = sim.getView();
+    const { lat, lon } = scene.viewCenter;
+    timeControl.update(driver.renderTick, view.timeSpeed, lat, lon, t0);
+    simStats.record(t0, performance.now() - t0);
+  },
   onFrame: (start, work) => perfHud?.frame(start, work),
   onTap: (hit) => {
     inspected = hit;
@@ -49,7 +77,17 @@ const scene = createPlanetScene(canvas, {
 });
 
 const perfFlag = parsePerfFlag(window.location.search);
-perfHud = createPerfHud({ counters: () => scene.perf, visible: perfFlag });
+perfHud = createPerfHud({
+  counters: () => {
+    const v = sim.getView();
+    const s = simStats.summary();
+    return {
+      ...scene.perf,
+      sim: { tick: v.tick, speed: v.timeSpeed, stepMeanMs: s.workMeanMs, stepMaxMs: s.workMaxMs },
+    };
+  },
+  visible: perfFlag,
+});
 if (perfFlag) {
   // Debug hook for automated perf reads (headless measurement); read-only, only with `?perf`.
   const hud = perfHud;
@@ -76,7 +114,9 @@ planet.then(
     );
     perfHud?.setPlanetTiming(result.workerMs, result.totalMs);
     planetView = result.view;
+    const t0 = performance.now();
     scene.setPlanet(result.view, result.detail);
+    console.info(`[planet] setPlanet ${(performance.now() - t0).toFixed(1)} ms (main thread)`);
     // The terrain is now planet-aware (M2-07): keep the pin on the new surface.
     if (inspected) {
       inspected = scene.snapToSurface(inspected);

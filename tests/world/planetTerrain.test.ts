@@ -8,7 +8,7 @@ import {
   mergeChunkShared,
   type ChunkWorkerResponse,
 } from '../../src/world/chunkWorkerProtocol';
-import { buildChunkMesh, type ChunkMeshData } from '../../src/world/faceMesh';
+import { TEMPERATURE_SCALE, buildChunkMesh, type ChunkMeshData } from '../../src/world/faceMesh';
 import { generatePlanet, type PlanetData } from '../../src/world/planet';
 import { PlanetGrid } from '../../src/world/planetGrid';
 import {
@@ -20,6 +20,7 @@ import {
   createPlanetDetail,
   createPlanetTerrain,
   planetDetailFields,
+  planetDetailDataFor,
   planetDetailFor,
   planetDetailFromData,
   primePlanetDetail,
@@ -27,8 +28,9 @@ import {
   type PlanetDetail,
 } from '../../src/world/planetTerrain';
 import { RIVER_SEGMENT_STRIDE } from '../../src/world/riverNetwork';
-import { SEA_ICE_FREEBOARD, createTerrain, type Terrain } from '../../src/world/terrain';
-import { createTerrainChunkBuild } from '../../src/world/terrainChunk';
+import { createTerrain, type Terrain } from '../../src/world/terrain';
+import { NO_CLIMATE_TEMPERATURE, createTerrainChunkBuild } from '../../src/world/terrainChunk';
+import { TERRAIN_ELEVATION_OVERLAY } from '../../src/world/overlay';
 import { createConfigurableSyncBuilder } from '../../src/workers/chunkWorkerClient';
 import { metresToElevation } from '../../src/shared/scale';
 
@@ -289,8 +291,8 @@ describe('rivers in the chunk terrain', () => {
         ocean++;
         if (grid.sampleField(detail.lakeWeight, ...p) > 0.25) continue;
         expect(planet.elevationAt(...p)).toBe(before);
-        // The sea floor (or an ice shelf just above the water), never a carved channel.
-        expect(planet.heightAt(...p)).toBeLessThanOrEqual(SEA_ICE_FREEBOARD);
+        // The sea floor (no ice shelf since M2-08), never a carved channel.
+        expect(planet.heightAt(...p)).toBeLessThanOrEqual(0);
       }
     }
     expect(ocean).toBeGreaterThan(100);
@@ -339,7 +341,6 @@ describe('rivers in the chunk terrain', () => {
       let q = norm([p[0] + span, p[1], p[2]]);
       if (planet.elevationAt(...p) > 0 === planet.elevationAt(...q) > 0) continue;
       if (grid.sampleField(detail.lakeWeight, ...p) > 0) continue;
-      if (grid.sampleField(detail.seaIce, ...p) > 0) continue;
       for (let i = 0; i < 12; i++) {
         const m = norm([(p[0] + q[0]) / 2, (p[1] + q[1]) / 2, (p[2] + q[2]) / 2]);
         if (planet.elevationAt(...m) > 0 === planet.elevationAt(...p) > 0) p = m;
@@ -551,7 +552,7 @@ describe('colours from the climate biome', () => {
     expect(checked).toBeGreaterThan(50);
   });
 
-  it('keeps the ocean depth gradient and sea ice', () => {
+  it('keeps the ocean depth gradient; sea ice is not geometry or colour (M2-08)', () => {
     const out = new Float32Array(3);
     let ice = 0;
     for (let c = 0; c < grid.cellCount; c += 5) {
@@ -559,20 +560,17 @@ describe('colours from the climate biome', () => {
       if (e > -0.05) continue;
       planet.colorAt(...center(c), out, 0);
       const b = data.fields.biome[c] as number;
+      const ref = new Float32Array(3);
+      base.colorAt(...center(c), ref, 0);
       if (b === Biome.SeaIce) {
-        // Ice cells surrounded by ice: ice colour.
-        if (allNeighbours(c, (nb) => data.fields.biome[nb] === Biome.SeaIce)) {
-          expect(out[0]).toBeCloseTo(BIOME_COLORS_LINEAR[3 * Biome.SeaIce] as number, 5);
-          ice++;
-        }
-      } else {
-        const ref = new Float32Array(3);
-        base.colorAt(...center(c), ref, 0);
-        // Same depth gradient as M1-04 in open ocean (no sea ice nearby).
-        if (allNeighbours(c, (nb) => data.fields.biome[nb] !== Biome.SeaIce)) {
-          const t = Math.abs(base.elevationAt(...center(c)) - e) < 1e-6;
-          if (t) for (let i = 0; i < 3; i++) expect(out[i]).toBeCloseTo(ref[i] as number, 5);
-        }
+        // The real sea floor under (seasonal, shader-drawn) ice: no shelf, no white floor.
+        expect(planet.heightAt(...center(c))).toBeLessThan(0);
+        expect(out[0]).toBeLessThan(0.5);
+        ice++;
+      } else if (allNeighbours(c, (nb) => data.fields.biome[nb] !== Biome.SeaIce)) {
+        // Same depth gradient as M1-04 in open ocean.
+        const t = Math.abs(base.elevationAt(...center(c)) - e) < 1e-6;
+        if (t) for (let i = 0; i < 3; i++) expect(out[i]).toBeCloseTo(ref[i] as number, 5);
       }
     }
     expect(ice).toBeGreaterThan(10);
@@ -687,7 +685,8 @@ describe('planet-aware chunks', () => {
 
   it('has no seams between neighbouring chunks on a river (lod 6)', () => {
     const [a, b] = riverChunks() as [ChunkId, ChunkId];
-    const build = createTerrainChunkBuild(config, base, { detail });
+    const seasonTemperature = planetDetailDataFor(data)?.seasonTemperature ?? null;
+    const build = createTerrainChunkBuild(config, base, { detail, grid, seasonTemperature });
     const ma = build(a);
     const mb = build(b);
     const res = config.resolution;
@@ -701,6 +700,11 @@ describe('planet-aware chunks', () => {
           (mb.colors as Float32Array)[3 * ib + i],
         );
       }
+      for (let i = 0; i < 4; i++) {
+        expect((ma.temperatures as Int16Array)[4 * ia + i]).toBe(
+          (mb.temperatures as Int16Array)[4 * ib + i],
+        );
+      }
     }
   });
 
@@ -711,17 +715,24 @@ describe('planet-aware chunks', () => {
     const fields = Object.fromEntries(
       PLANET_DETAIL_FIELDS.map((name) => [name, data.fields[name]]),
     );
+    const seasonTemperature = planetDetailDataFor(data)?.seasonTemperature ?? null;
+    expect(seasonTemperature).toBeInstanceOf(Int8Array);
     handle({
       type: 'configure',
       epoch: 1,
-      shared: { planetGridN: data.gridN, fields, planetDetail: true },
+      shared: { planetGridN: data.gridN, fields, planetDetail: true, seasonTemperature },
     });
     const ids = [...riverChunks(), { face: 2, lod: 1, x: 1, y: 0 } as ChunkId];
     for (const id of ids) handle({ type: 'build', key: chunkKey(id), id, epoch: 1 });
-    const sync = createTerrainChunkBuild(config, base, { detail });
+    const sync = createTerrainChunkBuild(config, base, { detail, grid, seasonTemperature });
     const plain = createTerrainChunkBuild(config, base);
     const syncBuilder = createConfigurableSyncBuilder(config, {}, base, () => grid);
-    syncBuilder.configure({ planetGridN: data.gridN, fields, planetDetail: true });
+    syncBuilder.configure({
+      planetGridN: data.gridN,
+      fields,
+      planetDetail: true,
+      seasonTemperature,
+    });
     syncBuilder.setWanted(ids);
     const polled: ChunkMeshData[] = [];
     for (let i = 0; i < 10 && polled.length < ids.length; i++) polled.push(...syncBuilder.poll());
@@ -733,14 +744,31 @@ describe('planet-aware chunks', () => {
       expect(msg.mesh.positions).toEqual(ref.positions);
       expect(msg.mesh.normals).toEqual(ref.normals);
       expect(msg.mesh.colors).toEqual(ref.colors);
+      expect(msg.mesh.temperatures).toEqual(ref.temperatures);
       expect((polled[i] as ChunkMeshData).positions).toEqual(ref.positions);
       expect((polled[i] as ChunkMeshData).colors).toEqual(ref.colors);
+      expect((polled[i] as ChunkMeshData).temperatures).toEqual(ref.temperatures);
     });
     // The river chunk differs from the noise-only chunk (carving / correction / colours).
     const first = out[0];
     if (first?.type === 'built') {
       expect(first.mesh.positions).not.toEqual(plain(ids[0] as ChunkId).positions);
+      // Seasonal temperatures come from the climate; the noise terrain has the no-climate value.
+      const t = first.mesh.temperatures as Int16Array;
+      expect(new Set(t).size).toBeGreaterThan(10);
+      const noise = plain(ids[0] as ChunkId).temperatures as Int16Array;
+      expect(noise.every((v) => v === NO_CLIMATE_TEMPERATURE * TEMPERATURE_SCALE)).toBe(true);
     }
+  });
+
+  it('skips seasonal temperatures under an overlay (the shader ignores them there)', () => {
+    const overlay = TERRAIN_ELEVATION_OVERLAY;
+    const seasonTemperature = planetDetailDataFor(data)?.seasonTemperature ?? null;
+    const m = createTerrainChunkBuild(config, base, { detail, overlay, grid, seasonTemperature })(
+      riverChunks()[0] as ChunkId,
+    );
+    const t = m.temperatures as Int16Array;
+    expect(t.every((v) => v === NO_CLIMATE_TEMPERATURE * TEMPERATURE_SCALE)).toBe(true);
   });
 
   it('planetDetail is merged like other shared keys', () => {

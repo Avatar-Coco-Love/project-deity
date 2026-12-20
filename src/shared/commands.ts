@@ -24,8 +24,29 @@ export interface CastMiracleCommand {
   readonly target: SurfacePoint;
 }
 
+/**
+ * Time speeds the world clock runs at, in sim ticks per real second / `SIM_TICKS_PER_SECOND`
+ * (0 = paused, 1 = a 960 s day, 10, 100 = a 9.6 s day and a 77 s year). See docs/ARCHITECTURE.md,
+ * "Day/night and seasons".
+ */
+export const TIME_SPEEDS = [0, 1, 10, 100] as const;
+
+/** One of {@link TIME_SPEEDS}. */
+export type TimeSpeed = (typeof TIME_SPEEDS)[number];
+
+/** True if `x` is one of {@link TIME_SPEEDS} (commands may arrive as untyped JSON). */
+export function isTimeSpeed(x: unknown): x is TimeSpeed {
+  return (TIME_SPEEDS as readonly unknown[]).includes(x);
+}
+
+/** Change how fast the world clock runs (0 = pause). Applied at the start of the next tick. */
+export interface SetTimeSpeedCommand {
+  readonly type: 'SetTimeSpeed';
+  readonly speed: TimeSpeed;
+}
+
 /** Any command. */
-export type Command = PlaceEffigyCommand | CastMiracleCommand;
+export type Command = PlaceEffigyCommand | CastMiracleCommand | SetTimeSpeedCommand;
 
 /** The `type` tag of any command. */
 export type CommandType = Command['type'];

@@ -3,17 +3,16 @@ import {
   AMBIENT_DAY,
   AMBIENT_NIGHT,
   ATMOSPHERE_GLSL,
-  DISPLAY_TICK,
   HAZE_DENSITY,
   SUN_NOON,
   ambientColor,
   atmosphereGlow,
-  displaySunDirection,
   hazeAmount,
   skyColor,
   sunlightColor,
 } from '../../src/render/atmosphere';
 import { sunDirection } from '../../src/sim/clock';
+import { DEFAULT_START_TICK } from '../../src/sim/sim';
 
 const lum = (c: readonly number[]): number =>
   0.2126 * (c[0] as number) + 0.7152 * (c[1] as number) + 0.0722 * (c[2] as number);
@@ -75,9 +74,8 @@ describe('lighting model', () => {
     expect(atmosphereGlow(0.03)).toBeLessThan(atmosphereGlow(0.01));
   });
 
-  it('display sun: the solstice sun, east of the home view so the terminator shows', () => {
-    const s = displaySunDirection();
-    expect(s).toEqual(sunDirection(DISPLAY_TICK));
+  it('start sun: the solstice morning sun, east of the home view so the terminator shows', () => {
+    const s = sunDirection(DEFAULT_START_TICK);
     expect(Math.hypot(s.x, s.y, s.z)).toBeCloseTo(1, 12);
     const lat = Math.asin(s.y);
     const lon = Math.atan2(s.x, s.z);

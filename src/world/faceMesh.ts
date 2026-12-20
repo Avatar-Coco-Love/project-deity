@@ -32,6 +32,23 @@ export type HeightFn = (x: number, y: number, z: number) => number;
  */
 export type ColorFn = (x: number, y: number, z: number, out: Float32Array, offset: number) => void;
 
+/**
+ * Per-vertex seasonal temperature hook (M2-08): writes the surface air temperature (C) at the
+ * centre of each season (Spring, Summer, Autumn, Winter: year fractions 0, 0.25, 0.5, 0.75) for a
+ * unit direction into `out[offset..offset+3]`. Like {@link HeightFn} it must depend only on the
+ * direction. Called after the colour hook (a terrain may reuse the cached elevation).
+ */
+export type TemperatureFn = (
+  x: number,
+  y: number,
+  z: number,
+  out: Float32Array,
+  offset: number,
+) => void;
+
+/** Fixed-point scale of {@link ChunkMeshData.temperatures}: stored value = round(C * 100). */
+export const TEMPERATURE_SCALE = 100;
+
 /** Options for {@link buildChunkMesh}. */
 export interface ChunkMeshOptions {
   /** Vertices per side, >= 2. Default {@link DEFAULT_CHUNK_RESOLUTION}. */
@@ -42,6 +59,8 @@ export interface ChunkMeshOptions {
   readonly heightFn?: HeightFn;
   /** Vertex color hook. When set, {@link ChunkMeshData.colors} is filled. */
   readonly colorFn?: ColorFn;
+  /** Seasonal temperature hook. When set, {@link ChunkMeshData.temperatures} is filled. */
+  readonly temperatureFn?: TemperatureFn;
   /**
    * Skirt depth in world units (default 0 = no skirt). When > 0, a ring of `4 * resolution` extra
    * vertices is appended after the grid: a copy of each edge vertex moved radially inward by this
@@ -62,6 +81,12 @@ export interface ChunkMeshData {
   readonly normals: Float32Array;
   /** Linear RGB per vertex (3 floats), present only when a `colorFn` was given. */
   readonly colors?: Float32Array;
+  /**
+   * Seasonal temperatures per vertex (M2-08): 4 values (Spring, Summer, Autumn, Winter) in
+   * hundredths of a degree C ({@link TEMPERATURE_SCALE}, clamped to the Int16 range), present only
+   * when a `temperatureFn` was given. 8 bytes per vertex.
+   */
+  readonly temperatures?: Int16Array;
   /**
    * Triangle list, CCW from outside. Uint16 when the vertex count allows it. With a skirt, the
    * grid triangles come first ({@link chunkIndexCount}), then {@link skirtIndexCount}.
@@ -115,6 +140,8 @@ export function buildChunkMesh(id: ChunkId, options: ChunkMeshOptions = {}): Chu
   const positions = new Float32Array(vertexCount * 3);
   const normals = new Float32Array(vertexCount * 3);
   const colors = colorFn ? new Float32Array(vertexCount * 3) : undefined;
+  const temperatureFn = options.temperatureFn;
+  const temperatures = temperatureFn ? new Int16Array(vertexCount * 4) : undefined;
   const last = res - 1;
   const normal = [0, 0, 0];
 
@@ -130,6 +157,13 @@ export function buildChunkMesh(id: ChunkId, options: ChunkMeshOptions = {}): Chu
       positions[o + 2] = d.z * r;
       // Color before the normal samples, so a terrain can reuse the elevation it just computed.
       if (colorFn) colorFn(d.x, d.y, d.z, colors as Float32Array, o);
+      if (temperatureFn) {
+        temperatureFn(d.x, d.y, d.z, T_SCRATCH, 0);
+        const t = (j * res + i) * 4;
+        for (let k = 0; k < 4; k++) {
+          (temperatures as Int16Array)[t + k] = quantizeTemperature(T_SCRATCH[k] as number);
+        }
+      }
       if (heightFn) {
         surfaceNormal(d.x, d.y, d.z, r, radius, heightFn, normal);
         normals[o] = normal[0] as number;
@@ -163,11 +197,26 @@ export function buildChunkMesh(id: ChunkId, options: ChunkMeshOptions = {}): Chu
     }
   }
 
-  if (skirt) writeSkirt(res, skirtDepth, positions, normals, colors, indices, k);
+  if (skirt) writeSkirt(res, skirtDepth, positions, normals, colors, temperatures, indices, k);
 
-  return colors
-    ? { id, resolution: res, positions, normals, colors, indices }
-    : { id, resolution: res, positions, normals, indices };
+  return {
+    id,
+    resolution: res,
+    positions,
+    normals,
+    ...(colors ? { colors } : {}),
+    ...(temperatures ? { temperatures } : {}),
+    indices,
+  };
+}
+
+/** Scratch for one vertex's seasonal temperatures. */
+const T_SCRATCH = new Float32Array(4);
+
+/** C -> Int16 hundredths of a degree (rounded, clamped; NaN -> 0). */
+export function quantizeTemperature(c: number): number {
+  const v = Math.round(c * TEMPERATURE_SCALE);
+  return v > 32767 ? 32767 : v < -32768 ? -32768 : v === v ? v : 0;
 }
 
 /**
@@ -182,6 +231,7 @@ function writeSkirt(
   positions: Float32Array,
   normals: Float32Array,
   colors: Float32Array | undefined,
+  temperatures: Int16Array | undefined,
   indices: Uint16Array | Uint32Array,
   firstIndex: number,
 ): void {
@@ -215,6 +265,11 @@ function writeSkirt(
         colors[dst] = colors[src] as number;
         colors[dst + 1] = colors[src + 1] as number;
         colors[dst + 2] = colors[src + 2] as number;
+      }
+      if (temperatures) {
+        const ts = (src / 3) * 4;
+        const td = next * 4;
+        for (let c = 0; c < 4; c++) temperatures[td + c] = temperatures[ts + c] as number;
       }
       next++;
     }

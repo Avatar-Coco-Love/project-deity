@@ -4,6 +4,7 @@
  */
 
 import type { InspectorRow } from './inspectorFormat';
+import { TIME_CONTROL_CLEARANCE_PX } from './timeControl';
 
 export interface InspectorPanel {
   /** Shows the panel with `rows`. */
@@ -27,12 +28,13 @@ export function createInspectorPanel(
   root.dataset['testid'] = 'inspector';
   Object.assign(root.style, {
     position: 'fixed',
-    // Bottom sheet: thumb-reachable on phones, clear of the overlay selector (top right).
+    // Bottom sheet: thumb-reachable on phones, clear of the overlay selector (top right), above
+    // the time widget (bottom left, M2-08).
     left: 'calc(env(safe-area-inset-left, 0px) + 10px)',
-    bottom: 'calc(env(safe-area-inset-bottom, 0px) + 10px)',
+    bottom: `calc(env(safe-area-inset-bottom, 0px) + ${10 + TIME_CONTROL_CLEARANCE_PX}px)`,
     width: 'min(calc(100vw - 20px), 380px)',
     boxSizing: 'border-box',
-    maxHeight: '38vh',
+    maxHeight: '36vh',
     overflowY: 'auto',
     padding: '8px 10px 10px',
     borderRadius: '12px',

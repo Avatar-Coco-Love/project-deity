@@ -5,11 +5,12 @@
  */
 
 import type { ChunkId } from '../shared/chunk';
-import { buildChunkMesh, type ChunkMeshData } from './faceMesh';
+import { buildChunkMesh, type ChunkMeshData, type TemperatureFn } from './faceMesh';
 import { createOverlayColorFn, type OverlaySpec } from './overlay';
 import type { PlanetFieldArray } from './planet/planetData';
 import type { PlanetGrid } from './planetGrid';
 import { createPlanetTerrain, type PlanetDetail } from './planetTerrain';
+import { createTemperatureFn } from './seasonalTemperature';
 import { createTerrain, type Terrain } from './terrain';
 
 /** Plain, structured-cloneable description of how terrain chunks are built for one planet. */
@@ -34,7 +35,22 @@ export interface TerrainChunkExtras {
   readonly fields?: Readonly<Record<string, PlanetFieldArray | undefined>>;
   /** Planet detail (M2-07): when present, chunks use `createPlanetTerrain(terrain, detail)`. */
   readonly detail?: PlanetDetail | null;
+  /**
+   * Encoded sea-level seasonal temperatures on `grid` (M2-08, `encodeSeaLevelTemperatures`):
+   * when present (with `grid`, and no overlay), chunks carry per-vertex seasonal temperatures.
+   */
+  readonly seasonTemperature?: Int8Array | null;
 }
+
+/**
+ * Seasonal temperature (C) written for terrains without climate data (the M1-04 noise terrain
+ * shown until the planet arrives): warm and constant, so no snow, sea ice or seasonal tint.
+ */
+export const NO_CLIMATE_TEMPERATURE = 40;
+
+const noClimate: TemperatureFn = (_x, _y, _z, out, offset) => {
+  out.fill(NO_CLIMATE_TEMPERATURE, offset, offset + 4);
+};
 
 /** Skirt depth = this many grid cells of the chunk's own lod (world units), capped at 0.05 R. */
 const SKIRT_CELLS = 8;
@@ -48,7 +64,8 @@ export function skirtDepthForLod(lod: number, resolution: number, radius: number
 
 /**
  * Returns `id -> ChunkMeshData` for `config`: terrain heights (`radius * terrain.heightAt`),
- * biome vertex colors (or `extras.overlay` colors when its data is available) and a lod-dependent
+ * biome vertex colors (or `extras.overlay` colors when its data is available), seasonal vertex
+ * temperatures (M2-08; {@link NO_CLIMATE_TEMPERATURE} without climate data) and a lod-dependent
  * skirt. Pass `terrain` to reuse one already created for `config.seed` (the M1-04 noise terrain);
  * otherwise it is created here (once). With `extras.detail` the planet-aware terrain is used for
  * heights, colours and overlays; heights never depend on the overlay.
@@ -69,6 +86,11 @@ export function createTerrainChunkBuild(
       })
     : null;
   const colorFn = overlayColor ?? terrain.colorAt;
+  // Seasonal visuals (M2-08) read these per vertex; the shader ignores them under an overlay.
+  const temperatureFn: TemperatureFn =
+    !extras.overlay && extras.grid && extras.seasonTemperature
+      ? createTemperatureFn(extras.grid, extras.seasonTemperature, terrain)
+      : noClimate;
   return (id) =>
     buildChunkMesh(id, {
       resolution,
@@ -76,5 +98,6 @@ export function createTerrainChunkBuild(
       skirtDepth: skirtDepthForLod(id.lod, resolution, radius),
       heightFn,
       colorFn,
+      temperatureFn,
     });
 }

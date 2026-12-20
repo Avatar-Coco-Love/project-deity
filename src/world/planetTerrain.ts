@@ -16,6 +16,7 @@ import { createFbm, createSimplex3, type Noise3 } from './noise';
 import type { PlanetFieldArray } from './planet/planetData';
 import type { PlanetData } from './planet/planetData';
 import { NO_NEIGHBOUR, PlanetGrid } from './planetGrid';
+import { encodeSeaLevelTemperatures } from './seasonalTemperature';
 import {
   DEFAULT_RIVER_PARAMS,
   buildRiverNetwork,
@@ -27,7 +28,6 @@ import {
 import {
   createTerrain,
   SEABED_SAND_M,
-  oceanFloorHeight,
   seabedColor,
   type Terrain,
   type TerrainSample,
@@ -110,9 +110,13 @@ export interface PlanetDetailData {
   readonly colorB: Float32Array;
   /** 0 where altitude must not fade to rock (snow, ice), 1 elsewhere. */
   readonly rockable: Float32Array;
-  /** 1 on sea-ice ocean cells, 0 elsewhere. */
-  readonly seaIce: Float32Array;
   readonly biome: Uint8Array;
+  /**
+   * Seasonal sea-level temperatures for the chunk vertices (M2-08,
+   * `encodeSeaLevelTemperatures`): present when the planet worker derived the detail
+   * ({@link planetDetailDataFor}); chunk workers receive it separately (`seasonTemperature`).
+   */
+  readonly seasonTemperature?: Int8Array;
   readonly rivers: RiverNetwork;
 }
 
@@ -214,7 +218,6 @@ export function computePlanetDetailData(
   const colorG = new Float32Array(n);
   const colorB = new Float32Array(n);
   const rockable = new Float32Array(n);
-  const seaIce = new Float32Array(n);
   const isLand = new Uint8Array(n);
   for (let c = 0; c < n; c++) {
     if ((elevation[c] as number) >= 0 || (lakeId[c] as number) >= 0) isLand[c] = 1;
@@ -223,7 +226,6 @@ export function computePlanetDetailData(
   for (let c = 0; c < n; c++) {
     let b = biome[c] as number;
     if (isLand[c] === 0) {
-      if (b === SEA_ICE) seaIce[c] = 1;
       // Ocean cells blend like their land neighbours so coasts do not pick up ocean blue.
       let count = 0;
       let r = 0;
@@ -279,7 +281,6 @@ export function computePlanetDetailData(
     colorG,
     colorB,
     rockable,
-    seaIce,
     biome,
     rivers,
   };
@@ -293,8 +294,11 @@ export function planetDetailFromData(
   riverParams: RiverParams = DEFAULT_RIVER_PARAMS,
 ): PlanetDetail {
   const n = grid.cellCount;
-  for (const a of [data.correction, data.lakeWeight, data.colorR, data.seaIce, data.biome]) {
+  for (const a of [data.correction, data.lakeWeight, data.colorR, data.biome]) {
     if (a.length !== n) throw new RangeError('PlanetDetailData does not match the grid');
+  }
+  if (data.seasonTemperature && data.seasonTemperature.length !== 4 * n) {
+    throw new RangeError('PlanetDetailData season temperatures do not match the grid');
   }
   if (data.rivers.bucketStart.length !== n + 1) {
     throw new RangeError('PlanetDetailData river index does not match the grid');
@@ -339,7 +343,20 @@ export function planetDetailDataFor(data: PlanetData): PlanetDetailData | null {
     data.fields as unknown as Readonly<Record<string, PlanetFieldArray | undefined>>,
     data.cellCount,
   );
-  return fields ? computePlanetDetailData(grid, fields, createTerrain(data.seed), data.seed) : null;
+  if (!fields) return null;
+  const detail = computePlanetDetailData(grid, fields, createTerrain(data.seed), data.seed);
+  const f = data.fields;
+  const seasons = [
+    f.temperatureSpring,
+    f.temperatureSummer,
+    f.temperatureAutumn,
+    f.temperatureWinter,
+  ];
+  if (seasons.some((t) => !(t instanceof Float32Array))) return detail;
+  return {
+    ...detail,
+    seasonTemperature: encodeSeaLevelTemperatures(f.elevation, seasons as Float32Array[]),
+  };
 }
 
 /** Every buffer of `data` (deduplicated), for a `postMessage` transfer list. */
@@ -353,8 +370,8 @@ export function planetDetailTransferables(data: PlanetDetailData): ArrayBuffer[]
     data.colorG,
     data.colorB,
     data.rockable,
-    data.seaIce,
     data.biome,
+    data.seasonTemperature,
     r.nodeCell,
     r.nodeNext,
     r.nodePos,
@@ -366,7 +383,7 @@ export function planetDetailTransferables(data: PlanetDetailData): ArrayBuffer[]
   ];
   const out: ArrayBuffer[] = [];
   for (const a of arrays) {
-    if (a.buffer instanceof ArrayBuffer && !out.includes(a.buffer)) out.push(a.buffer);
+    if (a && a.buffer instanceof ArrayBuffer && !out.includes(a.buffer)) out.push(a.buffer);
   }
   return out;
 }
@@ -438,7 +455,6 @@ const color = (b: number): [number, number, number] => [
 ];
 const SHALLOW = color(Biome.Ocean);
 const ROCK = color(Biome.Mountain);
-const ICE = color(Biome.SeaIce);
 /** River / shallow lake water (a little greener and lighter than the open ocean). */
 export const RIVER_WATER_LINEAR: readonly [number, number, number] = [0.045, 0.16, 0.3];
 /** Elevation where land colours start fading toward rock (as in M1-04 `terrain.colorAt`). */
@@ -453,10 +469,10 @@ function smooth(edge0: number, edge1: number, x: number): number {
 /**
  * The planet-aware terrain. `elevationAt` = clamp(noise + sampled correction, lake beds pushed
  * below `lakeLevel - LAKE_BED_MARGIN_M`, then river channels carved on land, [-1, 1]);
- * `heightAt` as M1-04 (land `e * landRelief`, sea floor `e * oceanRelief`, a flat shelf under
- * sea ice); `colorAt` from the climate biome colours (sampled per channel, smoothed), rock with
- * altitude, water in lakes and channels, the M1-09 sea floor (plus sea ice); `biomeAt` the cell's
- * climate biome. Moisture/temperature stay M1-04's.
+ * `heightAt` as M1-04 (land `e * landRelief`, sea floor `e * oceanRelief`; no ice shelf since
+ * M2-08: sea ice is seasonal, drawn by the shader); `colorAt` from the climate biome colours
+ * (sampled per channel, smoothed), rock with altitude, water in lakes and channels, the M1-09 sea
+ * floor; `biomeAt` the cell's climate biome. Moisture/temperature stay M1-04's.
  */
 export function createPlanetTerrain(base: Terrain, detail: PlanetDetail): Terrain {
   const { params } = base;
@@ -469,7 +485,6 @@ export function createPlanetTerrain(base: Terrain, detail: PlanetDetail): Terrai
     colorG,
     colorB,
     rockable,
-    seaIce,
     biome,
     rivers,
     colorWarp,
@@ -491,8 +506,6 @@ export function createPlanetTerrain(base: Terrain, detail: PlanetDetail): Terrai
   let cWet = 0;
   /** Lake water depth above the point (normalized), <= 0 when not under a lake. */
   let cLakeDepth = 0;
-  /** Sea-ice weight on the ocean (unwarped, so ice colour and the ice shelf height agree). */
-  let cIce = 0;
 
   function evaluate(x: number, y: number, z: number): void {
     if (x === cx && y === cy && z === cz) return;
@@ -520,7 +533,6 @@ export function createPlanetTerrain(base: Terrain, detail: PlanetDetail): Terrai
     cE = e < -1 ? -1 : e > 1 ? 1 : e;
     cWet = wet;
     cLakeDepth = lakeDepth;
-    cIce = cE <= 0 && lakeDepth <= 0 ? smooth(0.35, 0.65, grid.sampleField(seaIce, x, y, z)) : 0;
   }
 
   function elevationAt(x: number, y: number, z: number): number {
@@ -530,7 +542,9 @@ export function createPlanetTerrain(base: Terrain, detail: PlanetDetail): Terrai
 
   function heightAt(x: number, y: number, z: number): number {
     evaluate(x, y, z);
-    return cE > 0 ? cE * params.landRelief : oceanFloorHeight(cE, params.oceanRelief, cIce);
+    // No ice shelf (M2-08): sea ice is seasonal, drawn by the terrain shader from the vertex
+    // temperatures, so the sea floor is always the real floor.
+    return cE > 0 ? cE * params.landRelief : cE * params.oceanRelief;
   }
 
   // Warped colour-sampling direction (unit), shared by colours and `biomeAt`.
@@ -559,7 +573,7 @@ export function createPlanetTerrain(base: Terrain, detail: PlanetDetail): Terrai
     let g: number;
     let b: number;
     if (e <= 0 && cLakeDepth <= 0) {
-      // Sea floor (M1-09: the renderer draws the water over it), or the sea-ice shelf.
+      // Sea floor (M1-09: the renderer draws the water, and seasonal sea ice, M2-08, over it).
       seabedColor(e, out, offset);
       r = out[offset] as number;
       g = out[offset + 1] as number;
@@ -572,12 +586,6 @@ export function createPlanetTerrain(base: Terrain, detail: PlanetDetail): Terrai
         r = grid.sampleField(colorR, wx, wy, wz) * (1 - t) + r * t;
         g = grid.sampleField(colorG, wx, wy, wz) * (1 - t) + g * t;
         b = grid.sampleField(colorB, wx, wy, wz) * (1 - t) + b * t;
-      }
-      const ice = cIce;
-      if (ice > 0) {
-        r += (ICE[0] - r) * ice;
-        g += (ICE[1] - g) * ice;
-        b += (ICE[2] - b) * ice;
       }
     } else {
       warp(x, y, z);

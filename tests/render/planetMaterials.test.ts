@@ -8,6 +8,10 @@ import {
   updateSkyCamera,
 } from '../../src/render/planetMaterials';
 import { ATMOSPHERE_HEIGHT } from '../../src/render/atmosphere';
+import { chunkMeshToGeometry } from '../../src/render/planetMesh';
+import { seasonBlendWeights, seasonTrendWeights } from '../../src/shared/solar';
+import { TEMPERATURE_SCALE, buildChunkMesh } from '../../src/world/faceMesh';
+import { NO_CLIMATE_TEMPERATURE } from '../../src/world/terrainChunk';
 
 describe('planet materials', () => {
   it('sky quad covers the silhouette of the atmosphere (tangent cone through the centre)', () => {
@@ -44,5 +48,35 @@ describe('planet materials', () => {
     expect(u.values.uSkyRight.value.x).toBeCloseTo(half, 9);
     expect(u.values.uSkyUp.value.y).toBeCloseTo(half, 9);
     expect(u.values.uSkyRight.value.z).toBeCloseTo(0, 9);
+  });
+
+  it('sets the season blend weights (scaled for hundredths of a degree)', () => {
+    const u = createPlanetUniforms(1, { x: 0, y: 0, z: 1 });
+    for (const f of [0, 0.3, 0.55, 0.9]) {
+      u.setYearFraction(f);
+      const w = Array.from(seasonBlendWeights(f)).map((x) => x / TEMPERATURE_SCALE);
+      const t = Array.from(seasonTrendWeights(f)).map((x) => x / TEMPERATURE_SCALE);
+      u.values.uSeasonW.value
+        .toArray()
+        .forEach((x, k) => expect(x).toBeCloseTo(w[k] as number, 12));
+      u.values.uSeasonTrendW.value
+        .toArray()
+        .forEach((x, k) => expect(x).toBeCloseTo(t[k] as number, 12));
+    }
+    expect(createTerrainMaterial(u).vertexShader).toContain('attribute vec4 seasonT;');
+  });
+
+  it('every chunk geometry carries seasonal temperatures (no-climate default when absent)', () => {
+    const id = { face: 0, lod: 0, x: 0, y: 0 } as const;
+    const plain = chunkMeshToGeometry(buildChunkMesh(id, { resolution: 3 }));
+    const attr = plain.getAttribute('seasonT');
+    expect(attr.itemSize).toBe(4);
+    expect(attr.count).toBe(9);
+    expect(attr.getX(0)).toBe(NO_CLIMATE_TEMPERATURE * TEMPERATURE_SCALE);
+    const mesh = buildChunkMesh(id, {
+      resolution: 3,
+      temperatureFn: (_x, _y, _z, out, o) => out.fill(-3.5, o, o + 4),
+    });
+    expect(chunkMeshToGeometry(mesh).getAttribute('seasonT').array).toBe(mesh.temperatures);
   });
 });

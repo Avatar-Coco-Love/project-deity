@@ -17,12 +17,13 @@ import {
   type PlanetDetail,
   type PlanetDetailData,
 } from '../world/planetTerrain';
+import { encodeSeaLevelTemperatures } from '../world/seasonalTemperature';
 import { raycastSurface, type SurfaceHit } from '../world/surfaceRaycast';
 import { createTerrain, type Terrain } from '../world/terrain';
 import type { WorkerChunkBuilderStats } from '../world/workerChunkBuilder';
 import { createTerrainChunkBuilder, parseChunkWorkers } from '../workers/chunkWorkerClient';
 import { createSurfaceMarker } from './surfaceMarker';
-import { SPACE_COLOR, displaySunDirection } from './atmosphere';
+import { SPACE_COLOR } from './atmosphere';
 import {
   createPlanetUniforms,
   createSkyMesh,
@@ -31,7 +32,8 @@ import {
 } from './planetMaterials';
 import type { Vec3 } from '../shared/math';
 import type { Tick } from '../shared/types';
-import { sunDirection } from '../sim/clock';
+import { sunDirection, yearFraction } from '../sim/clock';
+import { DEFAULT_START_TICK } from '../sim/sim';
 
 /** Planet radius in world units. Terrain heights are relative to radius 1, so they scale with it. */
 export const PLANET_RADIUS = 1;
@@ -55,6 +57,14 @@ export interface PlanetSceneOptions {
    * the main-thread time spent in the frame callback, render submit included (ms).
    */
   readonly onFrame?: (startMs: number, workMs: number) => void;
+  /**
+   * Called at the start of every animation frame with the time since the previous frame
+   * (seconds), before input and rendering: the app steps the sim here and calls `setTime`
+   * (M2-08). Its cost counts in `onFrame`'s main-thread time.
+   */
+  readonly beforeFrame?: (dtSeconds: number) => void;
+  /** Tick to light the planet at until the first `setTime`. Default `DEFAULT_START_TICK`. */
+  readonly startTick?: Tick;
 }
 
 /** Renderer and chunk counters of the last frame (perf HUD, M1-08). */
@@ -95,14 +105,36 @@ export interface PlanetScene {
   setOverlay(overlay: OverlaySpec | null): void;
   /**
    * Points the sunlight along `dir` (world space, toward the sun; normalized here). Visual only
-   * (M1-09); M2-08 drives it from the world clock. Default `displaySunDirection()`.
+   * (M1-09); `setTime` drives it from the world clock (M2-08).
    */
   setSunDirection(dir: Vec3): void;
-  /** Lights the planet as at `tick`: `setSunDirection(sunDirection(tick))`. */
+  /**
+   * Shows the planet as at `tick`, which may be fractional (the sim tick plus the driver's
+   * interpolation alpha, so the sun moves smoothly between ticks): the sun direction
+   * (`sunDirection(tick)`) and the season blend of snow, sea ice and vegetation
+   * (`yearFraction(tick)`, M2-08). Costs a few uniform writes; no chunk rebuilds.
+   */
   setTime(tick: Tick): void;
+  /** Latitude and longitude (radians) of the point under the camera (the view centre). */
+  readonly viewCenter: { readonly lat: number; readonly lon: number };
   /** Counters for the perf HUD (a fresh object per read; read a few times a second). */
   readonly perf: PlanetScenePerf;
   dispose(): void;
+}
+
+/** Encoded sea-level seasonal temperatures of a planet (main-thread fallback), or null. */
+function encodeSeasons(view: PlanetView): Int8Array | null {
+  const f = view.data.fields;
+  const seasons = [
+    f.temperatureSpring,
+    f.temperatureSummer,
+    f.temperatureAutumn,
+    f.temperatureWinter,
+  ];
+  if (!(f.elevation instanceof Float32Array) || seasons.some((t) => !(t instanceof Float32Array))) {
+    return null;
+  }
+  return encodeSeaLevelTemperatures(f.elevation, seasons as Float32Array[]);
 }
 
 /** Vertical field of view (degrees) on landscape screens. */
@@ -182,7 +214,9 @@ export function createPlanetScene(
     },
   );
   // Lighting, ocean and atmosphere (M1-09): one uniform set shared by the terrain and sky.
-  const uniforms = createPlanetUniforms(PLANET_RADIUS, displaySunDirection());
+  const startTick = options.startTick ?? DEFAULT_START_TICK;
+  const uniforms = createPlanetUniforms(PLANET_RADIUS, sunDirection(startTick));
+  uniforms.setYearFraction(yearFraction(startTick));
   const planet = createPlanetLod({
     radius: PLANET_RADIUS,
     maxHeight,
@@ -263,9 +297,11 @@ export function createPlanetScene(
   resize();
 
   const onFrame = options.onFrame;
+  const beforeFrame = options.beforeFrame;
   let lastFrame = performance.now();
   renderer.setAnimationLoop(() => {
     const now = performance.now();
+    if (beforeFrame) beforeFrame((now - lastFrame) / 1000);
     input.update((now - lastFrame) / 1000, now);
     lastFrame = now;
     planet.update(camera, canvas.clientHeight);
@@ -306,12 +342,23 @@ export function createPlanetScene(
         return;
       }
       terrain = createPlanetTerrain(baseTerrain, detail);
-      builder.configure(withPlanetData({ planetDetail: true }, view, PLANET_DETAIL_FIELDS));
+      // Seasonal vertex temperatures (M2-08): encoded by the planet worker, else here.
+      const seasonTemperature = detail.seasonTemperature ?? encodeSeasons(view);
+      builder.configure(
+        withPlanetData({ planetDetail: true, seasonTemperature }, view, PLANET_DETAIL_FIELDS),
+      );
       planet.invalidate();
     },
     setOverlay,
     setSunDirection: (dir) => uniforms.setSunDirection(dir),
-    setTime: (tick) => uniforms.setSunDirection(sunDirection(tick)),
+    setTime(tick) {
+      uniforms.setSunDirection(sunDirection(tick));
+      uniforms.setYearFraction(yearFraction(tick));
+    },
+    get viewCenter() {
+      const { pitch, yaw } = orbit.state;
+      return { lat: pitch, lon: yaw };
+    },
     get perf(): PlanetScenePerf {
       const { triangles, calls } = renderer.info.render;
       const pool =

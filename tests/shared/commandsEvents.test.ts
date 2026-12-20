@@ -1,5 +1,13 @@
 import { describe, expect, expectTypeOf, it } from 'vitest';
-import type { Command, CommandOf, CommandType, MiracleKind } from '../../src/shared/commands';
+import {
+  TIME_SPEEDS,
+  isTimeSpeed,
+  type Command,
+  type CommandOf,
+  type CommandType,
+  type MiracleKind,
+  type TimeSpeed,
+} from '../../src/shared/commands';
 import type { EventHandler, EventOf, GameEvent, GameEventType } from '../../src/shared/events';
 import { assertNever, entityId, type EntityId } from '../../src/shared/types';
 import { latLonToVec3 } from '../../src/shared/cubeSphere';
@@ -10,6 +18,8 @@ function describeCommand(cmd: Command): string {
       return 'effigy';
     case 'CastMiracle':
       return `miracle:${cmd.miracle}`;
+    case 'SetTimeSpeed':
+      return `speed:${cmd.speed}`;
     default:
       return assertNever(cmd);
   }
@@ -21,6 +31,12 @@ function describeEvent(ev: GameEvent): string {
       return `built:${ev.effigyId}@${ev.tick}`;
     case 'FogRevealed':
       return `fog:${ev.radius}@${ev.tick}`;
+    case 'DayStarted':
+      return `day:${ev.day}@${ev.tick}`;
+    case 'SeasonChanged':
+      return `season:${ev.season}/${ev.year}@${ev.tick}`;
+    case 'TimeSpeedChanged':
+      return `speed:${ev.previous}->${ev.speed}@${ev.tick}`;
     default:
       return assertNever(ev);
   }
@@ -32,6 +48,7 @@ describe('commands', () => {
   it('switches exhaustively over the union', () => {
     expect(describeCommand({ type: 'PlaceEffigy', position: target })).toBe('effigy');
     expect(describeCommand({ type: 'CastMiracle', miracle: 'rain', target })).toBe('miracle:rain');
+    expect(describeCommand({ type: 'SetTimeSpeed', speed: 10 })).toBe('speed:10');
   });
 
   it('are plain JSON-serializable data', () => {
@@ -40,9 +57,18 @@ describe('commands', () => {
   });
 
   it('has the expected type-level shape', () => {
-    expectTypeOf<CommandType>().toEqualTypeOf<'PlaceEffigy' | 'CastMiracle'>();
+    expectTypeOf<CommandType>().toEqualTypeOf<'PlaceEffigy' | 'CastMiracle' | 'SetTimeSpeed'>();
+    expectTypeOf<CommandOf<'SetTimeSpeed'>['speed']>().toEqualTypeOf<TimeSpeed>();
     expectTypeOf<MiracleKind>().toEqualTypeOf<'rain' | 'raiseLand'>();
     expectTypeOf<CommandOf<'CastMiracle'>['miracle']>().toEqualTypeOf<MiracleKind>();
+  });
+});
+
+describe('time speeds', () => {
+  it('validates untyped values', () => {
+    expect(TIME_SPEEDS).toEqual([0, 1, 10, 100]);
+    for (const s of TIME_SPEEDS) expect(isTimeSpeed(s)).toBe(true);
+    for (const s of [2, -1, '1', null, NaN, 1.5]) expect(isTimeSpeed(s)).toBe(false);
   });
 });
 
@@ -59,6 +85,13 @@ describe('events', () => {
     expect(
       describeEvent({ type: 'FogRevealed', center: latLonToVec3(0, 0), radius: 0.25, tick: 3 }),
     ).toBe('fog:0.25@3');
+    expect(describeEvent({ type: 'DayStarted', day: 2, tick: 19200 })).toBe('day:2@19200');
+    expect(describeEvent({ type: 'SeasonChanged', season: 3, year: 1, tick: 5 })).toBe(
+      'season:3/1@5',
+    );
+    expect(describeEvent({ type: 'TimeSpeedChanged', speed: 0, previous: 1, tick: 9 })).toBe(
+      'speed:1->0@9',
+    );
   });
 
   it('are plain JSON-serializable data', () => {
@@ -66,7 +99,9 @@ describe('events', () => {
   });
 
   it('EventOf / EventHandler narrow by type', () => {
-    expectTypeOf<GameEventType>().toEqualTypeOf<'EffigyBuilt' | 'FogRevealed'>();
+    expectTypeOf<GameEventType>().toEqualTypeOf<
+      'EffigyBuilt' | 'FogRevealed' | 'DayStarted' | 'SeasonChanged' | 'TimeSpeedChanged'
+    >();
     expectTypeOf<EventOf<'FogRevealed'>['radius']>().toEqualTypeOf<number>();
     expectTypeOf<EventHandler<'EffigyBuilt'>>().parameter(0).toHaveProperty('effigyId');
     expectTypeOf<EventOf<'EffigyBuilt'>['effigyId']>().toEqualTypeOf<EntityId>();

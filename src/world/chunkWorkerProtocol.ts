@@ -31,12 +31,15 @@ import {
  * - `planetDetail` (M2-07): build chunks with the planet-aware terrain (`createPlanetTerrain`)
  *   once the grid and every `PLANET_DETAIL_FIELDS` field are present; the worker derives the
  *   detail (correction, lake and colour fields, river index) once per planet.
+ * - `seasonTemperature` (M2-08): the planet worker's encoded sea-level seasonal temperatures
+ *   (`encodeSeaLevelTemperatures`, Int8, 384 KiB at n = 128), for per-vertex temperatures.
  */
 export interface ChunkWorkerSharedData {
   readonly planetGridN?: number;
   readonly fields?: Readonly<Record<string, PlanetFieldArray>>;
   readonly overlay?: OverlaySpec | null;
   readonly planetDetail?: boolean;
+  readonly seasonTemperature?: Int8Array | null;
 }
 
 /** `update` applied over `base`: present keys replace, `fields` merge by name. */
@@ -49,7 +52,9 @@ export function mergeChunkShared(
     fields?: Readonly<Record<string, PlanetFieldArray>>;
     overlay?: OverlaySpec | null;
     planetDetail?: boolean;
+    seasonTemperature?: Int8Array | null;
   } = { ...base };
+  if (update.seasonTemperature !== undefined) out.seasonTemperature = update.seasonTemperature;
   if (update.planetGridN !== undefined) out.planetGridN = update.planetGridN;
   if (update.planetDetail !== undefined) out.planetDetail = update.planetDetail;
   if (update.overlay !== undefined) out.overlay = update.overlay;
@@ -58,22 +63,30 @@ export function mergeChunkShared(
 }
 
 /**
- * `shared` with each field array replaced by a copy, plus the copies' buffers (a transfer list):
- * one worker's `configure` payload, so the main thread keeps its arrays and moves the copies.
+ * `shared` with each field array (and `seasonTemperature`) replaced by a copy, plus the copies'
+ * buffers (a transfer list): one worker's `configure` payload, so the main thread keeps its arrays.
  */
 export function copySharedForTransfer(shared: ChunkWorkerSharedData): {
   shared: ChunkWorkerSharedData;
   transfer: ArrayBuffer[];
 } {
-  if (!shared.fields) return { shared, transfer: [] };
-  const fields: Record<string, PlanetFieldArray> = {};
   const transfer: ArrayBuffer[] = [];
-  for (const [name, arr] of Object.entries(shared.fields)) {
-    const copy = arr.slice();
-    fields[name] = copy;
-    transfer.push(copy.buffer);
+  let out = shared;
+  if (shared.fields) {
+    const fields: Record<string, PlanetFieldArray> = {};
+    for (const [name, arr] of Object.entries(shared.fields)) {
+      const copy = arr.slice();
+      fields[name] = copy;
+      transfer.push(copy.buffer);
+    }
+    out = { ...out, fields };
   }
-  return { shared: { ...shared, fields }, transfer };
+  if (shared.seasonTemperature) {
+    const copy = shared.seasonTemperature.slice();
+    transfer.push(copy.buffer);
+    out = { ...out, seasonTemperature: copy };
+  }
+  return { shared: out, transfer };
 }
 
 /**
@@ -94,10 +107,13 @@ export function resolveChunkShared(
     shared.planetDetail && g && base
       ? planetDetailFor(g, shared.fields, base.terrain, base.seed)
       : null;
+  const q = shared.seasonTemperature;
   return {
     overlay: shared.overlay ?? null,
     grid: g,
     detail,
+    // Only when it matches the grid (a stale planet's array is ignored, not an error).
+    seasonTemperature: g && q && q.length === 4 * g.cellCount ? q : null,
     ...(shared.fields ? { fields: shared.fields } : {}),
   };
 }
@@ -162,7 +178,7 @@ export type ChunkWorkerPost = (msg: ChunkWorkerResponse, transfer: ArrayBuffer[]
 /** The typed-array buffers of a mesh, for the transfer list. */
 export function meshTransferables(mesh: ChunkMeshData): ArrayBuffer[] {
   const out: ArrayBuffer[] = [];
-  for (const a of [mesh.positions, mesh.normals, mesh.colors, mesh.indices]) {
+  for (const a of [mesh.positions, mesh.normals, mesh.colors, mesh.temperatures, mesh.indices]) {
     if (a && a.buffer instanceof ArrayBuffer && !out.includes(a.buffer)) out.push(a.buffer);
   }
   return out;
