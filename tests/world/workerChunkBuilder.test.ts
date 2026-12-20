@@ -148,6 +148,10 @@ describe('createWorkerChunkBuilder', () => {
     expect(keys(builder.poll())).toEqual(['0/4/3/0', '0/4/4/0', '0/4/5/0']);
     expect(keys(builder.poll())).toEqual(['0/4/6/0', '0/4/7/0']);
     expect(builder.poll()).toEqual([]);
+    // Perf HUD counters (M1-08): every returned mesh, with the workers' build times.
+    expect(builder.stats.built).toBe(8);
+    expect(builder.stats.meanBuildMs).toBeGreaterThanOrEqual(0);
+    expect(Number.isFinite(builder.stats.meanBuildMs)).toBe(true);
   });
 
   it('does not build an id twice while it is in flight or ready', () => {

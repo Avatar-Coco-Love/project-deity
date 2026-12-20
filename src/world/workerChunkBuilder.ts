@@ -76,6 +76,10 @@ export interface WorkerChunkBuilderStats {
   readonly failed: number;
   /** True once the pool switched to the fallback builder. */
   readonly usingFallback: boolean;
+  /** Meshes the workers have returned (any epoch, including discarded ones). */
+  readonly built: number;
+  /** Mean build time inside the workers (ms) over {@link built}; 0 before the first. */
+  readonly meanBuildMs: number;
 }
 
 /** A {@link ChunkBuilder} whose build inputs can change (map overlay, planet data). */
@@ -142,6 +146,8 @@ export function createWorkerChunkBuilder(options: WorkerChunkBuilderOptions): Wo
   const ready = new Map<string, ChunkMeshData>();
   const failed = new Set<string>();
   let discarded = 0;
+  let builtCount = 0;
+  let buildMsTotal = 0;
   let disposed = false;
   let fallback: ChunkBuilder | null = null;
 
@@ -200,6 +206,8 @@ export function createWorkerChunkBuilder(options: WorkerChunkBuilderOptions): Wo
       (msg) => {
         if (disposed || !slot.alive) return;
         if (msg.type === 'built') {
+          builtCount++;
+          buildMsTotal += msg.ms;
           // Keep every current result until the next poll (the id may become wanted again).
           if (finish(slot, msg.key, msg.epoch)) ready.set(msg.key, msg.mesh);
           else discarded++;
@@ -315,6 +323,8 @@ export function createWorkerChunkBuilder(options: WorkerChunkBuilderOptions): Wo
         discarded,
         failed: failed.size,
         usingFallback: fallback !== null,
+        built: builtCount,
+        meanBuildMs: builtCount > 0 ? buildMsTotal / builtCount : 0,
       };
     },
   };
