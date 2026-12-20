@@ -53,38 +53,38 @@ describe('generatePlanet', () => {
 
   it('matches the snapshot hash (bump PLANET_GEN_VERSION and this hash together)', () => {
     const data = generatePlanet('deity', { gridN: SMALL_N });
-    expect(PLANET_GEN_VERSION).toBe(4);
+    expect(PLANET_GEN_VERSION).toBe(5);
     const hashes = Object.fromEntries(
       PLANET_FIELD_NAMES.map((name) => [name, hashPlanetField(data.fields[name])]),
     );
     expect(hashes).toEqual({
-      elevation: 2348753943,
-      elevationBase: 2499633508,
-      plateId: 2639511978,
-      crust: 3964623165,
-      boundary: 3722712671,
-      boundarySpeed: 4230373329,
-      landform: 1638857545,
-      tectonicElevation: 1265083291,
-      uplift: 2751764080,
+      elevation: 1059920645,
+      elevationBase: 647921284,
+      plateId: 3446769765,
+      crust: 4281644800,
+      boundary: 4283844390,
+      boundarySpeed: 4294241461,
+      landform: 2755067173,
+      tectonicElevation: 500838579,
+      uplift: 3140708647,
       lakeId: 3074890997,
       lakeLevel: 61877037,
-      flowTo: 1828323614,
-      discharge: 1736025679,
-      river: 296009916,
-      temperatureSpring: 2133431411,
-      temperatureSummer: 3058537573,
-      temperatureAutumn: 4157920105,
-      temperatureWinter: 3453702481,
-      temperatureMean: 3713651812,
+      flowTo: 2661665814,
+      discharge: 3174764082,
+      river: 1010060163,
+      temperatureSpring: 3549847787,
+      temperatureSummer: 241703885,
+      temperatureAutumn: 3250763969,
+      temperatureWinter: 1625637267,
+      temperatureMean: 2607948346,
       windEast: 3599923637,
       windNorth: 593963754,
-      precipitationSpring: 3622801444,
-      precipitationSummer: 538856391,
-      precipitationAutumn: 2181529077,
-      precipitationWinter: 1444538962,
-      precipitationAnnual: 2339480437,
-      biome: 155337330,
+      precipitationSpring: 2655279191,
+      precipitationSummer: 395161410,
+      precipitationAutumn: 2207708787,
+      precipitationWinter: 133251186,
+      precipitationAnnual: 3721290318,
+      biome: 334853025,
     });
   });
 

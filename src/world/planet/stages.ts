@@ -77,6 +77,9 @@ export const tectonicsStage: PlanetStage = {
     const s: TerrainNoiseSample = { continent: 0, ridge: 0, detail: 0 };
     const continent = new Float32Array(n);
     const detail = new Float32Array(n);
+    // Warped points, so the ridges (needed only where uplift > 0, known after the tectonics) are
+    // evaluated without redoing the warp, continents and detail (M3-01a).
+    const warped = new Float64Array(3 * n);
     for (let c = 0; c < n; c++) {
       noise.sample(
         centers[3 * c] as number,
@@ -84,6 +87,8 @@ export const tectonicsStage: PlanetStage = {
         centers[3 * c + 2] as number,
         s,
         false,
+        warped,
+        3 * c,
       );
       continent[c] = s.continent;
       detail[c] = s.detail;
@@ -101,13 +106,14 @@ export const tectonicsStage: PlanetStage = {
     const elevation = new Float32Array(n);
     for (let c = 0; c < n; c++) {
       const up = t.uplift[c] as number;
-      let ridge = 0;
-      if (up > 0) {
-        const x = centers[3 * c] as number;
-        const y = centers[3 * c + 1] as number;
-        const z = centers[3 * c + 2] as number;
-        ridge = noise.sample(x, y, z, s, true).ridge;
-      }
+      const ridge =
+        up > 0
+          ? noise.ridgeAt(
+              warped[3 * c] as number,
+              warped[3 * c + 1] as number,
+              warped[3 * c + 2] as number,
+            )
+          : 0;
       const e =
         (t.elevation[c] as number) +
         noiseDetail(continent[c] as number, ridge, detail[c] as number, up);

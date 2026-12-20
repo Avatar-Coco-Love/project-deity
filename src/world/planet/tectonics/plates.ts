@@ -4,8 +4,7 @@
  */
 
 import type { Rng } from '../../../shared/rng';
-import type { PlanetGrid } from '../../planetGrid';
-import { type BucketQueue, type NeighbourAngles, growRegions } from './graph';
+import { NO_NEIGHBOUR, type PlanetGrid } from '../../planetGrid';
 import type { TectonicsParams } from './params';
 
 /** One rigid plate. */
@@ -89,24 +88,94 @@ export function createPlates(grid: PlanetGrid, rng: Rng, params: TectonicsParams
 }
 
 /**
- * Contiguous plate partition: shortest-path region growth from the seed cells, where crossing
- * into a cell costs `angle x cost[cell] / growth[plate]`. A cell joins the plate that reaches it
- * first, always through a cell of the same plate, so every plate is connected. Returns plate ids.
+ * Contiguous plate partition (M3-01a): every cell joins the plate whose seed is nearest to the
+ * cell's **warped** direction, in chord distance divided by the plate's growth rate (a
+ * multiplicatively weighted Voronoi diagram, so plates have different sizes), where the direction
+ * is displaced by `warp` (3 channels per cell, scaled by `amplitude`; null = no warp). The warp
+ * bends the outlines into irregular curves at several scales instead of the straight segments of
+ * shortest-path growth on the 8-neighbour grid. Then contiguity is enforced: each seed cell keeps
+ * its plate, every plate keeps only the 8-connected piece containing its seed, and the cut-off
+ * fragments are absorbed by breadth-first growth from the kept cells (each absorbed cell takes the
+ * plate of the neighbour that reached it, so plates stay connected). Returns plate ids.
  */
 export function partitionPlates(
   grid: PlanetGrid,
-  na: NeighbourAngles,
   plates: readonly Plate[],
-  cost: Float32Array,
-  queue: BucketQueue,
+  warp: Float32Array | null,
+  amplitude: number,
 ): Uint8Array {
-  const n = grid.cellCount;
-  const sources = new Int32Array(n).fill(-1);
-  for (const p of plates) sources[p.seedCell] = p.id;
-  const dist = new Float64Array(n);
+  const { cellCount: n, centers, neighbours } = grid;
+  const count = plates.length;
+  const sx = new Float64Array(count);
+  const sy = new Float64Array(count);
+  const sz = new Float64Array(count);
+  /** 1 / growth^2. */
+  const inv = new Float64Array(count);
+  for (let i = 0; i < count; i++) {
+    const p = plates[i] as Plate;
+    sx[i] = centers[3 * p.seedCell] as number;
+    sy[i] = centers[3 * p.seedCell + 1] as number;
+    sz[i] = centers[3 * p.seedCell + 2] as number;
+    inv[i] = 1 / (p.growth * p.growth);
+  }
   const label = new Int32Array(n);
-  const labelCost = Float64Array.from(plates, (p) => 1 / p.growth);
-  growRegions(grid, na, sources, queue, dist, label, { cellCost: cost, labelCost });
+  for (let c = 0; c < n; c++) {
+    let x = centers[3 * c] as number;
+    let y = centers[3 * c + 1] as number;
+    let z = centers[3 * c + 2] as number;
+    if (warp) {
+      x += amplitude * (warp[3 * c] as number);
+      y += amplitude * (warp[3 * c + 1] as number);
+      z += amplitude * (warp[3 * c + 2] as number);
+      const l = Math.sqrt(x * x + y * y + z * z);
+      x /= l;
+      y /= l;
+      z /= l;
+    }
+    let best = 0;
+    let bestScore = Infinity;
+    for (let i = 0; i < count; i++) {
+      const dot = x * (sx[i] as number) + y * (sy[i] as number) + z * (sz[i] as number);
+      // (chord / growth)^2: same order as chord / growth, without a square root.
+      const score = (2 - 2 * dot) * (inv[i] as number);
+      if (score < bestScore) {
+        bestScore = score;
+        best = i;
+      }
+    }
+    label[c] = best;
+  }
+  for (const p of plates) label[p.seedCell] = p.id;
+  // Keep the seed's 8-connected piece of every plate.
+  const kept = new Uint8Array(n);
+  const queue = new Int32Array(n);
+  let tail = 0;
+  for (const p of plates) {
+    let head = tail;
+    queue[tail++] = p.seedCell;
+    kept[p.seedCell] = 1;
+    while (head < tail) {
+      const c = queue[head++] as number;
+      for (let k = 0; k < 8; k++) {
+        const d = neighbours[c * 8 + k] as number;
+        if (d === NO_NEIGHBOUR || kept[d] === 1 || label[d] !== p.id) continue;
+        kept[d] = 1;
+        queue[tail++] = d;
+      }
+    }
+  }
+  // Absorb the fragments: breadth-first from all kept cells, in a fixed order.
+  for (let head = 0; head < tail; head++) {
+    const c = queue[head] as number;
+    const l = label[c] as number;
+    for (let k = 0; k < 8; k++) {
+      const d = neighbours[c * 8 + k] as number;
+      if (d === NO_NEIGHBOUR || kept[d] === 1) continue;
+      kept[d] = 1;
+      label[d] = l;
+      queue[tail++] = d;
+    }
+  }
   return Uint8Array.from(label);
 }
 

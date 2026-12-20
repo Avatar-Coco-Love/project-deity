@@ -7,6 +7,7 @@ import {
   RAMPS,
   RAMP_LUT_SIZE,
   TERRAIN_ELEVATION_OVERLAY,
+  createCategoricalColorFn,
   createOverlayColorFn,
   isCelsius,
   overlayChoices,
@@ -24,6 +25,7 @@ import {
   type PlanetFieldInfo,
 } from '../../src/world/planet';
 import { createPlanetGrid } from '../../src/world/planetGrid';
+import { computeTectonics } from '../../src/world/planet/tectonics';
 import { createTerrain } from '../../src/world/terrain';
 
 const f32 = (units = 'u', extra: Partial<PlanetFieldInfo> = {}): PlanetFieldInfo => ({
@@ -320,6 +322,85 @@ describe('categorical overlays (M3-01)', () => {
         expect([...out]).toEqual([...ref]);
       }
     }
+  });
+
+  describe('smooth edges (M3-01a)', () => {
+    const grid = createPlanetGrid(32);
+    const plateId = computeTectonics(grid, 'deity').plateId;
+    const spec = overlayForPlanetField('plateId', info, plateId) as OverlaySpec;
+    const inputs = { terrain, grid, fields: { plateId } };
+
+    it('shows every cell centre in its own category without the warp, and > 95% with it', () => {
+      for (const warp of [false, true]) {
+        const fn = createCategoricalColorFn(spec, inputs, { warp });
+        // Reference: a uniform field of each category gives that category's colour.
+        const refs = (spec.categoryColors ?? []).map((_, k) => {
+          const uniform = new Uint8Array(grid.cellCount).fill(k);
+          const f = createCategoricalColorFn(spec, { terrain, grid, fields: { plateId: uniform } });
+          return faceMeshTestColor(f, 1, 0.2, 0.3);
+        });
+        let own = 0;
+        for (let c = 0; c < grid.cellCount; c++) {
+          const x = grid.centers[3 * c] as number;
+          const y = grid.centers[3 * c + 1] as number;
+          const z = grid.centers[3 * c + 2] as number;
+          const col = faceMeshTestColor(fn, x, y, z);
+          const ref = refs[plateId[c] as number] as Float32Array;
+          // Closer to the own colour than halfway to any other (edges blend at most 50/50).
+          const dOwn = Math.hypot(
+            (col[0] as number) - (ref[0] as number),
+            (col[1] as number) - (ref[1] as number),
+            (col[2] as number) - (ref[2] as number),
+          );
+          if (dOwn < 1e-6) own++;
+        }
+        if (warp) expect(own / grid.cellCount).toBeGreaterThan(0.95);
+        else expect(own).toBe(grid.cellCount);
+      }
+    });
+
+    it('is continuous along arcs crossing face edges and plate boundaries', () => {
+      const fn = createCategoricalColorFn(spec, inputs);
+      const cell = Math.PI / 2 / grid.n;
+      const step = 0.002 * cell;
+      // Arcs through face edges (x = y planes etc.) and the cube corner region.
+      const arcs: [number, number, number, number, number, number][] = [
+        [1, 0.2, 0.1, 0.2, 1, 0.3],
+        [0.1, 0.3, 1, 1, -0.2, 0.9],
+        [1, 0.9, 1, -0.9, 1, 1],
+      ];
+      let maxJump = 0;
+      let totalChange = 0;
+      for (const [ax, ay, az, bx, by, bz] of arcs) {
+        const la = Math.hypot(ax, ay, az);
+        const lb = Math.hypot(bx, by, bz);
+        const dot = (ax * bx + ay * by + az * bz) / (la * lb);
+        const steps = Math.ceil(Math.acos(dot) / step);
+        let prev: Float32Array | null = null;
+        for (let i = 0; i <= steps; i++) {
+          const t = i / steps;
+          const col = faceMeshTestColor(
+            fn,
+            ax / la + t * (bx / lb - ax / la),
+            ay / la + t * (by / lb - ay / la),
+            az / la + t * (bz / lb - az / la),
+          );
+          if (prev) {
+            totalChange += Math.abs((col[0] as number) - (prev[0] as number));
+            maxJump = Math.max(
+              maxJump,
+              Math.abs((col[0] as number) - (prev[0] as number)),
+              Math.abs((col[1] as number) - (prev[1] as number)),
+              Math.abs((col[2] as number) - (prev[2] as number)),
+            );
+          }
+          prev = col;
+        }
+      }
+      expect(maxJump).toBeLessThan(0.08);
+      // The arcs do cross plate boundaries (several colour changes).
+      expect(totalChange).toBeGreaterThan(0.3);
+    });
   });
 
   it('needs an integer field on the grid', () => {

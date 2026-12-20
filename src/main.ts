@@ -113,7 +113,11 @@ const scene = createPlanetScene(canvas, {
     simStats.record(t0, performance.now() - t0);
   },
   onFrame: (start, work) => perfHud?.frame(start, work),
+  // The "Creating world..." overlay stays up until the terrain fades in (M3-01a).
+  onReveal: () => overlay.hide(),
   onTap: (hit) => {
+    // Nothing to inspect on the bare ocean globe shown while the world is created (M3-01a).
+    if (!planetView) return;
     inspected = hit;
     scene.setMarker(hit);
     if (hit) refreshInspector();
@@ -143,7 +147,8 @@ if (perfFlag) {
 const overlayControl = createOverlayControl({ onChange: (o) => scene.setOverlay(o) });
 overlayControl.setOptions(overlayChoices(null));
 
-// Planet data (M2-03) is built in a worker; until it arrives the inspector shows terrain only.
+// Planet data (M2-03) is built in a worker; until it arrives (and its first chunks are built) the
+// scene shows a bare ocean globe (M3-01a).
 const overlay = createCreatingWorldOverlay();
 overlay.setProgress('', 0);
 const planet: Promise<PlanetResult> = requestPlanet(seed, {
@@ -151,7 +156,7 @@ const planet: Promise<PlanetResult> = requestPlanet(seed, {
 });
 planet.then(
   (result) => {
-    overlay.hide();
+    overlay.setProgress('terrain', 1);
     const { data } = result;
     console.info(
       `[planet] seed=${String(data.seed)} v${data.version} n=${data.gridN} cells=${data.cellCount} ` +
@@ -180,5 +185,6 @@ planet.then(
   (err: unknown) => {
     overlay.setError(err instanceof Error ? err.message : String(err));
     console.error(err);
+    scene.showTerrain();
   },
 );

@@ -17,12 +17,11 @@ export {
   type TectonicsResult,
 } from './computeTectonics';
 export {
-  BucketQueue,
-  growRegions,
-  multiSourceDistance,
-  neighbourAngles,
-  type GrowOptions,
-  type NeighbourAngles,
+  DistanceScratch,
+  chordToAngle,
+  latticeField,
+  nearestSourceDistance,
+  type DistanceOptions,
 } from './graph';
 export { DEFAULT_TECTONICS_PARAMS, type TectonicsParams } from './params';
 export { createPlates, partitionPlates, plateVelocity, type Plate } from './plates';

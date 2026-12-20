@@ -200,7 +200,8 @@ export interface TerrainNoise {
   /**
    * Writes the noise components at unit direction (x, y, z) into `out` and returns it. `ridges`:
    * evaluate the ridged noise (else `ridge` = 0); default: where `continent > 0` (M1-04 masks
-   * it to land).
+   * it to land). `warped`: if given, receives the domain-warped point (xyz at `warpedOffset`), so
+   * the ridges can be evaluated later with {@link TerrainNoise.ridgeAt} without redoing the warp.
    */
   sample(
     x: number,
@@ -208,7 +209,11 @@ export interface TerrainNoise {
     z: number,
     out: TerrainNoiseSample,
     ridges?: boolean,
+    warped?: Float64Array,
+    warpedOffset?: number,
   ): TerrainNoiseSample;
+  /** The ridged noise at an already-warped point (bit-identical to `sample`'s `ridge`). */
+  ridgeAt(px: number, py: number, pz: number): number;
 }
 
 /**
@@ -244,11 +249,16 @@ export function createTerrainNoise(
   });
   return {
     params,
-    sample(x, y, z, out, ridges) {
+    sample(x, y, z, out, ridges, warped, warpedOffset = 0) {
       const ws = params.warpStrength;
       const px = x + ws * warp(x + 31.7, y, z);
       const py = y + ws * warp(x, y + 47.3, z);
       const pz = z + ws * warp(x, y, z + 59.1);
+      if (warped) {
+        warped[warpedOffset] = px;
+        warped[warpedOffset + 1] = py;
+        warped[warpedOffset + 2] = pz;
+      }
       const c = continents(px, py, pz) - params.seaLevel;
       out.continent = c;
       // Ridges only matter on M1-04 land (masked below); skip them on the sea for speed.
@@ -256,6 +266,7 @@ export function createTerrainNoise(
       out.detail = detail(x, y, z);
       return out;
     },
+    ridgeAt: mountains,
   };
 }
 
