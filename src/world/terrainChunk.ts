@@ -9,6 +9,7 @@ import {
   buildChunkMesh,
   type ChunkMeshData,
   type ColorFn,
+  type RibbonFn,
   type TemperatureFn,
   type WaterFn,
 } from './faceMesh';
@@ -21,6 +22,7 @@ import {
   isPlanetTerrain,
   type PlanetDetail,
 } from './planetTerrain';
+import { nodeBounds } from './quadtree';
 import { createTemperatureFn } from './seasonalTemperature';
 import { createTerrain, type Terrain } from './terrain';
 
@@ -63,6 +65,12 @@ const noClimate: TemperatureFn = (_x, _y, _z, out, offset) => {
   out.fill(NO_CLIMATE_TEMPERATURE, offset, offset + 4);
 };
 
+/**
+ * Curvature shading gain of planet-aware chunks (M3-10, `ChunkMeshOptions.curvatureShade`): valley
+ * floors darken and crests lighten at each lod's own vertex spacing. Not used under overlays.
+ */
+export const CHUNK_CURVATURE_SHADE = 1.5;
+
 /** Skirt depth = this many grid cells of the chunk's own lod (world units), capped at 0.05 R. */
 const SKIRT_CELLS = 8;
 const SKIRT_MAX_FACTOR = 0.05;
@@ -100,8 +108,15 @@ export function createTerrainChunkBuild(
       })
     : null;
   // Per-lod colour and water hooks (M2-09): a pure function of the direction within one lod.
-  const perLod = new Map<number, { colorFn: ColorFn; waterFn?: WaterFn }>();
-  const hooksFor = (lod: number): { colorFn: ColorFn; waterFn?: WaterFn } => {
+  interface LodHooks {
+    colorFn: ColorFn;
+    waterFn?: WaterFn;
+    ribbonFn?: RibbonFn;
+    prepare?: (id: ChunkId) => void;
+    curvatureShade?: number;
+  }
+  const perLod = new Map<number, LodHooks>();
+  const hooksFor = (lod: number): LodHooks => {
     let h = perLod.get(lod);
     if (h) return h;
     if (isPlanetTerrain(terrain) && !extras.overlay) {
@@ -109,6 +124,12 @@ export function createTerrainChunkBuild(
       const waterAt = surface.waterAt;
       h = {
         colorFn: surface.colorAt,
+        ribbonFn: surface.ribbonAt,
+        curvatureShade: CHUNK_CURVATURE_SHADE,
+        prepare: (id) => {
+          const b = nodeBounds(id);
+          surface.prepareChunk(b.cx, b.cy, b.cz, b.angle);
+        },
         waterFn:
           radius === 1
             ? waterAt
@@ -129,7 +150,8 @@ export function createTerrainChunkBuild(
       ? createTemperatureFn(extras.grid, extras.seasonTemperature, terrain)
       : noClimate;
   return (id) => {
-    const { colorFn, waterFn } = hooksFor(id.lod);
+    const { colorFn, waterFn, ribbonFn, prepare, curvatureShade } = hooksFor(id.lod);
+    prepare?.(id);
     return buildChunkMesh(id, {
       resolution,
       radius,
@@ -137,6 +159,8 @@ export function createTerrainChunkBuild(
       heightFn,
       colorFn,
       ...(waterFn ? { waterFn } : {}),
+      ...(ribbonFn ? { ribbonFn } : {}),
+      ...(curvatureShade ? { curvatureShade } : {}),
       temperatureFn,
     });
   };

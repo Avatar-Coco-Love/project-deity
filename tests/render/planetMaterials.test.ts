@@ -104,4 +104,27 @@ describe('planet materials', () => {
     expect(m.vertexShader).toContain('attribute vec2 water;');
     expect(m.fragmentShader).toContain('freshIceCover(vClimate.x, vFlow)');
   });
+
+  it('every chunk geometry carries the ribbon (M3-10) and a skirt flag on the skirt vertices', () => {
+    const id = { face: 0, lod: 0, x: 0, y: 0 } as const;
+    const plain = chunkMeshToGeometry(buildChunkMesh(id, { resolution: 3, skirtDepth: 0.01 }));
+    const ribbon = plain.getAttribute('ribbon');
+    expect(ribbon.itemSize).toBe(2);
+    expect(ribbon.normalized).toBe(true);
+    expect(Array.from(ribbon.array as Uint8Array).every((v) => v === 0)).toBe(true);
+    const skirt = Array.from(plain.getAttribute('skirt').array as Uint8Array);
+    expect(skirt).toHaveLength(9 + 12);
+    expect(skirt.slice(0, 9).every((v) => v === 0)).toBe(true);
+    expect(skirt.slice(9).every((v) => v === 255 || v === 1)).toBe(true);
+    const mesh = buildChunkMesh(id, {
+      resolution: 3,
+      ribbonFn: (_x, _y, _z, out, o) => out.fill(0.5, o, o + 2),
+    });
+    expect(chunkMeshToGeometry(mesh).getAttribute('ribbon').array).toBe(mesh.ribbon);
+    const m = createTerrainMaterial(createPlanetUniforms(1, { x: 0, y: 0, z: 1 }));
+    expect(m.vertexShader).toContain('attribute vec2 ribbon;');
+    expect(m.vertexShader).toContain('attribute float skirt;');
+    expect(m.fragmentShader).toContain('vRibbon.x');
+    expect(m.fragmentShader).toContain('dFdx(vRel)');
+  });
 });

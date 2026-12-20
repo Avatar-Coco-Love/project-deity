@@ -1,5 +1,10 @@
 import { describe, expect, it } from 'vitest';
 import {
+  FACET_FAR,
+  FACET_NEAR,
+  FACET_STRENGTH,
+  RELIEF_GLSL,
+  facetAmount,
   RELIEF_FAR,
   RELIEF_NEAR,
   RELIEF_ORBIT_TILT,
@@ -43,5 +48,20 @@ describe('relief accent (M3-01a)', () => {
     expect(slopeRock(0.97)).toBe(0);
     expect(slopeRock(0.5)).toBeGreaterThan(0.5);
     expect(slopeRock(0.85)).toBeGreaterThan(slopeRock(0.9));
+  });
+
+  it('leans toward flat facets near the surface only (M3-10)', () => {
+    expect(facetAmount(1.07)).toBeCloseTo(FACET_STRENGTH, 12);
+    expect(facetAmount(FACET_NEAR)).toBeCloseTo(FACET_STRENGTH, 12);
+    expect(facetAmount(FACET_FAR)).toBe(0);
+    expect(facetAmount(3)).toBe(0);
+    let prev = Infinity;
+    for (let d = 1.07; d < 2.5; d += 0.01) {
+      const a = facetAmount(d);
+      expect(a).toBeLessThanOrEqual(prev + 1e-12);
+      prev = a;
+    }
+    expect(RELIEF_GLSL).toContain('mediump float facetAmount(highp float distance)');
+    expect(RELIEF_GLSL).toContain('groundGrain(');
   });
 });

@@ -15,7 +15,7 @@
  */
 
 import { chunkUvBounds, isValidChunkId, type ChunkId } from '../shared/chunk';
-import { faceUvToSphere } from '../shared/cubeSphere';
+import { cubeToSphere, faceBasis, faceUvToSphere, type Face } from '../shared/cubeSphere';
 
 /** Default vertices per chunk side (docs/ARCHITECTURE.md, "Planet representation"). */
 export const DEFAULT_CHUNK_RESOLUTION = 33;
@@ -54,6 +54,15 @@ export type TemperatureFn = (
  */
 export type WaterFn = (x: number, y: number, z: number, out: Float32Array, offset: number) => void;
 
+/**
+ * Per-vertex river ribbon hook (M3-10): writes the ribbon weight (0..1, a ramp falling linearly
+ * with the distance from the nearest river centreline) and its opacity (0..1) for a unit direction
+ * into `out[offset..offset+1]`. The shader paints a river where the interpolated weight crosses a
+ * threshold, so thin rivers stay continuous between coarse vertices. Like {@link HeightFn} it
+ * must depend only on the direction. Called after the water hook.
+ */
+export type RibbonFn = (x: number, y: number, z: number, out: Float32Array, offset: number) => void;
+
 /** Fixed-point scale of {@link ChunkMeshData.temperatures}: stored value = round(C * 100). */
 export const TEMPERATURE_SCALE = 100;
 
@@ -69,6 +78,8 @@ export interface ChunkMeshOptions {
   readonly colorFn?: ColorFn;
   /** Water surface hook (M2-09). When set, {@link ChunkMeshData.water} is filled. */
   readonly waterFn?: WaterFn;
+  /** River ribbon hook (M3-10). When set, {@link ChunkMeshData.ribbon} is filled. */
+  readonly ribbonFn?: RibbonFn;
   /** Seasonal temperature hook. When set, {@link ChunkMeshData.temperatures} is filled. */
   readonly temperatureFn?: TemperatureFn;
   /**
@@ -79,7 +90,17 @@ export interface ChunkMeshOptions {
    * between chunks of different LOD.
    */
   readonly skirtDepth?: number;
+  /**
+   * Curvature shading (M3-10, default 0 = off): vertex colours are scaled by `1 - k * c`, `c` =
+   * (mean radius of the 4 grid neighbours - own radius) / grid spacing, clamped to
+   * +-{@link CURVATURE_SHADE_MAX} after the gain, so valley floors darken and crests lighten at the
+   * chunk's own vertex spacing (a cheap ambient-occlusion accent; seam-identical like the normals).
+   */
+  readonly curvatureShade?: number;
 }
+
+/** Largest colour change of {@link ChunkMeshOptions.curvatureShade}. */
+export const CURVATURE_SHADE_MAX = 0.3;
 
 /** Mesh buffers for one chunk. Plain data, transferable to/from workers. */
 export interface ChunkMeshData {
@@ -104,14 +125,16 @@ export interface ChunkMeshData {
    */
   readonly water?: Float32Array;
   /**
+   * River ribbon per vertex (M3-10): weight and opacity, 2 bytes (0..255 for 0..1, read as
+   * normalized), present only when a `ribbonFn` was given.
+   */
+  readonly ribbon?: Uint8Array;
+  /**
    * Triangle list, CCW from outside. Uint16 when the vertex count allows it. With a skirt, the
    * grid triangles come first ({@link chunkIndexCount}), then {@link skirtIndexCount}.
    */
   readonly indices: Uint16Array | Uint32Array;
 }
-
-/** Angular step (radians) for finite-difference normals when a height function is used. */
-const NORMAL_EPS = 1e-4;
 
 /** Number of triangle indices for a chunk of the given resolution. */
 export function chunkIndexCount(resolution: number): number {
@@ -160,8 +183,13 @@ export function buildChunkMesh(id: ChunkId, options: ChunkMeshOptions = {}): Chu
   const temperatures = temperatureFn ? new Int16Array(vertexCount * 4) : undefined;
   const waterFn = options.waterFn;
   const water = waterFn ? new Float32Array(vertexCount * 2) : undefined;
+  const ribbonFn = options.ribbonFn;
+  const ribbon = ribbonFn ? new Uint8Array(vertexCount * 2) : undefined;
   const last = res - 1;
-  const normal = [0, 0, 0];
+  // Float64 grid positions with a one-vertex ring around the chunk (M3-10): normals are central
+  // differences over the chunk's own vertex spacing, so they match the drawn geometry at every lod.
+  const ext = heightFn ? new Float64Array((res + 2) * (res + 2) * 3) : undefined;
+  const extRow = res + 2;
 
   for (let j = 0; j < res; j++) {
     const v = gridCoord(vMin, vMax, j, last);
@@ -173,9 +201,24 @@ export function buildChunkMesh(id: ChunkId, options: ChunkMeshOptions = {}): Chu
       positions[o] = d.x * r;
       positions[o + 1] = d.y * r;
       positions[o + 2] = d.z * r;
-      // Color before the normal samples, so a terrain can reuse the elevation it just computed.
+      if (ext) {
+        const e = ((j + 1) * extRow + i + 1) * 3;
+        ext[e] = d.x * r;
+        ext[e + 1] = d.y * r;
+        ext[e + 2] = d.z * r;
+      } else {
+        normals[o] = d.x;
+        normals[o + 1] = d.y;
+        normals[o + 2] = d.z;
+      }
       if (colorFn) colorFn(d.x, d.y, d.z, colors as Float32Array, o);
       if (waterFn) waterFn(d.x, d.y, d.z, water as Float32Array, (j * res + i) * 2);
+      if (ribbonFn) {
+        ribbonFn(d.x, d.y, d.z, R_SCRATCH, 0);
+        const t = (j * res + i) * 2;
+        (ribbon as Uint8Array)[t] = quantizeUnit(R_SCRATCH[0] as number);
+        (ribbon as Uint8Array)[t + 1] = quantizeUnit(R_SCRATCH[1] as number);
+      }
       if (temperatureFn) {
         temperatureFn(d.x, d.y, d.z, T_SCRATCH, 0);
         const t = (j * res + i) * 4;
@@ -183,16 +226,14 @@ export function buildChunkMesh(id: ChunkId, options: ChunkMeshOptions = {}): Chu
           (temperatures as Int16Array)[t + k] = quantizeTemperature(T_SCRATCH[k] as number);
         }
       }
-      if (heightFn) {
-        surfaceNormal(d.x, d.y, d.z, r, radius, heightFn, normal);
-        normals[o] = normal[0] as number;
-        normals[o + 1] = normal[1] as number;
-        normals[o + 2] = normal[2] as number;
-      } else {
-        normals[o] = d.x;
-        normals[o + 1] = d.y;
-        normals[o + 2] = d.z;
-      }
+    }
+  }
+  if (ext && heightFn) {
+    writeRing(id.face, uMin, uMax, vMin, vMax, res, radius, heightFn, ext);
+    writeGridNormals(uMin, uMax, vMin, vMax, res, radius, heightFn, ext, normals);
+    const shade = options.curvatureShade ?? 0;
+    if (colors && shade !== 0) {
+      writeCurvatureShade(uMin, uMax, vMin, vMax, res, ext, colors, shade);
     }
   }
 
@@ -217,7 +258,18 @@ export function buildChunkMesh(id: ChunkId, options: ChunkMeshOptions = {}): Chu
   }
 
   if (skirt) {
-    writeSkirt(res, skirtDepth, positions, normals, colors, temperatures, water, indices, k);
+    writeSkirt(
+      res,
+      skirtDepth,
+      positions,
+      normals,
+      colors,
+      temperatures,
+      water,
+      ribbon,
+      indices,
+      k,
+    );
   }
 
   return {
@@ -228,12 +280,21 @@ export function buildChunkMesh(id: ChunkId, options: ChunkMeshOptions = {}): Chu
     ...(colors ? { colors } : {}),
     ...(temperatures ? { temperatures } : {}),
     ...(water ? { water } : {}),
+    ...(ribbon ? { ribbon } : {}),
     indices,
   };
 }
 
 /** Scratch for one vertex's seasonal temperatures. */
 const T_SCRATCH = new Float32Array(4);
+/** Scratch for one vertex's ribbon. */
+const R_SCRATCH = new Float32Array(2);
+
+/** [0, 1] -> 0..255 (rounded, clamped; NaN -> 0). */
+export function quantizeUnit(x: number): number {
+  const v = Math.round(x * 255);
+  return v > 255 ? 255 : v > 0 ? v : 0;
+}
 
 /** C -> Int16 hundredths of a degree (rounded, clamped; NaN -> 0). */
 export function quantizeTemperature(c: number): number {
@@ -255,6 +316,7 @@ function writeSkirt(
   colors: Float32Array | undefined,
   temperatures: Int16Array | undefined,
   water: Float32Array | undefined,
+  ribbon: Uint8Array | undefined,
   indices: Uint16Array | Uint32Array,
   firstIndex: number,
 ): void {
@@ -299,6 +361,11 @@ function writeSkirt(
         water[next * 2] = water[ws] as number;
         water[next * 2 + 1] = water[ws + 1] as number;
       }
+      if (ribbon) {
+        const rs = (src / 3) * 2;
+        ribbon[next * 2] = ribbon[rs] as number;
+        ribbon[next * 2 + 1] = ribbon[rs + 1] as number;
+      }
       next++;
     }
     for (let k = 0; k < last; k++) {
@@ -327,25 +394,237 @@ function gridCoord(min: number, max: number, index: number, last: number): numbe
   return min + ((max - min) * index) / last;
 }
 
-/** Scratch points for {@link surfaceNormal} (no per-vertex allocation). */
-const P1 = [0, 0, 0];
-const P2 = [0, 0, 0];
+/**
+ * Grid coordinate for any index, also one step outside the chunk (-1 and `res`), with the same
+ * arithmetic as {@link gridCoord} so that a ring vertex equals the neighbouring chunk's grid
+ * vertex (exactly when `res - 1` is a power of two: all coordinates are then dyadic).
+ */
+function ringCoord(min: number, max: number, index: number, last: number): number {
+  if (index >= 0 && index <= last) return gridCoord(min, max, index, last);
+  return min + ((max - min) * index) / last;
+}
+
+/** Scratch cube point for {@link ringDirection}. */
+const CUBE = [0, 0, 0];
 
 /**
- * Outward unit normal of the displaced surface at unit direction (x, y, z), by forward
- * differences over a tangent frame that depends only on the direction (seam-consistent). `r` is
- * the already-computed displaced radius at the direction itself, so only two extra height samples
- * are needed per vertex. Writes into `out`.
+ * Unit direction of the face-local point (u, v), where one of u, v may lie one step beyond the
+ * face (|u| > 1 or |v| > 1). Such a point is folded over the cube edge onto the neighbouring face
+ * at the same distance from the edge, i.e. exactly that face's own grid point (the coordinate
+ * that overshoots is clamped to +-1 and the face-normal coordinate shrinks by the overshoot), so
+ * normals of vertices on cube edges see the same neighbours from both faces.
  */
-function surfaceNormal(
-  x: number,
-  y: number,
-  z: number,
-  r: number,
+function ringDirection(face: Face, u: number, v: number, out: number[]): void {
+  const { normal: n, uAxis: a, vAxis: b } = faceBasis(face);
+  CUBE[0] = n.x + u * a.x + v * b.x;
+  CUBE[1] = n.y + u * a.y + v * b.y;
+  CUBE[2] = n.z + u * a.z + v * b.z;
+  if (Math.abs(u) > 1 || Math.abs(v) > 1) {
+    const na = n.x !== 0 ? 0 : n.y !== 0 ? 1 : 2;
+    for (let k = 0; k < 3; k++) {
+      const c = CUBE[k] as number;
+      if (k === na || !(Math.abs(c) > 1)) continue;
+      const excess = Math.abs(c) - 1;
+      CUBE[k] = c > 0 ? 1 : -1;
+      const cn = CUBE[na] as number;
+      CUBE[na] = cn > 0 ? 1 - excess : -(1 - excess);
+    }
+  }
+  const s = cubeToSphere({ x: CUBE[0] as number, y: CUBE[1] as number, z: CUBE[2] as number });
+  out[0] = s.x;
+  out[1] = s.y;
+  out[2] = s.z;
+}
+
+const RING_DIR = [0, 0, 0];
+
+/** Fills the one-vertex ring of `ext` (grid positions with a border, Float64) with heights. */
+function writeRing(
+  face: Face,
+  uMin: number,
+  uMax: number,
+  vMin: number,
+  vMax: number,
+  res: number,
   radius: number,
   heightFn: HeightFn,
-  out: number[],
+  ext: Float64Array,
 ): void {
+  const last = res - 1;
+  const row = res + 2;
+  const put = (i: number, j: number): void => {
+    ringDirection(face, ringCoord(uMin, uMax, i, last), ringCoord(vMin, vMax, j, last), RING_DIR);
+    const x = RING_DIR[0] as number;
+    const y = RING_DIR[1] as number;
+    const z = RING_DIR[2] as number;
+    const r = radius + heightFn(x, y, z);
+    const e = ((j + 1) * row + i + 1) * 3;
+    ext[e] = x * r;
+    ext[e + 1] = y * r;
+    ext[e + 2] = z * r;
+  };
+  for (let k = 0; k < res; k++) {
+    put(k, -1);
+    put(k, res);
+    put(-1, k);
+    put(res, k);
+  }
+}
+
+/**
+ * Vertex normals (M3-10) as central differences of the grid itself: `(P[i+1] - P[i-1]) x (P[j+1]
+ * - P[j-1])` over the ring-extended positions, so they are filtered to the chunk's vertex spacing
+ * and agree with the drawn triangles instead of sampling sub-vertex detail (which aliased into
+ * streaks at coarse lods). Seam vertices see the same four neighbours from both chunks (and,
+ * through {@link ringDirection}, from both faces), so their normals are bit-identical; the 8
+ * cube-corner vertices, which have only three distinct neighbours, use a direction-only tangent
+ * frame instead ({@link cornerNormal}).
+ */
+function writeGridNormals(
+  uMin: number,
+  uMax: number,
+  vMin: number,
+  vMax: number,
+  res: number,
+  radius: number,
+  heightFn: HeightFn,
+  ext: Float64Array,
+  normals: Float32Array,
+): void {
+  const last = res - 1;
+  const row = res + 2;
+  const cornerStep = (uMax - uMin) / last;
+  for (let j = 0; j < res; j++) {
+    const onV = (j === 0 && vMin === -1) || (j === last && vMax === 1);
+    for (let i = 0; i < res; i++) {
+      const o = (j * res + i) * 3;
+      const c = ((j + 1) * row + i + 1) * 3;
+      const px = ext[c] as number;
+      const py = ext[c + 1] as number;
+      const pz = ext[c + 2] as number;
+      if (onV && ((i === 0 && uMin === -1) || (i === last && uMax === 1))) {
+        cornerNormal(px, py, pz, cornerStep, radius, heightFn, normals, o);
+        continue;
+      }
+      const l = c - 3;
+      const r = c + 3;
+      const b = c - row * 3;
+      const t = c + row * 3;
+      const ax = (ext[r] as number) - (ext[l] as number);
+      const ay = (ext[r + 1] as number) - (ext[l + 1] as number);
+      const az = (ext[r + 2] as number) - (ext[l + 2] as number);
+      const bx = (ext[t] as number) - (ext[b] as number);
+      const by = (ext[t + 1] as number) - (ext[b + 1] as number);
+      const bz = (ext[t + 2] as number) - (ext[b + 2] as number);
+      writeUnitCross(ax, ay, az, bx, by, bz, px, py, pz, normals, o);
+    }
+  }
+}
+
+/** See {@link ChunkMeshOptions.curvatureShade}; cube-corner vertices are left unshaded. */
+function writeCurvatureShade(
+  uMin: number,
+  uMax: number,
+  vMin: number,
+  vMax: number,
+  res: number,
+  ext: Float64Array,
+  colors: Float32Array,
+  gain: number,
+): void {
+  const last = res - 1;
+  const row = res + 2;
+  const rad = (e: number): number =>
+    Math.hypot(ext[e] as number, ext[e + 1] as number, ext[e + 2] as number);
+  const dist = (a: number, b: number): number =>
+    Math.hypot(
+      (ext[a] as number) - (ext[b] as number),
+      (ext[a + 1] as number) - (ext[b + 1] as number),
+      (ext[a + 2] as number) - (ext[b + 2] as number),
+    );
+  for (let j = 0; j < res; j++) {
+    const onV = (j === 0 && vMin === -1) || (j === last && vMax === 1);
+    for (let i = 0; i < res; i++) {
+      if (onV && ((i === 0 && uMin === -1) || (i === last && uMax === 1))) continue;
+      const c = ((j + 1) * row + i + 1) * 3;
+      const l = c - 3;
+      const r = c + 3;
+      const b = c - row * 3;
+      const t = c + row * 3;
+      // Pairs and sums are symmetric, so both sides of a seam get the same bits.
+      const mean = (rad(l) + rad(r) + (rad(b) + rad(t))) / 4;
+      const h = (dist(r, l) + dist(t, b)) / 4;
+      if (!(h > 0)) continue;
+      let k = (gain * (mean - rad(c))) / h;
+      k =
+        k > CURVATURE_SHADE_MAX
+          ? CURVATURE_SHADE_MAX
+          : k < -CURVATURE_SHADE_MAX
+            ? -CURVATURE_SHADE_MAX
+            : k;
+      const o = (j * res + i) * 3;
+      const f = 1 - k;
+      colors[o] = (colors[o] as number) * f;
+      colors[o + 1] = (colors[o + 1] as number) * f;
+      colors[o + 2] = (colors[o + 2] as number) * f;
+    }
+  }
+}
+
+/** Writes normalize(a x b) to `out[o..o+2]`, or the direction of p if degenerate. */
+function writeUnitCross(
+  ax: number,
+  ay: number,
+  az: number,
+  bx: number,
+  by: number,
+  bz: number,
+  px: number,
+  py: number,
+  pz: number,
+  out: Float32Array,
+  o: number,
+): void {
+  const nx = ay * bz - az * by;
+  const ny = az * bx - ax * bz;
+  const nz = ax * by - ay * bx;
+  const ln = Math.hypot(nx, ny, nz);
+  if (ln === 0 || !Number.isFinite(ln)) {
+    const lp = Math.hypot(px, py, pz);
+    out[o] = px / lp;
+    out[o + 1] = py / lp;
+    out[o + 2] = pz / lp;
+    return;
+  }
+  out[o] = nx / ln;
+  out[o + 1] = ny / ln;
+  out[o + 2] = nz / ln;
+}
+
+/** Scratch points for {@link cornerNormal} (no per-vertex allocation). */
+const P1 = [0, 0, 0];
+const P2 = [0, 0, 0];
+const P3 = [0, 0, 0];
+const P4 = [0, 0, 0];
+
+/**
+ * Normal at a cube-corner vertex (position p): central differences `step` radians apart along a
+ * tangent frame that depends only on the direction, so all three faces' chunks agree.
+ */
+function cornerNormal(
+  px: number,
+  py: number,
+  pz: number,
+  step: number,
+  radius: number,
+  heightFn: HeightFn,
+  out: Float32Array,
+  o: number,
+): void {
+  const lp = Math.hypot(px, py, pz);
+  const x = px / lp;
+  const y = py / lp;
+  const z = pz / lp;
   // Tangent t1 = normalize(ref x d), ref = +Y unless d is near the poles, then +X.
   let t1x: number;
   let t1y: number;
@@ -363,11 +642,10 @@ function surfaceNormal(
   t1x /= l1;
   t1y /= l1;
   t1z /= l1;
-  // t2 = d x t1 (unit, since d and t1 are orthonormal); (t1, t2, d) is right-handed.
+  // t2 = d x t1; (t1, t2, d) is right-handed.
   const t2x = y * t1z - z * t1y;
   const t2y = z * t1x - x * t1z;
   const t2z = x * t1y - y * t1x;
-
   const sample = (sx: number, sy: number, sz: number, p: number[]): void => {
     const l = Math.hypot(sx, sy, sz);
     const nx = sx / l;
@@ -378,30 +656,22 @@ function surfaceNormal(
     p[1] = ny * rr;
     p[2] = nz * rr;
   };
-  const e = NORMAL_EPS;
+  const e = step;
   sample(x + e * t1x, y + e * t1y, z + e * t1z, P1);
-  sample(x + e * t2x, y + e * t2y, z + e * t2z, P2);
-  const ax = (P1[0] as number) - x * r;
-  const ay = (P1[1] as number) - y * r;
-  const az = (P1[2] as number) - z * r;
-  const bx = (P2[0] as number) - x * r;
-  const by = (P2[1] as number) - y * r;
-  const bz = (P2[2] as number) - z * r;
-  // a x b points along t1 x t2 = d (outward) for a gently displaced surface.
-  let nx = ay * bz - az * by;
-  let ny = az * bx - ax * bz;
-  let nz = ax * by - ay * bx;
-  const ln = Math.hypot(nx, ny, nz);
-  if (ln === 0 || !Number.isFinite(ln)) {
-    out[0] = x;
-    out[1] = y;
-    out[2] = z;
-    return;
-  }
-  nx /= ln;
-  ny /= ln;
-  nz /= ln;
-  out[0] = nx;
-  out[1] = ny;
-  out[2] = nz;
+  sample(x - e * t1x, y - e * t1y, z - e * t1z, P2);
+  sample(x + e * t2x, y + e * t2y, z + e * t2z, P3);
+  sample(x - e * t2x, y - e * t2y, z - e * t2z, P4);
+  writeUnitCross(
+    (P1[0] as number) - (P2[0] as number),
+    (P1[1] as number) - (P2[1] as number),
+    (P1[2] as number) - (P2[2] as number),
+    (P3[0] as number) - (P4[0] as number),
+    (P3[1] as number) - (P4[1] as number),
+    (P3[2] as number) - (P4[2] as number),
+    px,
+    py,
+    pz,
+    out,
+    o,
+  );
 }
