@@ -187,7 +187,8 @@ export interface VegetationFields {
 
 /**
  * Per-cell cover, tree cover and dominant plant type ({@link vegetationCover} at each cell
- * centre; the covers then smoothed among vegetated cells, {@link smoothVegetated}). The slope is the central-difference gradient over the E/W and N/S neighbours (ground
+ * centre; the covers then smoothed among vegetated cells, {@link smoothVegetated}, and the
+ * dominant type taken from the smoothed covers). The slope is the central-difference gradient over the E/W and N/S neighbours (ground
  * at sea level where a neighbour is sea), in metres per metre; the fresh-water distance comes
  * from a multi-source Dijkstra capped at 1 km.
  */
@@ -247,9 +248,21 @@ export function computeVegetation(grid: PlanetGrid, f: VegetationFieldInputs): V
     vegetationCover(inp, out);
     cover[c] = out.cover;
     tree[c] = out.treeCover;
-    type[c] = out.dominant;
   }
   smoothVegetated(neighbours, [cover, tree], VEGETATION_PARAMS.smoothPasses, vegetated);
+  // Dominant type from the smoothed covers, so it changes where the drawn cover does (fewer
+  // isolated single-cell types).
+  for (let c = 0; c < n; c++) {
+    if (vegetated[c] !== 1) continue;
+    const cv = cover[c] as number;
+    if (cv < VEGETATION_PARAMS.bareCover) continue;
+    const p = paletteFor(f.biome[c] as number);
+    out.cover = cv;
+    out.treeCover = tree[c] as number;
+    out.shrubCover = (cv - out.treeCover) * p.shrubShare;
+    out.grassCover = cv - out.treeCover - out.shrubCover;
+    type[c] = dominantOf(p, out, f.temperatureMean[c] as number);
+  }
   return { vegetationCover: cover, treeCover: tree, vegetationType: type };
 }
 

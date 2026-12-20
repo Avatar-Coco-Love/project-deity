@@ -150,6 +150,11 @@ export interface PlanetFieldInfo {
   readonly categorical?: boolean;
   /** Category names indexed by value. */
   readonly categories?: readonly string[];
+  /**
+   * Land-only field (M3-04): its overlay colours only land (terrain elevation >= 0); the sea
+   * keeps the terrain's own colour, so the coastline is the drawn one, not the cell grid's.
+   */
+  readonly landOnly?: boolean;
 }
 
 /** Field registry: one entry per {@link PlanetFields} key. */
@@ -362,6 +367,7 @@ export const PLANET_FIELD_INFO: { readonly [K in PlanetFieldName]: PlanetFieldIn
   vegetationCover: {
     stage: 'vegetation',
     array: 'f32',
+    landOnly: true,
     units: 'fraction of the ground 0..1',
     description:
       'plant cover (trees, shrubs, grass) from the biome palette, climate fertility, slope and altitude',
@@ -369,6 +375,7 @@ export const PLANET_FIELD_INFO: { readonly [K in PlanetFieldName]: PlanetFieldIn
   treeCover: {
     stage: 'vegetation',
     array: 'f32',
+    landOnly: true,
     units: 'fraction of the ground 0..1',
     description: 'tree canopy cover (part of the plant cover; moisture and the tree line)',
   },

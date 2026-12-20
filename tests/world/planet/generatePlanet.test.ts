@@ -92,7 +92,7 @@ describe('generatePlanet', () => {
       sstAnomaly: 385046526,
       vegetationCover: 3170921422,
       treeCover: 504305817,
-      vegetationType: 2658669754,
+      vegetationType: 1947855408,
     });
   });
 

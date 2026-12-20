@@ -26,7 +26,10 @@ import {
   generatePlanet,
   type PlanetFieldInfo,
 } from '../../src/world/planet';
-import { createPlanetGrid } from '../../src/world/planetGrid';
+import { PlanetGrid, createPlanetGrid } from '../../src/world/planetGrid';
+import type { PlanetFieldArray } from '../../src/world/planet/planetData';
+import type { ColorFn } from '../../src/world/faceMesh';
+import { PLANT_TYPE_NAMES } from '../../src/world/vegetation';
 import { computeTectonics } from '../../src/world/planet/tectonics';
 import { createTerrain } from '../../src/world/terrain';
 
@@ -491,5 +494,143 @@ describe('categorical overlays (M3-01)', () => {
     expect(createOverlayColorFn(spec, { terrain, grid, fields: {} })).toBeNull();
     const f = new Float32Array(grid.cellCount);
     expect(createOverlayColorFn(spec, { terrain, grid, fields: { boundary: f } })).toBeNull();
+  });
+});
+
+describe('vegetation overlays (M3-04)', () => {
+  const terrain = createTerrain('deity');
+  const data = generatePlanet('deity', { gridN: 32 });
+  const grid = PlanetGrid.fromBuffers(data.grid);
+  const choices = Object.fromEntries(overlayChoices(data).map((o) => [o.id, o]));
+  const fields = data.fields as unknown as Record<string, PlanetFieldArray>;
+  const inputs = { terrain, grid, fields };
+
+  /** Largest per-channel colour step and the summed change along arcs crossing face edges. */
+  const arcJumps = (fn: ColorFn | null): { maxJump: number; totalChange: number } => {
+    const step = 0.002 * (Math.PI / 2 / grid.n);
+    const arcs: [number, number, number, number, number, number][] = [
+      [1, 0.2, 0.1, 0.2, 1, 0.3],
+      [0.1, 0.3, 1, 1, -0.2, 0.9],
+      [1, 0.9, 1, -0.9, 1, 1],
+      [0.6, 0.75, 0.1, 0.75, 0.6, 0.3],
+    ];
+    let maxJump = 0;
+    let totalChange = 0;
+    for (const [ax, ay, az, bx, by, bz] of arcs) {
+      const la = Math.hypot(ax, ay, az);
+      const lb = Math.hypot(bx, by, bz);
+      const steps = Math.ceil(Math.acos((ax * bx + ay * by + az * bz) / (la * lb)) / step);
+      let prev: Float32Array | null = null;
+      for (let i = 0; i <= steps; i++) {
+        const t = i / steps;
+        const col = faceMeshTestColor(
+          fn,
+          ax / la + t * (bx / lb - ax / la),
+          ay / la + t * (by / lb - ay / la),
+          az / la + t * (bz / lb - az / la),
+        );
+        if (prev) {
+          for (let ch = 0; ch < 3; ch++) {
+            const d = Math.abs((col[ch] as number) - (prev[ch] as number));
+            maxJump = Math.max(maxJump, d);
+            totalChange += d;
+          }
+        }
+        prev = col;
+      }
+    }
+    return { maxJump, totalChange };
+  };
+
+  it('vegetationType is a categorical overlay with fixed plant colours (kernel vote path)', () => {
+    const spec = choices['field:vegetationType']?.spec() as OverlaySpec;
+    expect(spec).toMatchObject({ scale: 'categorical', field: 'vegetationType' });
+    expect(spec.categoryNames?.slice(0, PLANT_TYPE_NAMES.length)).toEqual([...PLANT_TYPE_NAMES]);
+    expect(spec.categoryColors?.[0]).toBeNull();
+    expect(new Set(spec.categoryColors?.slice(1)).size).toBe(PLANT_TYPE_NAMES.length - 1);
+    // createOverlayColorFn routes it through the same smoothed categorical path as landform.
+    const viaOverlay = createOverlayColorFn(spec, inputs);
+    const direct = createCategoricalColorFn(spec, inputs);
+    for (let c = 0; c < grid.cellCount; c += 37) {
+      const p = [grid.centers[3 * c], grid.centers[3 * c + 1], grid.centers[3 * c + 2]] as [
+        number,
+        number,
+        number,
+      ];
+      expect([...faceMeshTestColor(viaOverlay, ...p)]).toEqual([
+        ...faceMeshTestColor(direct, ...p),
+      ]);
+    }
+  });
+
+  it('vegetationType shows each cell centre in its own category (no warp) and is continuous', () => {
+    const spec = choices['field:vegetationType']?.spec() as OverlaySpec;
+    const field = data.fields.vegetationType;
+    const fn = createCategoricalColorFn(spec, inputs, { warp: false });
+    const refs = new Map<number, Float32Array>();
+    let checked = 0;
+    for (let c = 0; c < grid.cellCount; c++) {
+      const k = field[c] as number;
+      if (k === 0) continue; // none shows the terrain colour
+      let ref = refs.get(k);
+      if (!ref) {
+        const uniform = new Uint8Array(grid.cellCount).fill(k);
+        ref = faceMeshTestColor(
+          createCategoricalColorFn(spec, { terrain, grid, fields: { vegetationType: uniform } }),
+          1,
+          0.2,
+          0.3,
+        );
+        refs.set(k, ref);
+      }
+      const col = faceMeshTestColor(
+        fn,
+        grid.centers[3 * c] as number,
+        grid.centers[3 * c + 1] as number,
+        grid.centers[3 * c + 2] as number,
+      );
+      expect([...col]).toEqual([...ref]);
+      checked++;
+    }
+    expect(checked).toBeGreaterThan(500);
+    // Continuity of the vote itself: give "none" a colour too (the noise terrain's own biome
+    // colours, shown for "none", have steps of their own).
+    const opaque: OverlaySpec = {
+      ...spec,
+      categoryColors: [0x808080, ...(spec.categoryColors ?? []).slice(1)],
+    };
+    const { maxJump, totalChange } = arcJumps(createCategoricalColorFn(opaque, inputs));
+    expect(maxJump).toBeLessThan(0.08);
+    expect(totalChange).toBeGreaterThan(0.3);
+  });
+
+  it('vegetationCover and treeCover interpolate smoothly like other continuous fields', () => {
+    for (const name of ['vegetationCover', 'treeCover']) {
+      const spec = choices[`field:${name}`]?.spec() as OverlaySpec;
+      expect(spec).toMatchObject({ scale: 'linear', ramp: 'viridis', field: name, landOnly: true });
+      // Land only: the sea shows the terrain's own colour (the drawn coastline).
+      const fn = createOverlayColorFn(spec, inputs);
+      let sea = 0;
+      for (let c = 0; c < grid.cellCount && sea < 20; c += 11) {
+        const p = [grid.centers[3 * c], grid.centers[3 * c + 1], grid.centers[3 * c + 2]] as [
+          number,
+          number,
+          number,
+        ];
+        if (terrain.elevationAt(...p) >= 0) continue;
+        const ref = new Float32Array(3);
+        terrain.colorAt(...p, ref, 0);
+        expect([...faceMeshTestColor(fn, ...p)]).toEqual([...ref]);
+        sea++;
+      }
+      expect(sea).toBe(20);
+      // The field itself interpolates without jumps (the sea mask aside).
+      const { maxJump, totalChange } = arcJumps(
+        createOverlayColorFn({ ...spec, landOnly: false }, inputs),
+      );
+      // A few 256-entry LUT steps at most per 0.002-cell step (no jumps at cell or face edges).
+      expect(maxJump).toBeLessThan(0.05);
+      expect(totalChange).toBeGreaterThan(0.1);
+    }
   });
 });

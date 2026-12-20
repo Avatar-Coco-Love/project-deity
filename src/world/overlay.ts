@@ -89,6 +89,8 @@ export interface OverlaySpec {
    * currents overlay, whose field also has values over land.
    */
   readonly oceanOnly?: boolean;
+  /** M3-04: colour only land (terrain elevation >= 0); the sea keeps its own colour. */
+  readonly landOnly?: boolean;
   /**
    * M3-03: a vector field drawn as arrows over the colours (field names of the east and north
    * components, e.g. `currentEast` / `currentNorth`). The scene draws them (`render/currentArrows`);
@@ -215,9 +217,13 @@ export function createOverlayColorFn(spec: OverlaySpec, inputs: OverlayInputs): 
   const base = inputs.terrain.colorAt;
   const terrain = inputs.terrain;
   const oceanOnly = spec.oceanOnly === true;
+  const landOnly = spec.landOnly === true;
   return (x, y, z, out, offset) => {
     const t =
-      oceanOnly && terrain.elevationAt(x, y, z) >= 0 ? NaN : overlayT(spec, valueAt(x, y, z));
+      (oceanOnly && terrain.elevationAt(x, y, z) >= 0) ||
+      (landOnly && terrain.elevationAt(x, y, z) < 0)
+        ? NaN
+        : overlayT(spec, valueAt(x, y, z));
     if (Number.isNaN(t)) {
       base(x, y, z, out, offset);
       return;
@@ -505,7 +511,13 @@ export function overlayForPlanetField(
   const lo = sample.length > 0 ? q(OVERLAY_RANGE_PERCENTILE) : min;
   const hi = sample.length > 0 ? q(1 - OVERLAY_RANGE_PERCENTILE) : max;
   const [rMin, rMax] = hi > lo ? [lo, hi] : [min, max];
-  const base = { id: `field:${name}`, label: name, source: 'field' as const, field: name };
+  const base = {
+    id: `field:${name}`,
+    label: name,
+    source: 'field' as const,
+    field: name,
+    ...(info.landOnly ? { landOnly: true } : {}),
+  };
   const units = info.units;
   if (isCelsius(units)) {
     const m = Math.max(Math.abs(rMin), Math.abs(rMax)) || 1;
