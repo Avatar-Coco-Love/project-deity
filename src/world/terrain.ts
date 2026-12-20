@@ -12,8 +12,9 @@
  * 4. Detail: small high-frequency fbm for texture.
  *
  * Rendering offset ({@link Terrain.heightAt}): land is displaced by `elevation * landRelief`
- * world units; the ocean is drawn as a flat surface at sea level (offset 0) and colored by depth.
- * A separate water surface with visible bathymetry is M1-09.
+ * world units, the sea floor by `elevation * oceanRelief` (below sea level; M1-09: the renderer
+ * draws the water surface at sea level over it), except under sea ice, which is a flat shelf just
+ * above sea level ({@link oceanFloorHeight}).
  *
  * See docs/ARCHITECTURE.md, "Terrain and biomes".
  */
@@ -21,7 +22,12 @@
 import { latLonToVec3 } from '../shared/cubeSphere';
 import { clamp, smoothstep } from '../shared/math';
 import { createRng } from '../shared/rng';
-import { DEFAULT_LAND_RELIEF } from '../shared/scale';
+import {
+  DEFAULT_LAND_RELIEF,
+  DEFAULT_OCEAN_RELIEF,
+  metresToElevation,
+  metresToRenderUnits,
+} from '../shared/scale';
 import {
   BIOME_COLORS_LINEAR,
   Biome,
@@ -64,6 +70,11 @@ export interface TerrainParams {
    * `DEFAULT_LAND_RELIEF` from `shared/scale.ts` (convert to metres there).
    */
   readonly landRelief: number;
+  /**
+   * World units of radial displacement at elevation -1 (the sea floor; M1-09). Default
+   * `DEFAULT_OCEAN_RELIEF` (= the land relief, so the inspector's metres match the drawn depth).
+   */
+  readonly oceanRelief: number;
 }
 
 /** Default parameters (tuned for ~30-45% land and stylized relief). */
@@ -87,6 +98,7 @@ export const DEFAULT_TERRAIN_PARAMS: TerrainParams = {
   moistureOctaves: 4,
   climateJitter: 0.14,
   landRelief: DEFAULT_LAND_RELIEF,
+  oceanRelief: DEFAULT_OCEAN_RELIEF,
 };
 
 /** Everything known about one surface point. */
@@ -106,8 +118,10 @@ export interface Terrain {
   /** Normalized elevation in [-1, 1], sea level = 0. */
   elevationAt(x: number, y: number, z: number): number;
   /**
-   * Radial render offset in world units for planet radius 1 (a `HeightFn`): `elevation *
-   * landRelief` on land, 0 on the ocean (flat water surface).
+   * Radial render offset of the ground in world units for planet radius 1 (a `HeightFn`):
+   * `elevation * landRelief` on land, the sea floor below sea level ({@link oceanFloorHeight}:
+   * `elevation * oceanRelief`, flattened to a shelf under sea ice). In `[-oceanRelief,
+   * landRelief]`. The water surface (radius 1) is drawn by the renderer.
    */
   heightAt(x: number, y: number, z: number): number;
   /** Moisture in [0, 1]. */
@@ -126,6 +140,46 @@ export interface Terrain {
 /** Linear-RGB ocean gradient endpoints (shallow -> deep). */
 const SHALLOW = BIOME_COLORS_LINEAR.slice(Biome.Ocean * 3, Biome.Ocean * 3 + 3);
 const DEEP = BIOME_COLORS_LINEAR.slice(Biome.DeepOcean * 3, Biome.DeepOcean * 3 + 3);
+const SAND = BIOME_COLORS_LINEAR.slice(Biome.Beach * 3, Biome.Beach * 3 + 3);
+
+/** Sea-ice shelf height above sea level (render units for radius 1): 1 m of freeboard. */
+export const SEA_ICE_FREEBOARD = metresToRenderUnits(1);
+/** Sea-floor depth (metres) down to which the floor is bare sand (seen through shallow water). */
+export const SEABED_SAND_M = 4;
+/** Sea-floor depth (metres) where the floor has faded from sand to the ocean-floor gradient. */
+export const SEABED_SILT_M = 20;
+const SAND_ELEVATION = metresToElevation(SEABED_SAND_M);
+const SILT_ELEVATION = metresToElevation(SEABED_SILT_M);
+
+/**
+ * Render height of the sea floor (M1-09) at normalized elevation `e` <= 0: `e * oceanRelief`,
+ * blended by the sea-ice weight `ice` in [0, 1] to a flat shelf {@link SEA_ICE_FREEBOARD} above
+ * sea level (ice floats on the water surface, so it must not be drawn under it).
+ */
+export function oceanFloorHeight(e: number, oceanRelief: number, ice: number): number {
+  const floor = e * oceanRelief;
+  return ice > 0 ? floor + (SEA_ICE_FREEBOARD - floor) * ice : floor;
+}
+
+/**
+ * Sea-floor colour (linear RGB) at normalized elevation `e` <= 0, written to `out[offset..+2]`:
+ * sand down to {@link SEABED_SAND_M}, fading by {@link SEABED_SILT_M} to the M1-04 shallow-to-deep
+ * ocean gradient (what overlays show where they have no data; under the drawn water only the
+ * shallow sand is visible).
+ */
+export function seabedColor(e: number, out: Float32Array, offset: number): void {
+  const d = -e;
+  const t = smoothstep(0, 0.7, d);
+  const s = smoothstep(SAND_ELEVATION, SILT_ELEVATION, d);
+  for (let c = 0; c < 3; c++) {
+    const ocean = (SHALLOW[c] as number) + ((DEEP[c] as number) - (SHALLOW[c] as number)) * t;
+    out[offset + c] = (SAND[c] as number) + (ocean - (SAND[c] as number)) * s;
+  }
+}
+
+/** Sea-ice weight of the M1-04 terrain from its temperature (SeaIce below 0.1, fading out by 0.12). */
+const ICE_TEMPERATURE_FULL = 0.1;
+const ICE_TEMPERATURE_NONE = 0.12;
 const ROCK = BIOME_COLORS_LINEAR.slice(Biome.Mountain * 3, Biome.Mountain * 3 + 3);
 /** Elevation where land colors start fading toward rock (full rock at `MOUNTAIN_ELEVATION`). */
 const ROCK_START = 0.35;
@@ -199,7 +253,10 @@ export function createTerrain(
 
   function heightAt(x: number, y: number, z: number): number {
     const e = elevationAt(x, y, z);
-    return e > 0 ? e * params.landRelief : 0;
+    if (e > 0) return e * params.landRelief;
+    const t = temperatureFor(climateLatitude(x, y, z), e);
+    const ice = 1 - smoothstep(ICE_TEMPERATURE_FULL, ICE_TEMPERATURE_NONE, t);
+    return oceanFloorHeight(e, params.oceanRelief, ice);
   }
 
   function moistureFrom(x: number, y: number, z: number, elevation: number): number {
@@ -235,11 +292,8 @@ export function createTerrain(
   function colorAt(x: number, y: number, z: number, out: Float32Array, offset: number): void {
     const s = sample(x, y, z, scratch);
     if (s.biome === Biome.Ocean || s.biome === Biome.DeepOcean) {
-      // Continuous shallow -> deep gradient instead of a hard two-tone step.
-      const t = smoothstep(0, 0.7, -s.elevation);
-      out[offset] = (SHALLOW[0] as number) + ((DEEP[0] as number) - (SHALLOW[0] as number)) * t;
-      out[offset + 1] = (SHALLOW[1] as number) + ((DEEP[1] as number) - (SHALLOW[1] as number)) * t;
-      out[offset + 2] = (SHALLOW[2] as number) + ((DEEP[2] as number) - (SHALLOW[2] as number)) * t;
+      // The sea floor (M1-09: the renderer draws the water over it).
+      seabedColor(s.elevation, out, offset);
       return;
     }
     const b = s.biome * 3;

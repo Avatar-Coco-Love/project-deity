@@ -7,8 +7,8 @@
  * - Normalized elevation (terrain `elevationAt`, sea level = 0, in [-1, 1]) is displaced by
  *   `elevation * landRelief` render units, so elevation 1 is `landRelief * PLANET_RADIUS_M`
  *   metres (254.84 m with the default {@link DEFAULT_LAND_RELIEF} of 0.04). Negative elevation
- *   (ocean floor) uses the same factor and gives a nominal depth below sea level, even though the
- *   ocean surface itself is currently drawn flat.
+ *   (ocean floor) uses the same factor: the sea floor is drawn at `elevation * oceanRelief` below
+ *   the water surface (M1-09) and {@link DEFAULT_OCEAN_RELIEF} equals the land relief.
  *
  * `DEFAULT_LAND_RELIEF` lives here (not in `world/`) because `shared` must not import `world`;
  * `world/terrain.ts` uses it as its default `landRelief`. See docs/ARCHITECTURE.md, "Scale and
@@ -20,6 +20,13 @@ export const PLANET_RADIUS_M = 6371;
 
 /** Default render units of radial displacement at normalized elevation 1 (planet radius = 1). */
 export const DEFAULT_LAND_RELIEF = 0.04;
+
+/**
+ * Default render units of radial displacement at normalized elevation -1 (the sea floor, M1-09).
+ * Equal to {@link DEFAULT_LAND_RELIEF}, so {@link elevationToMetres} (one factor for both signs)
+ * gives the rendered depth: elevation -1 = 254.84 m below sea level. `TerrainParams.oceanRelief`.
+ */
+export const DEFAULT_OCEAN_RELIEF = DEFAULT_LAND_RELIEF;
 
 /** Render units (planet radius = 1) to metres. */
 export function renderUnitsToMetres(units: number): number {

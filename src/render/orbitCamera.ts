@@ -152,6 +152,24 @@ export function orbitPosition(state: OrbitState): Vec3 {
 }
 
 /**
+ * Parses an initial camera from a URL query string (debug / screenshots, M1-09):
+ * `?view=latDeg,lonDeg[,distance]` with the distance in planet radii (default home). Returns null
+ * when absent or malformed; the result is not clamped (the camera clamps it).
+ */
+export function parseViewParam(search: string, radius: number): Partial<OrbitState> | null {
+  const raw = new URLSearchParams(search).get('view');
+  if (!raw) return null;
+  const parts = raw.split(',').map((v) => Number(v.trim()));
+  if (parts.length < 2 || parts.length > 3 || parts.some((v) => !Number.isFinite(v))) return null;
+  const [lat, lon, dist] = parts as [number, number, number | undefined];
+  return {
+    pitch: degToRad(lat),
+    yaw: degToRad(lon),
+    ...(dist !== undefined ? { distance: dist * radius } : {}),
+  };
+}
+
+/**
  * Drives a three.js PerspectiveCamera from an {@link OrbitState}. Always looks at the origin.
  * Input code calls `rotate` / `zoom`; `apply` writes the state into the camera.
  */

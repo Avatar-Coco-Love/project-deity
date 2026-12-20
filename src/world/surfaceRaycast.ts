@@ -1,6 +1,7 @@
 /**
  * Analytic ray vs. terrain surface (M2-04 inspector picking). The surface is `r = radius +
- * heightFn(dir)` with `0 <= heightFn <= maxHeight` (the sea is flat at `radius`), so a hit lies
+ * heightFn(dir)` with `0 <= heightFn <= maxHeight` (the sea surface is at `radius`: pass the
+ * terrain height clamped at 0 so picks over the ocean land on the water, M1-09), so a hit lies
  * between the sea sphere and the outer shell: the ray is clipped to that shell, marched in fixed
  * steps until it is below the surface, then refined by bisection. Independent of which chunks are
  * loaded or their LOD. Pure, allocation-light, no three.js. See docs/ARCHITECTURE.md, "World
