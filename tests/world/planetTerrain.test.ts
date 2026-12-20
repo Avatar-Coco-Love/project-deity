@@ -41,6 +41,8 @@ import { NO_CLIMATE_TEMPERATURE, createTerrainChunkBuild } from '../../src/world
 import { TERRAIN_ELEVATION_OVERLAY } from '../../src/world/overlay';
 import { createConfigurableSyncBuilder } from '../../src/workers/chunkWorkerClient';
 import { metresToElevation } from '../../src/shared/scale';
+import { cliffOffset, cliffProfile } from '../../src/world/coastDetail';
+import { CoastType } from '../../src/world/planet';
 
 const SEED = 'deity';
 let data: PlanetData;
@@ -74,6 +76,18 @@ const center = (c: number): [number, number, number] => [
   grid.centers[3 * c + 1] as number,
   grid.centers[3 * c + 2] as number,
 ];
+
+/** Noise detail + correction + the M3-02 cliff profile: the height before lakes and channels. */
+const cliffed = (x: number, y: number, z: number): number => {
+  const e = noiseAt(x, y, z) + grid.sampleField(detail.correction, x, y, z);
+  const w = grid.sampleField(detail.coastCliff, x, y, z);
+  return e + cliffOffset(e, w, cliffProfile(base.params.landRelief));
+};
+
+/** Cells whose centre a cliff profile (M3-02) may move. */
+function cliffInfluenced(c: number): boolean {
+  return (detail.coastCliff[c] as number) > 0;
+}
 
 /** Cells within ~2 cells of any river segment (carving and river water may apply). */
 function riverInfluenced(): Uint8Array {
@@ -139,7 +153,7 @@ describe('planet elevation = noise detail + interpolated correction', () => {
     const lakes = lakeInfluenced();
     let checked = 0;
     for (let c = 0; c < grid.cellCount; c += 3) {
-      if (rivers[c] || lakes[c]) continue;
+      if (rivers[c] || lakes[c] || cliffInfluenced(c)) continue;
       const [x, y, z] = center(c);
       expect(
         Math.abs(planet.elevationAt(x, y, z) - (data.fields.elevation[c] as number)),
@@ -157,6 +171,7 @@ describe('planet elevation = noise detail + interpolated correction', () => {
       tectonicElevation: new Float32Array(grid.cellCount),
       lakeId: new Int32Array(grid.cellCount).fill(-1),
       river: new Uint8Array(grid.cellCount),
+      coast: new Uint8Array(grid.cellCount),
     };
     const t = createPlanetTerrain(base, createPlanetDetail(grid, flat, base, SEED));
     const rng = createRng(1);
@@ -284,8 +299,7 @@ describe('rivers in the chunk terrain', () => {
     const l = Math.hypot(x, y, z);
     return [x / l, y / l, z / l];
   }
-  const surface = (x: number, y: number, z: number): number =>
-    noiseAt(x, y, z) + grid.sampleField(detail.correction, x, y, z);
+  const surface = cliffed;
 
   it('lowers heights on channel centrelines and leaves land far from rivers untouched', () => {
     const r = detail.rivers;
@@ -1146,7 +1160,7 @@ describe('close-up terrain quality (M3-10)', () => {
     }
   });
 
-  it('planet chunks stay seam-free with detail colours, ribbons and grid normals (all faces)', () => {
+  it('planet chunks stay seam-free with detail colours, ribbons, shore and grid normals (all faces)', () => {
     const res = 17;
     const build = createTerrainChunkBuild({ ...config, resolution: res }, base, { detail, grid });
     const key3 = (a: Float32Array, i: number): string =>
@@ -1160,7 +1174,8 @@ describe('close-up terrain quality (M3-10)', () => {
           for (let i = 0; i < res * res; i++) {
             const k = key3(m.positions, i);
             const rib = `${m.ribbon?.[2 * i]},${m.ribbon?.[2 * i + 1]}`;
-            const attrs = `${key3(m.normals, i)}|${key3(m.colors as Float32Array, i)}|${rib}`;
+            const sh = `${m.shore?.[2 * i]},${m.shore?.[2 * i + 1]}`;
+            const attrs = `${key3(m.normals, i)}|${key3(m.colors as Float32Array, i)}|${rib}|${sh}`;
             const prev = byPos.get(k);
             if (prev !== undefined) {
               shared++;
@@ -1245,5 +1260,91 @@ describe('close-up terrain quality (M3-10)', () => {
       pairs++;
     }
     expect(pairs).toBeGreaterThan(20);
+  });
+});
+
+describe('coasts in the chunk terrain (M3-02)', () => {
+  /** Max slope (rise over run) along the chord from an ocean cell centre to a land cell centre. */
+  function transectSlope(land: number, sea: number): number {
+    const a = center(sea);
+    const b = center(land);
+    const steps = 400;
+    let prev = NaN;
+    let prevP: [number, number, number] = a;
+    let max = 0;
+    for (let k = 0; k <= steps; k++) {
+      const t = k / steps;
+      const v = [0, 1, 2].map((i) => (a[i] as number) + ((b[i] as number) - (a[i] as number)) * t);
+      const l = Math.hypot(v[0] as number, v[1] as number, v[2] as number);
+      const p: [number, number, number] = [
+        (v[0] as number) / l,
+        (v[1] as number) / l,
+        (v[2] as number) / l,
+      ];
+      const h = planet.heightAt(...p) * 6371;
+      if (k > 0) {
+        const run = Math.hypot(p[0] - prevP[0], p[1] - prevP[1], p[2] - prevP[2]) * 6371;
+        max = Math.max(max, Math.abs(h - prev) / run);
+      }
+      prev = h;
+      prevP = p;
+    }
+    return max;
+  }
+
+  /** Land shore cells of a class with an orthogonal ocean neighbour, away from rivers and lakes. */
+  function shorePairs(type: number, limit: number): [number, number][] {
+    const rivers = riverInfluenced();
+    const lakes = lakeInfluenced();
+    const out: [number, number][] = [];
+    const f = data.fields;
+    for (let c = 0; c < grid.cellCount && out.length < limit; c += 3) {
+      if (f.coast[c] !== type || (f.elevation[c] as number) < 0 || rivers[c] || lakes[c]) continue;
+      for (let k = 0; k < 8; k += 2) {
+        const d = grid.neighbours[c * 8 + k] as number;
+        if (d >= 0 && (f.elevation[d] as number) < 0 && (f.lakeId[d] as number) < 0) {
+          out.push([c, d]);
+          break;
+        }
+      }
+    }
+    return out;
+  }
+
+  it('classifies the planet coasts into every class', () => {
+    const counts = new Int32Array(6);
+    for (let c = 0; c < grid.cellCount; c++) {
+      const t = data.fields.coast[c] as number;
+      counts[t] = (counts[t] as number) + 1;
+    }
+    for (let t = 1; t < 6; t++) expect(counts[t]).toBeGreaterThan(100);
+  });
+
+  it('raises steep faces on cliff coasts, keeps beaches gentle', () => {
+    const cliffs = shorePairs(CoastType.Cliff, 60);
+    const beaches = shorePairs(CoastType.Beach, 60);
+    expect(cliffs.length).toBeGreaterThan(30);
+    expect(beaches.length).toBeGreaterThan(30);
+    const median = (v: number[]): number => [...v].sort((x, y) => x - y)[v.length >> 1] as number;
+    const cliffSlope = median(cliffs.map(([l, s]) => transectSlope(l, s)));
+    const beachSlope = median(beaches.map(([l, s]) => transectSlope(l, s)));
+    expect(cliffSlope).toBeGreaterThan(1.5);
+    expect(beachSlope).toBeLessThan(0.6);
+  });
+
+  it('writes the shore attribute near coasts only, in [0, 1]', () => {
+    const surface = planetT().chunkSurface(chunkVertexSpacing(4, 33));
+    const out = new Float32Array(2);
+    let surf = 0;
+    for (let c = 0; c < grid.cellCount; c += 11) {
+      surface.shoreAt(...center(c), out, 0);
+      expect(out[0]).toBeGreaterThanOrEqual(0);
+      expect(out[0]).toBeLessThanOrEqual(1);
+      expect(out[1]).toBeGreaterThanOrEqual(0);
+      expect(out[1]).toBeLessThanOrEqual(1);
+      if ((detail.coastSurf[c] as number) === 0) expect(out[0]).toBeLessThan(1e-6);
+      if ((out[0] as number) > 1e-3) surf++;
+    }
+    expect(surf).toBeGreaterThan(100);
   });
 });

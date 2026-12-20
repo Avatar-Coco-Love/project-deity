@@ -191,6 +191,19 @@ describe('overlayForPlanetField', () => {
       'divergent',
       'transform',
     ]);
+    // M3-02: the coast classes with fixed colours (none shows the terrain).
+    const coast = byId['field:coast'];
+    expect(coast).toMatchObject({ scale: 'categorical' });
+    expect(coast?.categoryNames).toEqual([
+      'none',
+      'beach',
+      'cliff',
+      'rocky',
+      'marsh / delta',
+      'coral shallows',
+    ]);
+    expect(coast?.categoryColors?.[0]).toBeNull();
+    expect(new Set(coast?.categoryColors?.slice(1)).size).toBe(5);
     // lakeLevel is NaN outside lakes: the range ignores NaN.
     expect(Number.isFinite(byId['field:lakeLevel']?.min)).toBe(true);
     // Driven by the registry: extra fields appear, integer and absent ones do not.
