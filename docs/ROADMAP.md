@@ -80,7 +80,7 @@ Depends on M1-06/M1-07 for M2-07 onward; M2-01 to M2-03 are pure modules and may
   Acceptance: on PlanetData: depression filling (priority-flood) giving lakes with a flat water level and an outlet; flow direction and flow accumulation weighted by (initially uniform) precipitation; rivers where discharge exceeds a threshold; a few passes of stream-power erosion and deposition so valleys and canyons form along rivers; tests on synthetic grids: a bowl becomes a lake that spills at its lowest rim, every land cell drains to the ocean or a lake (no cycles), discharge is monotonic downstream, erosion conserves or reduces total elevation; generation time stays within the M2-03 budget.
   Notes: re-run flow accumulation with real precipitation once M2-06 lands (same PR as M2-06 or a follow-up).
 
-- [ ] **M2-06 - Climate and biomes**
+- [x] **M2-06 - Climate and biomes**
   Goal: temperature and rainfall from physics, biomes from climate.
   Acceptance: per-season (4) temperature from insolation (latitude, tilt, season), altitude lapse rate and ocean moderation; prevailing wind bands (trade winds, westerlies, polar easterlies); moisture carried from oceans along the wind, rained out by uplift over mountains (rain shadows) and by distance inland; annual and seasonal precipitation fields; biomes classified from annual temperature and precipitation (replacing noise moisture); tests: equator warmer than poles in the annual mean, summer hemisphere warmer than winter, the lee side of a synthetic mountain range is drier than the windward side, deserts appear in the subtropical high band and continental interiors across test seeds.
 

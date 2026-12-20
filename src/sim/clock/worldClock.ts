@@ -22,7 +22,8 @@
 
 import { latLonToVec3 } from '../../shared/cubeSphere';
 import { SIM_TICKS_PER_SECOND } from '../../shared/constants';
-import { degToRad, type Vec3 } from '../../shared/math';
+import type { Vec3 } from '../../shared/math';
+import { AXIAL_TILT_DEG, AXIAL_TILT_RAD, declinationAt } from '../../shared/solar';
 import type { Tick } from '../../shared/types';
 
 /** Length of one solar day in seconds at 1x time speed. */
@@ -34,11 +35,8 @@ export const YEAR_LENGTH_DAYS = 8;
 /** Days per season (a quarter of the year). */
 export const SEASON_LENGTH_DAYS = YEAR_LENGTH_DAYS / 4;
 
-/** Axial tilt (obliquity) in degrees. */
-export const AXIAL_TILT_DEG = 23.44;
-
-/** Axial tilt in radians. */
-export const AXIAL_TILT_RAD = degToRad(AXIAL_TILT_DEG);
+/** Axial tilt (re-exported from `shared/solar`, where climate generation can use it too). */
+export { AXIAL_TILT_DEG, AXIAL_TILT_RAD };
 
 /** Sim ticks per solar day (9,600 at 10 ticks/s). */
 export const TICKS_PER_DAY = DAY_LENGTH_S * SIM_TICKS_PER_SECOND;
@@ -140,7 +138,7 @@ export function worldClock(tick: Tick): WorldClock {
 
 /** Solar declination (subsolar latitude) in radians at `tick`, in [-tilt, +tilt]. */
 export function solarDeclination(tick: Tick): number {
-  return Math.asin(Math.sin(AXIAL_TILT_RAD) * Math.sin(2 * Math.PI * yearFraction(tick)));
+  return declinationAt(yearFraction(tick));
 }
 
 /** The point on the surface where the sun is overhead, in radians (lon in (-pi, pi]). */

@@ -13,7 +13,7 @@ import type { PlanetGridBuffers } from '../planetGrid';
  * (new or changed stage, field, parameter or terrain tweak), so caches and saves can tell stale
  * data from current data.
  */
-export const PLANET_GEN_VERSION = 2;
+export const PLANET_GEN_VERSION = 3;
 
 /** Typed arrays a field may use (all transferable). */
 export type PlanetFieldArray = Float32Array | Int32Array | Uint16Array | Uint8Array;
@@ -21,7 +21,9 @@ export type PlanetFieldArray = Float32Array | Int32Array | Uint16Array | Uint8Ar
 /**
  * Per-cell fields, each of length `cellCount` (= 6 * gridN^2) indexed by planet-grid cell index.
  * Later stages add fields here **and** in {@link PLANET_FIELD_INFO} (the compiler enforces the
- * registry is complete). Planned: seasonal `temperature` / `precipitation`, `biome` (M2-06).
+ * registry is complete). Seasonal fields are one field per season (Spring, Summer, Autumn,
+ * Winter: the `sim/clock` Season order, northern naming) because every field has length
+ * `cellCount`.
  */
 export interface PlanetFields {
   /**
@@ -37,10 +39,39 @@ export interface PlanetFields {
   lakeLevel: Float32Array;
   /** Receiver cell of the cell's runoff; -1 for ocean cells. */
   flowTo: Int32Array;
-  /** Precipitation-weighted drainage area, km^2 (uniform precipitation 1 until M2-06). */
+  /**
+   * Precipitation-weighted drainage area, km^2 at land-mean precipitation (`discharge` stage,
+   * weighted by `precipitationAnnual` / land mean).
+   */
   discharge: Float32Array;
-  /** 1 where a river flows (land outside lakes with discharge >= `RIVER_MIN_DISCHARGE`). */
+  /** 1 where a river flows (land outside lakes, discharge >= `CLIMATE_RIVER_MIN_DISCHARGE`). */
   river: Uint8Array;
+  /** Surface air temperature (C) at the centre of northern spring (vernal equinox). */
+  temperatureSpring: Float32Array;
+  /** Temperature (C) at the centre of northern summer (northern summer solstice). */
+  temperatureSummer: Float32Array;
+  /** Temperature (C) at the centre of northern autumn (autumnal equinox). */
+  temperatureAutumn: Float32Array;
+  /** Temperature (C) at the centre of northern winter (northern winter solstice). */
+  temperatureWinter: Float32Array;
+  /** Annual mean temperature (C): mean of the four seasons. */
+  temperatureMean: Float32Array;
+  /** Annual-mean prevailing surface wind toward the east (m/s). */
+  windEast: Float32Array;
+  /** Annual-mean prevailing surface wind toward the north (m/s). */
+  windNorth: Float32Array;
+  /** Precipitation during northern spring (mm per season). */
+  precipitationSpring: Float32Array;
+  /** Precipitation during northern summer (mm per season). */
+  precipitationSummer: Float32Array;
+  /** Precipitation during northern autumn (mm per season). */
+  precipitationAutumn: Float32Array;
+  /** Precipitation during northern winter (mm per season). */
+  precipitationWinter: Float32Array;
+  /** Annual precipitation (mm/year): sum of the four seasons. */
+  precipitationAnnual: Float32Array;
+  /** Biome id (`world/biomes` `Biome`), classified from climate. */
+  biome: Uint8Array;
 }
 
 /** Name of a per-cell field. */
@@ -95,18 +126,112 @@ export const PLANET_FIELD_INFO: { readonly [K in PlanetFieldName]: PlanetFieldIn
     description: 'D8 steepest-descent receiver; lake cells route to the lake outlet',
   },
   discharge: {
-    stage: 'hydrology',
+    stage: 'discharge',
     array: 'f32',
-    units: 'km^2 x precipitation (uniform 1: upstream drainage area in km^2); 0 on ocean',
+    units: 'km^2 at land-mean precipitation (precipitation-weighted upstream area); 0 on ocean',
     description: 'flow accumulation including the cell itself (computeDischarge)',
   },
   river: {
-    stage: 'hydrology',
+    stage: 'discharge',
     array: 'u8',
     units: '0/1',
-    description: 'land outside lakes with discharge >= RIVER_MIN_DISCHARGE (0.25 km^2)',
+    description: 'land outside lakes with discharge >= CLIMATE_RIVER_MIN_DISCHARGE (0.18 km^2)',
+  },
+  temperatureSpring: {
+    stage: 'climate',
+    array: 'f32',
+    units: 'C',
+    description: 'surface temperature at the centre of northern spring (year fraction 0)',
+  },
+  temperatureSummer: {
+    stage: 'climate',
+    array: 'f32',
+    units: 'C',
+    description: 'surface temperature at the centre of northern summer (year fraction 0.25)',
+  },
+  temperatureAutumn: {
+    stage: 'climate',
+    array: 'f32',
+    units: 'C',
+    description: 'surface temperature at the centre of northern autumn (year fraction 0.5)',
+  },
+  temperatureWinter: {
+    stage: 'climate',
+    array: 'f32',
+    units: 'C',
+    description: 'surface temperature at the centre of northern winter (year fraction 0.75)',
+  },
+  temperatureMean: {
+    stage: 'climate',
+    array: 'f32',
+    units: 'C',
+    description: 'annual mean surface temperature (mean of the four seasons)',
+  },
+  windEast: {
+    stage: 'climate',
+    array: 'f32',
+    units: 'm/s toward the east',
+    description: 'annual-mean prevailing surface wind, eastward tangent component',
+  },
+  windNorth: {
+    stage: 'climate',
+    array: 'f32',
+    units: 'm/s toward the north',
+    description: 'annual-mean prevailing surface wind, northward tangent component',
+  },
+  precipitationSpring: {
+    stage: 'climate',
+    array: 'f32',
+    units: 'mm per season',
+    description: 'precipitation during northern spring',
+  },
+  precipitationSummer: {
+    stage: 'climate',
+    array: 'f32',
+    units: 'mm per season',
+    description: 'precipitation during northern summer',
+  },
+  precipitationAutumn: {
+    stage: 'climate',
+    array: 'f32',
+    units: 'mm per season',
+    description: 'precipitation during northern autumn',
+  },
+  precipitationWinter: {
+    stage: 'climate',
+    array: 'f32',
+    units: 'mm per season',
+    description: 'precipitation during northern winter',
+  },
+  precipitationAnnual: {
+    stage: 'climate',
+    array: 'f32',
+    units: 'mm/year',
+    description: 'annual precipitation (sum of the four seasons)',
+  },
+  biome: {
+    stage: 'biomes',
+    array: 'u8',
+    units: 'Biome id (world/biomes)',
+    description: 'Whittaker/Koppen-style biome from annual temperature and precipitation',
   },
 };
+
+/** The four seasonal temperature fields, in `sim/clock` Season order (Spring..Winter). */
+export const SEASONAL_TEMPERATURE_FIELDS = [
+  'temperatureSpring',
+  'temperatureSummer',
+  'temperatureAutumn',
+  'temperatureWinter',
+] as const satisfies readonly PlanetFieldName[];
+
+/** The four seasonal precipitation fields, in `sim/clock` Season order (Spring..Winter). */
+export const SEASONAL_PRECIPITATION_FIELDS = [
+  'precipitationSpring',
+  'precipitationSummer',
+  'precipitationAutumn',
+  'precipitationWinter',
+] as const satisfies readonly PlanetFieldName[];
 
 /** Field names in registry order. */
 export const PLANET_FIELD_NAMES = Object.keys(PLANET_FIELD_INFO) as readonly PlanetFieldName[];

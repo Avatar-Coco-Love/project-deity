@@ -3,6 +3,8 @@ export {
   PLANET_FIELD_INFO,
   PLANET_FIELD_NAMES,
   PLANET_GEN_VERSION,
+  SEASONAL_PRECIPITATION_FIELDS,
+  SEASONAL_TEMPERATURE_FIELDS,
   hashPlanetField,
   planetTransferables,
   type PlanetData,
@@ -19,6 +21,9 @@ export {
 } from './generatePlanet';
 export {
   PLANET_STAGES,
+  biomeStage,
+  climateStage,
+  dischargeStage,
   elevationStage,
   gridStage,
   hydrologyStage,

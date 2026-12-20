@@ -49,7 +49,7 @@ describe('generatePlanet', () => {
 
   it('matches the snapshot hash (bump PLANET_GEN_VERSION and this hash together)', () => {
     const data = generatePlanet('deity', { gridN: SMALL_N });
-    expect(PLANET_GEN_VERSION).toBe(2);
+    expect(PLANET_GEN_VERSION).toBe(3);
     const hashes = Object.fromEntries(
       PLANET_FIELD_NAMES.map((name) => [name, hashPlanetField(data.fields[name])]),
     );
@@ -59,8 +59,21 @@ describe('generatePlanet', () => {
       lakeId: 3074890997,
       lakeLevel: 61877037,
       flowTo: 1429815696,
-      discharge: 1010815979,
-      river: 3467551976,
+      discharge: 1082092718,
+      river: 4009497854,
+      temperatureSpring: 2562224364,
+      temperatureSummer: 247025296,
+      temperatureAutumn: 19399812,
+      temperatureWinter: 2462977744,
+      temperatureMean: 564252622,
+      windEast: 3599923637,
+      windNorth: 593963754,
+      precipitationSpring: 67244008,
+      precipitationSummer: 910332712,
+      precipitationAutumn: 714663781,
+      precipitationWinter: 4199337426,
+      precipitationAnnual: 3114591954,
+      biome: 2169012386,
     });
   });
 
@@ -110,6 +123,8 @@ describe('generatePlanet', () => {
       expect(hashPlanetField(a.fields[name])).toBe(hashPlanetField(b.fields[name]));
     }
     expect(a.fields.elevation).toEqual(b.fields.elevation);
+    expect(a.fields.precipitationAnnual).toEqual(b.fields.precipitationAnnual);
+    expect(a.fields.biome).toEqual(b.fields.biome);
     // Target < 3 s on a mid-range phone (~0.2 s in node); generous for slow CI machines.
     expect(ms).toBeLessThan(10_000);
   }, 30_000);
@@ -152,6 +167,13 @@ describe('PlanetData transfer and view', () => {
       );
     }
     expect(view.field('elevation')).toBe(received.fields.elevation);
+    // Biome ids are read per cell.
+    for (let c = 0; c < view.grid.cellCount; c += 3) {
+      const x = fresh.centers[3 * c] as number;
+      const y = fresh.centers[3 * c + 1] as number;
+      const z = fresh.centers[3 * c + 2] as number;
+      expect(view.cellValue('biome', x, y, z)).toBe(received.fields.biome[c]);
+    }
   });
 
   it('reads integer fields with cellValue and refuses to interpolate them', () => {
