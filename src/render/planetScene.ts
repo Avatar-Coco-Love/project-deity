@@ -1,9 +1,10 @@
 import * as THREE from 'three';
 import { OrbitCamera } from './orbitCamera';
 import { attachOrbitInput } from './orbitInput';
-import { createPlanetLod } from './planetLod';
+import { LOD_CHUNK_RESOLUTION, createPlanetLod } from './planetLod';
 import { DEFAULT_WORLD_SEED } from '../shared/seed';
 import { createTerrain } from '../world/terrain';
+import { createTerrainChunkBuilder, parseChunkWorkers } from '../workers/chunkWorkerClient';
 
 /** Planet radius in world units. Terrain heights are relative to radius 1, so they scale with it. */
 export const PLANET_RADIUS = 1;
@@ -12,6 +13,11 @@ export const PLANET_RADIUS = 1;
 export interface PlanetSceneOptions {
   /** World seed (integer or string). Default {@link DEFAULT_WORLD_SEED}. */
   readonly seed?: number | string;
+  /**
+   * Chunk worker count (0 = build on the main thread). Default: `?workers=N` from the URL, else
+   * sized from `navigator.hardwareConcurrency`.
+   */
+  readonly chunkWorkers?: number;
 }
 
 /** Vertical field of view (degrees) on landscape screens. */
@@ -28,7 +34,8 @@ export function createPlanetScene(
   const scene = new THREE.Scene();
   scene.background = new THREE.Color(0x0b0d17);
 
-  const terrain = createTerrain(options.seed ?? DEFAULT_WORLD_SEED);
+  const seed = options.seed ?? DEFAULT_WORLD_SEED;
+  const terrain = createTerrain(seed);
   // Terrain heights are in units of planet radius; the highest point is landRelief * radius.
   const maxHeight = PLANET_RADIUS * terrain.params.landRelief;
 
@@ -36,13 +43,17 @@ export function createPlanetScene(
   const orbit = new OrbitCamera(camera, PLANET_RADIUS, undefined, maxHeight);
   const input = attachOrbitInput(canvas, orbit);
 
-  // Quadtree LOD (M1-06): chunks are built on the main thread under a per-frame budget until
-  // worker generation (M1-07) replaces the builder.
+  // Quadtree LOD (M1-06) with chunks built in a worker pool (M1-07); the main thread only uploads.
+  const workers = options.chunkWorkers ?? parseChunkWorkers(window.location.search);
   const planet = createPlanetLod({
     radius: PLANET_RADIUS,
     maxHeight,
     heightFn: (x, y, z) => PLANET_RADIUS * terrain.heightAt(x, y, z),
     colorFn: terrain.colorAt,
+    builder: createTerrainChunkBuilder(
+      { seed, radius: PLANET_RADIUS, resolution: LOD_CHUNK_RESOLUTION },
+      { terrain, ...(workers !== undefined ? { workers } : {}) },
+    ),
   });
   scene.add(planet.object);
 

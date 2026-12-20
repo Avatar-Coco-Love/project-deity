@@ -33,7 +33,7 @@ Goal: prove a procedurally generated planet can be rotated and zoomed smoothly o
   Goal: detail where the camera is close, cheap elsewhere.
   Acceptance: per-face quadtree with distance-based splitting; no cracks between LOD levels (skirts acceptable); chunk cache with LRU disposal and no memory growth over a long camera session.
 
-- [ ] **M1-07 - Worker-based chunk generation**
+- [x] **M1-07 - Worker-based chunk generation**
   Goal: no main-thread stalls.
   Acceptance: chunk heights/vertices generated in workers and transferred as typed arrays; main-thread frame time stays within budget while moving the camera quickly; generation queue prioritizes visible chunks.
 
