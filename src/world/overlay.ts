@@ -89,6 +89,8 @@ export interface OverlaySpec {
    * currents overlay, whose field also has values over land.
    */
   readonly oceanOnly?: boolean;
+  /** M3-04: colour only land (terrain elevation >= 0); the sea keeps its own colour. */
+  readonly landOnly?: boolean;
   /**
    * M3-03: a vector field drawn as arrows over the colours (field names of the east and north
    * components, e.g. `currentEast` / `currentNorth`). The scene draws them (`render/currentArrows`);
@@ -215,9 +217,13 @@ export function createOverlayColorFn(spec: OverlaySpec, inputs: OverlayInputs): 
   const base = inputs.terrain.colorAt;
   const terrain = inputs.terrain;
   const oceanOnly = spec.oceanOnly === true;
+  const landOnly = spec.landOnly === true;
   return (x, y, z, out, offset) => {
     const t =
-      oceanOnly && terrain.elevationAt(x, y, z) >= 0 ? NaN : overlayT(spec, valueAt(x, y, z));
+      (oceanOnly && terrain.elevationAt(x, y, z) >= 0) ||
+      (landOnly && terrain.elevationAt(x, y, z) < 0)
+        ? NaN
+        : overlayT(spec, valueAt(x, y, z));
     if (Number.isNaN(t)) {
       base(x, y, z, out, offset);
       return;
@@ -390,6 +396,27 @@ export const CATEGORY_COLORS: Readonly<Record<string, readonly (number | null)[]
   landform: [null, 0x8c2d04, 0xe6550d, 0x08306b, 0xc51b8a, 0x41b6c4, 0x31a354, 0xfec44f],
   // M3-02: none, beach (sand), cliff (red-brown), rocky (grey), marsh / delta (olive), coral (cyan).
   coast: [null, 0xf2d56b, 0xb2182b, 0x737373, 0x4d7a1f, 0x00c2c7],
+  // M3-04 plant types (PlantType order): none, then trees (greens, palm cyan, acacia olive),
+  // shrubs (browns), grasses (light greens and yellows).
+  vegetationType: [
+    null,
+    0x4daf4a,
+    0x1b5e20,
+    0xb8e186,
+    0x00441b,
+    0x17becf,
+    0xbcbd22,
+    0x8c6d31,
+    0x637939,
+    0xe7cb94,
+    0x2ca25f,
+    0x9c755f,
+    0xa1d76a,
+    0xf2cf5b,
+    0xbab0ac,
+    0xf7e8a8,
+    0x31a354,
+  ],
 };
 
 /**
@@ -484,7 +511,13 @@ export function overlayForPlanetField(
   const lo = sample.length > 0 ? q(OVERLAY_RANGE_PERCENTILE) : min;
   const hi = sample.length > 0 ? q(1 - OVERLAY_RANGE_PERCENTILE) : max;
   const [rMin, rMax] = hi > lo ? [lo, hi] : [min, max];
-  const base = { id: `field:${name}`, label: name, source: 'field' as const, field: name };
+  const base = {
+    id: `field:${name}`,
+    label: name,
+    source: 'field' as const,
+    field: name,
+    ...(info.landOnly ? { landOnly: true } : {}),
+  };
   const units = info.units;
   if (isCelsius(units)) {
     const m = Math.max(Math.abs(rMin), Math.abs(rMax)) || 1;

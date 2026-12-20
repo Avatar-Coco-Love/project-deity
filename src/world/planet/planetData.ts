@@ -9,13 +9,14 @@ import { hash32 } from '../../shared/rng';
 import type { PlanetGridBuffers } from '../planetGrid';
 import { COAST_NAMES } from './coasts/params';
 import { BOUNDARY_NAMES, CRUST_NAMES, LANDFORM_NAMES } from './tectonics';
+import { PLANT_TYPE_NAMES } from '../vegetation/palette';
 
 /**
  * Version of the generation output. **Bump whenever `generatePlanet` output changes for any seed**
  * (new or changed stage, field, parameter or terrain tweak), so caches and saves can tell stale
  * data from current data.
  */
-export const PLANET_GEN_VERSION = 7;
+export const PLANET_GEN_VERSION = 8;
 
 /** Typed arrays a field may use (all transferable). */
 export type PlanetFieldArray = Float32Array | Int32Array | Uint16Array | Uint8Array;
@@ -109,6 +110,15 @@ export interface PlanetFields {
    * `1 - continentality` (M3-03).
    */
   sstAnomaly: Float32Array;
+  /**
+   * Plant cover fraction of the ground in [0, 1] (M3-04 `vegetation` stage): from the biome
+   * palette, climate fertility, slope and altitude; 0 on water, sea ice and ice caps.
+   */
+  vegetationCover: Float32Array;
+  /** Tree canopy share of the ground in [0, 1] (part of `vegetationCover`). */
+  treeCover: Float32Array;
+  /** Dominant plant type (`world/vegetation` `PlantType`), 0 = bare ground. */
+  vegetationType: Uint8Array;
 }
 
 /** Name of a per-cell field. */
@@ -140,6 +150,11 @@ export interface PlanetFieldInfo {
   readonly categorical?: boolean;
   /** Category names indexed by value. */
   readonly categories?: readonly string[];
+  /**
+   * Land-only field (M3-04): its overlay colours only land (terrain elevation >= 0); the sea
+   * keeps the terrain's own colour, so the coastline is the drawn one, not the cell grid's.
+   */
+  readonly landOnly?: boolean;
 }
 
 /** Field registry: one entry per {@link PlanetFields} key. */
@@ -348,6 +363,29 @@ export const PLANET_FIELD_INFO: { readonly [K in PlanetFieldName]: PlanetFieldIn
     units: 'C',
     description:
       'sea-surface temperature anomaly from currents and upwelling vs the latitude; on land what coastal air brings (fades inland)',
+  },
+  vegetationCover: {
+    stage: 'vegetation',
+    array: 'f32',
+    landOnly: true,
+    units: 'fraction of the ground 0..1',
+    description:
+      'plant cover (trees, shrubs, grass) from the biome palette, climate fertility, slope and altitude',
+  },
+  treeCover: {
+    stage: 'vegetation',
+    array: 'f32',
+    landOnly: true,
+    units: 'fraction of the ground 0..1',
+    description: 'tree canopy cover (part of the plant cover; moisture and the tree line)',
+  },
+  vegetationType: {
+    stage: 'vegetation',
+    array: 'u8',
+    units: 'plant type id (vegetation PlantType), 0 = bare',
+    description: 'dominant plant type: the palette species with the largest share of the cover',
+    categorical: true,
+    categories: PLANT_TYPE_NAMES,
   },
 };
 

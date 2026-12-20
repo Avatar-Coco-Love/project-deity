@@ -24,6 +24,7 @@ export {
   biomeStage,
   climateStage,
   coastStage,
+  vegetationStage,
   currentsStage,
   dischargeStage,
   gridStage,

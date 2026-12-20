@@ -1,7 +1,7 @@
 /**
  * Planet generation stages. Each stage reads earlier results from the context and writes its own
  * (the grid, or fields). Order: grid, tectonics, hydrology, shelf, currents, climate, biomes,
- * discharge, coasts.
+ * discharge, coasts, vegetation.
  * Pure: no DOM, no three.js, no Math.random (seeded RNG forks only). See docs/ARCHITECTURE.md,
  * "Planet generation".
  */
@@ -19,6 +19,7 @@ import { computeCoasts, shapeShelf } from './coasts';
 import { computeCurrents } from './currents';
 import type { PlanetFields } from './planetData';
 import { computeTectonics, noiseDetail } from './tectonics';
+import { computeVegetation } from '../vegetation/cover';
 
 /** Mutable state passed through the stages. */
 export interface PlanetBuildContext {
@@ -323,6 +324,47 @@ export const coastStage: PlanetStage = {
   },
 };
 
+/**
+ * Vegetation (M3-04): per-cell plant cover, tree cover and dominant plant type from the biome
+ * palettes, climate fertility (with irrigation from rivers and lakes), slope and altitude. See
+ * docs/ARCHITECTURE.md, "Vegetation".
+ */
+export const vegetationStage: PlanetStage = {
+  name: 'vegetation',
+  weight: 40,
+  run(ctx) {
+    const f = ctx.fields;
+    const seasons = [
+      f.temperatureSpring,
+      f.temperatureSummer,
+      f.temperatureAutumn,
+      f.temperatureWinter,
+    ];
+    if (
+      !f.lakeId ||
+      !f.river ||
+      !f.biome ||
+      !f.temperatureMean ||
+      !f.precipitationAnnual ||
+      seasons.some((t) => !t)
+    ) {
+      throw new Error('vegetation stage needs the hydrology, climate and biome stages first');
+    }
+    const r = computeVegetation(requireGrid(ctx), {
+      elevation: requireElevation(ctx),
+      lakeId: f.lakeId,
+      river: f.river,
+      biome: f.biome,
+      temperatureMean: f.temperatureMean,
+      temperatureSeasons: seasons as Float32Array[],
+      precipitationAnnual: f.precipitationAnnual,
+    });
+    f.vegetationCover = r.vegetationCover;
+    f.treeCover = r.treeCover;
+    f.vegetationType = r.vegetationType;
+  },
+};
+
 /** The pipeline, in order. Append new stages here (and fields in `PLANET_FIELD_INFO`). */
 export const PLANET_STAGES: readonly PlanetStage[] = [
   gridStage,
@@ -334,4 +376,5 @@ export const PLANET_STAGES: readonly PlanetStage[] = [
   biomeStage,
   dischargeStage,
   coastStage,
+  vegetationStage,
 ];

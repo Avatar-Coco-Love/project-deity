@@ -16,6 +16,7 @@
 
 import { chunkUvBounds, isValidChunkId, type ChunkId } from '../shared/chunk';
 import { cubeToSphere, faceBasis, faceUvToSphere, type Face } from '../shared/cubeSphere';
+import type { PlantInstances } from './vegetation/scatter';
 
 /** Default vertices per chunk side (docs/ARCHITECTURE.md, "Planet representation"). */
 export const DEFAULT_CHUNK_RESOLUTION = 33;
@@ -70,6 +71,19 @@ export type RibbonFn = (x: number, y: number, z: number, out: Float32Array, offs
  */
 export type ShoreFn = (x: number, y: number, z: number, out: Float32Array, offset: number) => void;
 
+/**
+ * Per-vertex vegetation hook (M3-04): writes the plant cover and the tree cover (both 0..1) for a
+ * unit direction into `out[offset..offset+1]` (terrain tint where no plant instances are drawn,
+ * M3-05). Like {@link HeightFn} it must depend only on the direction. Called after the shore hook.
+ */
+export type VegetationFn = (
+  x: number,
+  y: number,
+  z: number,
+  out: Float32Array,
+  offset: number,
+) => void;
+
 /** Fixed-point scale of {@link ChunkMeshData.temperatures}: stored value = round(C * 100). */
 export const TEMPERATURE_SCALE = 100;
 
@@ -89,6 +103,8 @@ export interface ChunkMeshOptions {
   readonly ribbonFn?: RibbonFn;
   /** Shore hook (M3-02). When set, {@link ChunkMeshData.shore} is filled. */
   readonly shoreFn?: ShoreFn;
+  /** Vegetation hook (M3-04). When set, {@link ChunkMeshData.vegetation} is filled. */
+  readonly vegetationFn?: VegetationFn;
   /** Seasonal temperature hook. When set, {@link ChunkMeshData.temperatures} is filled. */
   readonly temperatureFn?: TemperatureFn;
   /**
@@ -143,6 +159,16 @@ export interface ChunkMeshData {
    * normalized), present only when a `shoreFn` was given.
    */
   readonly shore?: Uint8Array;
+  /**
+   * Vegetation per vertex (M3-04): plant cover and tree cover, 2 bytes (0..255 for 0..1, read as
+   * normalized), present only when a `vegetationFn` was given.
+   */
+  readonly vegetation?: Uint8Array;
+  /**
+   * Plant instances of the chunk (M3-04, `world/vegetation` scatter; only at the finest lods),
+   * present only on planet-aware chunks that carry plants.
+   */
+  readonly plants?: PlantInstances;
   /**
    * Triangle list, CCW from outside. Uint16 when the vertex count allows it. With a skirt, the
    * grid triangles come first ({@link chunkIndexCount}), then {@link skirtIndexCount}.
@@ -201,6 +227,8 @@ export function buildChunkMesh(id: ChunkId, options: ChunkMeshOptions = {}): Chu
   const ribbon = ribbonFn ? new Uint8Array(vertexCount * 2) : undefined;
   const shoreFn = options.shoreFn;
   const shore = shoreFn ? new Uint8Array(vertexCount * 2) : undefined;
+  const vegetationFn = options.vegetationFn;
+  const vegetation = vegetationFn ? new Uint8Array(vertexCount * 2) : undefined;
   const last = res - 1;
   // Float64 grid positions with a one-vertex ring around the chunk (M3-10): normals are central
   // differences over the chunk's own vertex spacing, so they match the drawn geometry at every lod.
@@ -240,6 +268,12 @@ export function buildChunkMesh(id: ChunkId, options: ChunkMeshOptions = {}): Chu
         const t = (j * res + i) * 2;
         (shore as Uint8Array)[t] = quantizeUnit(R_SCRATCH[0] as number);
         (shore as Uint8Array)[t + 1] = quantizeUnit(R_SCRATCH[1] as number);
+      }
+      if (vegetationFn) {
+        vegetationFn(d.x, d.y, d.z, R_SCRATCH, 0);
+        const t = (j * res + i) * 2;
+        (vegetation as Uint8Array)[t] = quantizeUnit(R_SCRATCH[0] as number);
+        (vegetation as Uint8Array)[t + 1] = quantizeUnit(R_SCRATCH[1] as number);
       }
       if (temperatureFn) {
         temperatureFn(d.x, d.y, d.z, T_SCRATCH, 0);
@@ -290,6 +324,7 @@ export function buildChunkMesh(id: ChunkId, options: ChunkMeshOptions = {}): Chu
       water,
       ribbon,
       shore,
+      vegetation,
       indices,
       k,
     );
@@ -305,6 +340,7 @@ export function buildChunkMesh(id: ChunkId, options: ChunkMeshOptions = {}): Chu
     ...(water ? { water } : {}),
     ...(ribbon ? { ribbon } : {}),
     ...(shore ? { shore } : {}),
+    ...(vegetation ? { vegetation } : {}),
     indices,
   };
 }
@@ -342,6 +378,7 @@ function writeSkirt(
   water: Float32Array | undefined,
   ribbon: Uint8Array | undefined,
   shore: Uint8Array | undefined,
+  vegetation: Uint8Array | undefined,
   indices: Uint16Array | Uint32Array,
   firstIndex: number,
 ): void {
@@ -395,6 +432,11 @@ function writeSkirt(
         const ss = (src / 3) * 2;
         shore[next * 2] = shore[ss] as number;
         shore[next * 2 + 1] = shore[ss + 1] as number;
+      }
+      if (vegetation) {
+        const vs = (src / 3) * 2;
+        vegetation[next * 2] = vegetation[vs] as number;
+        vegetation[next * 2 + 1] = vegetation[vs + 1] as number;
       }
       next++;
     }
