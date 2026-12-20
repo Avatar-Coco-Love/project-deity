@@ -2,14 +2,15 @@
  * The simulation (M2-08): the documented `Sim` interface (`enqueue`, `tick`, `on`, `getView`).
  * Pure TypeScript: no three.js, no DOM, no wall-clock time, no `Math.random()`, so it runs
  * headless in tests with a fixed seed and a fixed number of ticks. For now it owns only the world
- * time (tick and time speed) and emits calendar events; later systems (weather M2-10, followers M4)
- * become sim systems stepped from {@link Sim.tick}, and heavy ones move to a worker behind the same
- * interface. See docs/ARCHITECTURE.md, "Simulation loop" and "Day/night and seasons".
+ * time (tick and time speed), emits calendar events and advances the weather (M2-10, a
+ * `WeatherSystem`, worker-backed in the app); later systems (followers M4) become sim systems
+ * stepped from {@link Sim.tick}, and heavy ones move to a worker behind the same interface. See docs/ARCHITECTURE.md, "Simulation loop" and "Day/night and seasons".
  */
 
 import { type Command, type TimeSpeed, isTimeSpeed } from '../shared/commands';
 import type { EventHandler, GameEvent, GameEventType } from '../shared/events';
 import { DEFAULT_WORLD_SEED } from '../shared/seed';
+import type { WeatherSystem } from './weather/system';
 import { assertNever, type Tick } from '../shared/types';
 import {
   TICKS_PER_DAY,
@@ -39,6 +40,11 @@ export interface SimOptions {
   readonly startTick?: Tick;
   /** Initial time speed. Default {@link DEFAULT_TIME_SPEED}. */
   readonly timeSpeed?: TimeSpeed;
+  /**
+   * Weather (M2-10): advanced to the current tick by every `tick()` (also while paused, so events
+   * that arrived from a worker are delivered); its events are emitted with the tick's events.
+   */
+  readonly weather?: WeatherSystem | null;
 }
 
 /** Immutable snapshot of the sim state for render and UI (a new object whenever it changes). */
@@ -82,6 +88,7 @@ export function createSim(options: SimOptions = {}): Sim {
   const queue: Command[] = [];
   const pending: GameEvent[] = [];
   const handlers = new Map<GameEventType, Set<(event: GameEvent) => void>>();
+  const weather = options.weather ?? null;
 
   function apply(command: Command): void {
     switch (command.type) {
@@ -142,6 +149,7 @@ export function createSim(options: SimOptions = {}): Sim {
         for (const c of commands) apply(c);
       }
       if (speed > 0) advance();
+      if (weather) for (const e of weather.advanceTo(tick)) pending.push(e);
       if (pending.length > 0) emit();
     },
     on(type, handler) {

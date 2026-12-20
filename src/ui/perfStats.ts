@@ -174,6 +174,15 @@ export interface PerfCounters {
   readonly pool: PerfPoolStats | null;
   /** Sim stepping cost, when the app reports it (M2-08). */
   readonly sim?: PerfSimStats | null;
+  /** Weather worker counters (M2-10), once the weather runs. */
+  readonly weather?: PerfWeatherStats | null;
+}
+
+/** Weather counters (M2-10): the model step time in its worker and how far it is behind. */
+export interface PerfWeatherStats {
+  readonly step: number;
+  readonly stepMs: number;
+  readonly lagSteps: number;
 }
 
 /** Everything the HUD shows; also what `window.__deityPerf()` returns. */
@@ -205,6 +214,7 @@ export const PERF_ROW_LABELS = [
   'Workers',
   'Chunk build',
   'Sim',
+  'Weather',
   'Heap',
   'Planet gen',
 ] as const;
@@ -290,6 +300,14 @@ export function perfRows(s: PerfSnapshot, budgets = PERF_BUDGETS): PerfRow[] {
         ? `x${s.sim.speed}: ${fixed(s.sim.stepMeanMs, 3)} ms/frame (max ${fixed(s.sim.stepMaxMs, 2)})`
         : '-',
       level: 'ok',
+    },
+    {
+      label: 'Weather',
+      value: s.weather
+        ? `${fixed(s.weather.stepMs, 2)} ms/step (worker), ${s.weather.lagSteps} behind`
+        : '-',
+      // More than 5 s of sim time behind the clock: the worker does not keep up.
+      level: s.weather && s.weather.lagSteps > 50 ? 'warn' : 'ok',
     },
     {
       label: 'Heap',

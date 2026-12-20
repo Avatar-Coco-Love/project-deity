@@ -51,13 +51,67 @@ export interface TimeSpeedChangedEvent {
   readonly tick: Tick;
 }
 
+/**
+ * A storm system became strong (M2-10 weather): its storm intensity at the center reached the
+ * start threshold. `stormId` is unique per world (the storm's spawn slot).
+ */
+export interface StormStartedEvent {
+  readonly type: 'StormStarted';
+  readonly stormId: number;
+  readonly position: SurfacePoint;
+  /** Storm intensity at the center, 0..1. */
+  readonly intensity: number;
+  /** Tick of the weather step that detected it. */
+  readonly tick: Tick;
+}
+
+/** A storm weakened below the end threshold or dissipated (M2-10). */
+export interface StormEndedEvent {
+  readonly type: 'StormEnded';
+  readonly stormId: number;
+  readonly position: SurfacePoint;
+  readonly tick: Tick;
+}
+
+/** Snow started falling over an area where none was falling (M2-10; weather-cell center). */
+export interface SnowfallStartedEvent {
+  readonly type: 'SnowfallStarted';
+  readonly position: SurfacePoint;
+  readonly tick: Tick;
+}
+
+/** A drought began over a normally watered land area (M2-10; weather-cell center). */
+export interface DroughtStartedEvent {
+  readonly type: 'DroughtStarted';
+  readonly position: SurfacePoint;
+  readonly tick: Tick;
+}
+
+/** A river stretch started flooding (M2-10; the planet-grid cell at its downstream end). */
+export interface FloodStartedEvent {
+  readonly type: 'FloodStarted';
+  readonly position: SurfacePoint;
+  /** Flow relative to the annual mean (the river's flow factor). */
+  readonly flowFactor: number;
+  readonly tick: Tick;
+}
+
+/** Weather events (M2-10), a subset of {@link GameEvent}. */
+export type WeatherEvent =
+  | StormStartedEvent
+  | StormEndedEvent
+  | SnowfallStartedEvent
+  | DroughtStartedEvent
+  | FloodStartedEvent;
+
 /** Any game event. */
 export type GameEvent =
   | EffigyBuiltEvent
   | FogRevealedEvent
   | DayStartedEvent
   | SeasonChangedEvent
-  | TimeSpeedChangedEvent;
+  | TimeSpeedChangedEvent
+  | WeatherEvent;
 
 /** The `type` tag of any event. */
 export type GameEventType = GameEvent['type'];

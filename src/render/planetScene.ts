@@ -33,6 +33,14 @@ import {
 import type { Vec3 } from '../shared/math';
 import type { Tick } from '../shared/types';
 import { sunDirection, yearFraction } from '../sim/clock';
+import { displayBlend, sampleWeather, type WeatherView } from '../sim/weather/view';
+import { latLonToVec3 } from '../shared/cubeSphere';
+import { createCloudLayer } from './clouds';
+import {
+  createPrecipitationEffect,
+  precipitationIntensity,
+  precipitationVisibility,
+} from './precipitation';
 import { DEFAULT_START_TICK } from '../sim/sim';
 
 /** Planet radius in world units. Terrain heights are relative to radius 1, so they scale with it. */
@@ -115,6 +123,12 @@ export interface PlanetScene {
    * (`yearFraction(tick)`, M2-08). Costs a few uniform writes; no chunk rebuilds.
    */
   setTime(tick: Tick): void;
+  /**
+   * Shows the weather (M2-10): clouds from orbit and rain or snow near the surface, from the
+   * view's last two snapshots (interpolated at the tick given to `setTime`); null hides it.
+   * Uploads a texture only when the snapshots changed.
+   */
+  setWeather(view: WeatherView | null): void;
   /** Latitude and longitude (radians) of the point under the camera (the view centre). */
   readonly viewCenter: { readonly lat: number; readonly lon: number };
   /** Counters for the perf HUD (a fresh object per read; read a few times a second). */
@@ -230,6 +244,39 @@ export function createPlanetScene(
   const sky = createSkyMesh(uniforms);
   scene.add(sky);
 
+  // Weather (M2-10): cloud shell quad and the near-surface rain/snow pass (2 draw calls at most).
+  const clouds = createCloudLayer(uniforms);
+  scene.add(clouds.mesh);
+  const precipitation = createPrecipitationEffect();
+  scene.add(precipitation.mesh);
+  let weatherView: WeatherView | null = null;
+  let renderTick = startTick;
+  let precipTime = 0;
+  let precipTick = startTick;
+  const updateWeather = (dt: number, now: number): void => {
+    const view = weatherView;
+    if (!view) return;
+    clouds.update(camera, displayBlend(view, renderTick), now / 1000);
+    const dist = camera.position.length() / PLANET_RADIUS;
+    const vis = precipitationVisibility(dist);
+    let intensity = 0;
+    let snow = false;
+    let cosSun = 1;
+    if (vis > 0) {
+      const { pitch, yaw } = orbit.state;
+      const d = latLonToVec3(pitch, yaw);
+      const w = sampleWeather(view, d.x, d.y, d.z, renderTick, terrain.elevationAt(d.x, d.y, d.z));
+      intensity = precipitationIntensity(w.precipitation) * vis;
+      snow = w.snow;
+      const sun = uniforms.values.uSunDir.value;
+      cosSun = d.x * sun.x + d.y * sun.y + d.z * sun.z;
+    }
+    // Streaks move while the world time moves (frozen when paused).
+    if (renderTick !== precipTick) precipTime += Math.min(dt, 0.25);
+    precipTick = renderTick;
+    precipitation.update(intensity, snow, cosSun, camera.aspect, precipTime);
+  };
+
   const marker = createSurfaceMarker();
   scene.add(marker.object);
 
@@ -301,6 +348,7 @@ export function createPlanetScene(
   let lastFrame = performance.now();
   renderer.setAnimationLoop(() => {
     const now = performance.now();
+    const frameStart = lastFrame;
     if (beforeFrame) beforeFrame((now - lastFrame) / 1000);
     input.update((now - lastFrame) / 1000, now);
     lastFrame = now;
@@ -308,6 +356,7 @@ export function createPlanetScene(
     marker.update(camera);
     camera.updateMatrixWorld();
     updateSkyCamera(uniforms, camera);
+    updateWeather((now - frameStart) / 1000, now);
     renderer.render(scene, camera);
     if (onFrame) onFrame(now, performance.now() - now);
   });
@@ -351,7 +400,13 @@ export function createPlanetScene(
     },
     setOverlay,
     setSunDirection: (dir) => uniforms.setSunDirection(dir),
+    setWeather(view) {
+      weatherView = view;
+      clouds.setView(view);
+      if (!view) precipitation.update(0, false, 1, 1, 0);
+    },
     setTime(tick) {
+      renderTick = tick;
       uniforms.setSunDirection(sunDirection(tick));
       uniforms.setYearFraction(yearFraction(tick));
     },
@@ -373,6 +428,8 @@ export function createPlanetScene(
       sky.geometry.dispose();
       (sky.material as THREE.Material).dispose();
       marker.dispose();
+      clouds.dispose();
+      precipitation.dispose();
       renderer.dispose();
     },
   };
