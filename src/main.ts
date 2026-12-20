@@ -4,6 +4,8 @@ import { createCreatingWorldOverlay } from './ui/creatingWorldOverlay';
 import { inspectionRows } from './ui/inspectorFormat';
 import { createInspectorPanel } from './ui/inspectorPanel';
 import { createOverlayControl } from './ui/overlayControl';
+import { createPerfHud, type PerfHud } from './ui/perfHud';
+import { parsePerfFlag } from './ui/perfStats';
 import { inspectPoint } from './world/inspect';
 import { overlayChoices } from './world/overlay';
 import type { PlanetView } from './world/planet';
@@ -32,8 +34,12 @@ const refreshInspector = (): void => {
   panel.show(inspectionRows(inspectPoint(dirX, dirY, dirZ, scene.terrain, planetView)));
 };
 
+// Perf HUD (M1-08): toggle with the corner button or backquote; `?perf=1` starts it visible.
+let perfHud: PerfHud | null = null;
+
 const scene = createPlanetScene(canvas, {
   seed,
+  onFrame: (start, work) => perfHud?.frame(start, work),
   onTap: (hit) => {
     inspected = hit;
     scene.setMarker(hit);
@@ -41,6 +47,14 @@ const scene = createPlanetScene(canvas, {
     else panel.hide();
   },
 });
+
+const perfFlag = parsePerfFlag(window.location.search);
+perfHud = createPerfHud({ counters: () => scene.perf, visible: perfFlag });
+if (perfFlag) {
+  // Debug hook for automated perf reads (headless measurement); read-only, only with `?perf`.
+  const hud = perfHud;
+  (window as unknown as { __deityPerf?: () => unknown }).__deityPerf = () => hud.snapshot();
+}
 
 const overlayControl = createOverlayControl({ onChange: (o) => scene.setOverlay(o) });
 overlayControl.setOptions(overlayChoices(null));
@@ -59,6 +73,7 @@ planet.then(
       `[planet] seed=${String(data.seed)} v${data.version} n=${data.gridN} cells=${data.cellCount} ` +
         `worker ${result.workerMs.toFixed(0)} ms, total ${result.totalMs.toFixed(0)} ms`,
     );
+    perfHud?.setPlanetTiming(result.workerMs, result.totalMs);
     planetView = result.view;
     scene.setPlanet(result.view);
     overlayControl.setOptions(overlayChoices(data));

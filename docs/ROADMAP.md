@@ -37,7 +37,7 @@ Goal: prove a procedurally generated planet can be rotated and zoomed smoothly o
   Goal: no main-thread stalls.
   Acceptance: chunk heights/vertices generated in workers and transferred as typed arrays; main-thread frame time stays within budget while moving the camera quickly; generation queue prioritizes visible chunks.
 
-- [ ] **M1-08 - Perf HUD and budget checks**
+- [x] **M1-08 - Perf HUD and budget checks**
   Goal: make performance visible and enforced.
   Acceptance: toggleable HUD with FPS, triangles, draw calls, chunk counts, heap estimate; a CI smoke test for generation time; budgets documented with measured numbers.
 

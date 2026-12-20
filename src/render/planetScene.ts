@@ -3,12 +3,14 @@ import { OrbitCamera } from './orbitCamera';
 import { attachOrbitInput } from './orbitInput';
 import { LOD_CHUNK_RESOLUTION, createPlanetLod } from './planetLod';
 import { DEFAULT_WORLD_SEED } from '../shared/seed';
+import type { ChunkLodStats } from '../world/chunkLod';
 import type { ChunkWorkerSharedData } from '../world/chunkWorkerProtocol';
 import type { OverlaySpec } from '../world/overlay';
 import type { PlanetFieldArray } from '../world/planet/planetData';
 import type { PlanetView } from '../world/planet/planetView';
 import { raycastSurface, type SurfaceHit } from '../world/surfaceRaycast';
 import { createTerrain, type Terrain } from '../world/terrain';
+import type { WorkerChunkBuilderStats } from '../world/workerChunkBuilder';
 import { createTerrainChunkBuilder, parseChunkWorkers } from '../workers/chunkWorkerClient';
 import { createSurfaceMarker } from './surfaceMarker';
 
@@ -29,6 +31,21 @@ export interface PlanetSceneOptions {
    * missed the planet. The first tap of a double-tap is reported too (taps are not delayed).
    */
   readonly onTap?: (hit: SurfaceHit | null) => void;
+  /**
+   * Called at the end of every animation frame (perf HUD, M1-08) with the frame's start time and
+   * the main-thread time spent in the frame callback, render submit included (ms).
+   */
+  readonly onFrame?: (startMs: number, workMs: number) => void;
+}
+
+/** Renderer and chunk counters of the last frame (perf HUD, M1-08). */
+export interface PlanetScenePerf {
+  /** Triangles and draw calls of the last `render` (`renderer.info.render`). */
+  readonly triangles: number;
+  readonly drawCalls: number;
+  readonly chunks: ChunkLodStats;
+  /** Worker pool counters, or null when chunks are built on the main thread. */
+  readonly pool: WorkerChunkBuilderStats | null;
 }
 
 /** The running scene (see {@link createPlanetScene}). */
@@ -47,6 +64,8 @@ export interface PlanetScene {
    * background, coarse to fine, old meshes staying drawn until replaced.
    */
   setOverlay(overlay: OverlaySpec | null): void;
+  /** Counters for the perf HUD (a fresh object per read; read a few times a second). */
+  readonly perf: PlanetScenePerf;
   dispose(): void;
 }
 
@@ -180,6 +199,7 @@ export function createPlanetScene(
   window.addEventListener('resize', resize);
   resize();
 
+  const onFrame = options.onFrame;
   let lastFrame = performance.now();
   renderer.setAnimationLoop(() => {
     const now = performance.now();
@@ -188,6 +208,7 @@ export function createPlanetScene(
     planet.update(camera, canvas.clientHeight);
     marker.update(camera);
     renderer.render(scene, camera);
+    if (onFrame) onFrame(now, performance.now() - now);
   });
 
   return {
@@ -200,6 +221,12 @@ export function createPlanetScene(
       sentFields.clear();
     },
     setOverlay,
+    get perf(): PlanetScenePerf {
+      const { triangles, calls } = renderer.info.render;
+      const pool =
+        'stats' in builder ? (builder as { stats: WorkerChunkBuilderStats }).stats : null;
+      return { triangles, drawCalls: calls, chunks: planet.stats, pool };
+    },
     dispose() {
       renderer.setAnimationLoop(null);
       window.removeEventListener('resize', resize);
