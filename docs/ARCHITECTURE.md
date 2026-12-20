@@ -10,7 +10,7 @@ UI (src/ui)  <--  Render (src/render)  <--  World + Sim (src/world, src/sim)
 - **Sim/World** is pure TypeScript: no three.js, no DOM. It owns all game state and rules.
 - **Render** reads sim/world state and draws it. It never mutates game state directly; it sends commands.
 - **UI** displays state and issues commands (e.g. "cast miracle X at point P").
-- **Workers** run heavy, parallelizable jobs (terrain chunk generation, later pathfinding or climate).
+- **Workers** run heavy, parallelizable jobs (planet generation, terrain chunk generation, later pathfinding or climate). A worker entry binds `self` and delegates to a testable handler; its main-thread client also lives in `src/workers/`.
 
 ## Command / state flow
 - Player input becomes a **Command** object (`shared/commands.ts`), e.g. `CastMiracle`, `PlaceEffigy`.
@@ -182,7 +182,34 @@ Coarse, seam-free cell grid over the cube-sphere for planet-scale fields (elevat
   - within half a cell of a face edge: linear from the nearest center row/column to the **edge value** on the same (s, t) line. The edge value is a function of the edge point alone, so both faces agree: piecewise linear along the edge through the pair means `(A + B) / 2` of the two cells facing each other across the edge, placed at their true midpoints on the edge (grid lines shear at face edges, so these are not at the lattice positions; plain ghost-cell bilinear is only first-order there, ~2e-3 error at n = 128), and through the cube-corner value (mean of the three corner cells) at the edge ends;
   - in the quarter cell at a face corner: a Coons patch between the corner cell, the two edge curves and the cube-corner value.
   Allocation-free (module scratch only). Measured ~80 ns per sample over random directions, ~120 ns in edge strips (n = 128, node, desktop Xeon 2.1 GHz), well under the 1 us per-vertex target.
+- `toBuffers() -> PlanetGridBuffers` (`{ n, centers, areas, neighbours, edgeTau }`, the grid's own arrays, not copies) and `PlanetGrid.fromBuffers(buffers)` / `new PlanetGrid(n, buffers)`: adopt previously built geometry without recomputation (lengths validated). Used to ship the grid from the planet worker to the main thread (see "Planet generation").
 - **Cost (n = 128):** creation ~45-100 ms (one-off; dominated by the area measurement); memory 6.0 MiB (`centers` 2.25 MiB, `areas` 0.75 MiB, `neighbours` 3.0 MiB, plus 24 KiB edge tables). A Float32 field is 384 KiB.
+
+## Planet generation (`src/world/planet/`, `src/workers/planet*.ts`)
+Builds the planet's coarse data (`PlanetData`) once per seed, in a worker. Everything under `world/planet/` is pure (no DOM, no three.js, no `Math.random`) and synchronous, so tests call it directly.
+- `generatePlanet(seed, { onProgress?, gridN = 128, stages? }) -> PlanetData`. Runs `PLANET_STAGES` in order over a mutable `PlanetBuildContext { seed, gridN, grid, fields }`; then checks that every registered field exists with length `cellCount`. Same seed + `gridN` + `PLANET_GEN_VERSION` -> bit-identical output.
+- **Stages** (`stages.ts`, `PlanetStage { name, weight, run(ctx, report) }`; `weight` ~ ms at n = 128, for the overall progress):
+  1. `grid` - `createPlanetGrid(gridN)`.
+  2. `elevation` - `createTerrain(seed).elevationAt` at every cell center -> `fields.elevation`.
+  M2-05 appends hydrology stages, M2-06 climate and biome stages. A new stage reads earlier results from `ctx` (`requireGrid(ctx)`, `ctx.fields.x`), writes its fields, gets its own RNG via `createRng(seed).fork('<stage>')`, and must call `report(fraction)` periodically in long loops.
+- `onProgress(stage, fraction, overall)`: per stage at least `fraction` 0 and 1, in stage order; `fraction` and `overall` in [0, 1], `overall` (weighted by stage `weight`) never decreases and ends at 1.
+- **`PlanetData`** (`planetData.ts`, plain data): `{ version, seed, gridN, cellCount, grid: PlanetGridBuffers, fields: PlanetFields }`. `fields` holds one typed array (`Float32Array | Int32Array | Uint16Array | Uint8Array`) of length `cellCount` per field, indexed by planet-grid cell. The **field registry** `PLANET_FIELD_INFO` (stage, array type, units, description per field; the compiler forces one entry per `PlanetFields` key) and `PLANET_FIELD_NAMES` list the fields; a stage that adds a field adds it to both. Current fields:
+
+  | field | array | stage | meaning |
+  |-------|-------|-------|---------|
+  | `elevation` | f32 | elevation | M1-04 normalized elevation at the cell center, sea level 0, [-1, 1] (metres via `elevationToMetres`) |
+
+  Planned: `lakeLevel`, `flowTo`, `discharge` (M2-05), seasonal temperature and precipitation, `biome` (M2-06). The grid buffers are derivable from `gridN`; caches and saves may drop them and rebuild the grid.
+- **`PLANET_GEN_VERSION`** (currently 1): bump whenever generation output changes for any seed (new/changed stage, field, parameter, or terrain tweak). The snapshot test pins `hashPlanetField(elevation)` for seed `'deity'`, n = 16, next to the version: update both together. `createPlanetView` rejects data of another version (stale cache).
+- `planetTransferables(data) -> ArrayBuffer[]`: every buffer (grid + fields), deduplicated, for `postMessage(data, transfer)`. `hashPlanetField(field) -> uint32`: hash of the exact bytes (snapshot tests, cache keys).
+- `createPlanetView(data) -> PlanetView { data, grid, field(name), cellValue(name, x, y, z), sample(name, x, y, z) }`: rebuilds the `PlanetGrid` from the transferred buffers (`PlanetGrid.fromBuffers`, ~0.02 ms) and samples fields (`sampleField`, continuous across faces). This is what the main thread (inspector M2-04, chunk detail M2-07) reads.
+- **Worker protocol** (`workers/planetProtocol.ts`, plain JSON + typed arrays):
+  - main -> worker: `{ type: 'generate', requestId, seed, gridN? }`
+  - worker -> main: `{ type: 'progress', requestId, stage, fraction, overall }` (throttled to >= 1% overall steps, plus every stage start/end), then `{ type: 'done', requestId, data: PlanetData, ms }` with all buffers transferred, or `{ type: 'error', requestId, message }`.
+  - `workers/planetWorker.ts` is the entry (binds `self`), `workers/planetWorkerHandler.ts` the testable handler. The client `workers/planetClient.ts`: `requestPlanet(seed, { gridN?, onProgress?, createWorker? }) -> Promise<{ data, view, workerMs, totalMs }>` spawns a module worker (`new Worker(new URL('./planetWorker.ts', import.meta.url), { type: 'module' })`, bundled by Vite as a separate chunk, ~15 kB), and terminates it when the request settles. It lives in `workers/` (not `world/`) because it touches `Worker`.
+- **App start-up** (`main.ts`): the scene starts rendering the M1-04 terrain immediately; `requestPlanet` runs in parallel while `ui/creatingWorldOverlay.ts` shows "Creating world...", the stage label (`STAGE_LABELS`, e.g. "Raising continents") and a progress bar (bottom of the screen, pointer-transparent so the planet stays rotatable). On completion the overlay fades out, a summary is logged (`[planet] seed=... v1 n=128 cells=98304 worker ... ms`) and the result is stored on `globalThis.deityPlanet` for debugging until M2-04 consumes it. Rendering does not read `PlanetData` yet (M2-04/M2-07).
+- **Measured (n = 128, seed `'deity'`, node 22, desktop Xeon 2.1 GHz; 4 runs):** grid 45-140 ms (first run includes JIT warm-up), elevation 115-150 ms, **total 165-280 ms**. Estimated mid-range phone (3-5x slower): ~0.5-1.4 s, inside the 3 s target, leaving ~1.5 s for M2-05/M2-06 stages. In headless Chromium (swiftshader, same box): worker 200 ms, request-to-result 450 ms including worker start-up. Main-thread cost of receiving: transfer is zero-copy and `createPlanetView` ~0.02 ms (rebuilding the grid instead would cost 45-140 ms here, a visible hitch on a phone). Memory at n = 128: grid 6.0 MiB + 384 KiB per Float32 field. CI smoke test: one full n = 128 generation must take < 10 s.
+- Caching to IndexedDB is not implemented (regeneration takes well under a second); `version` + `seed` + `gridN` are the cache key if it is added later.
 
 ## Planned systems (not yet built)
 Followers, faith economy, effigies, weather, volcanoes/disasters, settlements, hostile AI, god powers. Each will be a module under `src/sim/<system>/` with its own interface section added here before implementation.
@@ -255,3 +282,8 @@ Record decisions here as they are made. Format: `YYYY-MM-DD - decision - reason`
 - 2026-12-19 - Chunks are 33x33 with max lod 6 (~5 m vertex spacing at 6,371 m radius) - finer than the terrain's smallest noise features (~0.026 rad); M2 detail (river channels) may justify a deeper max lod.
 - 2026-12-19 - Orbit min distance lowered from 1.2R to 1.07R and the near plane scales with altitude (0.8 x height above the highest terrain, far = distance + R) - close-ups are what LOD is for, and depth precision stays good (far/near < 100) at every distance.
 - 2026-12-19 - The sync builder builds at least one chunk per frame, then more while under 6 ms - progress is guaranteed even on slow phones; frame spikes while refining remain until workers (M1-07).
+- 2026-12-19 - Planet generation is a list of named stages over a mutable build context, returning plain `PlanetData` (typed-array fields + `{ version, seed, gridN }`) with a compiler-checked field registry - later milestones (hydrology, climate) append stages and fields without touching the pipeline, and the result crosses threads and storage as plain data.
+- 2026-12-19 - The planet grid geometry is transferred from the worker with the fields (`PlanetGrid.toBuffers/fromBuffers`), not rebuilt on the main thread - zero-copy, ~0.02 ms to rebuild the view vs. 45-140 ms (node) for recomputing the grid, which would be a visible hitch on a phone; costs 6 MiB that is transferred, not copied.
+- 2026-12-19 - The planet worker client lives in `src/workers/planetClient.ts` and the progress UI in `src/ui/`; `src/world/planet` stays DOM-free - keeps world code headless-testable; the worker handler is split from the `self` binding so the protocol is tested in node with a fake worker.
+- 2026-12-19 - `PLANET_GEN_VERSION` starts at 1 and is pinned next to a snapshot hash of the elevation field in tests - any change to generation output fails the snapshot, forcing a version bump so caches and saves can detect stale planet data.
+- 2026-12-19 - No IndexedDB cache for planet data yet - generation is ~0.2 s in node (~1 s estimated on a phone); revisit when hydrology and climate stages make it slower.

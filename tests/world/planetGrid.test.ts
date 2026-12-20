@@ -414,3 +414,24 @@ describe('sampleField', () => {
     expect(ns).toBeLessThan(5000); // generous CI limit; target well under 1 us
   });
 });
+
+describe('PlanetGrid buffers', () => {
+  it('round-trips through toBuffers/fromBuffers without recomputation', () => {
+    const g = grid(8);
+    const r = PlanetGrid.fromBuffers(g.toBuffers());
+    expect(r.centers).toBe(g.centers);
+    expect(r.neighbours).toBe(g.neighbours);
+    const f = new Float32Array(g.cellCount).map((_, i) => Math.sin(i));
+    for (const [x, y, z] of [
+      [0.3, 0.9, -0.2],
+      [1, 1e-3, 1],
+      [-0.577, 0.577, 0.577],
+    ] as const) {
+      const l = Math.hypot(x, y, z);
+      expect(r.sampleField(f, x / l, y / l, z / l)).toBe(g.sampleField(f, x / l, y / l, z / l));
+    }
+  });
+  it('rejects buffers of the wrong size', () => {
+    expect(() => new PlanetGrid(5, grid(8).toBuffers())).toThrow(RangeError);
+  });
+});

@@ -1,0 +1,148 @@
+import { describe, expect, it } from 'vitest';
+import { createPlanetGrid } from '../../../src/world/planetGrid';
+import { createTerrain } from '../../../src/world/terrain';
+import {
+  PLANET_FIELD_INFO,
+  PLANET_FIELD_NAMES,
+  PLANET_GEN_VERSION,
+  PLANET_STAGES,
+  type PlanetData,
+  type PlanetStage,
+  createPlanetView,
+  generatePlanet,
+  gridStage,
+  hashPlanetField,
+  planetTransferables,
+} from '../../../src/world/planet';
+
+const SMALL_N = 16;
+type Call = [stage: string, fraction: number, overall: number];
+
+describe('generatePlanet', () => {
+  it('produces versioned data with every registered field on the grid', () => {
+    const data = generatePlanet('deity', { gridN: SMALL_N });
+    expect(data.version).toBe(PLANET_GEN_VERSION);
+    expect(data.seed).toBe('deity');
+    expect(data.gridN).toBe(SMALL_N);
+    expect(data.cellCount).toBe(6 * SMALL_N * SMALL_N);
+    for (const name of PLANET_FIELD_NAMES) {
+      expect(data.fields[name].length).toBe(data.cellCount);
+      expect(PLANET_FIELD_INFO[name].stage).toSatisfy((s: string) =>
+        PLANET_STAGES.some((st) => st.name === s),
+      );
+    }
+  });
+
+  it('samples the M1-04 terrain elevation at the cell centers', () => {
+    const data = generatePlanet(42, { gridN: SMALL_N });
+    const terrain = createTerrain(42);
+    const grid = createPlanetGrid(SMALL_N);
+    for (let c = 0; c < grid.cellCount; c += 7) {
+      const e = terrain.elevationAt(
+        grid.centers[3 * c] as number,
+        grid.centers[3 * c + 1] as number,
+        grid.centers[3 * c + 2] as number,
+      );
+      expect(data.fields.elevation[c]).toBe(Math.fround(e));
+    }
+  });
+
+  it('matches the snapshot hash (bump PLANET_GEN_VERSION and this hash together)', () => {
+    const data = generatePlanet('deity', { gridN: SMALL_N });
+    expect(PLANET_GEN_VERSION).toBe(1);
+    expect(hashPlanetField(data.fields.elevation)).toBe(2370972986);
+  });
+
+  it('different seeds give different planets', () => {
+    const a = generatePlanet('a', { gridN: SMALL_N });
+    const b = generatePlanet('b', { gridN: SMALL_N });
+    expect(hashPlanetField(a.fields.elevation)).not.toBe(hashPlanetField(b.fields.elevation));
+  });
+
+  it('reports progress in stage order with monotonic overall progress ending at 1', () => {
+    const calls: Call[] = [];
+    generatePlanet('deity', {
+      gridN: SMALL_N,
+      onProgress: (stage, fraction, overall) => calls.push([stage, fraction, overall]),
+    });
+    const stageOrder = [...new Set(calls.map((c) => c[0]))];
+    expect(stageOrder).toEqual(PLANET_STAGES.map((s) => s.name));
+    for (let i = 1; i < calls.length; i++) {
+      expect((calls[i] as Call)[2]).toBeGreaterThanOrEqual((calls[i - 1] as Call)[2]);
+    }
+    for (const [, fraction, overall] of calls) {
+      expect(fraction).toBeGreaterThanOrEqual(0);
+      expect(fraction).toBeLessThanOrEqual(1);
+      expect(overall).toBeGreaterThanOrEqual(0);
+      expect(overall).toBeLessThanOrEqual(1);
+    }
+    for (const s of PLANET_STAGES) {
+      expect(calls.some((c) => c[0] === s.name && c[1] === 0)).toBe(true);
+      expect(calls.some((c) => c[0] === s.name && c[1] === 1)).toBe(true);
+    }
+    expect((calls.at(-1) as Call)[2]).toBeCloseTo(1, 12);
+  });
+
+  it('throws when a registered field is not produced', () => {
+    const stages: PlanetStage[] = [gridStage];
+    expect(() => generatePlanet('deity', { gridN: 4, stages })).toThrow(/elevation/);
+  });
+
+  it('full-size generation is deterministic and within the CI time limit', () => {
+    const t0 = performance.now();
+    const a = generatePlanet('deity');
+    const ms = performance.now() - t0;
+    const b = generatePlanet('deity');
+    expect(a.gridN).toBe(128);
+    expect(a.cellCount).toBe(98_304);
+    expect(hashPlanetField(a.fields.elevation)).toBe(hashPlanetField(b.fields.elevation));
+    expect(a.fields.elevation).toEqual(b.fields.elevation);
+    // Target < 3 s on a mid-range phone (~0.2 s in node); generous for slow CI machines.
+    expect(ms).toBeLessThan(10_000);
+  }, 30_000);
+});
+
+describe('PlanetData transfer and view', () => {
+  function transfer(data: PlanetData): PlanetData {
+    return structuredClone(data, { transfer: planetTransferables(data) });
+  }
+
+  it('lists every buffer exactly once', () => {
+    const data = generatePlanet('deity', { gridN: 4 });
+    const buffers = planetTransferables(data);
+    expect(new Set(buffers).size).toBe(buffers.length);
+    expect(buffers).toContain(data.fields.elevation.buffer);
+    expect(buffers).toContain(data.grid.centers.buffer);
+    expect(buffers).toContain(data.grid.neighbours.buffer);
+  });
+
+  it('survives a transferring structured clone and builds a view without regenerating', () => {
+    const data = generatePlanet('deity', { gridN: 8 });
+    const hash = hashPlanetField(data.fields.elevation);
+    const received = transfer(data);
+    expect(data.fields.elevation.length).toBe(0); // sender detached
+    expect(hashPlanetField(received.fields.elevation)).toBe(hash);
+
+    const view = createPlanetView(received);
+    const fresh = createPlanetGrid(8);
+    expect(view.grid.n).toBe(8);
+    expect(Array.from(view.grid.neighbours)).toEqual(Array.from(fresh.neighbours));
+    for (let c = 0; c < view.grid.cellCount; c += 5) {
+      const x = fresh.centers[3 * c] as number;
+      const y = fresh.centers[3 * c + 1] as number;
+      const z = fresh.centers[3 * c + 2] as number;
+      const e = received.fields.elevation[c] as number;
+      expect(view.cellValue('elevation', x, y, z)).toBe(e);
+      expect(view.sample('elevation', x, y, z)).toBeCloseTo(e, 6);
+      expect(view.sample('elevation', x, y, z)).toBe(
+        fresh.sampleField(received.fields.elevation, x, y, z),
+      );
+    }
+    expect(view.field('elevation')).toBe(received.fields.elevation);
+  });
+
+  it('rejects data from another generator version', () => {
+    const data = generatePlanet('deity', { gridN: 4 });
+    expect(() => createPlanetView({ ...data, version: PLANET_GEN_VERSION + 1 })).toThrow(/version/);
+  });
+});

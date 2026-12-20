@@ -55,6 +55,19 @@ const AREA_SUBDIVISION_TARGET = 256;
 
 const UV = new Float64Array(2);
 
+/**
+ * The grid's geometry as plain typed arrays, for zero-copy transfer between threads (see
+ * {@link PlanetGrid.toBuffers} / {@link PlanetGrid.fromBuffers}). Opaque beyond `n`: treat the
+ * arrays as owned by the grid.
+ */
+export interface PlanetGridBuffers {
+  readonly n: number;
+  readonly centers: Float64Array;
+  readonly areas: Float64Array;
+  readonly neighbours: Int32Array;
+  readonly edgeTau: Float64Array;
+}
+
 /** Cube-sphere cell grid. Create with {@link createPlanetGrid}. */
 export class PlanetGrid {
   /** Cells per face side. */
@@ -70,12 +83,33 @@ export class PlanetGrid {
   /** Along-edge coordinate of each cross-edge pair midpoint, `(face * 4 + edge) * n + k`. */
   private readonly edgeTau: Float64Array;
 
-  constructor(n: number) {
+  /**
+   * Builds the grid geometry (~45-100 ms at n = 128), or adopts previously built `buffers`
+   * (no copy, no recomputation; lengths are validated).
+   */
+  constructor(n: number, buffers?: PlanetGridBuffers) {
     if (!Number.isInteger(n) || n < 2 || n > 4096) {
       throw new RangeError(`PlanetGrid n must be an integer in [2, 4096], got ${n}`);
     }
     this.n = n;
     this.cellCount = 6 * n * n;
+    if (buffers) {
+      const c = this.cellCount;
+      if (
+        buffers.n !== n ||
+        buffers.centers.length !== 3 * c ||
+        buffers.areas.length !== c ||
+        buffers.neighbours.length !== 8 * c ||
+        buffers.edgeTau.length !== 24 * n
+      ) {
+        throw new RangeError(`PlanetGrid buffers do not match n = ${n}`);
+      }
+      this.centers = buffers.centers;
+      this.areas = buffers.areas;
+      this.neighbours = buffers.neighbours;
+      this.edgeTau = buffers.edgeTau;
+      return;
+    }
     this.centers = new Float64Array(3 * this.cellCount);
     this.areas = new Float64Array(this.cellCount);
     this.neighbours = new Int32Array(8 * this.cellCount);
@@ -84,6 +118,25 @@ export class PlanetGrid {
     this.buildAreas();
     this.buildNeighbours();
     this.buildEdgeTau();
+  }
+
+  /** Rebuilds a grid from {@link toBuffers} output without recomputing anything. */
+  static fromBuffers(buffers: PlanetGridBuffers): PlanetGrid {
+    return new PlanetGrid(buffers.n, buffers);
+  }
+
+  /**
+   * The grid's arrays (shared, not copied). Transferring them to another thread detaches them,
+   * so only do that with a grid you no longer use.
+   */
+  toBuffers(): PlanetGridBuffers {
+    return {
+      n: this.n,
+      centers: this.centers,
+      areas: this.areas,
+      neighbours: this.neighbours,
+      edgeTau: this.edgeTau,
+    };
   }
 
   /** Index of cell (face, i, j). */

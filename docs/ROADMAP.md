@@ -66,7 +66,7 @@ Depends on M1-06/M1-07 for M2-07 onward; M2-01 to M2-03 are pure modules and may
   Acceptance: `world/planetGrid.ts`: `createPlanetGrid(n)` over the cube-sphere (6 * n * n cells, default n = 128 = 98,304 cells), cell centers as unit directions, cell areas (solid angle), neighbour table (8-neighbour, correct across all 12 face edges and 8 corners, corner cells have 7), `cellOf(x, y, z)`, and `sampleField(field: Float32Array, x, y, z)` with bilinear interpolation that is continuous across face edges; tests: every neighbour relation is symmetric, areas sum to 4*pi, `cellOf(center(i)) === i`, sampling is continuous across every face edge (difference -> 0 as points converge), sampling a constant field returns the constant.
   Notes: pure TypeScript with typed arrays; must run in a worker.
 
-- [ ] **M2-03 - Planet generation pipeline**
+- [x] **M2-03 - Planet generation pipeline**
   Goal: build the planet's coarse data once per seed, off the main thread.
   Acceptance: `world/planet/generatePlanet(seed, { onProgress }) -> PlanetData` (typed-array fields on the M2-02 grid, starting with elevation sampled from the M1-04 terrain); runs in a worker (`workers/planetWorker.ts`) with progress reporting and a simple "Creating world..." overlay; deterministic (snapshot hash test); measured generation time recorded in ARCHITECTURE.md (target < 3 s on a mid-range phone, CI smoke test with a generous limit); `PlanetData` is versioned (`PLANET_GEN_VERSION`) so caches and saves can detect changes.
   Notes: caching to IndexedDB is optional here; regeneration from the seed must always be possible.
