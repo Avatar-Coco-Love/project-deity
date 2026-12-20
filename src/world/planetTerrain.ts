@@ -1,6 +1,7 @@
 /**
  * Terrain from planet data (M2-07): the M1-04 noise terrain refined by `PlanetData`, so zoomed-in
- * chunks agree with the planet: eroded valleys and filled flats (an interpolated correction),
+ * chunks agree with the planet: tectonic relief, eroded valleys and filled flats (an interpolated
+ * correction under per-vertex noise detail),
  * river channels carved from the river network, lake beds below their water level, and colours
  * from the climate biomes, blended smoothly between cells. The result is a `Terrain` (same
  * interface), a pure function of the direction + PlanetData, so chunk seams stay closed and the
@@ -16,6 +17,7 @@ import type { ColorFn, WaterFn } from './faceMesh';
 import { createFbm, createSimplex3, type Noise3 } from './noise';
 import type { PlanetFieldArray } from './planet/planetData';
 import type { PlanetData } from './planet/planetData';
+import { type NoiseDetailFn, createNoiseDetail } from './planet/tectonics/detail';
 import { NO_NEIGHBOUR, PlanetGrid } from './planetGrid';
 import { encodeSeaLevelTemperatures } from './seasonalTemperature';
 import {
@@ -38,6 +40,8 @@ import {
 export const PLANET_DETAIL_FIELDS = [
   'elevation',
   'elevationBase',
+  'tectonicElevation',
+  'uplift',
   'lakeId',
   'lakeLevel',
   'flowTo',
@@ -50,6 +54,8 @@ export const PLANET_DETAIL_FIELDS = [
 export interface PlanetDetailFields {
   readonly elevation: Float32Array;
   readonly elevationBase: Float32Array;
+  readonly tectonicElevation: Float32Array;
+  readonly uplift: Float32Array;
   readonly lakeId: Int32Array;
   readonly lakeLevel: Float32Array;
   readonly flowTo: Int32Array;
@@ -128,8 +134,14 @@ const BEACH = Biome.Beach;
  * thread; chunk workers derive it from the raw fields themselves.
  */
 export interface PlanetDetailData {
-  /** `elevation - elevationBase`. */
+  /**
+   * `elevation - (elevationBase - tectonicElevation)`: the planet elevation minus its noise detail
+   * at the cell centre, i.e. the M3-01 tectonic relief plus M2-05 erosion and pit filling. The
+   * chunk terrain adds the noise detail back per vertex.
+   */
   readonly correction: Float32Array;
+  /** The `uplift` field (scales the ridged detail, M3-01). */
+  readonly uplift: Float32Array;
   /** 1 on lake cells, 0 elsewhere (sampled: smooth shore weight). */
   readonly lakeWeight: Float32Array;
   /** The lake mask smoothed ({@link LAKE_SHAPE_SMOOTH_PASSES}): round shorelines (M2-09). */
@@ -161,6 +173,8 @@ export interface PlanetDetail extends PlanetDetailData {
   readonly colorWarpAmplitude: number;
   /** Lake shore noise (fbm in [-1, 1], M2-09). */
   readonly shoreNoise: Noise3;
+  /** Per-vertex noise detail on top of `correction` (M3-01, `createNoiseDetail(seed)`). */
+  readonly noiseDetail: NoiseDetailFn;
 }
 
 /** The detail fields from a field map, or null if one is missing or has the wrong type/length. */
@@ -173,6 +187,8 @@ export function planetDetailFields(
   const ok =
     f.elevation instanceof Float32Array &&
     f.elevationBase instanceof Float32Array &&
+    f.tectonicElevation instanceof Float32Array &&
+    f.uplift instanceof Float32Array &&
     f.lakeId instanceof Int32Array &&
     f.lakeLevel instanceof Float32Array &&
     f.flowTo instanceof Int32Array &&
@@ -229,14 +245,15 @@ export function computePlanetDetailData(
   riverParams: RiverParams = DEFAULT_RIVER_PARAMS,
 ): PlanetDetailData {
   const n = grid.cellCount;
-  const { elevation, elevationBase, lakeId, lakeLevel, biome } = fields;
+  const { elevation, elevationBase, tectonicElevation, lakeId, lakeLevel, biome } = fields;
   const nb = grid.neighbours;
   const noNeighbour = NO_NEIGHBOUR;
   const correction = new Float32Array(n);
   const lakeWeight = new Float32Array(n);
   const lakeSurface = new Float32Array(n);
   for (let c = 0; c < n; c++) {
-    correction[c] = (elevation[c] as number) - (elevationBase[c] as number);
+    correction[c] =
+      (elevation[c] as number) - ((elevationBase[c] as number) - (tectonicElevation[c] as number));
     if ((lakeId[c] as number) < 0) continue;
     lakeWeight[c] = 1;
     const level = lakeLevel[c] as number;
@@ -293,6 +310,7 @@ export function computePlanetDetailData(
   smoothCellFields(nb, [colorR, colorG, colorB, rockable], COLOR_SMOOTH_PASSES);
   const lakeShape = lakeWeight.slice();
   smoothCellFields(nb, [lakeShape], LAKE_SHAPE_SMOOTH_PASSES);
+  const noise = createNoiseDetail(seed);
   const riverSeed = createRng(seed).fork('rivers').seed;
   const rivers = buildRiverNetwork(
     {
@@ -305,7 +323,9 @@ export function computePlanetDetailData(
       river: fields.river,
       seed: riverSeed,
       landRelief: terrain.params.landRelief,
-      surfaceAt: (x, y, z) => terrain.elevationAt(x, y, z) + grid.sampleField(correction, x, y, z),
+      surfaceAt: (x, y, z) =>
+        noise.at(x, y, z, grid.sampleField(fields.uplift, x, y, z)) +
+        grid.sampleField(correction, x, y, z),
     },
     riverParams,
   );
@@ -319,6 +339,7 @@ export function computePlanetDetailData(
     colorB,
     rockable,
     biome,
+    uplift: fields.uplift,
     rivers,
   };
 }
@@ -331,7 +352,14 @@ export function planetDetailFromData(
   riverParams: RiverParams = DEFAULT_RIVER_PARAMS,
 ): PlanetDetail {
   const n = grid.cellCount;
-  for (const a of [data.correction, data.lakeWeight, data.lakeShape, data.colorR, data.biome]) {
+  for (const a of [
+    data.correction,
+    data.uplift,
+    data.lakeWeight,
+    data.lakeShape,
+    data.colorR,
+    data.biome,
+  ]) {
     if (a.length !== n) throw new RangeError('PlanetDetailData does not match the grid');
   }
   if (data.seasonTemperature && data.seasonTemperature.length !== 4 * n) {
@@ -355,6 +383,7 @@ export function planetDetailFromData(
       octaves: 2,
       frequency: 1 / (LAKE_SHORE_WAVELENGTH_CELLS * cellAngle),
     }),
+    noiseDetail: createNoiseDetail(seed),
   };
 }
 
@@ -413,6 +442,7 @@ export function planetDetailTransferables(data: PlanetDetailData): ArrayBuffer[]
     data.colorB,
     data.rockable,
     data.biome,
+    data.uplift,
     data.seasonTemperature,
     r.nodeCell,
     r.nodeNext,
@@ -587,7 +617,8 @@ function smooth(edge0: number, edge1: number, x: number): number {
 }
 
 /**
- * The planet-aware terrain. `elevationAt` = clamp(noise + sampled correction, lake beds pushed
+ * The planet-aware terrain. `elevationAt` = clamp(noise detail (M3-01 `createNoiseDetail`, at the
+ * sampled `uplift`) + sampled correction (the tectonic base and erosion), lake beds pushed
  * below `lakeLevel - LAKE_BED_MARGIN_M`, then river channels carved on land, [-1, 1]);
  * `heightAt` as M1-04 (land `e * landRelief`, sea floor `e * oceanRelief`; no ice shelf since
  * M2-08: sea ice is seasonal, drawn by the shader); `colorAt` from the climate biome colours
@@ -612,6 +643,8 @@ export function createPlanetTerrain(base: Terrain, detail: PlanetDetail): Planet
     colorWarp,
     colorWarpAmplitude: warpAmp,
     shoreNoise,
+    noiseDetail,
+    uplift,
   } = detail;
   const bedShape = detail.riverParams.bedShape;
   const lakeMargin = metresToElevation(LAKE_BED_MARGIN_M, params.landRelief);
@@ -639,7 +672,9 @@ export function createPlanetTerrain(base: Terrain, detail: PlanetDetail): Planet
 
   function evaluate(x: number, y: number, z: number): void {
     if (x === cx && y === cy && z === cz) return;
-    let e = base.elevationAt(x, y, z) + grid.sampleField(correction, x, y, z);
+    let e =
+      noiseDetail.at(x, y, z, grid.sampleField(uplift, x, y, z)) +
+      grid.sampleField(correction, x, y, z);
     const w = grid.sampleField(lakeWeight, x, y, z);
     let level = NaN;
     if (w > 0) {

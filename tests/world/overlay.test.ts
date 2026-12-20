@@ -2,6 +2,7 @@ import { describe, expect, it } from 'vitest';
 import { elevationToMetres } from '../../src/shared/scale';
 import { faceMeshTestColor } from './overlayHelpers';
 import {
+  CATEGORY_PALETTE,
   LOG_OVERLAY_DECADES,
   RAMPS,
   RAMP_LUT_SIZE,
@@ -168,17 +169,26 @@ describe('overlayForPlanetField', () => {
     expect(overlayForPlanetField('x', f32(), undefined)).toBeNull();
   });
 
-  it('lists terrain height, then every Float32 registry field present in the data', () => {
+  it('lists terrain height, then every Float32 and categorical registry field in the data', () => {
     expect(overlayChoices(null).map((o) => o.id)).toEqual(['terrain']);
     const data = generatePlanet('deity', { gridN: 8 });
     const real = overlayChoices(data);
-    const f32Names = PLANET_FIELD_NAMES.filter((n) => PLANET_FIELD_INFO[n].array === 'f32');
+    const f32Names = PLANET_FIELD_NAMES.filter(
+      (n) => PLANET_FIELD_INFO[n].array === 'f32' || PLANET_FIELD_INFO[n].categorical,
+    );
     expect(real.map((o) => o.id)).toEqual(['terrain', ...f32Names.map((n) => `field:${n}`)]);
     const byId = Object.fromEntries(real.map((o) => [o.id, o.spec()]));
     expect(byId['field:temperatureMean']).toMatchObject({ ramp: 'coolwarm', scale: 'linear' });
     expect(byId['field:discharge']).toMatchObject({ ramp: 'viridis', scale: 'log' });
     expect(byId['field:precipitationAnnual']).toMatchObject({ ramp: 'viridis', scale: 'linear' });
     expect(byId['field:flowTo']).toBeUndefined();
+    expect(byId['field:plateId']).toMatchObject({ scale: 'categorical' });
+    expect(byId['field:boundary']?.categoryNames).toEqual([
+      'none',
+      'convergent',
+      'divergent',
+      'transform',
+    ]);
     // lakeLevel is NaN outside lakes: the range ignores NaN.
     expect(Number.isFinite(byId['field:lakeLevel']?.min)).toBe(true);
     // Driven by the registry: extra fields appear, integer and absent ones do not.
@@ -252,5 +262,71 @@ describe('createOverlayColorFn', () => {
         fields: { t: new Float32Array(3) },
       }),
     ).toBeNull();
+  });
+});
+
+describe('categorical overlays (M3-01)', () => {
+  const terrain = createTerrain('deity');
+  const info: PlanetFieldInfo = {
+    stage: 'tectonics',
+    array: 'u8',
+    units: 'id',
+    description: 'test',
+    categorical: true,
+    categories: ['none', 'a', 'b'],
+  };
+
+  it('builds a spec with fixed colours for known fields and the palette otherwise', () => {
+    const boundary = overlayForPlanetField('boundary', info, new Uint8Array([0, 1, 3, 2]));
+    expect(boundary).toMatchObject({ scale: 'categorical', field: 'boundary', min: 0, max: 3 });
+    expect(boundary?.categoryColors?.[0]).toBeNull();
+    expect(boundary?.categoryNames).toEqual(['none', 'a', 'b', '3']);
+    const plain: PlanetFieldInfo = {
+      stage: info.stage,
+      array: info.array,
+      units: info.units,
+      description: info.description,
+      categorical: true,
+    };
+    const plates = overlayForPlanetField('plateId', plain, new Uint8Array([0, 5, 2]));
+    expect(plates?.categoryColors).toEqual(CATEGORY_PALETTE.slice(0, 6));
+    expect(plates?.categoryNames).toEqual(['0', '1', '2', '3', '4', '5']);
+  });
+
+  it('colours each vertex by its cell id, and null categories show the terrain colour', () => {
+    const grid = createPlanetGrid(4);
+    const field = new Uint8Array(grid.cellCount);
+    for (let c = 0; c < grid.cellCount; c++) field[c] = c % 2;
+    const spec: OverlaySpec = {
+      ...(overlayForPlanetField('boundary', info, field) as OverlaySpec),
+      categoryColors: [null, 0xff0000],
+    };
+    const fn = createOverlayColorFn(spec, { terrain, grid, fields: { boundary: field } });
+    expect(fn).not.toBeNull();
+    const out = new Float32Array(3);
+    const ref = new Float32Array(3);
+    for (let c = 0; c < grid.cellCount; c++) {
+      const p = [grid.centers[3 * c], grid.centers[3 * c + 1], grid.centers[3 * c + 2]] as [
+        number,
+        number,
+        number,
+      ];
+      fn?.(...p, out, 0);
+      if (c % 2 === 1) {
+        expect(out[0]).toBeCloseTo(1, 6);
+        expect(out[1]).toBe(0);
+      } else {
+        terrain.colorAt(...p, ref, 0);
+        expect([...out]).toEqual([...ref]);
+      }
+    }
+  });
+
+  it('needs an integer field on the grid', () => {
+    const grid = createPlanetGrid(4);
+    const spec = overlayForPlanetField('boundary', info, new Uint8Array(4)) as OverlaySpec;
+    expect(createOverlayColorFn(spec, { terrain, grid, fields: {} })).toBeNull();
+    const f = new Float32Array(grid.cellCount);
+    expect(createOverlayColorFn(spec, { terrain, grid, fields: { boundary: f } })).toBeNull();
   });
 });

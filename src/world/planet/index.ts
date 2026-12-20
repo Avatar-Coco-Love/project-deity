@@ -24,10 +24,10 @@ export {
   biomeStage,
   climateStage,
   dischargeStage,
-  elevationStage,
   gridStage,
   hydrologyStage,
   requireGrid,
+  tectonicsStage,
   type PlanetBuildContext,
   type PlanetStage,
 } from './stages';
@@ -43,3 +43,20 @@ export {
   type HydrologyParams,
   type HydrologyResult,
 } from './hydrology';
+export {
+  BOUNDARY_NAMES,
+  BoundaryType,
+  CRUST_NAMES,
+  Crust,
+  DEFAULT_TECTONICS_PARAMS,
+  LANDFORM_NAMES,
+  Landform,
+  NOISE_DETAIL,
+  computeTectonics,
+  createNoiseDetail,
+  noiseDetail,
+  type NoiseDetailFn,
+  type Plate,
+  type TectonicsParams,
+  type TectonicsResult,
+} from './tectonics';

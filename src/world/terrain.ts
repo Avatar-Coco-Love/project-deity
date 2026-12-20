@@ -184,19 +184,47 @@ const ROCK = BIOME_COLORS_LINEAR.slice(Biome.Mountain * 3, Biome.Mountain * 3 + 
 /** Elevation where land colors start fading toward rock (full rock at `MOUNTAIN_ELEVATION`). */
 const ROCK_START = 0.35;
 
+/** The M1-04 noise components at one point (see {@link createTerrainNoise}). */
+export interface TerrainNoiseSample {
+  /** Continent fbm at the domain-warped point, minus `seaLevel` (> 0 = M1-04 land). */
+  continent: number;
+  /** Ridged multifractal at the warped point, in [0, 1]. */
+  ridge: number;
+  /** Small high-frequency detail fbm at the point itself, in [-1, 1]. */
+  detail: number;
+}
+
+/** The seeded M1-04 noise fields, sampled per point. */
+export interface TerrainNoise {
+  readonly params: TerrainParams;
+  /**
+   * Writes the noise components at unit direction (x, y, z) into `out` and returns it. `ridges`:
+   * evaluate the ridged noise (else `ridge` = 0); default: where `continent > 0` (M1-04 masks
+   * it to land).
+   */
+  sample(
+    x: number,
+    y: number,
+    z: number,
+    out: TerrainNoiseSample,
+    ridges?: boolean,
+  ): TerrainNoiseSample;
+}
+
 /**
- * Creates the terrain for a world seed. Each noise field gets its own RNG fork (by label), so
- * tweaking one field never changes the others.
+ * The M1-04 noise fields of a world seed (warp, continents, ridged mountains, detail), each
+ * seeded from `createRng(seed).fork('terrain').fork(label)`. {@link createTerrain} combines them
+ * with {@link noiseElevation}; the M3-01 planet elevation reuses them as detail on top of the
+ * tectonic relief.
  */
-export function createTerrain(
+export function createTerrainNoise(
   seed: number | string,
   overrides: Partial<TerrainParams> = {},
-): Terrain {
+): TerrainNoise {
   const params: TerrainParams = { ...DEFAULT_TERRAIN_PARAMS, ...overrides };
   const root = createRng(seed).fork('terrain');
   const noiseFor = (label: string): ReturnType<typeof createSimplex3> =>
     createSimplex3(root.fork(label).seed);
-
   const warp = createFbm(noiseFor('warp'), {
     octaves: params.warpOctaves,
     frequency: params.warpFrequency,
@@ -214,6 +242,52 @@ export function createTerrain(
     octaves: params.detailOctaves,
     frequency: params.detailFrequency,
   });
+  return {
+    params,
+    sample(x, y, z, out, ridges) {
+      const ws = params.warpStrength;
+      const px = x + ws * warp(x + 31.7, y, z);
+      const py = y + ws * warp(x, y + 47.3, z);
+      const pz = z + ws * warp(x, y, z + 59.1);
+      const c = continents(px, py, pz) - params.seaLevel;
+      out.continent = c;
+      // Ridges only matter on M1-04 land (masked below); skip them on the sea for speed.
+      out.ridge = (ridges ?? c > 0) ? mountains(px, py, pz) : 0;
+      out.detail = detail(x, y, z);
+      return out;
+    },
+  };
+}
+
+/**
+ * The M1-04 elevation from its noise components: continents (land slope `landSlope`, ocean
+ * `oceanSlope`), ridged mountains masked to land inland of the coast, detail; clamped to [-1, 1].
+ */
+export function noiseElevation(s: TerrainNoiseSample, params: TerrainParams): number {
+  const c = s.continent;
+  let e = c > 0 ? c * params.landSlope : c * params.oceanSlope;
+  if (c > 0) {
+    const mask = smoothstep(0, params.mountainInland, c);
+    if (mask > 0) e += mask * params.mountainStrength * s.ridge;
+  }
+  e += params.detailStrength * s.detail;
+  return clamp(e, -1, 1);
+}
+
+/**
+ * Creates the terrain for a world seed. Each noise field gets its own RNG fork (by label), so
+ * tweaking one field never changes the others.
+ */
+export function createTerrain(
+  seed: number | string,
+  overrides: Partial<TerrainParams> = {},
+): Terrain {
+  const params: TerrainParams = { ...DEFAULT_TERRAIN_PARAMS, ...overrides };
+  const root = createRng(seed).fork('terrain');
+  const noiseFor = (label: string): ReturnType<typeof createSimplex3> =>
+    createSimplex3(root.fork(label).seed);
+  const noise = createTerrainNoise(seed, params);
+  const noiseSample: TerrainNoiseSample = { continent: 0, ridge: 0, detail: 0 };
   const moistureNoise = createFbm(noiseFor('moisture'), {
     octaves: params.moistureOctaves,
     frequency: params.moistureFrequency,
@@ -227,18 +301,7 @@ export function createTerrain(
   let cacheE = 0;
 
   function computeElevation(x: number, y: number, z: number): number {
-    const ws = params.warpStrength;
-    const px = x + ws * warp(x + 31.7, y, z);
-    const py = y + ws * warp(x, y + 47.3, z);
-    const pz = z + ws * warp(x, y, z + 59.1);
-    const c = continents(px, py, pz) - params.seaLevel;
-    let e = c > 0 ? c * params.landSlope : c * params.oceanSlope;
-    if (c > 0) {
-      const mask = smoothstep(0, params.mountainInland, c);
-      if (mask > 0) e += mask * params.mountainStrength * mountains(px, py, pz);
-    }
-    e += params.detailStrength * detail(x, y, z);
-    return clamp(e, -1, 1);
+    return noiseElevation(noise.sample(x, y, z, noiseSample), params);
   }
 
   function elevationAt(x: number, y: number, z: number): number {
