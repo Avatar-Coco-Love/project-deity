@@ -42,6 +42,8 @@ export interface PlanetLodOptions {
   readonly radius: number;
   /** Highest terrain above `radius` (world units), for culling bounds. */
   readonly maxHeight: number;
+  /** Lowest terrain relative to `radius` (world units, <= 0: the sea floor, M1-09). Default 0. */
+  readonly minHeight?: number;
   readonly heightFn?: HeightFn;
   readonly colorFn?: ColorFn;
   /** Overrides for the selector (tests, tuning). */
@@ -52,6 +54,11 @@ export interface PlanetLodOptions {
    */
   readonly builder?: ChunkBuilder;
   readonly cacheCapacity?: number;
+  /**
+   * Material shared by every chunk (M1-09: the terrain shader of `render/planetMaterials.ts`).
+   * Default: a `MeshStandardMaterial` (vertex colours when `colorFn` is set). Disposed with the LOD.
+   */
+  readonly material?: THREE.Material;
 }
 
 /** A quadtree-LOD planet. Call `update` once per frame before rendering. */
@@ -93,6 +100,7 @@ export function createPlanetLod(options: PlanetLodOptions): PlanetLod {
   const lodOptions: LodOptions = {
     radius,
     maxHeight: options.maxHeight,
+    ...(options.minHeight !== undefined ? { minHeight: options.minHeight } : {}),
     resolution: LOD_CHUNK_RESOLUTION,
     maxLod: LOD_MAX_LEVEL,
     splitErrorPx: LOD_SPLIT_ERROR_PX,
@@ -103,12 +111,14 @@ export function createPlanetLod(options: PlanetLodOptions): PlanetLod {
   const resolution = lodOptions.resolution;
   const group = new THREE.Group();
   group.name = 'planet';
-  const material = new THREE.MeshStandardMaterial({
-    color: colorFn ? 0xffffff : 0x5f8f5a,
-    vertexColors: colorFn !== undefined,
-    roughness: 0.9,
-    metalness: 0,
-  });
+  const material =
+    options.material ??
+    new THREE.MeshStandardMaterial({
+      color: colorFn ? 0xffffff : 0x5f8f5a,
+      vertexColors: colorFn !== undefined,
+      roughness: 0.9,
+      metalness: 0,
+    });
   const build = (id: ChunkId) =>
     buildChunkMesh(id, {
       resolution,

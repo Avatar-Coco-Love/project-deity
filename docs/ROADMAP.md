@@ -41,7 +41,7 @@ Goal: prove a procedurally generated planet can be rotated and zoomed smoothly o
   Goal: make performance visible and enforced.
   Acceptance: toggleable HUD with FPS, triangles, draw calls, chunk counts, heap estimate; a CI smoke test for generation time; budgets documented with measured numbers.
 
-- [ ] **M1-09 - Atmosphere and water (visual pass)**
+- [x] **M1-09 - Atmosphere and water (visual pass)**
   Goal: make the planet read as a world.
   Acceptance: water surface at sea level, simple atmosphere/horizon glow, lighting with a day/night direction (visual only); budgets still met.
 

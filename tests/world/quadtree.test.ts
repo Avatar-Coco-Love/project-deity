@@ -111,6 +111,10 @@ describe('quadtree helpers', () => {
     expect(distanceToShellCap(0, 1.05, 1, 0.1)).toBeCloseTo(0);
     // At 90 degrees, nearest point is at r = R: sqrt(D^2 + R^2).
     expect(distanceToShellCap(Math.PI / 2, 2, 1, 0.1)).toBeCloseTo(Math.sqrt(5));
+    // With a sea floor (minHeight < 0) the cap reaches lower: at 90 degrees r = R + minHeight.
+    expect(distanceToShellCap(Math.PI / 2, 2, 1, 0.1, -0.04)).toBeCloseTo(Math.hypot(2, 0.96));
+    // Straight down nothing changes (the top is nearest).
+    expect(distanceToShellCap(0, 2, 1, 0.1, -0.04)).toBeCloseTo(0.9);
   });
 
   it('aboveHorizon culls the far side and keeps the near side', () => {
@@ -150,14 +154,20 @@ describe('LodSelector', () => {
 
   it('culling is conservative: every visible surface point is covered by a leaf', () => {
     const rng = createRng('cover');
-    for (let t = 0; t < 12; t++) {
+    // Sea level (0) and, with the sea floor in the bounds (M1-09), points 0.04 R below it that
+    // are within the sea-level horizon (beyond it they are only seen through the sea).
+    for (let t = 0; t < 24; t++) {
+      const floor = t >= 12 ? -0.04 : 0;
+      const options: LodOptions = { ...OPTIONS, minHeight: floor };
+      const rs = 1 + floor;
       const pitch = rng.float(-1.4, 1.4);
       const yaw = rng.float(-Math.PI, Math.PI);
       const dist = Math.exp(rng.float(Math.log(1.07), Math.log(6)));
       const aspect = rng.float(0.45, 2.2);
       const view = orbitView(pitch, yaw, dist, 800, aspect);
-      const sel = new LodSelector(OPTIONS).select(view);
+      const sel = new LodSelector(options).select(view);
       const cam = { x: view.x, y: view.y, z: view.z };
+      const horizonCos = 1 / dist;
       const tanY = Math.tan(view.fovY / 2);
       const tanX = tanY * aspect;
       // View basis (camera looks at the center; up = +Y projected).
@@ -185,12 +195,15 @@ describe('LodSelector', () => {
         const uy = dy / dl;
         const uz = dz / dl;
         const bq = cam.x * ux + cam.y * uy + cam.z * uz;
-        const c = cam.x * cam.x + cam.y * cam.y + cam.z * cam.z - 1;
+        const c = cam.x * cam.x + cam.y * cam.y + cam.z * cam.z - rs * rs;
         const disc = bq * bq - c;
         if (disc < 0) continue;
         const tHit = -bq - Math.sqrt(disc);
         const p = { x: cam.x + tHit * ux, y: cam.y + tHit * uy, z: cam.z + tHit * uz };
-        expect(leafAt(sel.leaves, p), `pitch ${pitch} yaw ${yaw} dist ${dist}`).toBeDefined();
+        const cosToCam = (p.x * cam.x + p.y * cam.y + p.z * cam.z) / (rs * dist);
+        if (cosToCam < horizonCos) continue;
+        const dir = { x: p.x / rs, y: p.y / rs, z: p.z / rs };
+        expect(leafAt(sel.leaves, dir), `pitch ${pitch} yaw ${yaw} dist ${dist}`).toBeDefined();
         checked++;
       }
       expect(checked).toBeGreaterThan(0);
@@ -251,7 +264,8 @@ describe('LodSelector', () => {
 
   it('stays within the triangle and draw-call budgets at every sampled camera state', () => {
     const TRIS_PER_CHUNK = 2304; // 33x33 grid + skirt
-    const sel = new LodSelector(OPTIONS);
+    // With the sea floor in the bounds (M1-09); the cap is what holds the budget either way.
+    const sel = new LodSelector({ ...OPTIONS, minHeight: -0.04 });
     let maxLeaves = 0;
     for (const vh of [400, 800, 1200, 2000]) {
       for (const aspect of [0.45, 1, 2.2]) {

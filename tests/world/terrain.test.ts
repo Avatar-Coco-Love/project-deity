@@ -1,7 +1,19 @@
 import { describe, expect, it } from 'vitest';
 import { latLonToVec3 } from '../../src/shared/cubeSphere';
 import { Biome } from '../../src/world/biomes';
-import { DEFAULT_TERRAIN_PARAMS, createTerrain } from '../../src/world/terrain';
+import {
+  DEFAULT_TERRAIN_PARAMS,
+  SEA_ICE_FREEBOARD,
+  createTerrain,
+  oceanFloorHeight,
+  seabedColor,
+} from '../../src/world/terrain';
+import { BIOME_COLORS_LINEAR } from '../../src/world/biomes';
+import {
+  DEFAULT_LAND_RELIEF,
+  DEFAULT_OCEAN_RELIEF,
+  metresToElevation,
+} from '../../src/shared/scale';
 
 /** Near-uniform directions on the unit sphere (Fibonacci lattice). */
 function fibonacciSphere(n: number): [number, number, number][] {
@@ -86,9 +98,11 @@ describe('createTerrain shape', () => {
     expect(land / DIRS.length).toBeLessThan(landFraction(42) - 0.1);
   });
 
-  it('keeps fields in range; ocean is flat at sea level, land relief is modest', () => {
+  it('keeps fields in range; sea floor below sea level (ice shelf above), modest relief', () => {
     const t = createTerrain(5);
-    const { landRelief } = t.params;
+    const { landRelief, oceanRelief } = t.params;
+    let iceShelf = 0;
+    let seaFloor = 0;
     let maxElevation = -Infinity;
     let minElevation = Infinity;
     for (const [x, y, z] of DIRS) {
@@ -100,10 +114,20 @@ describe('createTerrain shape', () => {
       expect(s.moisture).toBeLessThanOrEqual(1);
       expect(s.temperature).toBeGreaterThanOrEqual(0);
       expect(s.temperature).toBeLessThanOrEqual(1);
-      expect(h).toBeGreaterThanOrEqual(0);
+      expect(h).toBeGreaterThanOrEqual(-oceanRelief);
       expect(h).toBeLessThanOrEqual(landRelief);
-      if (s.elevation <= 0) expect(h).toBe(0);
-      else expect(h).toBeCloseTo(s.elevation * landRelief, 15);
+      if (s.elevation > 0) expect(h).toBeCloseTo(s.elevation * landRelief, 15);
+      else if (s.biome === Biome.SeaIce) {
+        // Sea ice floats: a flat shelf just above the water surface.
+        expect(h).toBeCloseTo(SEA_ICE_FREEBOARD, 12);
+        iceShelf++;
+      } else {
+        expect(h).toBeLessThanOrEqual(SEA_ICE_FREEBOARD);
+        if (s.temperature > 0.12) {
+          expect(h).toBeCloseTo(s.elevation * oceanRelief, 15);
+          seaFloor++;
+        }
+      }
       maxElevation = Math.max(maxElevation, s.elevation);
       minElevation = Math.min(minElevation, s.elevation);
     }
@@ -111,6 +135,43 @@ describe('createTerrain shape', () => {
     expect(maxElevation).toBeGreaterThan(0.6);
     expect(minElevation).toBeLessThan(-0.5);
     expect(landRelief).toBeLessThanOrEqual(0.05);
+    expect(iceShelf).toBeGreaterThan(10);
+    expect(seaFloor).toBeGreaterThan(1000);
+  });
+
+  it('sea floor: depth scale equals the land relief by default; ice lifts it to a shelf', () => {
+    expect(DEFAULT_TERRAIN_PARAMS.oceanRelief).toBe(DEFAULT_OCEAN_RELIEF);
+    expect(DEFAULT_OCEAN_RELIEF).toBe(DEFAULT_LAND_RELIEF);
+    expect(oceanFloorHeight(-0.5, 0.04, 0)).toBeCloseTo(-0.02, 15);
+    expect(oceanFloorHeight(-0.5, 0.04, 1)).toBeCloseTo(SEA_ICE_FREEBOARD, 15);
+    expect(oceanFloorHeight(0, 0.04, 0)).toBe(0);
+    // Monotone in the ice weight (no overshoot).
+    let prev = -Infinity;
+    for (let i = 0; i <= 10; i++) {
+      const h = oceanFloorHeight(-0.3, 0.04, i / 10);
+      expect(h).toBeGreaterThan(prev);
+      prev = h;
+    }
+  });
+
+  it('sea floor colour: sand in the shallows, the ocean gradient in the deep', () => {
+    const out = new Float32Array(3);
+    seabedColor(-metresToElevation(1), out, 0);
+    for (let c = 0; c < 3; c++) {
+      expect(out[c]).toBeCloseTo(BIOME_COLORS_LINEAR[3 * Biome.Beach + c] as number, 6);
+    }
+    seabedColor(-1, out, 0);
+    for (let c = 0; c < 3; c++) {
+      expect(out[c]).toBeCloseTo(BIOME_COLORS_LINEAR[3 * Biome.DeepOcean + c] as number, 6);
+    }
+    // Continuous with depth.
+    const a = new Float32Array(3);
+    for (let k = 0; k < 2000; k++) {
+      seabedColor(-k / 2000, out, 0);
+      seabedColor(-(k + 1) / 2000, a, 0);
+      for (let c = 0; c < 3; c++)
+        expect(Math.abs((a[c] as number) - (out[c] as number))).toBeLessThan(0.02);
+    }
   });
 
   it('is continuous: nearby directions have nearby elevations', () => {

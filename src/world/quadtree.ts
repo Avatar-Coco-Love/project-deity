@@ -36,10 +36,16 @@ export interface LodView {
 
 /** Tuning for {@link LodSelector}. */
 export interface LodOptions {
-  /** Planet radius in world units (sea level; nothing is drawn below it). */
+  /** Planet radius in world units (sea level). */
   readonly radius: number;
   /** Highest terrain above `radius`, world units (bounds for culling and distances). */
   readonly maxHeight: number;
+  /**
+   * Lowest terrain relative to `radius`, world units, <= 0 (the sea floor, M1-09: `-oceanRelief`).
+   * Default 0. Widens the shell cap downward for distances and the view cone; the horizon test
+   * keeps the sea-level sphere as the occluder (the sea is drawn over anything behind it).
+   */
+  readonly minHeight?: number;
   /** Vertices per chunk side (error is per grid cell). */
   readonly resolution: number;
   /** Deepest lod a chunk may reach. */
@@ -144,8 +150,8 @@ export function aboveHorizon(
 }
 
 /**
- * Region of a chunk: directions within `b.angle` of its center, radii in `[radius, radius +
- * maxHeight]` (a "shell cap"). The helpers below bound it exactly rather than with a bounding
+ * Region of a chunk: directions within `b.angle` of its center, radii in `[radius + minHeight,
+ * radius + maxHeight]` (a "shell cap"; `minHeight` <= 0 is the sea floor, M1-09). The helpers below bound it exactly rather than with a bounding
  * sphere, which near the ground would be dominated by the terrain height range.
  */
 
@@ -164,18 +170,24 @@ export function distanceToShellCap(
   camDist: number,
   radius: number,
   maxHeight: number,
+  minHeight = 0,
 ): number {
-  // d^2 = D^2 + r^2 - 2 D r cos(phi), minimized over r in [R, R + h] at r = D cos(phi).
-  const r = Math.max(radius, Math.min(radius + maxHeight, camDist * Math.cos(phi)));
+  // d^2 = D^2 + r^2 - 2 D r cos(phi), minimized over r in [R + lo, R + h] at r = D cos(phi).
+  const r = Math.max(radius + minHeight, Math.min(radius + maxHeight, camDist * Math.cos(phi)));
   return Math.sqrt(Math.max(0, camDist * camDist + r * r - 2 * camDist * r * Math.cos(phi)));
 }
 
-/** Radius of a sphere centered at `c * (radius + maxHeight / 2)` containing the shell cap. */
-function shellCapBoundingRadius(b: NodeBounds, radius: number, maxHeight: number): number {
-  const m = radius + maxHeight / 2;
+/** Radius of a sphere centered at `c * (R + (lo + hi) / 2)` containing the shell cap. */
+function shellCapBoundingRadius(
+  b: NodeBounds,
+  radius: number,
+  maxHeight: number,
+  minHeight: number,
+): number {
+  const m = radius + (minHeight + maxHeight) / 2;
   const cosA = Math.cos(b.angle);
-  let best = maxHeight / 2; // straight above/below the center
-  for (const r of [radius, radius + maxHeight]) {
+  let best = (maxHeight - minHeight) / 2; // straight above/below the center
+  for (const r of [radius + minHeight, radius + maxHeight]) {
     best = Math.max(best, Math.sqrt(Math.max(0, r * r + m * m - 2 * r * m * cosA)));
   }
   return best;
@@ -205,6 +217,7 @@ export class LodSelector {
   /** Selects the leaves to draw for `view`, updating the hysteresis state. */
   select(view: LodView): LodSelection {
     const o = this.options;
+    const minHeight = Math.min(0, o.minHeight ?? 0);
     const camDist = Math.hypot(view.x, view.y, view.z);
     const dx = view.x / camDist;
     const dy = view.y / camDist;
@@ -227,15 +240,16 @@ export class LodSelector {
       if (nadir) {
         // Seen from the camera, a point at planet angle phi and radius r is at atan(r sin(phi) /
         // (D - r cos(phi))) from the view axis; over the cap this is smallest at the nearest phi and
-        // r = R (any visible point satisfies D > r cos(phi)).
+        // the lowest radius R + minHeight (any visible point satisfies D > r cos(phi)).
         const phi = capAngleFromCamera(b, dx, dy, dz);
         if (phi >= Math.PI / 2) return false;
-        const beta = Math.atan2(o.radius * Math.sin(phi), camDist - o.radius * Math.cos(phi));
+        const rLow = o.radius + minHeight;
+        const beta = Math.atan2(rLow * Math.sin(phi), camDist - rLow * Math.cos(phi));
         return beta <= coneHalf;
       }
       // General direction: bounding sphere against the view cone.
-      const r = shellCapBoundingRadius(b, o.radius, o.maxHeight);
-      const m = o.radius + o.maxHeight / 2;
+      const r = shellCapBoundingRadius(b, o.radius, o.maxHeight, minHeight);
+      const m = o.radius + (minHeight + o.maxHeight) / 2;
       const px = b.cx * m - view.x;
       const py = b.cy * m - view.y;
       const pz = b.cz * m - view.z;
@@ -250,7 +264,10 @@ export class LodSelector {
     // Screen-space error of a node: projected size of one grid cell (diagonal) at the nearest point.
     const errorOf = (b: NodeBounds): number => {
       const phi = capAngleFromCamera(b, dx, dy, dz);
-      const d = Math.max(distanceToShellCap(phi, camDist, o.radius, o.maxHeight), 1e-6 * o.radius);
+      const d = Math.max(
+        distanceToShellCap(phi, camDist, o.radius, o.maxHeight, minHeight),
+        1e-6 * o.radius,
+      );
       const cell = (2 * b.angle * o.radius) / (o.resolution - 1);
       return (cell / d) * pxPerRad;
     };

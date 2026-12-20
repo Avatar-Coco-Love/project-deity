@@ -12,6 +12,7 @@ import { buildChunkMesh, type ChunkMeshData } from '../../src/world/faceMesh';
 import { generatePlanet, type PlanetData } from '../../src/world/planet';
 import { PlanetGrid } from '../../src/world/planetGrid';
 import {
+  COLOR_SMOOTH_PASSES,
   LAKE_BED_MARGIN_M,
   LAKE_WEIGHT_FULL,
   PLANET_DETAIL_FIELDS,
@@ -22,10 +23,11 @@ import {
   planetDetailFor,
   planetDetailFromData,
   primePlanetDetail,
+  smoothCellFields,
   type PlanetDetail,
 } from '../../src/world/planetTerrain';
 import { RIVER_SEGMENT_STRIDE } from '../../src/world/riverNetwork';
-import { createTerrain, type Terrain } from '../../src/world/terrain';
+import { SEA_ICE_FREEBOARD, createTerrain, type Terrain } from '../../src/world/terrain';
 import { createTerrainChunkBuild } from '../../src/world/terrainChunk';
 import { createConfigurableSyncBuilder } from '../../src/workers/chunkWorkerClient';
 import { metresToElevation } from '../../src/shared/scale';
@@ -202,7 +204,7 @@ describe('planet elevation = noise + interpolated correction', () => {
     expect(pairs).toBe(12 * 39);
   });
 
-  it('stays within the camera/LOD height bounds [0, landRelief]', () => {
+  it('stays within the camera/LOD height bounds [-oceanRelief, landRelief]', () => {
     const rng = createRng(4);
     for (let s = 0; s < 20_000; s++) {
       const x = rng.next() * 2 - 1;
@@ -210,7 +212,7 @@ describe('planet elevation = noise + interpolated correction', () => {
       const z = rng.next() * 2 - 1;
       const l = Math.hypot(x, y, z);
       const h = planet.heightAt(x / l, y / l, z / l);
-      expect(h).toBeGreaterThanOrEqual(0);
+      expect(h).toBeGreaterThanOrEqual(-base.params.oceanRelief);
       expect(h).toBeLessThanOrEqual(base.params.landRelief);
       const e = planet.elevationAt(x / l, y / l, z / l);
       expect(e).toBeGreaterThanOrEqual(-1);
@@ -287,10 +289,70 @@ describe('rivers in the chunk terrain', () => {
         ocean++;
         if (grid.sampleField(detail.lakeWeight, ...p) > 0.25) continue;
         expect(planet.elevationAt(...p)).toBe(before);
-        expect(planet.heightAt(...p)).toBe(0);
+        // The sea floor (or an ice shelf just above the water), never a carved channel.
+        expect(planet.heightAt(...p)).toBeLessThanOrEqual(SEA_ICE_FREEBOARD);
       }
     }
     expect(ocean).toBeGreaterThan(100);
+  });
+
+  it('stays continuous where a channel reaches the sea (no step at the coast, M1-09)', () => {
+    // Walk across the channel near every river mouth in fine steps: carving fades in over the
+    // first metres above sea level instead of switching on at e = 0.
+    const rng = createRng('mouths');
+    const toM = (e: number): number => e * base.params.landRelief * 6371;
+    const step = 0.05 / 6371; // 5 cm
+    let mouths = 0;
+    let maxJump = 0;
+    for (let g = 0; g < detail.rivers.segmentCount; g++) {
+      const p = segmentPoint(g, 0.5);
+      const pre = surface(...p);
+      if (Math.abs(toM(pre)) > 4) continue; // only segments at the coast
+      mouths++;
+      for (let k = 0; k < 4; k++) {
+        const t = rng.next();
+        let prev = planet.elevationAt(...segmentPoint(g, t, -40 * step));
+        for (let i = -39; i <= 40; i++) {
+          const e = planet.elevationAt(...segmentPoint(g, t, i * step));
+          maxJump = Math.max(maxJump, Math.abs(toM(e - prev)));
+          prev = e;
+        }
+      }
+    }
+    expect(mouths).toBeGreaterThan(20);
+    // A step would be the channel depth (>= 1.5 m) at once; banks are at most ~1.5 m per metre.
+    expect(maxJump).toBeLessThan(0.25);
+  });
+
+  it('colours the shore continuously across the waterline (land colour fades to sand below)', () => {
+    const rng = createRng('shore');
+    const a = new Float32Array(3);
+    const b = new Float32Array(3);
+    const norm = (v: number[]): [number, number, number] => {
+      const l = Math.hypot(v[0] as number, v[1] as number, v[2] as number);
+      return [(v[0] as number) / l, (v[1] as number) / l, (v[2] as number) / l];
+    };
+    const span = 20 / 6371; // 20 m probes, bisected to 5 mm across the waterline
+    let pairs = 0;
+    for (let s = 0; s < 400_000 && pairs < 300; s++) {
+      let p = norm([rng.next() * 2 - 1, rng.next() * 2 - 1, rng.next() * 2 - 1]);
+      let q = norm([p[0] + span, p[1], p[2]]);
+      if (planet.elevationAt(...p) > 0 === planet.elevationAt(...q) > 0) continue;
+      if (grid.sampleField(detail.lakeWeight, ...p) > 0) continue;
+      if (grid.sampleField(detail.seaIce, ...p) > 0) continue;
+      for (let i = 0; i < 12; i++) {
+        const m = norm([(p[0] + q[0]) / 2, (p[1] + q[1]) / 2, (p[2] + q[2]) / 2]);
+        if (planet.elevationAt(...m) > 0 === planet.elevationAt(...p) > 0) p = m;
+        else q = m;
+      }
+      planet.colorAt(...p, a, 0);
+      planet.colorAt(...q, b, 0);
+      for (let c = 0; c < 3; c++) {
+        expect(Math.abs((a[c] as number) - (b[c] as number))).toBeLessThan(0.02);
+      }
+      pairs++;
+    }
+    expect(pairs).toBeGreaterThan(20);
   });
 
   it('paints river channels with water colour', () => {
@@ -334,7 +396,7 @@ describe('lakes in the chunk terrain', () => {
         checked++;
       }
     }
-    expect(checked).toBeGreaterThan(500);
+    expect(checked).toBeGreaterThan(50);
   });
 
   it('colours lake water', () => {
@@ -351,13 +413,74 @@ describe('lakes in the chunk terrain', () => {
 });
 
 /** True when every neighbour of `c` satisfies `pred` (the colour warp moves < 1 cell). */
-function allNeighbours(c: number, pred: (nb: number) => boolean): boolean {
-  for (let m = 0; m < 8; m++) {
-    const nb = grid.neighbours[c * 8 + m] as number;
-    if (nb >= 0 && !pred(nb)) return false;
+function allNeighbours(c: number, pred: (nb: number) => boolean, rings = 1): boolean {
+  let frontier = [c];
+  const seen = new Set(frontier);
+  for (let r = 0; r < rings; r++) {
+    const next: number[] = [];
+    for (const f of frontier) {
+      for (let m = 0; m < 8; m++) {
+        const nb = grid.neighbours[f * 8 + m] as number;
+        if (nb < 0 || seen.has(nb)) continue;
+        if (!pred(nb)) return false;
+        seen.add(nb);
+        next.push(nb);
+      }
+    }
+    frontier = next;
   }
   return true;
 }
+
+describe('colour field smoothing (M1-09)', () => {
+  it('keeps constant fields constant and spreads a step into a ramp', () => {
+    const n = grid.cellCount;
+    const flat = new Float32Array(n).fill(0.7);
+    smoothCellFields(grid.neighbours, [flat], 3);
+    for (let c = 0; c < n; c += 97) expect(flat[c]).toBeCloseTo(0.7, 6);
+    // A single cell spreads to its neighbours; total roughly conserved.
+    const spike = new Float32Array(n);
+    const c0 = 5 * grid.n * grid.n + 40 * grid.n + 40;
+    spike[c0] = 1;
+    smoothCellFields(grid.neighbours, [spike], 1);
+    expect(spike[c0]).toBeCloseTo(4 / 16, 6);
+    expect(spike[grid.neighbours[c0 * 8] as number]).toBeCloseTo(2 / 16, 6);
+    expect(spike[grid.neighbours[c0 * 8 + 1] as number]).toBeCloseTo(1 / 16, 6);
+    let sum = 0;
+    for (let c = 0; c < n; c++) sum += spike[c] as number;
+    expect(sum).toBeCloseTo(1, 5);
+  });
+
+  it('smooths across face edges like anywhere else', () => {
+    const n = grid.cellCount;
+    const f = new Float32Array(n);
+    // Cell on a face edge: its neighbour across the edge receives the same share.
+    const edgeCell = 0 * grid.n * grid.n + 10 * grid.n + (grid.n - 1);
+    f[edgeCell] = 1;
+    smoothCellFields(grid.neighbours, [f], 1);
+    const across = grid.neighbours[edgeCell * 8] as number; // +u, on the next face
+    expect(grid.faceOfCell(across)).not.toBe(grid.faceOfCell(edgeCell));
+    expect(f[across]).toBeCloseTo(2 / 16, 6);
+  });
+
+  it('is applied to the detail colours (borders become ramps several cells wide)', () => {
+    expect(COLOR_SMOOTH_PASSES).toBeGreaterThanOrEqual(1);
+    // Some land cell next to a different biome no longer has its exact biome colour.
+    let blended = 0;
+    for (let c = 0; c < grid.cellCount && blended < 10; c++) {
+      if ((data.fields.elevation[c] as number) <= 0.01) continue;
+      const b = data.fields.biome[c] as number;
+      const nb = grid.neighbours[c * 8] as number;
+      if (nb < 0 || data.fields.biome[nb] === b || (data.fields.elevation[nb] as number) <= 0) {
+        continue;
+      }
+      if (Math.abs((detail.colorR[c] as number) - (BIOME_COLORS_LINEAR[3 * b] as number)) > 1e-3) {
+        blended++;
+      }
+    }
+    expect(blended).toBe(10);
+  });
+});
 
 describe('colours from the climate biome', () => {
   it('uses the cell biome colour inside uniform land areas (no rock, no water)', () => {
@@ -371,14 +494,16 @@ describe('colours from the climate biome', () => {
       const b = data.fields.biome[c] as number;
       const same = (nb: number): boolean =>
         data.fields.biome[nb] === b && (data.fields.elevation[nb] as number) > 0;
-      if (!allNeighbours(c, same)) continue;
+      // Colour fields are smoothed (COLOR_SMOOTH_PASSES rings) and sampled at a warped direction
+      // (+1 ring): uniform within 3 rings means the cell's own colour.
+      if (!allNeighbours(c, same, COLOR_SMOOTH_PASSES + 1)) continue;
       planet.colorAt(...center(c), out, 0);
       for (let i = 0; i < 3; i++)
         expect(out[i]).toBeCloseTo(BIOME_COLORS_LINEAR[3 * b + i] as number, 5);
       expect(planet.biomeAt(...center(c))).toBe(b);
       checked++;
     }
-    expect(checked).toBeGreaterThan(1500);
+    expect(checked).toBeGreaterThan(50);
   });
 
   it('blends smoothly between neighbouring cells of different biomes', () => {

@@ -12,6 +12,7 @@ import {
   wrapAngle,
   zoomOrbit,
   type OrbitState,
+  parseViewParam,
 } from '../../src/render/orbitCamera';
 import { dragToRotation, wheelToZoomFactor } from '../../src/render/orbitController';
 
@@ -128,5 +129,25 @@ describe('OrbitCamera', () => {
       new THREE.PerspectiveCamera(cam.fov, cam.aspect, cam.near, cam.far).projectionMatrix
         .elements[10] as number,
     );
+  });
+});
+
+describe('parseViewParam', () => {
+  it('parses ?view=lat,lon[,distance] in degrees and planet radii', () => {
+    const v = parseViewParam('?seed=x&view=10,-40,2.5', 2);
+    expect(v?.pitch).toBeCloseTo((10 * Math.PI) / 180, 12);
+    expect(v?.yaw).toBeCloseTo((-40 * Math.PI) / 180, 12);
+    expect(v?.distance).toBe(5);
+    const noDist = parseViewParam('?view=1,2', 1);
+    expect(noDist).not.toBeNull();
+    expect(noDist && 'distance' in noDist).toBe(false);
+  });
+
+  it('ignores a missing or malformed parameter', () => {
+    expect(parseViewParam('', 1)).toBeNull();
+    expect(parseViewParam('?view=', 1)).toBeNull();
+    expect(parseViewParam('?view=1', 1)).toBeNull();
+    expect(parseViewParam('?view=a,b', 1)).toBeNull();
+    expect(parseViewParam('?view=1,2,3,4', 1)).toBeNull();
   });
 });

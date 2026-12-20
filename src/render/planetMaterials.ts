@@ -1,0 +1,244 @@
+/**
+ * Planet materials (M1-09): the terrain shader (sun + ambient lighting with a day/night
+ * terminator, the analytic ocean over the sea floor, atmospheric haze) and the sky pass (space,
+ * atmosphere rim glow, and the sea where no terrain was drawn). They share one uniform set, so
+ * {@link PlanetUniforms.setSunDirection} relights both. See docs/ARCHITECTURE.md, "Water and
+ * atmosphere".
+ */
+
+import * as THREE from 'three';
+import type { Vec3 } from '../shared/math';
+import {
+  ATMOSPHERE_GLOW,
+  ATMOSPHERE_HEIGHT,
+  ATMOSPHERE_GLSL,
+  OVERLAY_AMBIENT,
+  OVERLAY_DIFFUSE,
+  OVERLAY_HAZE,
+  SPACE_COLOR,
+  glslFloat as f,
+  glslVec3 as v3,
+} from './atmosphere';
+import { WATER_GLSL } from './water';
+
+/** Uniform values shared by the terrain and sky materials. */
+export interface PlanetUniforms {
+  readonly values: {
+    readonly uSunDir: THREE.IUniform<THREE.Vector3>;
+    readonly uPlanetRadius: THREE.IUniform<number>;
+    /** 1 while a data overlay is shown: flat sea, headlight lighting, no water, light haze. */
+    readonly uOverlay: THREE.IUniform<number>;
+    /**
+     * Half-axes (world space) of the sky quad: the camera's right and up vectors scaled to the
+     * atmosphere's silhouette; set by {@link updateSkyCamera}.
+     */
+    readonly uSkyRight: THREE.IUniform<THREE.Vector3>;
+    readonly uSkyUp: THREE.IUniform<THREE.Vector3>;
+  };
+  /** Points the sun along the (normalized) direction. */
+  setSunDirection(dir: Vec3): void;
+  setOverlay(on: boolean): void;
+}
+
+export function createPlanetUniforms(radius: number, sun: Vec3): PlanetUniforms {
+  const values = {
+    uSunDir: { value: new THREE.Vector3(sun.x, sun.y, sun.z).normalize() },
+    uPlanetRadius: { value: radius },
+    uOverlay: { value: 0 },
+    uSkyRight: { value: new THREE.Vector3(1, 0, 0) },
+    uSkyUp: { value: new THREE.Vector3(0, 1, 0) },
+  };
+  return {
+    values,
+    setSunDirection(dir) {
+      const v = values.uSunDir.value.set(dir.x, dir.y, dir.z);
+      if (v.lengthSq() > 0) v.normalize();
+    },
+    setOverlay(on) {
+      values.uOverlay.value = on ? 1 : 0;
+    },
+  };
+}
+
+const TERRAIN_VERTEX = /* glsl */ `
+uniform float uPlanetRadius;
+uniform float uOverlay;
+varying highp vec3 vWorldPos;
+varying mediump vec3 vNormal;
+varying mediump vec3 vColor;
+void main() {
+  vec4 wp = modelMatrix * vec4(position, 1.0);
+  vec3 nrm = normal;
+  // Overlays read the sea as a flat surface (as before M1-09): the sea floor is lifted to the
+  // water level, with the sphere normal.
+  float r = length(wp.xyz);
+  if (uOverlay > 0.5 && r < uPlanetRadius) {
+    wp.xyz *= uPlanetRadius / r;
+    nrm = wp.xyz / uPlanetRadius;
+  }
+  vWorldPos = wp.xyz;
+  vNormal = normalize(mat3(modelMatrix) * nrm);
+#ifdef USE_COLOR
+  vColor = color;
+#else
+  vColor = vec3(0.37, 0.56, 0.35);
+#endif
+  gl_Position = projectionMatrix * viewMatrix * wp;
+}
+`;
+
+const TERRAIN_FRAGMENT = /* glsl */ `
+uniform float uPlanetRadius;
+uniform float uOverlay;
+varying highp vec3 vWorldPos;
+varying mediump vec3 vNormal;
+varying mediump vec3 vColor;
+${ATMOSPHERE_GLSL}
+${WATER_GLSL}
+void main() {
+  highp vec3 toFrag = vWorldPos - cameraPosition;
+  highp float tFrag = length(toFrag);
+  highp vec3 rd = toFrag / tFrag;
+  mediump vec3 up = normalize(vWorldPos);
+  mediump vec3 n = normalize(vNormal);
+  mediump vec3 V = -rd;
+  mediump float cosSun = dot(up, uSunDir);
+  mediump vec3 sky = skyColor(cosSun);
+  mediump vec3 col;
+  mediump float haze = 1.0;
+  if (uOverlay > 0.5) {
+    col = vColor * (${f(OVERLAY_AMBIENT)} + ${f(OVERLAY_DIFFUSE)} * max(dot(n, V), 0.0));
+    haze = ${f(OVERLAY_HAZE)};
+  } else {
+    mediump vec3 sun = sunlightColor(cosSun);
+    mediump vec3 ambient = ambientColor(cosSun);
+    col = vColor * (sun * max(dot(n, uSunDir), 0.0) + ambient * (0.75 + 0.25 * dot(n, up)));
+    highp float path = oceanPath(cameraPosition, rd, tFrag, uPlanetRadius);
+    if (path > 0.0) {
+      // The light at the fragment stands in for the light at the entry point (they differ only
+      // at the limb, where the haze dominates).
+      highp vec3 entry = cameraPosition + rd * oceanEntry;
+      col = waterShade(col, path * PLANET_RADIUS_M, normalize(entry), V, sun, ambient, sky);
+    }
+  }
+  col = mix(col, sky, hazeAmount(dot(up, V)) * haze);
+  gl_FragColor = vec4(col, 1.0);
+  #include <tonemapping_fragment>
+  #include <colorspace_fragment>
+}
+`;
+
+/** Terrain material: vertex colours (biomes or an overlay), lit per pixel, ocean drawn over. */
+export function createTerrainMaterial(uniforms: PlanetUniforms): THREE.ShaderMaterial {
+  const material = new THREE.ShaderMaterial({
+    name: 'terrain',
+    uniforms: uniforms.values,
+    vertexShader: TERRAIN_VERTEX,
+    fragmentShader: TERRAIN_FRAGMENT,
+    vertexColors: true,
+  });
+  return material;
+}
+
+const SKY_VERTEX = /* glsl */ `
+uniform vec3 uSkyRight;
+uniform vec3 uSkyUp;
+varying highp vec3 vWorld;
+void main() {
+  // A camera-facing quad through the planet centre covering the atmosphere's silhouette: sky
+  // pixels outside it are plain space (the clear colour), so only the rim is shaded.
+  vWorld = position.x * uSkyRight + position.y * uSkyUp;
+  gl_Position = projectionMatrix * viewMatrix * vec4(vWorld, 1.0);
+  // On the far plane: drawn only where nothing else was (depth test LEQUAL against 1.0).
+  gl_Position.z = gl_Position.w;
+}
+`;
+
+const SKY_FRAGMENT = /* glsl */ `
+uniform float uPlanetRadius;
+varying highp vec3 vWorld;
+${ATMOSPHERE_GLSL}
+${WATER_GLSL}
+void main() {
+  highp vec3 rd = normalize(vWorld - cameraPosition);
+  highp vec3 ro = cameraPosition;
+  mediump vec3 col = ${v3(SPACE_COLOR)};
+  highp float path = oceanPath(ro, rd, 1e6, uPlanetRadius);
+  if (path > 0.0 && oceanEntry > 0.0) {
+    // The sea where no terrain was drawn (the limb beyond the loaded terrain): deep water.
+    mediump vec3 n = normalize(ro + rd * oceanEntry);
+    mediump float cs = dot(n, uSunDir);
+    mediump vec3 sky = skyColor(cs);
+    col = waterShade(vec3(0.0), 1000.0, n, -rd, sunlightColor(cs), ambientColor(cs), sky);
+    col = mix(col, sky, hazeAmount(dot(n, -rd)));
+  } else {
+    // Atmosphere rim: glow by the ray's lowest height above the surface, coloured by the sun
+    // there (blue by day, sunset at the terminator, nothing at night), brighter toward the sun.
+    highp float tc = max(-dot(ro, rd), 0.0);
+    highp vec3 pc = ro + rd * tc;
+    highp float d = length(pc);
+    mediump float glow = atmosphereGlow(d / uPlanetRadius - 1.0);
+    mediump float cs = dot(pc / d, uSunDir);
+    mediump float fwd = pow(max(dot(rd, uSunDir), 0.0), 8.0);
+    col += skyColor(cs) * (glow * ${f(ATMOSPHERE_GLOW)} * (1.0 + 1.5 * fwd));
+  }
+  gl_FragColor = vec4(col, 1.0);
+  #include <tonemapping_fragment>
+  #include <colorspace_fragment>
+}
+`;
+
+/**
+ * Sky pass (one quad, one draw call, 2 triangles): add it to the scene; it renders after the
+ * opaque terrain (`renderOrder`), only where the depth buffer is still clear, and only within
+ * the atmosphere's silhouette (the renderer's clear colour must be {@link SPACE_COLOR}).
+ */
+export function createSkyMesh(uniforms: PlanetUniforms): THREE.Mesh {
+  const geometry = new THREE.BufferGeometry();
+  geometry.setAttribute(
+    'position',
+    new THREE.BufferAttribute(new Float32Array([-1, -1, 0, 1, -1, 0, 1, 1, 0, -1, 1, 0]), 3),
+  );
+  geometry.setIndex([0, 1, 2, 0, 2, 3]);
+  const material = new THREE.ShaderMaterial({
+    name: 'sky',
+    uniforms: uniforms.values,
+    vertexShader: SKY_VERTEX,
+    fragmentShader: SKY_FRAGMENT,
+    depthWrite: false,
+    depthTest: true,
+  });
+  const mesh = new THREE.Mesh(geometry, material);
+  mesh.name = 'sky';
+  mesh.frustumCulled = false;
+  mesh.renderOrder = 10;
+  return mesh;
+}
+
+/**
+ * Half-size of a square through the planet centre, facing a camera at `distance`, that covers the
+ * silhouette of the sphere of radius `outerRadius` (tangent cone: `R D / sqrt(D^2 - R^2)`); with
+ * a 2% margin. Infinity when the camera is inside that sphere.
+ */
+export function skyQuadHalfSize(distance: number, outerRadius: number): number {
+  const d2 = distance * distance - outerRadius * outerRadius;
+  return d2 > 0 ? (1.02 * outerRadius * distance) / Math.sqrt(d2) : Infinity;
+}
+
+const AXIS = new THREE.Vector3();
+
+/** Sizes and orients the sky quad for `camera` (call after the camera moved, before rendering). */
+export function updateSkyCamera(uniforms: PlanetUniforms, camera: THREE.Camera): void {
+  const radius = uniforms.values.uPlanetRadius.value;
+  const half = Math.min(
+    skyQuadHalfSize(camera.position.length(), radius * (1 + ATMOSPHERE_HEIGHT)),
+    1e3 * radius,
+  );
+  const m = camera.matrixWorld;
+  uniforms.values.uSkyRight.value
+    .copy(AXIS.setFromMatrixColumn(m, 0).normalize())
+    .multiplyScalar(half);
+  uniforms.values.uSkyUp.value
+    .copy(AXIS.setFromMatrixColumn(m, 1).normalize())
+    .multiplyScalar(half);
+}

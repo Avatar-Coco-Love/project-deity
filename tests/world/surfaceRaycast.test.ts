@@ -63,7 +63,8 @@ describe('raycastSurface', () => {
 
   it('agrees with the terrain height function along the hit direction', () => {
     const terrain = createTerrain('deity');
-    const heightFn = (x: number, y: number, z: number) => terrain.heightAt(x, y, z);
+    // Picking hits the water surface over the ocean (M1-09): the height clamped at sea level.
+    const heightFn = (x: number, y: number, z: number) => Math.max(0, terrain.heightAt(x, y, z));
     for (const [lat, lon] of [
       [0.35, 0.5],
       [-0.8, 2.1],

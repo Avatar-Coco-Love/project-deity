@@ -62,7 +62,10 @@ describe('createPlanetLod', () => {
     for (const aspect of [0.46, 1.6]) {
       const camera = makeCamera(aspect);
       const orbit = new OrbitCamera(camera, 1);
-      const planet = createPlanetLod({ radius: 1, maxHeight: 0.04 });
+      // The app's bounds (sea floor at -oceanRelief, M1-09) and a custom shared material.
+      const material = new THREE.MeshBasicMaterial();
+      const planet = createPlanetLod({ radius: 1, maxHeight: 0.04, minHeight: -0.04, material });
+      expect(planet.material).toBe(material);
       for (const distance of [6, 3, 1.6, 1.2, 1.1, 1.07]) {
         for (const pitch of [-1.2, 0, 0.35, 1.45]) {
           orbit.state = { yaw: pitch * 2, pitch, distance };
@@ -74,6 +77,9 @@ describe('createPlanetLod', () => {
           expect(draw.triangles).toBeLessThanOrEqual(150_000);
           expect(draw.meshes).toBeLessThanOrEqual(150);
           expect(draw.triangles).toBe(stats.drawn * LOD_TRIANGLES_PER_CHUNK);
+          for (const child of planet.object.children) {
+            expect((child as THREE.Mesh).material).toBe(material);
+          }
         }
       }
       planet.dispose();

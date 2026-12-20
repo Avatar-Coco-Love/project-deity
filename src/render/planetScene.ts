@@ -1,5 +1,5 @@
 import * as THREE from 'three';
-import { OrbitCamera } from './orbitCamera';
+import { OrbitCamera, parseViewParam } from './orbitCamera';
 import { attachOrbitInput } from './orbitInput';
 import { LOD_CHUNK_RESOLUTION, createPlanetLod } from './planetLod';
 import { DEFAULT_WORLD_SEED } from '../shared/seed';
@@ -22,6 +22,16 @@ import { createTerrain, type Terrain } from '../world/terrain';
 import type { WorkerChunkBuilderStats } from '../world/workerChunkBuilder';
 import { createTerrainChunkBuilder, parseChunkWorkers } from '../workers/chunkWorkerClient';
 import { createSurfaceMarker } from './surfaceMarker';
+import { SPACE_COLOR, displaySunDirection } from './atmosphere';
+import {
+  createPlanetUniforms,
+  createSkyMesh,
+  createTerrainMaterial,
+  updateSkyCamera,
+} from './planetMaterials';
+import type { Vec3 } from '../shared/math';
+import type { Tick } from '../shared/types';
+import { sunDirection } from '../sim/clock';
 
 /** Planet radius in world units. Terrain heights are relative to radius 1, so they scale with it. */
 export const PLANET_RADIUS = 1;
@@ -83,6 +93,13 @@ export interface PlanetScene {
    * background, coarse to fine, old meshes staying drawn until replaced.
    */
   setOverlay(overlay: OverlaySpec | null): void;
+  /**
+   * Points the sunlight along `dir` (world space, toward the sun; normalized here). Visual only
+   * (M1-09); M2-08 drives it from the world clock. Default `displaySunDirection()`.
+   */
+  setSunDirection(dir: Vec3): void;
+  /** Lights the planet as at `tick`: `setSunDirection(sunDirection(tick))`. */
+  setTime(tick: Tick): void;
   /** Counters for the perf HUD (a fresh object per read; read a few times a second). */
   readonly perf: PlanetScenePerf;
   dispose(): void;
@@ -100,20 +117,26 @@ export function createPlanetScene(
   renderer.setPixelRatio(Math.min(window.devicePixelRatio, 2));
 
   const scene = new THREE.Scene();
-  scene.background = new THREE.Color(0x0b0d17);
+  // Space; the sky pass (M1-09) shades the atmosphere rim around the planet on top of it.
+  renderer.setClearColor(new THREE.Color().setRGB(...SPACE_COLOR, THREE.LinearSRGBColorSpace));
 
   const seed = options.seed ?? DEFAULT_WORLD_SEED;
   const baseTerrain = createTerrain(seed);
   // Replaced by the planet-aware terrain when the planet data arrives (same params, same bounds).
   let terrain: Terrain = baseTerrain;
-  // Terrain heights are in units of planet radius; the highest point is landRelief * radius
-  // (the planet-aware terrain clamps to the same range: carving and lake beds only lower).
+  // Terrain heights are in units of planet radius, in [-oceanRelief, landRelief] (the
+  // planet-aware terrain clamps to the same range: carving and lake beds only lower). The sea
+  // floor is drawn under the analytic ocean surface at the radius (M1-09).
   const maxHeight = PLANET_RADIUS * baseTerrain.params.landRelief;
+  const minHeight = -PLANET_RADIUS * baseTerrain.params.oceanRelief;
 
   const camera = new THREE.PerspectiveCamera(BASE_FOV, 1, 0.1, 100);
-  const orbit = new OrbitCamera(camera, PLANET_RADIUS, undefined, maxHeight);
+  const initialView = parseViewParam(window.location.search, PLANET_RADIUS) ?? undefined;
+  const orbit = new OrbitCamera(camera, PLANET_RADIUS, initialView, maxHeight);
   const heightFn = (x: number, y: number, z: number): number =>
     PLANET_RADIUS * terrain.heightAt(x, y, z);
+  // Picking and the marker use the visible surface: the water over the sea floor.
+  const surfaceFn = (x: number, y: number, z: number): number => Math.max(0, heightFn(x, y, z));
 
   const raycaster = new THREE.Raycaster();
   const ndc = new THREE.Vector2();
@@ -130,7 +153,7 @@ export function createPlanetScene(
     return raycastSurface(o.x, o.y, o.z, d.x, d.y, d.z, {
       radius: PLANET_RADIUS,
       maxHeight,
-      heightFn,
+      heightFn: surfaceFn,
     });
   };
 
@@ -158,14 +181,20 @@ export function createPlanetScene(
       ...(workers !== undefined ? { workers } : {}),
     },
   );
+  // Lighting, ocean and atmosphere (M1-09): one uniform set shared by the terrain and sky.
+  const uniforms = createPlanetUniforms(PLANET_RADIUS, displaySunDirection());
   const planet = createPlanetLod({
     radius: PLANET_RADIUS,
     maxHeight,
+    minHeight,
     heightFn,
     colorFn: baseTerrain.colorAt,
     builder,
+    material: createTerrainMaterial(uniforms),
   });
   scene.add(planet.object);
+  const sky = createSkyMesh(uniforms);
+  scene.add(sky);
 
   const marker = createSurfaceMarker();
   scene.add(marker.object);
@@ -212,13 +241,9 @@ export function createPlanetScene(
       update = withPlanetData(update, view, [overlay.field]);
     }
     builder.configure(update);
+    uniforms.setOverlay(overlay !== null);
     planet.invalidate();
   };
-
-  scene.add(new THREE.AmbientLight(0xffffff, 0.35));
-  const sun = new THREE.DirectionalLight(0xffffff, 2.2);
-  sun.position.set(3, 2, 4);
-  scene.add(sun);
 
   const resize = (): void => {
     const { clientWidth: w, clientHeight: h } = canvas;
@@ -245,6 +270,8 @@ export function createPlanetScene(
     lastFrame = now;
     planet.update(camera, canvas.clientHeight);
     marker.update(camera);
+    camera.updateMatrixWorld();
+    updateSkyCamera(uniforms, camera);
     renderer.render(scene, camera);
     if (onFrame) onFrame(now, performance.now() - now);
   });
@@ -255,7 +282,7 @@ export function createPlanetScene(
     },
     pick,
     snapToSurface(hit) {
-      const r = PLANET_RADIUS + heightFn(hit.dirX, hit.dirY, hit.dirZ);
+      const r = PLANET_RADIUS + surfaceFn(hit.dirX, hit.dirY, hit.dirZ);
       return { ...hit, x: hit.dirX * r, y: hit.dirY * r, z: hit.dirZ * r };
     },
     setMarker: (hit) => marker.set(hit),
@@ -283,6 +310,8 @@ export function createPlanetScene(
       planet.invalidate();
     },
     setOverlay,
+    setSunDirection: (dir) => uniforms.setSunDirection(dir),
+    setTime: (tick) => uniforms.setSunDirection(sunDirection(tick)),
     get perf(): PlanetScenePerf {
       const { triangles, calls } = renderer.info.render;
       const pool =
@@ -294,6 +323,8 @@ export function createPlanetScene(
       window.removeEventListener('resize', resize);
       input.detach();
       planet.dispose();
+      sky.geometry.dispose();
+      (sky.material as THREE.Material).dispose();
       marker.dispose();
       renderer.dispose();
     },

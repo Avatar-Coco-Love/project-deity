@@ -24,7 +24,14 @@ import {
   type RiverNetwork,
   type RiverParams,
 } from './riverNetwork';
-import { createTerrain, type Terrain, type TerrainSample } from './terrain';
+import {
+  createTerrain,
+  SEABED_SAND_M,
+  oceanFloorHeight,
+  seabedColor,
+  type Terrain,
+  type TerrainSample,
+} from './terrain';
 
 /** PlanetData fields the detail reads (sent to every chunk worker once). */
 export const PLANET_DETAIL_FIELDS = [
@@ -62,6 +69,19 @@ export const LAKE_WEIGHT_FULL = 0.5;
  */
 export const COLOR_WARP_CELLS = 0.6;
 const COLOR_WARP_WAVELENGTH_CELLS = 3;
+/**
+ * Smoothing passes (3 x 3 binomial kernel on the cell grid, M1-09) over the per-cell colour and
+ * `rockable` fields: each pass turns a categorical biome step into a ramp about a cell wider, so
+ * interpolated borders become smooth bands instead of tracing the cell grid (stair steps at orbit
+ * zoom). 2 passes = a ~1-cell Gaussian (sigma ~ 0.7 cell per pass).
+ */
+export const COLOR_SMOOTH_PASSES = 2;
+/**
+ * Land height (metres above sea level) over which river carving fades in from the coast (M1-09):
+ * carving is land-only, and without the fade the height would jump where a channel reaches the
+ * sea, which the drawn water surface turns into a jagged coastline.
+ */
+export const COAST_CARVE_FADE_M = 3;
 /** Water depth (metres) over which lake/river colour fades in at the waterline. */
 const WATERLINE_M = 0.5;
 /** Lake depth (metres) where lake water reaches its deepest colour. */
@@ -124,6 +144,39 @@ export function planetDetailFields(
   if (!ok) return null;
   for (const name of PLANET_DETAIL_FIELDS) if (f[name]?.length !== cellCount) return null;
   return f as unknown as PlanetDetailFields;
+}
+
+/**
+ * Smooths per-cell fields in place with `passes` of a 3 x 3 binomial kernel (centre 4,
+ * orthogonal neighbours 2, diagonal 1, renormalized where a cube-corner cell lacks its diagonal),
+ * across face edges through the grid's neighbour table. Constant fields stay constant; the mean
+ * is roughly preserved. `neighbours` is `PlanetGrid.neighbours` (8 per cell).
+ */
+export function smoothCellFields(
+  neighbours: Int32Array,
+  fields: readonly Float32Array[],
+  passes: number,
+): void {
+  if (passes <= 0 || fields.length === 0) return;
+  const n = (fields[0] as Float32Array).length;
+  const tmp = new Float32Array(n);
+  for (const field of fields) {
+    for (let p = 0; p < passes; p++) {
+      for (let c = 0; c < n; c++) {
+        let sum = 4 * (field[c] as number);
+        let w = 4;
+        for (let k = 0; k < 8; k++) {
+          const cc = neighbours[c * 8 + k] as number;
+          if (cc === NO_NEIGHBOUR) continue;
+          const wk = (k & 1) === 0 ? 2 : 1;
+          sum += wk * (field[cc] as number);
+          w += wk;
+        }
+        tmp[c] = sum / w;
+      }
+      field.set(tmp);
+    }
+  }
 }
 
 /**
@@ -201,6 +254,7 @@ export function computePlanetDetailData(
     colorB[c] = lut[3 * b + 2] as number;
     rockable[c] = b === SNOW || b === SEA_ICE ? 0 : 1;
   }
+  smoothCellFields(nb, [colorR, colorG, colorB, rockable], COLOR_SMOOTH_PASSES);
   const riverSeed = createRng(seed).fork('rivers').seed;
   const rivers = buildRiverNetwork(
     {
@@ -383,7 +437,6 @@ const color = (b: number): [number, number, number] => [
   BIOME_COLORS_LINEAR[3 * b + 2] as number,
 ];
 const SHALLOW = color(Biome.Ocean);
-const DEEP = color(Biome.DeepOcean);
 const ROCK = color(Biome.Mountain);
 const ICE = color(Biome.SeaIce);
 /** River / shallow lake water (a little greener and lighter than the open ocean). */
@@ -400,9 +453,10 @@ function smooth(edge0: number, edge1: number, x: number): number {
 /**
  * The planet-aware terrain. `elevationAt` = clamp(noise + sampled correction, lake beds pushed
  * below `lakeLevel - LAKE_BED_MARGIN_M`, then river channels carved on land, [-1, 1]);
- * `heightAt` as M1-04 (0 on the ocean); `colorAt` from the climate biome colours (sampled per
- * channel, smooth), rock with altitude, water in lakes and channels, the M1-04 ocean gradient
- * (plus sea ice); `biomeAt` the cell's climate biome. Moisture/temperature stay M1-04's.
+ * `heightAt` as M1-04 (land `e * landRelief`, sea floor `e * oceanRelief`, a flat shelf under
+ * sea ice); `colorAt` from the climate biome colours (sampled per channel, smoothed), rock with
+ * altitude, water in lakes and channels, the M1-09 sea floor (plus sea ice); `biomeAt` the cell's
+ * climate biome. Moisture/temperature stay M1-04's.
  */
 export function createPlanetTerrain(base: Terrain, detail: PlanetDetail): Terrain {
   const { params } = base;
@@ -425,6 +479,8 @@ export function createPlanetTerrain(base: Terrain, detail: PlanetDetail): Terrai
   const lakeMargin = metresToElevation(LAKE_BED_MARGIN_M, params.landRelief);
   const waterline = metresToElevation(WATERLINE_M, params.landRelief);
   const lakeDeep = metresToElevation(LAKE_DEEP_M, params.landRelief);
+  const coastFade = metresToElevation(COAST_CARVE_FADE_M, params.landRelief);
+  const sandDepth = metresToElevation(SEABED_SAND_M, params.landRelief);
   const carve: RiverCarveInfo = { wet: 0, bed: NaN };
 
   // One-entry cache (mesh building asks for the height, then the colour, of a vertex).
@@ -435,6 +491,8 @@ export function createPlanetTerrain(base: Terrain, detail: PlanetDetail): Terrai
   let cWet = 0;
   /** Lake water depth above the point (normalized), <= 0 when not under a lake. */
   let cLakeDepth = 0;
+  /** Sea-ice weight on the ocean (unwarped, so ice colour and the ice shelf height agree). */
+  let cIce = 0;
 
   function evaluate(x: number, y: number, z: number): void {
     if (x === cx && y === cy && z === cz) return;
@@ -449,8 +507,12 @@ export function createPlanetTerrain(base: Terrain, detail: PlanetDetail): Terrai
     }
     let wet = 0;
     if (e > 0) {
-      e = carveRivers(rivers, grid, x, y, z, e, carve, bedShape);
-      wet = carve.wet;
+      // Faded in over the first COAST_CARVE_FADE_M above sea level, so the height stays
+      // continuous where a channel meets the coast (M1-09: the drawn water shows any step).
+      const k = e >= coastFade ? 1 : smooth(0, coastFade, e);
+      const carved = carveRivers(rivers, grid, x, y, z, e, carve, bedShape);
+      e += (carved - e) * k;
+      wet = carve.wet * k;
     }
     cx = x;
     cy = y;
@@ -458,6 +520,7 @@ export function createPlanetTerrain(base: Terrain, detail: PlanetDetail): Terrai
     cE = e < -1 ? -1 : e > 1 ? 1 : e;
     cWet = wet;
     cLakeDepth = lakeDepth;
+    cIce = cE <= 0 && lakeDepth <= 0 ? smooth(0.35, 0.65, grid.sampleField(seaIce, x, y, z)) : 0;
   }
 
   function elevationAt(x: number, y: number, z: number): number {
@@ -467,7 +530,7 @@ export function createPlanetTerrain(base: Terrain, detail: PlanetDetail): Terrai
 
   function heightAt(x: number, y: number, z: number): number {
     evaluate(x, y, z);
-    return cE > 0 ? cE * params.landRelief : 0;
+    return cE > 0 ? cE * params.landRelief : oceanFloorHeight(cE, params.oceanRelief, cIce);
   }
 
   // Warped colour-sampling direction (unit), shared by colours and `biomeAt`.
@@ -496,12 +559,21 @@ export function createPlanetTerrain(base: Terrain, detail: PlanetDetail): Terrai
     let g: number;
     let b: number;
     if (e <= 0 && cLakeDepth <= 0) {
-      const t = smooth(0, 0.7, -e);
-      r = SHALLOW[0] + (DEEP[0] - SHALLOW[0]) * t;
-      g = SHALLOW[1] + (DEEP[1] - SHALLOW[1]) * t;
-      b = SHALLOW[2] + (DEEP[2] - SHALLOW[2]) * t;
-      warp(x, y, z);
-      const ice = smooth(0.35, 0.65, grid.sampleField(seaIce, wx, wy, wz));
+      // Sea floor (M1-09: the renderer draws the water over it), or the sea-ice shelf.
+      seabedColor(e, out, offset);
+      r = out[offset] as number;
+      g = out[offset + 1] as number;
+      b = out[offset + 2] as number;
+      if (-e < sandDepth) {
+        // The shore: the land colour continues below the waterline and fades to sand, so the
+        // colour is continuous where the drawn water meets the land (no per-vertex sand teeth).
+        warp(x, y, z);
+        const t = smooth(0, sandDepth, -e);
+        r = grid.sampleField(colorR, wx, wy, wz) * (1 - t) + r * t;
+        g = grid.sampleField(colorG, wx, wy, wz) * (1 - t) + g * t;
+        b = grid.sampleField(colorB, wx, wy, wz) * (1 - t) + b * t;
+      }
+      const ice = cIce;
       if (ice > 0) {
         r += (ICE[0] - r) * ice;
         g += (ICE[1] - g) * ice;
@@ -519,8 +591,10 @@ export function createPlanetTerrain(base: Terrain, detail: PlanetDetail): Terrai
         g += (ROCK[1] - g) * rock;
         b += (ROCK[2] - b) * rock;
       }
-      // Water (M2-09 adds real surfaces): lakes by depth below their level, river channels.
-      let water = cWet;
+      // Water (M2-09 adds real surfaces): lakes by depth below their level, river channels
+      // (faded out toward sea level, where the drawn sea takes over, so the shore colour is
+      // continuous across the waterline).
+      let water = e > 0 && e < waterline ? cWet * smooth(0, waterline, e) : cWet;
       let wr = RIVER_WATER_LINEAR[0];
       let wg = RIVER_WATER_LINEAR[1];
       let wb = RIVER_WATER_LINEAR[2];
