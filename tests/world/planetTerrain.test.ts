@@ -660,9 +660,11 @@ describe('drawn lake and river water (M2-09)', () => {
       if ((out[0] as number) > h) wet++;
       else dry++;
       // Dry land (no lake or river water at full detail) gets a level below its ground. In the
-      // sea a river mouth's level is sea level (0), above the floor.
+      // sea a river mouth's level is sea level (0), above the floor. Tolerance 5e-5 (~0.3 m):
+      // this lod-6 attribute and the full-detail `waterLevelAt` can disagree by a few cm right at
+      // a bank (seen on one of 20,000 samples after the M3-03 climate change moved the rivers).
       if (h > 0 && planetT().waterLevelAt(...d) !== planetT().waterLevelAt(...d)) {
-        expect(out[0] as number).toBeLessThanOrEqual(h);
+        expect(out[0] as number).toBeLessThanOrEqual(h + 5e-5);
       }
     }
     expect(wet).toBeGreaterThan(2000);

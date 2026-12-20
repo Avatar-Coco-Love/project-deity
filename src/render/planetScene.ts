@@ -6,6 +6,7 @@ import { DEFAULT_WORLD_SEED } from '../shared/seed';
 import type { ChunkLodStats } from '../world/chunkLod';
 import type { ChunkWorkerSharedData } from '../world/chunkWorkerProtocol';
 import type { OverlaySpec } from '../world/overlay';
+import { type VectorArrows, createVectorArrows } from './currentArrows';
 import type { PlanetFieldArray } from '../world/planet/planetData';
 import type { PlanetView } from '../world/planet/planetView';
 import {
@@ -341,7 +342,32 @@ export function createPlanetScene(
     }
     return any ? { ...out, fields } : out;
   };
+  // Vector overlay arrows (M3-03): built on first use per field pair, one draw call.
+  let arrows: { key: string; layer: VectorArrows } | null = null;
+  const setArrows = (overlay: OverlaySpec | null): void => {
+    const vec = overlay?.vectors;
+    const view = planetView;
+    const fields = view?.data.fields as unknown as
+      Record<string, PlanetFieldArray | undefined> | undefined;
+    const e = vec && fields ? fields[vec.east] : undefined;
+    const n = vec && fields ? fields[vec.north] : undefined;
+    if (!vec || !view || !(e instanceof Float32Array) || !(n instanceof Float32Array)) {
+      if (arrows) arrows.layer.object.visible = false;
+      return;
+    }
+    const key = `${vec.east}|${vec.north}`;
+    if (arrows?.key !== key) {
+      if (arrows) {
+        scene.remove(arrows.layer.object);
+        arrows.layer.dispose();
+      }
+      arrows = { key, layer: createVectorArrows(view.grid, e, n) };
+      scene.add(arrows.layer.object);
+    }
+    arrows.layer.object.visible = true;
+  };
   const setOverlay = (overlay: OverlaySpec | null): void => {
+    setArrows(overlay);
     let update: ChunkWorkerSharedData = { overlay };
     if (overlay?.source === 'field' && overlay.field !== undefined) {
       const view = planetView;

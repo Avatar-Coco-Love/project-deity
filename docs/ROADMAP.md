@@ -166,10 +166,11 @@ Design: decisions log entry 2026-12-20 ("Breathtaking world milestone"). Each ta
   Depends on: M3-01.
   Done (2026-12-20): `coast` + `coastExposure` planet fields (beach, cliff, rocky, marsh / delta, coral shallows; fetch-based wave exposure), `shelf` stage (light shelves, narrow on active margins), chunk cliffs and shore colours, shore attribute + shader depth tint, murk and animated foam, `World.coastAt`, coast overlay and inspector (PLANET_GEN_VERSION 6). Left over: the M3-10 lake items (shallow lake shelves following the bilinear lake-core push; triangle-serrated drawn lake/river shorelines at mid zoom) concern per-vertex lake/river water and are still open; coast classes are per ~78 m cell (tiny islands take neighbours' class); coastal chunks build ~0.7 ms slower (per-cell gating of the coast sampling could win most of it back).
 
-- [ ] **M3-03 - Ocean currents and climate coupling**
+- [x] **M3-03 - Ocean currents and climate coupling**
   Goal: oceans that move heat, so coasts differ (warm western Europe, cold-current deserts).
   Acceptance: coarse surface currents from wind stress and continents (gyres, equatorial currents, boundary currents), sea surface temperature anomaly from them feeding the M2-06 coastal temperature and moisture; currents overlay with arrows; tests: subtropical gyres turn clockwise in the north and counter-clockwise in the south on an aquaplanet-with-continents fixture, west coasts beside cold currents are drier than east coasts at the same latitude; generation time within budget.
   Depends on: M3-01.
+  Done (2026-12-20): `currents` stage (Stommel wind-driven circulation on a fixed 128 x 64 lat-lon grid: gyres, western boundary currents, equatorial drift; coastal upwelling; advected SST anomaly) -> `currentEast`, `currentNorth`, `sstAnomaly` fields; climate coupling (anomaly on the season temperatures weighted by maritime exposure, stable-air rain factor); "Ocean currents" overlay (SST anomaly + one-draw-call arrow layer), inspector Current row, `World.currentAt` / `seaTemperatureAnomalyAt` (PLANET_GEN_VERSION 7). Generation +~70 ms cold / +~25 ms warm (desktop; ~+10% in the app). Left over: zonal-mean winds limit the east-coast humidity and the warm-current effect on land (no subtropical highs or monsoons); no equatorial cold tongue, thermohaline circulation, seasonal currents or sea-ice coupling; straits under ~300 km are closed; arrows do not thin out with zoom.
 
 - [ ] **M3-04 - Vegetation data**
   Goal: where plants grow and what they look like, as pure data.

@@ -27,6 +27,8 @@ export interface SeasonPrecipitationInput {
   readonly stepM: Float64Array;
   /** Thermal-equator shift for the season (radians). */
   readonly shiftRad: number;
+  /** Optional rain-out factor per cell (M3-03: air stability over cold / warm currents). */
+  readonly rainFactor?: Float32Array | null;
 }
 
 function gauss(x: number): number {
@@ -90,6 +92,7 @@ export function computeSeasonPrecipitation(
   out: Float32Array,
 ): void {
   const { lat, isOcean, altitudeKm, temperature, up, stepM, shiftRad } = input;
+  const rainFactor = input.rainFactor ?? null;
   const { a, b, rate, moisture, rateTable } = scratch;
   const n = lat.length;
   const toDeg = 180 / Math.PI;
@@ -108,6 +111,7 @@ export function computeSeasonPrecipitation(
     let r = (rateTable[row] as number) * (1 - t) + (rateTable[row + 1] as number) * t;
     if (rise > 0 && step > 0) r += (params.orographicPerKm * rise) / step;
     else if (rise < 0) r *= Math.exp(params.leePerKm * rise);
+    if (rainFactor) r *= rainFactor[c] as number;
     rate[c] = r;
     if (u === c) {
       a[c] = 0;

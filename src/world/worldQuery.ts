@@ -115,6 +115,16 @@ export interface WorldSample {
   readonly coast: number;
   /** Wave exposure of the cell's shore in [0, 1] (0 off the coast). */
   readonly coastExposure: number;
+  /** Ocean surface current toward the east / north, m/s (M3-03; 0 on land). */
+  readonly currentEast: number;
+  readonly currentNorth: number;
+  /** Current speed, m/s. */
+  readonly currentSpeed: number;
+  /**
+   * Sea-surface temperature anomaly from the currents, C (M3-03); on land what coastal air
+   * brings (the `sstAnomaly` field).
+   */
+  readonly sstAnomaly: number;
 }
 
 /**
@@ -150,6 +160,17 @@ export interface World {
   coastAt(x: number, y: number, z: number): number;
   /** Wave exposure of the containing shore cell in [0, 1] (0 off the coast). */
   coastExposureAt(x: number, y: number, z: number): number;
+  /**
+   * Ocean surface current (M3-03): writes `[east, north]` in m/s to `out` (if given) and returns
+   * the speed; 0 on land and lakes (interpolated, so it fades out at the coast).
+   */
+  currentAt(x: number, y: number, z: number, out?: Float64Array | number[]): number;
+  /**
+   * Sea-surface temperature anomaly from the ocean currents and upwelling, C (M3-03): warm
+   * western boundary currents, cold upwelling and eastern boundary currents. Over land the
+   * anomaly the coastal air brings (fading inland).
+   */
+  seaTemperatureAnomalyAt(x: number, y: number, z: number): number;
   /** Every query at once (allocates the result). */
   sample(x: number, y: number, z: number): WorldSample;
   sampleLatLon(latRad: number, lonRad: number): WorldSample;
@@ -285,8 +306,24 @@ export function createWorld(view: PlanetView, options: WorldOptions = {}): World
     });
   };
 
+  const currentAt = (x: number, y: number, z: number, out?: Float64Array | number[]): number => {
+    const lake = (f.lakeId[grid.cellOf(x, y, z)] as number) >= 0;
+    const e = lake ? 0 : grid.sampleField(f.currentEast, x, y, z);
+    const n = lake ? 0 : grid.sampleField(f.currentNorth, x, y, z);
+    if (out) {
+      out[0] = e;
+      out[1] = n;
+    }
+    return Math.sqrt(e * e + n * n);
+  };
+
+  const seaTemperatureAnomalyAt = (x: number, y: number, z: number): number =>
+    grid.sampleField(f.sstAnomaly, x, y, z);
+
   const sample = (x: number, y: number, z: number): WorldSample => {
     const cell = grid.cellOf(x, y, z);
+    const current = [0, 0];
+    const currentSpeed = currentAt(x, y, z, current);
     const water = waterAt(x, y, z);
     const temperatureSeasonsC = tSeasons.map((t) =>
       grid.sampleField(t, x, y, z),
@@ -302,6 +339,10 @@ export function createWorld(view: PlanetView, options: WorldOptions = {}): World
     return {
       coast: f.coast[cell] as number,
       coastExposure: f.coastExposure[cell] as number,
+      currentEast: current[0] as number,
+      currentNorth: current[1] as number,
+      currentSpeed,
+      sstAnomaly: seaTemperatureAnomalyAt(x, y, z),
       x,
       y,
       z,
@@ -344,6 +385,8 @@ export function createWorld(view: PlanetView, options: WorldOptions = {}): World
     fertilityAt,
     coastAt: (x, y, z) => f.coast[grid.cellOf(x, y, z)] as number,
     coastExposureAt: (x, y, z) => f.coastExposure[grid.cellOf(x, y, z)] as number,
+    currentAt,
+    seaTemperatureAnomalyAt,
     sample,
     sampleLatLon: (latRad, lonRad) => {
       const p = latLonToVec3(latRad, lonRad);

@@ -1,7 +1,7 @@
 /**
  * Planet generation stages. Each stage reads earlier results from the context and writes its own
- * (the grid, or fields). Order: grid, tectonics, hydrology, shelf, climate, biomes, discharge,
- * coasts.
+ * (the grid, or fields). Order: grid, tectonics, hydrology, shelf, currents, climate, biomes,
+ * discharge, coasts.
  * Pure: no DOM, no three.js, no Math.random (seeded RNG forks only). See docs/ARCHITECTURE.md,
  * "Planet generation".
  */
@@ -16,6 +16,7 @@ import {
   precipitationWeights,
 } from './climate';
 import { computeCoasts, shapeShelf } from './coasts';
+import { computeCurrents } from './currents';
 import type { PlanetFields } from './planetData';
 import { computeTectonics, noiseDetail } from './tectonics';
 
@@ -183,14 +184,37 @@ function requireElevation(ctx: PlanetBuildContext): Float32Array {
 }
 
 /**
+ * Ocean currents (M3-03): wind-driven surface currents on a coarse latitude-longitude grid and
+ * the sea-surface temperature anomaly they and coastal upwelling cause, interpolated to the
+ * planet cells. See docs/ARCHITECTURE.md, "Ocean currents".
+ */
+export const currentsStage: PlanetStage = {
+  name: 'currents',
+  weight: 30,
+  run(ctx, report) {
+    const r = computeCurrents(requireGrid(ctx), requireElevation(ctx), undefined, report);
+    ctx.fields.currentEast = r.currentEast;
+    ctx.fields.currentNorth = r.currentNorth;
+    ctx.fields.sstAnomaly = r.sstAnomaly;
+  },
+};
+
+/**
  * Climate (M2-06): seasonal temperature, prevailing wind and seasonal precipitation from the
- * (possibly eroded) `elevation`; elevation < 0 is ocean. See docs/ARCHITECTURE.md, "Climate".
+ * (possibly eroded) `elevation`; elevation < 0 is ocean. M3-03: coupled to the ocean currents
+ * through `sstAnomaly` when the currents stage ran. See docs/ARCHITECTURE.md, "Climate".
  */
 export const climateStage: PlanetStage = {
   name: 'climate',
   weight: 120,
   run(ctx, report) {
-    const climate = computeClimate(requireGrid(ctx), requireElevation(ctx), undefined, report);
+    const climate = computeClimate(
+      requireGrid(ctx),
+      requireElevation(ctx),
+      undefined,
+      report,
+      ctx.fields.sstAnomaly ?? null,
+    );
     const f = ctx.fields;
     [f.temperatureSpring, f.temperatureSummer, f.temperatureAutumn, f.temperatureWinter] =
       climate.temperature;
@@ -305,6 +329,7 @@ export const PLANET_STAGES: readonly PlanetStage[] = [
   tectonicsStage,
   hydrologyStage,
   shelfStage,
+  currentsStage,
   climateStage,
   biomeStage,
   dischargeStage,

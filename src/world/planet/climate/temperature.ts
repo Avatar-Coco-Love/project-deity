@@ -82,6 +82,8 @@ const SEASON_LAT_ROWS = 721;
  * daily-mean insolation at the season centre minus the thermal lag; gain and lag are interpolated
  * between their ocean and deep-inland values by continentality. `Q_s` is tabulated per latitude
  * (0.25 degrees) for the ocean and the land lag and interpolated linearly in latitude and lag.
+ * `anomaly` (M3-03, optional, C per cell) is added to every season: the ocean-current air
+ * temperature anomaly.
  */
 export function computeTemperatures(
   lat: Float64Array,
@@ -90,6 +92,7 @@ export function computeTemperatures(
   params: ClimateParams,
   seasons: readonly Float32Array[],
   mean: Float32Array,
+  anomaly: Float32Array | null = null,
 ): void {
   // table[(row * 2 + lagIndex) * 4 + s]: insolation anomaly (Q_s minus the 4-season mean).
   // annual[row]: sea-level annual-mean temperature.
@@ -124,7 +127,8 @@ export function computeTemperatures(
     const gain = lerp(params.seasonalGainOcean, params.seasonalGainLand, k);
     const base =
       lerp(annual[r] as number, annual[r + 1] as number, t) -
-      params.lapseRate * climateAltitudeKm(elevation[c] as number, params);
+      params.lapseRate * climateAltitudeKm(elevation[c] as number, params) +
+      (anomaly ? (anomaly[c] as number) : 0);
     const i0 = r * 2 * SEASON_COUNT;
     const i1 = i0 + 2 * SEASON_COUNT;
     let sum = 0;

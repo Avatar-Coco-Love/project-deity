@@ -84,7 +84,21 @@ export interface OverlaySpec {
   readonly units: string;
   /** Legend value = source value * `displayScale` (default 1; e.g. normalized elevation -> m). */
   readonly displayScale?: number;
+  /**
+   * M3-03: colour only the sea (terrain elevation < 0); land keeps its own colour. Used by the
+   * currents overlay, whose field also has values over land.
+   */
+  readonly oceanOnly?: boolean;
+  /**
+   * M3-03: a vector field drawn as arrows over the colours (field names of the east and north
+   * components, e.g. `currentEast` / `currentNorth`). The scene draws them (`render/currentArrows`);
+   * the chunk colours ignore this.
+   */
+  readonly vectors?: { readonly east: string; readonly north: string };
 }
+
+/** Id of the ocean currents overlay (M3-03). */
+export const CURRENTS_OVERLAY_ID = 'currents';
 
 /** Terrain elevation overlay (available before the planet data; sea level in the ramp centre). */
 export const TERRAIN_ELEVATION_OVERLAY: OverlaySpec = {
@@ -199,8 +213,11 @@ export function createOverlayColorFn(spec: OverlaySpec, inputs: OverlayInputs): 
   }
   const lut = rampLinearLut(spec.ramp);
   const base = inputs.terrain.colorAt;
+  const terrain = inputs.terrain;
+  const oceanOnly = spec.oceanOnly === true;
   return (x, y, z, out, offset) => {
-    const t = overlayT(spec, valueAt(x, y, z));
+    const t =
+      oceanOnly && terrain.elevationAt(x, y, z) >= 0 ? NaN : overlayT(spec, valueAt(x, y, z));
     if (Number.isNaN(t)) {
       base(x, y, z, out, offset);
       return;
@@ -482,6 +499,39 @@ export function overlayForPlanetField(
   return { ...base, ramp: 'viridis', scale: 'linear', min: rMin, max: rMax, units };
 }
 
+/**
+ * The ocean currents overlay (M3-03): the sea coloured by `sstAnomaly` (diverging, symmetric
+ * around 0 over the 1st-99th percentile of the ocean cells; land shows its own colours) with the
+ * `currentEast` / `currentNorth` arrows on top.
+ */
+export function currentsOverlay(data: PlanetData): OverlaySpec {
+  const { sstAnomaly, elevation } = data.fields;
+  const sample: number[] = [];
+  const stride = Math.max(1, Math.floor(sstAnomaly.length / OVERLAY_RANGE_SAMPLES));
+  for (let i = 0; i < sstAnomaly.length; i += stride) {
+    const v = sstAnomaly[i] as number;
+    if ((elevation[i] as number) < 0 && Number.isFinite(v)) sample.push(Math.abs(v));
+  }
+  sample.sort((a, b) => a - b);
+  const m =
+    sample.length > 0
+      ? (sample[Math.round((1 - OVERLAY_RANGE_PERCENTILE) * (sample.length - 1))] as number)
+      : 1;
+  return {
+    id: CURRENTS_OVERLAY_ID,
+    label: 'Ocean currents (SST anomaly)',
+    source: 'field',
+    field: 'sstAnomaly',
+    ramp: 'coolwarm',
+    scale: 'linear',
+    min: -(m || 1),
+    max: m || 1,
+    units: '°C',
+    oceanOnly: true,
+    vectors: { east: 'currentEast', north: 'currentNorth' },
+  };
+}
+
 /** An entry of the overlay selector; the spec (with the data range) is computed on first use. */
 export interface OverlayChoice {
   readonly id: string;
@@ -509,6 +559,20 @@ export function overlayChoices(
   ];
   if (!data) return out;
   const fields = data.fields as unknown as Readonly<Record<string, PlanetFieldArray | undefined>>;
+  const sst = fields.sstAnomaly;
+  if (
+    registry.sstAnomaly !== undefined &&
+    sst instanceof Float32Array &&
+    fields.currentEast instanceof Float32Array &&
+    fields.currentNorth instanceof Float32Array
+  ) {
+    let memo: OverlaySpec | null = null;
+    out.push({
+      id: CURRENTS_OVERLAY_ID,
+      label: 'Ocean currents',
+      spec: () => (memo ??= currentsOverlay(data)),
+    });
+  }
   for (const name of Object.keys(registry)) {
     const info = registry[name] as PlanetFieldInfo;
     const field = fields[name];

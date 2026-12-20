@@ -7,6 +7,7 @@ import {
   RAMPS,
   RAMP_LUT_SIZE,
   TERRAIN_ELEVATION_OVERLAY,
+  CURRENTS_OVERLAY_ID,
   createCategoricalColorFn,
   createOverlayColorFn,
   isCelsius,
@@ -16,6 +17,7 @@ import {
   rampCss,
   rampLinearLut,
   rampSrgb,
+  currentsOverlay,
   type OverlaySpec,
 } from '../../src/world/overlay';
 import {
@@ -178,7 +180,12 @@ describe('overlayForPlanetField', () => {
     const f32Names = PLANET_FIELD_NAMES.filter(
       (n) => PLANET_FIELD_INFO[n].array === 'f32' || PLANET_FIELD_INFO[n].categorical,
     );
-    expect(real.map((o) => o.id)).toEqual(['terrain', ...f32Names.map((n) => `field:${n}`)]);
+    // M3-03: the ocean currents overlay (SST anomaly + arrows) right after terrain height.
+    expect(real.map((o) => o.id)).toEqual([
+      'terrain',
+      'currents',
+      ...f32Names.map((n) => `field:${n}`),
+    ]);
     const byId = Object.fromEntries(real.map((o) => [o.id, o.spec()]));
     expect(byId['field:temperatureMean']).toMatchObject({ ramp: 'coolwarm', scale: 'linear' });
     expect(byId['field:discharge']).toMatchObject({ ramp: 'viridis', scale: 'log' });
@@ -277,6 +284,68 @@ describe('createOverlayColorFn', () => {
         fields: { t: new Float32Array(3) },
       }),
     ).toBeNull();
+  });
+});
+
+describe('ocean currents overlay (M3-03)', () => {
+  const terrain = createTerrain('deity');
+  it('colours the sea by the SST anomaly (symmetric diverging) and names the arrow fields', () => {
+    const data = generatePlanet('deity', { gridN: 8 });
+    const spec = currentsOverlay(data);
+    expect(spec).toMatchObject({
+      id: CURRENTS_OVERLAY_ID,
+      source: 'field',
+      field: 'sstAnomaly',
+      ramp: 'coolwarm',
+      scale: 'linear',
+      oceanOnly: true,
+      vectors: { east: 'currentEast', north: 'currentNorth' },
+    });
+    expect(spec.max).toBeGreaterThan(0);
+    expect(spec.min).toBe(-spec.max);
+    expect(
+      overlayChoices(data)
+        .find((o) => o.id === CURRENTS_OVERLAY_ID)
+        ?.spec(),
+    ).toEqual(spec);
+  });
+
+  it('oceanOnly keeps the terrain colour on land', () => {
+    const grid = createPlanetGrid(4);
+    const spec: OverlaySpec = {
+      ...TERRAIN_ELEVATION_OVERLAY,
+      id: 'currents',
+      source: 'field',
+      field: 't',
+      ramp: 'coolwarm',
+      min: -1,
+      max: 1,
+      oceanOnly: true,
+    };
+    const fn = createOverlayColorFn(spec, {
+      terrain,
+      grid,
+      fields: { t: new Float32Array(grid.cellCount).fill(1) },
+    });
+    const top = [...rampLinearLut('coolwarm').slice(3 * (RAMP_LUT_SIZE - 1))];
+    let land = 0;
+    let sea = 0;
+    for (let i = 0; i < 400 && (land < 5 || sea < 5); i++) {
+      const y = ((i * 0.618034) % 1) * 2 - 1;
+      const a = i * 2.39996;
+      const r = Math.sqrt(1 - y * y);
+      const [x, z] = [r * Math.cos(a), r * Math.sin(a)];
+      const got = [...faceMeshTestColor(fn, x, y, z)];
+      if (terrain.elevationAt(x, y, z) >= 0) {
+        expect(got).toEqual([...faceMeshTestColor(terrain.colorAt, x, y, z)]);
+        land++;
+      } else {
+        expect(got).toEqual(top);
+        sea++;
+      }
+    }
+    expect(land).toBeGreaterThanOrEqual(5);
+    expect(sea).toBeGreaterThanOrEqual(5);
   });
 });
 

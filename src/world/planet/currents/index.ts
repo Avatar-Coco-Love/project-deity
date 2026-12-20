@@ -1,0 +1,17 @@
+/** Ocean currents (M3-03): see docs/ARCHITECTURE.md, "Ocean currents". */
+export { coarseOceanMask, computeCurrents, type CurrentsResult } from './computeCurrents';
+export {
+  columnLongitude,
+  oceanGridShape,
+  rowLatitude,
+  solveOceanCurrents,
+  windStress,
+  type OceanCurrentsResult,
+  type OceanGridShape,
+} from './oceanCurrents';
+export {
+  DEFAULT_CURRENTS_PARAMS,
+  EARTH_OMEGA,
+  EARTH_RADIUS_M,
+  type CurrentsParams,
+} from './params';

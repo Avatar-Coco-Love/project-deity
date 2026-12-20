@@ -1,8 +1,8 @@
 /**
  * `computeClimate(grid, elevation)`: the whole climate model on a planet grid, independent of the
  * generation pipeline (tests run it on synthetic elevation). Order: wind bands -> continentality
- * (distance to ocean + maritime air downwind) -> seasonal temperatures -> per-season moisture
- * transport and precipitation. Typed arrays throughout, no per-cell allocation.
+ * (distance to ocean + maritime air downwind) -> seasonal temperatures (plus the M3-03 ocean
+ * current anomaly, if given) -> per-season moisture transport and precipitation. Typed arrays throughout, no per-cell allocation.
  * See docs/ARCHITECTURE.md, "Climate".
  */
 
@@ -30,6 +30,11 @@ export interface ClimateResult {
   readonly precipitationAnnual: Float32Array;
   /** Continentality in [0, 1] (0 ocean / maritime coast, 1 deep interior). Not stored. */
   readonly continentality: Float32Array;
+  /**
+   * Air temperature anomaly (C) from the ocean currents, `(1 - continentality) x sstAnomaly`
+   * (all zero without `sstAnomaly`). Not stored.
+   */
+  readonly currentAnomaly: Float32Array;
 }
 
 function quad(n: number): [Float32Array, Float32Array, Float32Array, Float32Array] {
@@ -39,15 +44,25 @@ function quad(n: number): [Float32Array, Float32Array, Float32Array, Float32Arra
 /**
  * Computes the climate of `grid` with normalized `elevation` (< 0 = ocean). `report(fraction)`
  * is called as work proceeds. Pure and deterministic (no randomness at all).
+ *
+ * `sstAnomaly` (M3-03, optional; the `currents` stage's field, C per cell: the sea-surface
+ * temperature anomaly over the ocean and its coastal spread over land) couples the ocean
+ * currents in: the air anomaly `(1 - continentality) x sstAnomaly` is added to every season's
+ * temperature (warm and cold coasts; colder water also evaporates less) and scales the rain-out
+ * rate by `exp(seaAnomalyRainPerC x anomaly)` (clamped): stable air over cold currents.
  */
 export function computeClimate(
   grid: PlanetGrid,
   elevation: Float32Array,
   params: ClimateParams = DEFAULT_CLIMATE_PARAMS,
   report: (fraction: number) => void = () => {},
+  sstAnomaly: Float32Array | null = null,
 ): ClimateResult {
   const n = grid.cellCount;
   if (elevation.length !== n) throw new Error('elevation length does not match the grid');
+  if (sstAnomaly && sstAnomaly.length !== n) {
+    throw new Error('sstAnomaly length does not match the grid');
+  }
   const { centers } = grid;
   const lat = new Float64Array(n);
   const isOcean = new Uint8Array(n);
@@ -93,10 +108,36 @@ export function computeClimate(
   const continentality = computeContinentality(isOcean, dist, up, stepM, params, transport);
   report(0.3);
 
+  // Ocean-current anomaly of the air (M3-03) and its rain-out factor.
+  const currentAnomaly = new Float32Array(n);
+  let rainFactor: Float32Array | null = null;
+  if (sstAnomaly) {
+    rainFactor = new Float32Array(n);
+    for (let c = 0; c < n; c++) {
+      const a = (1 - (continentality[c] as number)) * (sstAnomaly[c] as number);
+      currentAnomaly[c] = a;
+      const f = Math.exp(params.seaAnomalyRainPerC * a);
+      rainFactor[c] =
+        f < params.seaAnomalyMinRain
+          ? params.seaAnomalyMinRain
+          : f > params.seaAnomalyMaxRain
+            ? params.seaAnomalyMaxRain
+            : f;
+    }
+  }
+
   // Temperatures.
   const temperature = quad(n);
   const temperatureMean = new Float32Array(n);
-  computeTemperatures(lat, elevation, continentality, params, temperature, temperatureMean);
+  computeTemperatures(
+    lat,
+    elevation,
+    continentality,
+    params,
+    temperature,
+    temperatureMean,
+    sstAnomaly ? currentAnomaly : null,
+  );
   report(0.45);
 
   // Precipitation per season.
@@ -123,6 +164,7 @@ export function computeClimate(
         up,
         stepM,
         shiftRad: shifts[s] as number,
+        rainFactor,
       },
       params,
       scratch,
@@ -143,5 +185,6 @@ export function computeClimate(
     precipitation,
     precipitationAnnual,
     continentality,
+    currentAnomaly,
   };
 }
