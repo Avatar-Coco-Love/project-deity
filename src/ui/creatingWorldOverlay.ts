@@ -1,5 +1,6 @@
 /**
- * "Creating world..." overlay: stage label and progress bar shown while the planet worker runs.
+ * "Creating world..." overlay: stage label and progress bar shown while the planet worker runs
+ * ("Loading world..." when it comes from the planet cache, M2-13).
  * Plain DOM, no framework; pointer-transparent so the planet stays rotatable underneath.
  */
 
@@ -11,9 +12,15 @@ export const STAGE_LABELS: Readonly<Record<string, string>> = {
   climate: 'Turning the seasons',
   biomes: 'Seeding the wilds',
   discharge: 'Filling the rivers',
+  // A planet cache hit (M2-13): the title switches to "Loading world...".
+  load: 'Remembering the world',
   // After generation, while the first planet-aware chunks are built (M3-01a).
   terrain: 'Shaping the land',
 };
+
+/** Overlay titles: generating vs loading from the planet cache (M2-13, stage `load`). */
+export const CREATING_TITLE = 'Creating world...';
+export const LOADING_TITLE = 'Loading world...';
 
 export function stageLabel(stage: string): string {
   return STAGE_LABELS[stage] ?? stage;
@@ -52,7 +59,7 @@ export function createCreatingWorldOverlay(
   } satisfies Partial<CSSStyleDeclaration>);
 
   const title = document.createElement('div');
-  title.textContent = 'Creating world...';
+  title.textContent = CREATING_TITLE;
   title.style.fontWeight = '600';
   const stageEl = document.createElement('div');
   Object.assign(stageEl.style, { opacity: '0.75', fontSize: '12px', margin: '4px 0 8px' });
@@ -77,6 +84,7 @@ export function createCreatingWorldOverlay(
   let hidden = false;
   return {
     setProgress(stage, overall) {
+      if (stage === 'load') title.textContent = LOADING_TITLE; // CACHE_LOAD_STAGE
       stageEl.textContent = stageLabel(stage);
       bar.style.width = `${Math.round(Math.min(1, Math.max(0, overall)) * 100)}%`;
     },

@@ -109,8 +109,13 @@ Depends on M1-06/M1-07 for M2-07 onward; M2-01 to M2-03 are pure modules and may
 
 - [ ] **M2-12 - Real-device measurements**
   Goal: check the M2 budgets on real hardware.
-  Acceptance: real-device planet generation time and frame budget notes in ARCHITECTURE.md (worker and total generation time, main-thread frame work and FPS while rotating, at the surface, with weather on); budgets or generation stages adjusted with evidence (e.g. the IndexedDB cache if generation exceeds 3 s cold).
-  Notes: needs a physical mid-range phone; can be done together with M1-10.
+  Acceptance: real-device planet generation time and frame budget notes in ARCHITECTURE.md (worker and total generation time, main-thread frame work and FPS while rotating, at the surface, with weather on); budgets or generation stages adjusted with evidence.
+  Notes: needs a physical mid-range phone; can be done together with M1-10. The IndexedDB cache exists since M2-13: measure both a cold start (`?cache=0`) and a return visit (cache hit), since the 3 s target may only hold for the second.
+
+- [x] **M2-13 - Planet cache (IndexedDB)**
+  Goal: returning to a seed loads the planet in well under its generation time; generation stays the source of truth.
+  Acceptance: `PlanetData` cached in IndexedDB inside the planet worker, keyed by `PLANET_GEN_VERSION` + grid n + seed; records validated (version, seed, n, field names, types, lengths, checksum), mismatched or corrupt ones discarded and regenerated; at most 3 planets (LRU), stale versions cleaned up; unavailable or failing storage (node, private mode, quota, blocked open) falls back to generation silently; writes after the result is posted; `?cache=0` disables it; "Loading world..." on a hit and "(cached)" in the perf HUD; tests through a store interface with an in-memory fake (hit/miss, version, corruption, eviction, failures, bit-identical round trip, handler hit skips generation); cold vs cached times measured in the app.
+  Notes: done 2026-12-20; see ARCHITECTURE.md "Planet generation", "Planet cache (M2-13)". Hit ~250-300 ms vs ~0.9-1.1 s generated (headless Chromium). The terrain detail is recomputed on a hit (~2/3 of it); caching it needs a key over the `planetTerrain` code, a possible follow-up.
 
 ---
 
