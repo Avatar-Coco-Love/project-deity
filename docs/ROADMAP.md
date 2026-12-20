@@ -140,9 +140,25 @@ Design: decisions log entry 2026-12-20 ("Breathtaking world milestone"). Each ta
 
 - [ ] **M3-11 - Lake and river shorelines**
   Goal: lake and river edges look as clean as the sea coasts from M3-02.
-  Acceptance: shallow lake shelves follow the actual lake shoreline, not the cell-shaped bilinear lake-core push (no soft cell-shaped shallows seen through the water); drawn lake and river water edges are smooth curves at mid zoom, not triangle-serrated (e.g. a shader-side shoreline from a signed distance to the water edge instead of per-vertex water masks); lake shores get the M3-02 shallow tint and a calm foam band where it fits (no surf on small lakes); river ribbons meet lakes, coasts and cliffs without dashed ends; continuous across chunk, LOD and cube-face borders; chunk build time in workers within budget (numbers in ARCHITECTURE.md); tests for the shoreline distance/shelf profile on synthetic lakes; before/after screenshots at mid and close zoom for two seeds.
+  Acceptance: shallow lake shelves follow the actual lake shoreline, not the cell-shaped bilinear lake-core push (no soft cell-shaped shallows seen through the water); drawn lake and river water edges are smooth curves at mid zoom, not triangle-serrated (e.g. a shader-side shoreline from a signed distance to the water edge instead of per-vertex water masks); lake shores get the M3-02 shallow tint and a calm foam band where it fits (no surf on small lakes); river ribbons meet lakes, coasts and cliffs without dashed ends; skirts under lake or river water are shaded as water, not dry land; continuous across chunk, LOD and cube-face borders; chunk build time in workers within budget (numbers in ARCHITECTURE.md); tests for the shoreline distance/shelf profile on synthetic lakes; before/after screenshots at mid and close zoom for two seeds.
   Notes: leftovers from M3-10 and M3-02 (see their "Left over" notes; the dashed river ends at cliffs are listed as pre-existing in the M3-02 PR, #27). Numbered after M3-10 to avoid renumbering; schedule after M3-04, or earlier if the shoreline artefacts get in the way of screenshots.
   Depends on: M3-02.
+
+- [ ] **M3-12 - Cube-face seam audit**
+  Goal: no visible trace of the cube-sphere's face edges anywhere: geography, colour or shading (the M1/M2/M3 seam-free rule).
+  Acceptance: find and fix the two known face-edge artefacts (from the M3-02 PR, #27): a straight coastline along a cube-face line (near 9.9N 89.7E on the M3-02 screenshot seed) and a faint vertical seam line in the terrain; trace each to its stage (planet-grid fields, tectonics/hydrology/climate/coast neighbour lookups, chunk detail sampling or shader) and fix the cause, not the symptom; an automated check that scans every face edge (all 12) for discontinuities in elevation, every categorical/continuous planet field and chunk vertex colour/normal, run on several seeds; before/after screenshots of both spots; `PLANET_GEN_VERSION` and snapshot hashes bumped together if planet data changes; budgets met.
+  Notes: seams are a hard requirement, so schedule this next after M3-04 (before M3-11 if both are waiting).
+  Depends on: M3-02.
+
+- [ ] **M3-13 - Band-limited ridged noise**
+  Goal: mountain crests stay clean up close instead of zigzagging.
+  Acceptance: the ridged-noise detail (M1-04 noise on top of tectonics) is band-limited so creases narrower than a lod-6 vertex spacing do not alias into zigzags (e.g. a smooth-abs ridge with a sharpness that falls with octave frequency, or octave fade-out against the finest vertex spacing); mountains keep their sharp look from orbit and mid zoom (before/after screenshots at three zoom levels on two seeds); no change to seams, picking, hydrology or the M3-02 coast classes beyond what the new heights imply; `PLANET_GEN_VERSION` and snapshot hashes bumped together; generation and chunk times within budget.
+  Notes: left over from M3-10 (PR #26).
+
+- [ ] **M3-14 - Start-up and chunk cost follow-up**
+  Goal: win back the time the M3 stages added, before vegetation and wildlife add more.
+  Acceptance: cache the terrain detail (`planetDetailDataFor`, ~2/3 of a planet-cache hit since M2-13) with a key that also covers the terrain-detail code (e.g. the hashed worker bundle URL), with a measured cache-hit time; per-cell gating so coastal chunk builds only sample coast data where a cell is near a coast (M3-02 added ~0.7 ms per coastal chunk); before/after numbers in ARCHITECTURE.md; tests for the cache key invalidation and for identical chunk output with and without gating.
+  Notes: left over from M2-13 (PR #25) and M3-02 (PR #27). Real-phone numbers still come from M2-12.
 
 - [x] **M3-02 - Coastlines and shores**
   Goal: coasts that read as places: beaches, cliffs, shelves and surf.
@@ -236,6 +252,19 @@ Design: "Fog of war" and "Save system" in ARCHITECTURE.md; followers do not exis
 - Rival gods
 - Technology, logistics, and automation
 - Space: rockets, other planets, asteroid mining, colonies
+
+---
+
+## Maintenance and health checks (triggered, not scheduled)
+Run one of these when its trigger fires, as its own PR, between milestone tasks.
+
+- [ ] **H-01 - Test suite audit**
+  Trigger: `npm test` takes more than ~60 s locally or CI takes more than ~10 min (2026-12-20, after M3-02: 642 tests in 68 files, ~17.6 s).
+  Acceptance: profile the slowest test files; share full-planet generations between tests through cached fixtures; replace duplicate full-planet tests with small synthetic fixtures; drop tests that only repeat others; keep coverage of every acceptance criterion; before/after wall time and test count in the PR.
+
+- [ ] **H-02 - Health check / audit**
+  Trigger: at each milestone review, or when budgets or CI start failing often.
+  Acceptance: check the hard rules across the codebase (no `three`/render/ui imports in sim or world, no `Math.random` in sim/world, no heavy main-thread work); docs match the code (interfaces in ARCHITECTURE.md, decisions log up to date); open "Left over" notes in this roadmap collected into tasks; dead code and unused exports removed; bundle sizes recorded.
 
 ---
 
