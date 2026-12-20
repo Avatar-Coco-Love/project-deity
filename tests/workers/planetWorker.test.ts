@@ -2,7 +2,12 @@ import { describe, expect, it } from 'vitest';
 import type { PlanetWorkerRequest, PlanetWorkerResponse } from '../../src/workers/planetProtocol';
 import { type PlanetWorkerLike, requestPlanet } from '../../src/workers/planetClient';
 import { handlePlanetRequest } from '../../src/workers/planetWorkerHandler';
-import { generatePlanet, hashPlanetField, planetTransferables } from '../../src/world/planet';
+import {
+  PLANET_STAGES,
+  generatePlanet,
+  hashPlanetField,
+  planetTransferables,
+} from '../../src/world/planet';
 
 const deps = { generate: generatePlanet, transferables: planetTransferables, now: () => 0 };
 
@@ -73,7 +78,7 @@ describe('requestPlanet (client)', () => {
       onProgress: (stage) => stages.push(stage),
     });
     expect(worker.terminated).toBe(true);
-    expect(new Set(stages)).toEqual(new Set(['grid', 'elevation']));
+    expect(new Set(stages)).toEqual(new Set(PLANET_STAGES.map((s) => s.name)));
     expect(result.view.grid.n).toBe(16);
     expect(hashPlanetField(result.data.fields.elevation)).toBe(
       hashPlanetField(generatePlanet('deity', { gridN: 16 }).fields.elevation),

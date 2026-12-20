@@ -75,7 +75,7 @@ Depends on M1-06/M1-07 for M2-07 onward; M2-01 to M2-03 are pure modules and may
   Goal: see the planet data (debug tool now, god-view information later).
   Acceptance: tapping the planet raycasts to a surface point and shows a small panel: lat/lon, elevation (m), biome, and any PlanetData fields present; overlay toggle recolors the terrain by a chosen field (elevation, temperature, precipitation, discharge) with a legend; works on touch; no frame budget regression.
 
-- [ ] **M2-05 - Hydrology: lakes, rivers, erosion**
+- [x] **M2-05 - Hydrology: lakes, rivers, erosion**
   Goal: water that flows downhill and shapes the land.
   Acceptance: on PlanetData: depression filling (priority-flood) giving lakes with a flat water level and an outlet; flow direction and flow accumulation weighted by (initially uniform) precipitation; rivers where discharge exceeds a threshold; a few passes of stream-power erosion and deposition so valleys and canyons form along rivers; tests on synthetic grids: a bowl becomes a lake that spills at its lowest rim, every land cell drains to the ocean or a lake (no cycles), discharge is monotonic downstream, erosion conserves or reduces total elevation; generation time stays within the M2-03 budget.
   Notes: re-run flow accumulation with real precipitation once M2-06 lands (same PR as M2-06 or a follow-up).

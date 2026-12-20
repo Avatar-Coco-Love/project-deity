@@ -4,17 +4,27 @@
  */
 
 import { PlanetGrid } from '../planetGrid';
-import { PLANET_GEN_VERSION, type PlanetData, type PlanetFieldName } from './planetData';
+import {
+  PLANET_FIELD_INFO,
+  PLANET_GEN_VERSION,
+  type PlanetData,
+  type PlanetFieldName,
+  type PlanetFloatFieldName,
+} from './planetData';
 
 export interface PlanetView {
   readonly data: PlanetData;
   readonly grid: PlanetGrid;
   /** The raw per-cell field. */
   field(name: PlanetFieldName): PlanetData['fields'][PlanetFieldName];
-  /** Field value of the cell containing the direction (x, y, z). */
+  /** Field value of the cell containing the direction (x, y, z). Any field type. */
   cellValue(name: PlanetFieldName, x: number, y: number, z: number): number;
-  /** Field interpolated at the unit direction (x, y, z) (`PlanetGrid.sampleField`). */
-  sample(name: PlanetFieldName, x: number, y: number, z: number): number;
+  /**
+   * Float32 field interpolated at the unit direction (x, y, z) (`PlanetGrid.sampleField`).
+   * Integer and mask fields (`lakeId`, `flowTo`, `river`) cannot be interpolated: use
+   * `cellValue`. `lakeLevel` is NaN outside lakes, so samples near a shore are NaN.
+   */
+  sample(name: PlanetFloatFieldName, x: number, y: number, z: number): number;
 }
 
 /**
@@ -36,6 +46,13 @@ export function createPlanetView(data: PlanetData): PlanetView {
     grid,
     field: (name) => data.fields[name],
     cellValue: (name, x, y, z) => data.fields[name][grid.cellOf(x, y, z)] as number,
-    sample: (name, x, y, z) => grid.sampleField(data.fields[name], x, y, z),
+    sample: (name, x, y, z) => {
+      const field = data.fields[name];
+      // Guards untyped callers: the type already restricts `name` to Float32 fields.
+      if (PLANET_FIELD_INFO[name].array !== 'f32') {
+        throw new TypeError(`planet field '${name}' is not Float32; use cellValue`);
+      }
+      return grid.sampleField(field, x, y, z);
+    },
   };
 }
