@@ -1,9 +1,9 @@
 /**
  * The seam between LOD management and chunk generation (docs/ARCHITECTURE.md, "Chunk generation
  * pipeline"). The LOD manager tells a {@link ChunkBuilder} which chunks it is missing, most urgent
- * first, and collects finished meshes with `poll()`. M1-06 ships a synchronous builder that does
- * the work inside `poll()` under a per-frame budget; M1-07 swaps in a worker-backed builder with
- * the same interface. Pure, no three.js.
+ * first, and collects finished meshes with `poll()`. This file has the synchronous builder (work
+ * inside `poll()` under a per-frame budget; the fallback without workers, and for tests); the
+ * worker pool is `workerChunkBuilder.ts` (M1-07). Pure, no three.js.
  */
 
 import { chunkKey, type ChunkId } from '../shared/chunk';

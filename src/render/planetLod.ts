@@ -10,6 +10,7 @@ import { createSyncChunkBuilder, type ChunkBuilder } from '../world/chunkBuilder
 import { ChunkLod, type ChunkLodStats } from '../world/chunkLod';
 import { buildChunkMesh, chunkTriangleCount, type ColorFn, type HeightFn } from '../world/faceMesh';
 import { LodSelector, type LodOptions, type LodView } from '../world/quadtree';
+import { skirtDepthForLod } from '../world/terrainChunk';
 import { chunkMeshToGeometry } from './planetMesh';
 
 /** Vertices per chunk side. */
@@ -33,15 +34,8 @@ export const LOD_TRIANGLES_PER_CHUNK = chunkTriangleCount(LOD_CHUNK_RESOLUTION, 
 export const LOD_MAX_LEAVES = 64;
 /** LRU capacity (chunks); ~45 KB of buffers each, so ~9 MB. */
 export const LOD_CACHE_CAPACITY = 192;
-/** Skirt depth = this many grid cells of the chunk's own lod (world units), capped at 0.05 R. */
-const SKIRT_CELLS = 8;
-const SKIRT_MAX_FACTOR = 0.05;
-
-/** Skirt depth (world units) for a chunk at `lod`. Deep enough to cover a few lods of mismatch. */
-export function skirtDepthForLod(lod: number, resolution: number, radius: number): number {
-  const cellAngle = Math.PI / 2 / 2 ** lod / (resolution - 1);
-  return radius * Math.min(SKIRT_MAX_FACTOR, SKIRT_CELLS * cellAngle);
-}
+// Moved to `world/terrainChunk.ts` (M1-07: shared with the chunk workers); re-exported here.
+export { skirtDepthForLod };
 
 /** Options for {@link createPlanetLod}. */
 export interface PlanetLodOptions {
@@ -52,7 +46,10 @@ export interface PlanetLodOptions {
   readonly colorFn?: ColorFn;
   /** Overrides for the selector (tests, tuning). */
   readonly lod?: Partial<LodOptions>;
-  /** Custom builder (M1-07: worker-backed). Default: synchronous, budgeted per frame. */
+  /**
+   * Custom builder (e.g. `createTerrainChunkBuilder`, worker-backed). Default: synchronous over
+   * `heightFn`/`colorFn`, budgeted per frame.
+   */
   readonly builder?: ChunkBuilder;
   readonly cacheCapacity?: number;
 }

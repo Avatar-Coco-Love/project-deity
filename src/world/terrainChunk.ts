@@ -1,0 +1,51 @@
+/**
+ * The terrain chunk build shared by the main-thread fallback and the chunk workers (M1-07), so a
+ * chunk built in a worker is bit-identical to one built synchronously. Pure, no three.js, no DOM.
+ * See docs/ARCHITECTURE.md, "Chunk generation pipeline".
+ */
+
+import type { ChunkId } from '../shared/chunk';
+import { buildChunkMesh, type ChunkMeshData } from './faceMesh';
+import { createTerrain, type Terrain } from './terrain';
+
+/** Plain, structured-cloneable description of how terrain chunks are built for one planet. */
+export interface TerrainChunkConfig {
+  /** World seed (`createTerrain(seed)`). */
+  readonly seed: number | string;
+  /** Planet radius in world units; terrain heights scale with it. */
+  readonly radius: number;
+  /** Vertices per chunk side. */
+  readonly resolution: number;
+}
+
+/** Skirt depth = this many grid cells of the chunk's own lod (world units), capped at 0.05 R. */
+const SKIRT_CELLS = 8;
+const SKIRT_MAX_FACTOR = 0.05;
+
+/** Skirt depth (world units) for a chunk at `lod`. Deep enough to cover a few lods of mismatch. */
+export function skirtDepthForLod(lod: number, resolution: number, radius: number): number {
+  const cellAngle = Math.PI / 2 / 2 ** lod / (resolution - 1);
+  return radius * Math.min(SKIRT_MAX_FACTOR, SKIRT_CELLS * cellAngle);
+}
+
+/**
+ * Returns `id -> ChunkMeshData` for `config`: terrain heights (`radius * terrain.heightAt`),
+ * biome vertex colors and a lod-dependent skirt. Pass `terrain` to reuse one already created for
+ * `config.seed`; otherwise it is created here (once).
+ */
+export function createTerrainChunkBuild(
+  config: TerrainChunkConfig,
+  terrain: Terrain = createTerrain(config.seed),
+): (id: ChunkId) => ChunkMeshData {
+  const { radius, resolution } = config;
+  const heightFn = (x: number, y: number, z: number): number => radius * terrain.heightAt(x, y, z);
+  const colorFn = terrain.colorAt;
+  return (id) =>
+    buildChunkMesh(id, {
+      resolution,
+      radius,
+      skirtDepth: skirtDepthForLod(id.lod, resolution, radius),
+      heightFn,
+      colorFn,
+    });
+}
