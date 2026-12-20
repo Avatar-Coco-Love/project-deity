@@ -1,0 +1,88 @@
+/**
+ * "Creating world..." overlay: stage label and progress bar shown while the planet worker runs.
+ * Plain DOM, no framework; pointer-transparent so the planet stays rotatable underneath.
+ */
+
+/** Player-facing text per generation stage name; unknown stages show their name. */
+export const STAGE_LABELS: Readonly<Record<string, string>> = {
+  grid: 'Laying out the world',
+  elevation: 'Raising continents',
+};
+
+export function stageLabel(stage: string): string {
+  return STAGE_LABELS[stage] ?? stage;
+}
+
+export interface CreatingWorldOverlay {
+  /** Shows `stage` and sets the bar to `overall` in [0, 1]. */
+  setProgress(stage: string, overall: number): void;
+  /** Shows an error message instead of the bar's stage. */
+  setError(message: string): void;
+  /** Fades out and removes the overlay. */
+  hide(): void;
+}
+
+export function createCreatingWorldOverlay(
+  parent: HTMLElement = document.body,
+): CreatingWorldOverlay {
+  const root = document.createElement('div');
+  root.setAttribute('role', 'status');
+  root.setAttribute('aria-live', 'polite');
+  Object.assign(root.style, {
+    position: 'fixed',
+    left: '50%',
+    bottom: 'calc(env(safe-area-inset-bottom, 0px) + 24px)',
+    transform: 'translateX(-50%)',
+    width: 'min(80vw, 320px)',
+    padding: '12px 16px',
+    borderRadius: '12px',
+    background: 'rgba(11, 13, 23, 0.78)',
+    color: '#e8eaf6',
+    font: '500 14px/1.3 system-ui, -apple-system, sans-serif',
+    textAlign: 'center',
+    pointerEvents: 'none',
+    transition: 'opacity 400ms ease',
+    zIndex: '10',
+  } satisfies Partial<CSSStyleDeclaration>);
+
+  const title = document.createElement('div');
+  title.textContent = 'Creating world...';
+  title.style.fontWeight = '600';
+  const stageEl = document.createElement('div');
+  Object.assign(stageEl.style, { opacity: '0.75', fontSize: '12px', margin: '4px 0 8px' });
+  const track = document.createElement('div');
+  Object.assign(track.style, {
+    height: '6px',
+    borderRadius: '3px',
+    background: 'rgba(255, 255, 255, 0.15)',
+    overflow: 'hidden',
+  });
+  const bar = document.createElement('div');
+  Object.assign(bar.style, {
+    height: '100%',
+    width: '0%',
+    background: '#8fb8ff',
+    transition: 'width 120ms linear',
+  });
+  track.append(bar);
+  root.append(title, stageEl, track);
+  parent.append(root);
+
+  let hidden = false;
+  return {
+    setProgress(stage, overall) {
+      stageEl.textContent = stageLabel(stage);
+      bar.style.width = `${Math.round(Math.min(1, Math.max(0, overall)) * 100)}%`;
+    },
+    setError(message) {
+      title.textContent = 'World creation failed';
+      stageEl.textContent = message;
+    },
+    hide() {
+      if (hidden) return;
+      hidden = true;
+      root.style.opacity = '0';
+      setTimeout(() => root.remove(), 450);
+    },
+  };
+}
