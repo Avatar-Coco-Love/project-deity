@@ -38,6 +38,11 @@ export interface RiverParams {
    * cell index exact (see {@link buildRiverNetwork}); wider channels have their bank trimmed.
    */
   readonly maxReachCells: number;
+  /**
+   * River water surface (M2-09) above the bed, as a fraction of the channel depth (before the
+   * downstream monotonicity passes): the surface sits below the banks and above the bed.
+   */
+  readonly surfaceFraction: number;
 }
 
 export const DEFAULT_RIVER_PARAMS: RiverParams = {
@@ -55,6 +60,7 @@ export const DEFAULT_RIVER_PARAMS: RiverParams = {
   jitter: 0.25,
   subdivisions: 4,
   maxReachCells: 0.5,
+  surfaceFraction: 0.75,
 };
 
 /** Channel width in metres for `discharge` km^2. */
@@ -95,8 +101,9 @@ export interface RiverNetworkInputs {
 }
 
 /** Floats per sub-segment in {@link RiverNetwork.segments}. */
-export const RIVER_SEGMENT_STRIDE = 14;
-// Layout: ax ay az bx by bz | bedA bedB | halfA halfB | bankA bankB | depthA depthB.
+export const RIVER_SEGMENT_STRIDE = 16;
+// Layout: ax ay az bx by bz | bedA bedB | halfA halfB | bankA bankB | depthA depthB |
+// surfaceA surfaceB (M2-09 water surface).
 
 /** The river network and its spatial index (plain typed arrays; cheap to rebuild per worker). */
 export interface RiverNetwork {
@@ -112,6 +119,12 @@ export interface RiverNetwork {
   readonly nodeDischarge: Float64Array;
   /** Bed level (normalized elevation), non-increasing downstream. */
   readonly nodeBed: Float64Array;
+  /**
+   * Water surface level (M2-09, normalized elevation): `lakeLevel` at lake nodes, 0 (sea level)
+   * at ocean nodes, `bed + surfaceFraction * depth` on land, made non-increasing downstream;
+   * always >= the bed. See {@link riverSurfaceLevels}.
+   */
+  readonly nodeSurface: Float64Array;
   /** Sub-segments, {@link RIVER_SEGMENT_STRIDE} floats each. */
   readonly segmentCount: number;
   readonly segments: Float64Array;
@@ -261,6 +274,19 @@ export function buildRiverNetwork(
     if ((indegree[r] as number) === 0) queue[tail++] = r;
   }
 
+  // Water surfaces (M2-09): fixed at lakes and the sea, monotone downstream elsewhere.
+  const fixedLevel = new Float64Array(nodeCount).fill(NaN);
+  const rawSurface = new Float64Array(nodeCount);
+  for (let k = 0; k < nodeCount; k++) {
+    const c = nodeCell[k] as number;
+    if ((lakeId[c] as number) >= 0) fixedLevel[k] = lakeLevel[c] as number;
+    else if ((elevation[c] as number) < 0) fixedLevel[k] = 0;
+    rawSurface[k] =
+      (nodeBed[k] as number) +
+      params.surfaceFraction * toElev(riverDepthM(nodeDischarge[k] as number, params));
+  }
+  const nodeSurface = riverSurfaceLevels(nodeNext, queue, rawSurface, fixedLevel);
+
   // Sub-segments along Catmull-Rom curves.
   let linkCount = 0;
   for (let k = 0; k < nodeCount; k++) if ((nodeNext[k] as number) >= 0) linkCount++;
@@ -310,6 +336,8 @@ export function buildRiverNetwork(
     const bedB = nodeBed[b] as number;
     const qA = nodeDischarge[a] as number;
     const qB = nodeDischarge[b] as number;
+    const surfA = nodeSurface[a] as number;
+    const surfB = nodeSurface[b] as number;
     for (let s = 0; s < sub; s++) {
       const o = seg * S;
       for (let i = 0; i < 3; i++) {
@@ -328,6 +356,7 @@ export function buildRiverNetwork(
         segments[o + 8 + e] = half;
         segments[o + 10 + e] = bank;
         segments[o + 12 + e] = toElev(riverDepthM(q, params));
+        segments[o + 14 + e] = surfA + (surfB - surfA) * t;
       }
       seg++;
     }
@@ -382,11 +411,49 @@ export function buildRiverNetwork(
     nodePos,
     nodeDischarge,
     nodeBed,
+    nodeSurface,
     segmentCount,
     segments,
     bucketStart,
     bucketSegs,
   };
+}
+
+/**
+ * Water surface levels of the river nodes (M2-09). `order` lists every node with each donor
+ * before its receiver (Kahn order); `raw` is the unconstrained surface (bed + a share of the
+ * depth); `fixed` is the level at lake and ocean nodes (NaN elsewhere), which never changes.
+ * Pass 1 (downstream, in `order`) lowers each free receiver to its donors' level, so water never
+ * rises downstream where the channel deepens; pass 2 (upstream, reverse order) raises each free
+ * node to its receiver's level, so a river entering a lake or the sea meets its level without a
+ * step. The result is non-increasing along every link (tested) and, when `raw` and `fixed` are
+ * at or above a bed that never increases downstream, never below that bed.
+ */
+export function riverSurfaceLevels(
+  next: Int32Array,
+  order: Int32Array,
+  raw: Float64Array,
+  fixed: Float64Array,
+): Float64Array {
+  const n = next.length;
+  const s = new Float64Array(n);
+  for (let k = 0; k < n; k++) {
+    const f = fixed[k] as number;
+    s[k] = f === f ? f : (raw[k] as number);
+  }
+  for (let i = 0; i < n; i++) {
+    const k = order[i] as number;
+    const r = next[k] as number;
+    if (r < 0 || (fixed[r] as number) === (fixed[r] as number)) continue;
+    if ((s[k] as number) < (s[r] as number)) s[r] = s[k] as number;
+  }
+  for (let i = n - 1; i >= 0; i--) {
+    const k = order[i] as number;
+    const r = next[k] as number;
+    if (r < 0 || (fixed[k] as number) === (fixed[k] as number)) continue;
+    if ((s[r] as number) > (s[k] as number)) s[k] = s[r] as number;
+  }
+  return s;
 }
 
 /** Minimum water-colour fade beyond the channel half width (unit-sphere units; 6 m). */
@@ -398,6 +465,20 @@ export interface RiverCarveInfo {
   wet: number;
   /** Bed level of the nearest channel reached (normalized elevation), NaN if none. */
   bed: number;
+  /**
+   * M2-09 water: the largest channel weight reached (1 inside a channel, fading to 0 over its
+   * bank), and the water surface level and half width (unit-sphere chord) averaged over the
+   * channels reached, weighted by their channel weight (NaN when none is reached). Continuous
+   * wherever `presence > 0`.
+   */
+  presence: number;
+  surface: number;
+  half: number;
+}
+
+/** A fresh {@link RiverCarveInfo}. */
+export function createRiverCarveInfo(): RiverCarveInfo {
+  return { wet: 0, bed: NaN, presence: 0, surface: NaN, half: NaN };
 }
 
 /**
@@ -436,9 +517,16 @@ export function carveRivers(
     if (info) {
       info.wet = 0;
       info.bed = NaN;
+      info.presence = 0;
+      info.surface = NaN;
+      info.half = NaN;
     }
     return e;
   }
+  let presence = 0;
+  let sumP = 0;
+  let sumPS = 0;
+  let sumPH = 0;
   const seg = net.segments;
   const S = RIVER_SEGMENT_STRIDE;
   for (let k = from; k < to; k++) {
@@ -489,6 +577,13 @@ export function carveRivers(
     const wf = (d - 0.6 * half) / (fadeEnd - 0.6 * half);
     const w = wf <= 0 ? 1 : wf >= 1 ? 0 : 1 - wf * wf * (3 - 2 * wf);
     if (w > wet) wet = w;
+    if (p > presence) presence = p;
+    if (p > 0) {
+      const surfA = seg[o + 14] as number;
+      sumP += p;
+      sumPS += p * (surfA + ((seg[o + 15] as number) - surfA) * t);
+      sumPH += p * half;
+    }
     const depthA = seg[o + 12] as number;
     const target = bed + bedShape * (depthA + ((seg[o + 13] as number) - depthA) * t) * r * r;
     if (best > target) {
@@ -499,6 +594,9 @@ export function carveRivers(
   if (info) {
     info.wet = wet;
     info.bed = bedNear;
+    info.presence = presence;
+    info.surface = sumP > 0 ? sumPS / sumP : NaN;
+    info.half = sumP > 0 ? sumPH / sumP : NaN;
   }
   return best;
 }

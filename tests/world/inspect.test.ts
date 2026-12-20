@@ -9,6 +9,11 @@ import {
   generatePlanet,
   type PlanetFieldInfo,
 } from '../../src/world/planet';
+import {
+  createPlanetTerrain,
+  planetDetailFor,
+  type PlanetDetail,
+} from '../../src/world/planetTerrain';
 import { createTerrain } from '../../src/world/terrain';
 
 const terrain = createTerrain('deity');
@@ -96,5 +101,37 @@ describe('inspectPoint with the real planet fields', () => {
     expect(lake?.value).toBeCloseTo(lakeLevel[lakeCell] as number, 5);
     expect(r.biomeSource).toBe('planet');
     expect(r.biome).toBe(BIOME_NAMES[view.data.fields.biome[lakeCell] as number]);
+  });
+});
+
+describe('inspectPoint over drawn water (M2-09)', () => {
+  it('reports the lake surface and water depth on a lake, nothing on dry land', () => {
+    const view = createPlanetView(generatePlanet('deity', { gridN: 48 }));
+    const planet = createPlanetTerrain(
+      terrain,
+      planetDetailFor(view.grid, view.data.fields as never, terrain, 'deity') as PlanetDetail,
+    );
+    const f = view.data.fields;
+    const centers = view.grid.centers;
+    const at = (c: number): [number, number, number] => [
+      centers[3 * c] as number,
+      centers[3 * c + 1] as number,
+      centers[3 * c + 2] as number,
+    ];
+    let lakeCell = -1;
+    let dryCell = -1;
+    for (let c = 0; c < f.lakeId.length; c++) {
+      if (lakeCell < 0 && (f.lakeId[c] as number) >= 0) lakeCell = c;
+      if (dryCell < 0 && (f.elevation[c] as number) > 0.3 && f.river[c] === 0) dryCell = c;
+    }
+    expect(lakeCell).toBeGreaterThanOrEqual(0);
+    const r = inspectPoint(...at(lakeCell), planet, view);
+    expect(r.water?.kind).toBe('lake');
+    expect(r.water?.levelM).toBeCloseTo(elevationToMetres(f.lakeLevel[lakeCell] as number), 3);
+    expect(r.water?.depthM).toBeGreaterThan(1.4);
+    expect((r.water?.levelM ?? 0) - (r.water?.depthM ?? 0)).toBeCloseTo(r.elevationM, 6);
+    expect(inspectPoint(...at(dryCell), planet, view).water).toBeNull();
+    // The noise terrain has no drawn water.
+    expect(inspectPoint(...at(lakeCell), terrain, view).water).toBeNull();
   });
 });

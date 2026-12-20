@@ -19,7 +19,8 @@ import {
   glslFloat as f,
   glslVec3 as v3,
 } from './atmosphere';
-import { SEA_ICE_ALBEDO, SEASONS_GLSL } from './seasons';
+import { LAKE_ICE_ALBEDO, SEA_ICE_ALBEDO, SEASONS_GLSL } from './seasons';
+import { PLANET_RADIUS_M } from '../shared/scale';
 import { WATER_EDGE_M, WATER_GLSL } from './water';
 import { seasonBlendWeights, seasonTrendWeights } from '../shared/solar';
 import { TEMPERATURE_SCALE } from '../world/faceMesh';
@@ -44,12 +45,24 @@ export interface PlanetUniforms {
      */
     readonly uSeasonW: THREE.IUniform<THREE.Vector4>;
     readonly uSeasonTrendW: THREE.IUniform<THREE.Vector4>;
+    /**
+     * Rise of river water (world units) above its mean level (M2-09 seam for M2-10 weather,
+     * default 0): added to the drawn water level in proportion to the vertex flow (rivers rise,
+     * lakes and the sea do not). Set by {@link PlanetUniforms.setRiverRise}.
+     */
+    readonly uRiverRise: THREE.IUniform<number>;
   };
   /** Points the sun along the (normalized) direction. */
   setSunDirection(dir: Vec3): void;
   setOverlay(on: boolean): void;
   /** Sets the season (year fraction, 0 = vernal equinox): snow, sea ice and vegetation follow. */
   setYearFraction(yearFraction: number): void;
+  /**
+   * Raises (> 0) or lowers (< 0) drawn river water by `metres` (M2-10 floods / droughts hook;
+   * global for now). The water stays within each channel's reach (half width + bank), so a large
+   * rise floods the banks but not the valley.
+   */
+  setRiverRise(metres: number): void;
 }
 
 const W: [number, number, number, number] = [0, 0, 0, 0];
@@ -63,6 +76,7 @@ export function createPlanetUniforms(radius: number, sun: Vec3): PlanetUniforms 
     uSkyUp: { value: new THREE.Vector3(0, 1, 0) },
     uSeasonW: { value: new THREE.Vector4(1, 0, 0, 0) },
     uSeasonTrendW: { value: new THREE.Vector4(0, 0, 0, 0) },
+    uRiverRise: { value: 0 },
   };
   return {
     values,
@@ -72,6 +86,9 @@ export function createPlanetUniforms(radius: number, sun: Vec3): PlanetUniforms 
     },
     setOverlay(on) {
       values.uOverlay.value = on ? 1 : 0;
+    },
+    setRiverRise(metres) {
+      values.uRiverRise.value = Number.isFinite(metres) ? (radius * metres) / PLANET_RADIUS_M : 0;
     },
     setYearFraction(yearFraction) {
       // Temperatures are stored in hundredths of a degree: fold the scale into the weights.
@@ -89,6 +106,11 @@ uniform float uPlanetRadius;
 uniform float uOverlay;
 uniform vec4 uSeasonW;
 uniform vec4 uSeasonTrendW;
+uniform float uRiverRise;
+// Lake / river water (M2-09): surface height above the radius (world units) and flow.
+attribute vec2 water;
+varying highp float vWaterLevel;
+varying mediump float vFlow;
 // Seasonal temperatures (Spring, Summer, Autumn, Winter) in hundredths of a degree C (M2-08).
 attribute vec4 seasonT;
 varying highp vec3 vWorldPos;
@@ -111,6 +133,8 @@ void main() {
     nrm = wp.xyz / uPlanetRadius;
   }
   vWorldPos = wp.xyz;
+  vWaterLevel = water.x + uRiverRise * water.y;
+  vFlow = water.y;
   vNormal = normalize(mat3(modelMatrix) * nrm);
 #ifdef USE_COLOR
   vColor = color;
@@ -128,6 +152,8 @@ varying highp vec3 vWorldPos;
 varying mediump vec3 vNormal;
 varying mediump vec3 vColor;
 varying mediump vec3 vClimate;
+varying highp float vWaterLevel;
+varying mediump float vFlow;
 ${ATMOSPHERE_GLSL}
 ${WATER_GLSL}
 ${SEASONS_GLSL}
@@ -148,22 +174,29 @@ void main() {
   } else {
     mediump vec3 sun = sunlightColor(cosSun);
     mediump vec3 ambient = ambientColor(cosSun);
-    // Seasons (M2-08): autumn / winter vegetation and snow above sea level.
-    mediump float land = step(uPlanetRadius, length(vWorldPos));
+    // Lakes and rivers (M2-09): the fragment is under local water when it lies below the
+    // interpolated water level (a sphere of radius R + level, flat over a lake); the shoreline is
+    // where the terrain crosses it, per pixel, as for the sea. Otherwise the sea sphere applies.
+    highp float fragR = length(vWorldPos);
+    highp float localR = uPlanetRadius + vWaterLevel;
+    bool local = vWaterLevel > 0.0 && fragR < localR;
+    // Seasons (M2-08): autumn / winter vegetation and snow above sea level (not under water).
+    mediump float land = local ? 0.0 : step(uPlanetRadius, fragR);
     mediump vec3 albedo = seasonalAlbedo(vColor, vClimate, dot(n, up), land);
     col = albedo * (sun * max(dot(n, uSunDir), 0.0) + ambient * (0.75 + 0.25 * dot(n, up)));
-    highp float path = oceanPath(cameraPosition, rd, tFrag, uPlanetRadius);
+    highp float path = oceanPath(cameraPosition, rd, tFrag, local ? localR : uPlanetRadius);
     if (path > 0.0) {
       // The light at the fragment stands in for the light at the entry point (they differ only
       // at the limb, where the haze dominates).
       highp vec3 entry = cameraPosition + rd * oceanEntry;
       mediump vec3 ne = normalize(entry);
       col = waterShade(col, path * PLANET_RADIUS_M, ne, V, sun, ambient, sky);
-      // Seasonal sea ice on the water surface, from the floor vertex's temperature (sea level).
-      mediump float ice = seaIceCover(vClimate.x);
+      // Seasonal ice on the water surface, from the floor vertex's temperature: sea ice on the
+      // ocean, fresh-water ice (sooner on still lakes than on rivers) on local water.
+      mediump float ice = local ? freshIceCover(vClimate.x, vFlow) : seaIceCover(vClimate.x);
       if (ice > 0.0) {
-        mediump vec3 iceLit = ${v3(SEA_ICE_ALBEDO)} *
-          (sun * max(dot(ne, uSunDir), 0.0) + ambient);
+        mediump vec3 iceAlbedo = local ? ${v3(LAKE_ICE_ALBEDO)} : ${v3(SEA_ICE_ALBEDO)};
+        mediump vec3 iceLit = iceAlbedo * (sun * max(dot(ne, uSunDir), 0.0) + ambient);
         col = mix(col, iceLit, ice * smoothstep(0.0, ${f(WATER_EDGE_M)}, path * PLANET_RADIUS_M));
       }
     }

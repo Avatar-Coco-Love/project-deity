@@ -40,6 +40,19 @@ export const SEA_ICE_START_C = -5;
 export const SEA_ICE_FULL_C = -11;
 
 /**
+ * Fresh-water ice (M2-09) on drawn lakes and rivers: still water (flow 0) freezes as the seasonal
+ * temperature falls from {@link LAKE_ICE_START_C} to {@link LAKE_ICE_FULL_C}; flowing water
+ * (flow 1) needs it colder, {@link RIVER_ICE_START_C} to {@link RIVER_ICE_FULL_C}; in between
+ * the thresholds blend with the flow.
+ */
+export const LAKE_ICE_START_C = -1;
+export const LAKE_ICE_FULL_C = -6;
+export const RIVER_ICE_START_C = -5;
+export const RIVER_ICE_FULL_C = -11;
+/** Fresh ice albedo: a little greyer than sea ice (thin, clear ice over dark water). */
+export const LAKE_ICE_ALBEDO: Rgb = hexToLinearRgb(0xc9d9e3);
+
+/**
  * Vegetation weight from the vertex colour's greenness `(g - max(r, b)) / g` (linear RGB): 0 for
  * desert, sand, rock, snow and water, ~0.45 taiga, ~0.5 grassland, ~0.75 forest.
  */
@@ -82,6 +95,14 @@ export function snowCover(t: number, nUp: number): number {
 /** Sea-ice cover in [0, 1] over the ocean at seasonal temperature `t` (C). */
 export function seaIceCover(t: number): number {
   return 1 - smoothstep(SEA_ICE_FULL_C, SEA_ICE_START_C, t);
+}
+
+/** Fresh-water ice cover in [0, 1] at temperature `t` (C) on water with `flow` (0 lake, 1 river). */
+export function freshIceCover(t: number, flow: number): number {
+  const k = Math.min(1, Math.max(0, flow));
+  const start = LAKE_ICE_START_C + (RIVER_ICE_START_C - LAKE_ICE_START_C) * k;
+  const full = LAKE_ICE_FULL_C + (RIVER_ICE_FULL_C - LAKE_ICE_FULL_C) * k;
+  return 1 - smoothstep(full, start, t);
 }
 
 /** Vegetation weight in [0, 1] of a linear-RGB colour (its relative greenness). */
@@ -135,7 +156,7 @@ export function seasonalAlbedo(
 }
 
 /**
- * GLSL mirror: `snowCover(t, nUp)`, `seaIceCover(t)`, `seasonalAlbedo(c, climate, nUp, land)` with
+ * GLSL mirror: `snowCover(t, nUp)`, `seaIceCover(t)`, `freshIceCover(t, flow)`, `seasonalAlbedo(c, climate, nUp, land)` with
  * `climate = vec3(t, trend, amp)`. GLSL `smoothstep` needs edge0 < edge1, hence the `1.0 -` forms.
  */
 export const SEASONS_GLSL = /* glsl */ `
@@ -147,6 +168,12 @@ mediump float snowCover(mediump float t, mediump float nUp) {
 }
 mediump float seaIceCover(mediump float t) {
   return 1.0 - smoothstep(${f(SEA_ICE_FULL_C)}, ${f(SEA_ICE_START_C)}, t);
+}
+mediump float freshIceCover(mediump float t, mediump float flow) {
+  mediump float k = clamp(flow, 0.0, 1.0);
+  mediump float start = mix(${f(LAKE_ICE_START_C)}, ${f(RIVER_ICE_START_C)}, k);
+  mediump float full = mix(${f(LAKE_ICE_FULL_C)}, ${f(RIVER_ICE_FULL_C)}, k);
+  return 1.0 - smoothstep(full, start, t);
 }
 mediump vec3 seasonalAlbedo(mediump vec3 c, mediump vec3 climate, mediump float nUp,
     mediump float land) {

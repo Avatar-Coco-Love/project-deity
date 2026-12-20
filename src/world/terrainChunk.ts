@@ -5,11 +5,22 @@
  */
 
 import type { ChunkId } from '../shared/chunk';
-import { buildChunkMesh, type ChunkMeshData, type TemperatureFn } from './faceMesh';
+import {
+  buildChunkMesh,
+  type ChunkMeshData,
+  type ColorFn,
+  type TemperatureFn,
+  type WaterFn,
+} from './faceMesh';
 import { createOverlayColorFn, type OverlaySpec } from './overlay';
 import type { PlanetFieldArray } from './planet/planetData';
 import type { PlanetGrid } from './planetGrid';
-import { createPlanetTerrain, type PlanetDetail } from './planetTerrain';
+import {
+  chunkVertexSpacing,
+  createPlanetTerrain,
+  isPlanetTerrain,
+  type PlanetDetail,
+} from './planetTerrain';
 import { createTemperatureFn } from './seasonalTemperature';
 import { createTerrain, type Terrain } from './terrain';
 
@@ -68,7 +79,10 @@ export function skirtDepthForLod(lod: number, resolution: number, radius: number
  * temperatures (M2-08; {@link NO_CLIMATE_TEMPERATURE} without climate data) and a lod-dependent
  * skirt. Pass `terrain` to reuse one already created for `config.seed` (the M1-04 noise terrain);
  * otherwise it is created here (once). With `extras.detail` the planet-aware terrain is used for
- * heights, colours and overlays; heights never depend on the overlay.
+ * heights, colours and overlays; heights never depend on the overlay. Planet-aware chunks also
+ * carry the M2-09 water attribute (lake and river surfaces, `PlanetTerrain.chunkSurface` at the
+ * chunk's vertex spacing, so rivers too narrow for the lod stay painted); overlay chunks do not
+ * (the shader draws no water under overlays).
  */
 export function createTerrainChunkBuild(
   config: TerrainChunkConfig,
@@ -85,19 +99,45 @@ export function createTerrainChunkBuild(
         ...(extras.fields ? { fields: extras.fields } : {}),
       })
     : null;
-  const colorFn = overlayColor ?? terrain.colorAt;
+  // Per-lod colour and water hooks (M2-09): a pure function of the direction within one lod.
+  const perLod = new Map<number, { colorFn: ColorFn; waterFn?: WaterFn }>();
+  const hooksFor = (lod: number): { colorFn: ColorFn; waterFn?: WaterFn } => {
+    let h = perLod.get(lod);
+    if (h) return h;
+    if (isPlanetTerrain(terrain) && !extras.overlay) {
+      const surface = terrain.chunkSurface(chunkVertexSpacing(lod, resolution));
+      const waterAt = surface.waterAt;
+      h = {
+        colorFn: surface.colorAt,
+        waterFn:
+          radius === 1
+            ? waterAt
+            : (x, y, z, out, offset) => {
+                waterAt(x, y, z, out, offset);
+                out[offset] = (out[offset] as number) * radius;
+              },
+      };
+    } else {
+      h = { colorFn: overlayColor ?? terrain.colorAt };
+    }
+    perLod.set(lod, h);
+    return h;
+  };
   // Seasonal visuals (M2-08) read these per vertex; the shader ignores them under an overlay.
   const temperatureFn: TemperatureFn =
     !extras.overlay && extras.grid && extras.seasonTemperature
       ? createTemperatureFn(extras.grid, extras.seasonTemperature, terrain)
       : noClimate;
-  return (id) =>
-    buildChunkMesh(id, {
+  return (id) => {
+    const { colorFn, waterFn } = hooksFor(id.lod);
+    return buildChunkMesh(id, {
       resolution,
       radius,
       skirtDepth: skirtDepthForLod(id.lod, resolution, radius),
       heightFn,
       colorFn,
+      ...(waterFn ? { waterFn } : {}),
       temperatureFn,
     });
+  };
 }

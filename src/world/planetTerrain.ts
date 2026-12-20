@@ -12,6 +12,7 @@ import { latLonToVec3 } from '../shared/cubeSphere';
 import { createRng } from '../shared/rng';
 import { metresToElevation } from '../shared/scale';
 import { BIOME_COLORS_LINEAR, Biome, MOUNTAIN_ELEVATION } from './biomes';
+import type { ColorFn, WaterFn } from './faceMesh';
 import { createFbm, createSimplex3, type Noise3 } from './noise';
 import type { PlanetFieldArray } from './planet/planetData';
 import type { PlanetData } from './planet/planetData';
@@ -21,7 +22,7 @@ import {
   DEFAULT_RIVER_PARAMS,
   buildRiverNetwork,
   carveRivers,
-  type RiverCarveInfo,
+  createRiverCarveInfo,
   type RiverNetwork,
   type RiverParams,
 } from './riverNetwork';
@@ -59,9 +60,25 @@ export interface PlanetDetailFields {
 
 /** Lake beds sit at least this far below the lake surface (metres). */
 export const LAKE_BED_MARGIN_M = 1.5;
-/** Lake weight (sampled lake mask) where beds start being pushed down / are fully below. */
+/**
+ * Lake weight (sampled lake mask) above which a point counts as lake for colours (sea-floor vs
+ * lake-bed colouring below sea level).
+ */
 export const LAKE_WEIGHT_START = 0.25;
-export const LAKE_WEIGHT_FULL = 0.5;
+/**
+ * Lake beds (M2-09): beds are pushed below the level by the larger of a *shape* weight, from the
+ * smoothed lake mask `lakeShape` (+ shore noise) between {@link LAKE_SHAPE_START} and
+ * {@link LAKE_SHAPE_FULL}, which gives round, natural shorelines, and a *core* weight from the raw
+ * lake weight between {@link LAKE_WEIGHT_FULL_START} and {@link LAKE_WEIGHT_SURE}, which keeps
+ * every lake cell (also one-cell-wide parts) under water.
+ */
+export const LAKE_SHAPE_START = 0.3;
+export const LAKE_SHAPE_FULL = 0.55;
+export const LAKE_WEIGHT_FULL_START = 0.7;
+/** Lake weight from which beds are always below the level. */
+export const LAKE_WEIGHT_SURE = 0.95;
+/** Smoothing passes of the lake mask into `lakeShape` (as the colour fields). */
+export const LAKE_SHAPE_SMOOTH_PASSES = 2;
 /**
  * Colour-sampling domain warp: biome colours are sampled at the direction displaced by up to this
  * many cells (2-octave fbm with a wavelength of `COLOR_WARP_WAVELENGTH_CELLS`), so biome borders
@@ -77,15 +94,28 @@ const COLOR_WARP_WAVELENGTH_CELLS = 3;
  */
 export const COLOR_SMOOTH_PASSES = 2;
 /**
- * Land height (metres above sea level) over which river carving fades in from the coast (M1-09):
- * carving is land-only, and without the fade the height would jump where a channel reaches the
- * sea, which the drawn water surface turns into a jagged coastline.
+ * Land height (metres above sea level) over which the painted river colour fades in from the
+ * coast (M1-09; until M2-09 carving faded in the same way).
  */
 export const COAST_CARVE_FADE_M = 3;
+/**
+ * Coast clamp of the carving (M2-09): within a channel, the carved height is at least
+ * `-COAST_CARVE_SLOPE * e` (e = the uncarved height above sea level), so heights stay continuous
+ * where a channel reaches the sea (carving is land-only), yet a channel 1.5 m deep is fully
+ * carved from 0.5 m above sea level: the drawn river meets the sea without a dry sill. The
+ * waterline of a mouth is the original coastline.
+ */
+export const COAST_CARVE_SLOPE = 3;
+/**
+ * Lake shore noise (M2-09): the shape weight is perturbed by up to this much (2-octave fbm,
+ * wavelength {@link LAKE_SHORE_WAVELENGTH_CELLS} cells), so shorelines wander a little.
+ */
+export const LAKE_SHORE_NOISE = 0.12;
+const LAKE_SHORE_WAVELENGTH_CELLS = 1.5;
+/** Raw lake weight over which the shape push fades in at the edge of the lake region. */
+const LAKE_SHAPE_EDGE = 0.15;
 /** Water depth (metres) over which lake/river colour fades in at the waterline. */
 const WATERLINE_M = 0.5;
-/** Lake depth (metres) where lake water reaches its deepest colour. */
-const LAKE_DEEP_M = 25;
 
 // Hot-loop constants (module locals, not property loads).
 const SNOW = Biome.Snow;
@@ -102,6 +132,8 @@ export interface PlanetDetailData {
   readonly correction: Float32Array;
   /** 1 on lake cells, 0 elsewhere (sampled: smooth shore weight). */
   readonly lakeWeight: Float32Array;
+  /** The lake mask smoothed ({@link LAKE_SHAPE_SMOOTH_PASSES}): round shorelines (M2-09). */
+  readonly lakeShape: Float32Array;
   /** Lake level on lake cells and their neighbours (the highest adjacent lake), 0 elsewhere. */
   readonly lakeSurface: Float32Array;
   /** Biome colour (linear RGB) per cell; ocean cells carry their land neighbours' mean. */
@@ -127,6 +159,8 @@ export interface PlanetDetail extends PlanetDetailData {
   /** Colour domain warp (fbm in [-1, 1]) and its amplitude (unit-sphere units). */
   readonly colorWarp: Noise3;
   readonly colorWarpAmplitude: number;
+  /** Lake shore noise (fbm in [-1, 1], M2-09). */
+  readonly shoreNoise: Noise3;
 }
 
 /** The detail fields from a field map, or null if one is missing or has the wrong type/length. */
@@ -257,6 +291,8 @@ export function computePlanetDetailData(
     rockable[c] = b === SNOW || b === SEA_ICE ? 0 : 1;
   }
   smoothCellFields(nb, [colorR, colorG, colorB, rockable], COLOR_SMOOTH_PASSES);
+  const lakeShape = lakeWeight.slice();
+  smoothCellFields(nb, [lakeShape], LAKE_SHAPE_SMOOTH_PASSES);
   const riverSeed = createRng(seed).fork('rivers').seed;
   const rivers = buildRiverNetwork(
     {
@@ -276,6 +312,7 @@ export function computePlanetDetailData(
   return {
     correction,
     lakeWeight,
+    lakeShape,
     lakeSurface,
     colorR,
     colorG,
@@ -294,7 +331,7 @@ export function planetDetailFromData(
   riverParams: RiverParams = DEFAULT_RIVER_PARAMS,
 ): PlanetDetail {
   const n = grid.cellCount;
-  for (const a of [data.correction, data.lakeWeight, data.colorR, data.biome]) {
+  for (const a of [data.correction, data.lakeWeight, data.lakeShape, data.colorR, data.biome]) {
     if (a.length !== n) throw new RangeError('PlanetDetailData does not match the grid');
   }
   if (data.seasonTemperature && data.seasonTemperature.length !== 4 * n) {
@@ -314,6 +351,10 @@ export function planetDetailFromData(
     riverParams,
     colorWarp,
     colorWarpAmplitude: COLOR_WARP_CELLS * cellAngle,
+    shoreNoise: createFbm(createSimplex3(createRng(seed).fork('lakeShore').seed), {
+      octaves: 2,
+      frequency: 1 / (LAKE_SHORE_WAVELENGTH_CELLS * cellAngle),
+    }),
   };
 }
 
@@ -365,6 +406,7 @@ export function planetDetailTransferables(data: PlanetDetailData): ArrayBuffer[]
   const arrays = [
     data.correction,
     data.lakeWeight,
+    data.lakeShape,
     data.lakeSurface,
     data.colorR,
     data.colorG,
@@ -453,12 +495,90 @@ const color = (b: number): [number, number, number] => [
   BIOME_COLORS_LINEAR[3 * b + 1] as number,
   BIOME_COLORS_LINEAR[3 * b + 2] as number,
 ];
-const SHALLOW = color(Biome.Ocean);
 const ROCK = color(Biome.Mountain);
-/** River / shallow lake water (a little greener and lighter than the open ocean). */
+/** River water colour painted on channels too narrow for the drawn water at a chunk's lod. */
 export const RIVER_WATER_LINEAR: readonly [number, number, number] = [0.045, 0.16, 0.3];
+/** Lake and river bed sediment (linear RGB, dark silt), seen through the drawn water (M2-09). */
+export const WATER_BED_LINEAR: readonly [number, number, number] = [0.09, 0.075, 0.05];
 /** Elevation where land colours start fading toward rock (as in M1-04 `terrain.colorAt`). */
 const ROCK_START = 0.35;
+
+// Drawn water (M2-09): the terrain shader shades a water column above each fragment that lies
+// below the vertex-interpolated water level (see docs/ARCHITECTURE.md, "Rivers and lakes
+// rendering"). These constants shape that per-vertex level.
+/** Margin (metres) below the ground of the level written where there is no water. */
+export const DRY_WATER_MARGIN_M = 1;
+/** Lake weight over which the lake level fades in at the edge of the lake region. */
+export const LAKE_WATER_FADE = 0.2;
+/** Lake weight band where a river's level hands over to the lake's (inlets and outlets). */
+export const LAKE_CORE_START = 0.4;
+export const LAKE_CORE_FULL = 0.6;
+/**
+ * River water is drawn where the channel is at least this many vertex spacings wide (fully from
+ * the second value); narrower channels keep the painted water colour (coarse lods, orbit).
+ */
+export const RIVER_DRAW_MIN_SPACINGS = 0.8;
+export const RIVER_DRAW_FULL_SPACINGS = 1.6;
+/** Depth (metres) below the waterline over which beds fade to {@link WATER_BED_LINEAR}. */
+const BED_FADE_M = 2;
+/** Height above the waterline (metres) of the wet shore band, and how much it darkens. */
+const WET_BAND_M = 0.8;
+const WET_DARKEN = 0.35;
+
+/** Channel weight -> drawn-river weight: full over the inner half of the bank. */
+function riverPresence(presence: number): number {
+  return presence >= 0.5 ? 1 : 2 * presence;
+}
+
+/**
+ * Drawn-river weight for a channel of half width `half` at vertex spacing `spacing` (both
+ * unit-sphere units): 0 below {@link RIVER_DRAW_MIN_SPACINGS} spacings of width, 1 from
+ * {@link RIVER_DRAW_FULL_SPACINGS}. `spacing` 0 = full detail (always 1).
+ */
+export function riverDrawWeight(half: number, spacing: number): number {
+  if (!(spacing > 0)) return 1;
+  return smooth(RIVER_DRAW_MIN_SPACINGS, RIVER_DRAW_FULL_SPACINGS, (2 * half) / spacing);
+}
+
+/** Vertex spacing (unit-sphere units) of a chunk at `lod` with `resolution` vertices per side. */
+export function chunkVertexSpacing(lod: number, resolution: number): number {
+  return Math.PI / 2 / 2 ** lod / (resolution - 1);
+}
+
+/** The vertex hooks of planet chunks at one vertex spacing. */
+export interface PlanetChunkSurface {
+  /** Biome colours; channels too narrow for drawn water at this spacing are painted. */
+  readonly colorAt: ColorFn;
+  /**
+   * The water attribute (M2-09): `out[offset]` = the water surface level as a render height
+   * (`heightAt` units for radius 1: `level * landRelief` above sea level), `out[offset + 1]` =
+   * flow (0 still lake water, 1 river). Where there is no water the level is
+   * {@link DRY_WATER_MARGIN_M} below the ground, so interpolation toward a dry vertex never
+   * floods it.
+   */
+  readonly waterAt: WaterFn;
+}
+
+/** The planet-aware terrain plus its water (M2-09). */
+export interface PlanetTerrain extends Terrain {
+  /**
+   * Level (normalized elevation) of the lake or river water over the direction at full detail,
+   * or NaN where the point is dry or the sea's (picking and the inspector: tapping a lake hits its
+   * surface).
+   */
+  waterLevelAt(x: number, y: number, z: number): number;
+  /**
+   * Colour and water hooks for chunks with vertex spacing `spacing` (unit-sphere units,
+   * {@link chunkVertexSpacing}; 0 = full detail). Pure functions of the direction for a given
+   * spacing, so chunks of one lod share identical seam vertices.
+   */
+  chunkSurface(spacing: number): PlanetChunkSurface;
+}
+
+/** True for a terrain made by {@link createPlanetTerrain}. */
+export function isPlanetTerrain(t: Terrain): t is PlanetTerrain {
+  return typeof (t as Partial<PlanetTerrain>).chunkSurface === 'function';
+}
 
 function smooth(edge0: number, edge1: number, x: number): number {
   const t = (x - edge0) / (edge1 - edge0);
@@ -471,15 +591,17 @@ function smooth(edge0: number, edge1: number, x: number): number {
  * below `lakeLevel - LAKE_BED_MARGIN_M`, then river channels carved on land, [-1, 1]);
  * `heightAt` as M1-04 (land `e * landRelief`, sea floor `e * oceanRelief`; no ice shelf since
  * M2-08: sea ice is seasonal, drawn by the shader); `colorAt` from the climate biome colours
- * (sampled per channel, smoothed), rock with altitude, water in lakes and channels, the M1-09 sea
- * floor; `biomeAt` the cell's climate biome. Moisture/temperature stay M1-04's.
+ * (sampled per channel, smoothed), rock with altitude, silt beds and a wet shore under the drawn
+ * lake and river water (M2-09), the M1-09 sea floor; `biomeAt` the cell's climate biome.
+ * Moisture/temperature stay M1-04's. The water surfaces themselves are `chunkSurface().waterAt`.
  */
-export function createPlanetTerrain(base: Terrain, detail: PlanetDetail): Terrain {
+export function createPlanetTerrain(base: Terrain, detail: PlanetDetail): PlanetTerrain {
   const { params } = base;
   const {
     grid,
     correction,
     lakeWeight,
+    lakeShape,
     lakeSurface,
     colorR,
     colorG,
@@ -489,14 +611,17 @@ export function createPlanetTerrain(base: Terrain, detail: PlanetDetail): Terrai
     rivers,
     colorWarp,
     colorWarpAmplitude: warpAmp,
+    shoreNoise,
   } = detail;
   const bedShape = detail.riverParams.bedShape;
   const lakeMargin = metresToElevation(LAKE_BED_MARGIN_M, params.landRelief);
   const waterline = metresToElevation(WATERLINE_M, params.landRelief);
-  const lakeDeep = metresToElevation(LAKE_DEEP_M, params.landRelief);
   const coastFade = metresToElevation(COAST_CARVE_FADE_M, params.landRelief);
   const sandDepth = metresToElevation(SEABED_SAND_M, params.landRelief);
-  const carve: RiverCarveInfo = { wet: 0, bed: NaN };
+  const dryMargin = metresToElevation(DRY_WATER_MARGIN_M, params.landRelief);
+  const bedFade = metresToElevation(BED_FADE_M, params.landRelief);
+  const wetBand = metresToElevation(WET_BAND_M, params.landRelief);
+  const carve = createRiverCarveInfo();
 
   // One-entry cache (mesh building asks for the height, then the colour, of a vertex).
   let cx = NaN;
@@ -504,35 +629,57 @@ export function createPlanetTerrain(base: Terrain, detail: PlanetDetail): Terrai
   let cz = NaN;
   let cE = 0;
   let cWet = 0;
-  /** Lake water depth above the point (normalized), <= 0 when not under a lake. */
-  let cLakeDepth = 0;
+  /** Sampled lake weight (> 0 within a cell of a lake cell) and the lake level there. */
+  let cLakeW = 0;
+  let cLakeLevel = NaN;
+  /** River channel weight, averaged water surface and half width (riverNetwork). */
+  let cRiverP = 0;
+  let cRiverS = NaN;
+  let cRiverHalf = 0;
 
   function evaluate(x: number, y: number, z: number): void {
     if (x === cx && y === cy && z === cz) return;
     let e = base.elevationAt(x, y, z) + grid.sampleField(correction, x, y, z);
-    let lakeDepth = 0;
     const w = grid.sampleField(lakeWeight, x, y, z);
-    if (w > LAKE_WEIGHT_START) {
-      const level = grid.sampleField(lakeSurface, x, y, z);
+    let level = NaN;
+    if (w > 0) {
+      level = grid.sampleField(lakeSurface, x, y, z);
+      // Round shorelines from the smoothed mask (faded in from the region's edge), and every lake
+      // cell surely under water from the raw mask.
+      let push =
+        smooth(
+          LAKE_SHAPE_START,
+          LAKE_SHAPE_FULL,
+          grid.sampleField(lakeShape, x, y, z) + LAKE_SHORE_NOISE * shoreNoise(x, y, z),
+        ) * smooth(0, LAKE_SHAPE_EDGE, w);
+      const core = smooth(LAKE_WEIGHT_FULL_START, LAKE_WEIGHT_SURE, w);
+      if (core > push) push = core;
       const target = level - lakeMargin;
-      if (e > target) e -= smooth(LAKE_WEIGHT_START, LAKE_WEIGHT_FULL, w) * (e - target);
-      lakeDepth = level - e;
+      if (push > 0 && e > target) e -= push * (e - target);
     }
     let wet = 0;
+    // Below sea level nothing is carved, but a river mouth's water (level -> 0) still reaches.
+    const carved = carveRivers(rivers, grid, x, y, z, e, carve, bedShape);
     if (e > 0) {
-      // Faded in over the first COAST_CARVE_FADE_M above sea level, so the height stays
-      // continuous where a channel meets the coast (M1-09: the drawn water shows any step).
-      const k = e >= coastFade ? 1 : smooth(0, coastFade, e);
-      const carved = carveRivers(rivers, grid, x, y, z, e, carve, bedShape);
-      e += (carved - e) * k;
-      wet = carve.wet * k;
+      // Clamped near the coast so the height stays continuous where a channel meets the sea
+      // (the drawn water shows any step); the painted colour fades in over COAST_CARVE_FADE_M.
+      const floor = -COAST_CARVE_SLOPE * e;
+      wet = carve.wet * (e >= coastFade ? 1 : smooth(0, coastFade, e));
+      e = carved > floor ? carved : floor;
     }
+    const riverP = carve.presence;
+    const riverS = carve.surface;
+    const riverHalf = carve.half;
     cx = x;
     cy = y;
     cz = z;
     cE = e < -1 ? -1 : e > 1 ? 1 : e;
     cWet = wet;
-    cLakeDepth = lakeDepth;
+    cLakeW = w;
+    cLakeLevel = level;
+    cRiverP = riverP;
+    cRiverS = riverS;
+    cRiverHalf = riverHalf;
   }
 
   function elevationAt(x: number, y: number, z: number): number {
@@ -545,6 +692,47 @@ export function createPlanetTerrain(base: Terrain, detail: PlanetDetail): Terrai
     // No ice shelf (M2-08): sea ice is seasonal, drawn by the terrain shader from the vertex
     // temperatures, so the sea floor is always the real floor.
     return cE > 0 ? cE * params.landRelief : cE * params.oceanRelief;
+  }
+
+  // Water of the cached point (M2-09), for a vertex spacing: level (normalized) and flow.
+  let wLevel = 0;
+  let wFlow = 0;
+  /** Drawn-river weight of the cached point at `spacing` (0 when no channel reaches it). */
+  function riverWeight(spacing: number): number {
+    if (cRiverP <= 0) return 0;
+    return riverPresence(cRiverP) * riverDrawWeight(cRiverHalf, spacing);
+  }
+  function waterOf(spacing: number): void {
+    const dry = cE - dryMargin;
+    const riverP = riverWeight(spacing);
+    const lakeP = cLakeW > 0 ? smooth(0, LAKE_WATER_FADE, cLakeW) : 0;
+    if (riverP <= 0 && lakeP <= 0) {
+      wLevel = dry;
+      wFlow = 0;
+      return;
+    }
+    let level: number;
+    let presence: number;
+    let flow: number;
+    if (lakeP > 0) {
+      // Inside the lake the lake level rules; on its shore band a river keeps its own level, so
+      // outlets drop away from the lake and inlets meet it without a step.
+      flow = riverP * (1 - smooth(LAKE_CORE_START, LAKE_CORE_FULL, cLakeW));
+      level = flow > 0 ? cLakeLevel + (cRiverS - cLakeLevel) * flow : cLakeLevel;
+      presence = lakeP > riverP ? lakeP : riverP;
+    } else {
+      flow = 1;
+      level = cRiverS;
+      presence = riverP;
+    }
+    wLevel = dry + (level - dry) * presence;
+    wFlow = flow;
+  }
+
+  function waterLevelAt(x: number, y: number, z: number): number {
+    evaluate(x, y, z);
+    waterOf(0);
+    return wLevel > cE && wLevel > 0 ? wLevel : NaN;
   }
 
   // Warped colour-sampling direction (unit), shared by colours and `biomeAt`.
@@ -566,13 +754,22 @@ export function createPlanetTerrain(base: Terrain, detail: PlanetDetail): Terrai
     return biome[grid.cellOf(wx, wy, wz)] as Biome;
   }
 
-  function colorAt(x: number, y: number, z: number, out: Float32Array, offset: number): void {
+  function colorFor(
+    x: number,
+    y: number,
+    z: number,
+    out: Float32Array,
+    offset: number,
+    spacing: number,
+  ): void {
     evaluate(x, y, z);
     const e = cE;
+    // Lake water depth over the point (normalized; < 0 above the lake level).
+    const lakeDepth = cLakeW > 0 ? cLakeLevel - e : -Infinity;
     let r: number;
     let g: number;
     let b: number;
-    if (e <= 0 && cLakeDepth <= 0) {
+    if (e <= 0 && !(lakeDepth > 0 && cLakeW > LAKE_WEIGHT_START)) {
       // Sea floor (M1-09: the renderer draws the water, and seasonal sea ice, M2-08, over it).
       seabedColor(e, out, offset);
       r = out[offset] as number;
@@ -599,31 +796,75 @@ export function createPlanetTerrain(base: Terrain, detail: PlanetDetail): Terrai
         g += (ROCK[1] - g) * rock;
         b += (ROCK[2] - b) * rock;
       }
-      // Water (M2-09 adds real surfaces): lakes by depth below their level, river channels
-      // (faded out toward sea level, where the drawn sea takes over, so the shore colour is
-      // continuous across the waterline).
-      let water = e > 0 && e < waterline ? cWet * smooth(0, waterline, e) : cWet;
-      let wr = RIVER_WATER_LINEAR[0];
-      let wg = RIVER_WATER_LINEAR[1];
-      let wb = RIVER_WATER_LINEAR[2];
-      if (cLakeDepth > 0) {
-        const lw = smooth(0, waterline, cLakeDepth);
-        if (lw > water) water = lw;
-        const t = smooth(0, lakeDeep, cLakeDepth);
-        wr += (SHALLOW[0] - wr) * t;
-        wg += (SHALLOW[1] - wg) * t;
-        wb += (SHALLOW[2] - wb) * t;
+      // Under drawn water (M2-09): silt beds and a darker wet band along the shore. Rivers too
+      // narrow to draw at this spacing keep the painted water colour (faded out toward sea level,
+      // where the drawn sea takes over, so the shore colour is continuous across the waterline).
+      const wetR = cWet > 0 && e < waterline ? cWet * smooth(0, waterline, e) : cWet;
+      // How much drawn water covers this vertex (its interpolated level over the ground): beds
+      // where it does, painted water where a channel is not drawn at this spacing.
+      let drawn = 0;
+      let paintK = 0;
+      if (wetR > 0) {
+        waterOf(spacing);
+        drawn = smooth(0, waterline, wLevel - e);
+        paintK = (1 - drawn) * (1 - smooth(0.5, 1, riverWeight(spacing)));
       }
-      if (water > 0) {
-        r += (wr - r) * water;
-        g += (wg - g) * water;
-        b += (wb - b) * water;
+      let bed = 0;
+      let wetTint = 0;
+      if (lakeDepth > -wetBand) {
+        const lakeP = smooth(0, LAKE_WATER_FADE, cLakeW);
+        bed = lakeP * smooth(0, bedFade, lakeDepth);
+        wetTint = lakeP * smooth(-wetBand, 0, lakeDepth);
+      }
+      if (wetR > 0) {
+        const rb = wetR * drawn;
+        if (rb > bed) bed = rb;
+        if (wetR > wetTint) wetTint = wetR;
+      }
+      if (bed > 0) {
+        r += (WATER_BED_LINEAR[0] - r) * bed;
+        g += (WATER_BED_LINEAR[1] - g) * bed;
+        b += (WATER_BED_LINEAR[2] - b) * bed;
+      }
+      if (wetTint > 0) {
+        const k = 1 - WET_DARKEN * wetTint;
+        r *= k;
+        g *= k;
+        b *= k;
+      }
+      const paint = wetR * paintK;
+      if (paint > 0) {
+        r += (RIVER_WATER_LINEAR[0] - r) * paint;
+        g += (RIVER_WATER_LINEAR[1] - g) * paint;
+        b += (RIVER_WATER_LINEAR[2] - b) * paint;
       }
     }
     out[offset] = r;
     out[offset + 1] = g;
     out[offset + 2] = b;
   }
+
+  const landRelief = params.landRelief;
+  const oceanRelief = params.oceanRelief;
+  const surfaces = new Map<number, PlanetChunkSurface>();
+  function chunkSurface(spacing: number): PlanetChunkSurface {
+    const key = spacing > 0 ? spacing : 0;
+    let s = surfaces.get(key);
+    if (!s) {
+      s = {
+        colorAt: (x, y, z, out, offset) => colorFor(x, y, z, out, offset, key),
+        waterAt: (x, y, z, out, offset) => {
+          evaluate(x, y, z);
+          waterOf(key);
+          out[offset] = wLevel > 0 ? wLevel * landRelief : wLevel * oceanRelief;
+          out[offset + 1] = wFlow;
+        },
+      };
+      surfaces.set(key, s);
+    }
+    return s;
+  }
+  const full = chunkSurface(0);
 
   function sample(x: number, y: number, z: number, out?: TerrainSample): TerrainSample {
     const s = base.sample(x, y, z, out);
@@ -640,10 +881,12 @@ export function createPlanetTerrain(base: Terrain, detail: PlanetDetail): Terrai
     temperatureAt: (x, y, z) => base.temperatureAt(x, y, z),
     biomeAt,
     sample,
-    colorAt,
+    colorAt: full.colorAt,
     getHeightAt(lat: number, lon: number): number {
       const d = latLonToVec3(lat, lon);
       return heightAt(d.x, d.y, d.z);
     },
+    waterLevelAt,
+    chunkSurface,
   };
 }

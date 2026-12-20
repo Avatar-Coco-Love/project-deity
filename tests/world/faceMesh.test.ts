@@ -213,6 +213,30 @@ describe('buildChunkMesh', () => {
     }
   });
 
+  it('writes the water attribute per vertex and copies it to the skirt (M2-09)', () => {
+    expect(buildChunkMesh(lod0(Face.PX), { resolution: 5 }).water).toBeUndefined();
+    const m = buildChunkMesh(lod0(Face.PZ), {
+      resolution: 5,
+      waterFn: (x, _y, z, out, o) => {
+        out[o] = 0.01 * x;
+        out[o + 1] = z;
+      },
+      skirtDepth: 0.01,
+    });
+    const w = m.water as Float32Array;
+    expect(w.length).toBe((25 + 4 * 5) * 2);
+    for (let i = 0; i < 25; i++) {
+      const p = vertex(m.positions, i);
+      const l = Math.hypot(p.x, p.y, p.z);
+      expect(w[2 * i]).toBeCloseTo((0.01 * p.x) / l, 7);
+      expect(w[2 * i + 1]).toBeCloseTo(p.z / l, 6);
+    }
+    for (let k = 0; k < 5; k++) {
+      expect(w[(25 + k) * 2]).toBe(w[k * 2]);
+      expect(w[(25 + k) * 2 + 1]).toBe(w[k * 2 + 1]);
+    }
+  });
+
   it('quantizes seasonal temperatures per vertex and copies them to the skirt (M2-08)', () => {
     expect(buildChunkMesh(lod0(Face.PX), { resolution: 5 }).temperatures).toBeUndefined();
     const temperatureFn: TemperatureFn = (x, y, _z, out, o) => {

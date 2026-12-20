@@ -11,6 +11,7 @@ import type { PlanetView } from '../world/planet/planetView';
 import {
   PLANET_DETAIL_FIELDS,
   createPlanetTerrain,
+  isPlanetTerrain,
   planetDetailFor,
   planetDetailFromData,
   primePlanetDetail,
@@ -129,6 +130,11 @@ export interface PlanetScene {
    * Uploads a texture only when the snapshots changed.
    */
   setWeather(view: WeatherView | null): void;
+  /**
+   * Raises (> 0) or lowers drawn river water by `metres` (M2-09 hook for M2-10 weather: floods and
+   * droughts; global, a few uniform writes, no chunk rebuilds).
+   */
+  setRiverRise(metres: number): void;
   /** Latitude and longitude (radians) of the point under the camera (the view centre). */
   readonly viewCenter: { readonly lat: number; readonly lon: number };
   /** Counters for the perf HUD (a fresh object per read; read a few times a second). */
@@ -181,8 +187,14 @@ export function createPlanetScene(
   const orbit = new OrbitCamera(camera, PLANET_RADIUS, initialView, maxHeight);
   const heightFn = (x: number, y: number, z: number): number =>
     PLANET_RADIUS * terrain.heightAt(x, y, z);
-  // Picking and the marker use the visible surface: the water over the sea floor.
-  const surfaceFn = (x: number, y: number, z: number): number => Math.max(0, heightFn(x, y, z));
+  // Picking and the marker use the visible surface: the water over the sea floor, and (M2-09)
+  // the lake and river water over their beds (full detail, like the terrain).
+  const surfaceFn = (x: number, y: number, z: number): number => {
+    const h = Math.max(0, heightFn(x, y, z));
+    if (!isPlanetTerrain(terrain)) return h;
+    const level = terrain.waterLevelAt(x, y, z);
+    return level === level ? Math.max(h, PLANET_RADIUS * level * terrain.params.landRelief) : h;
+  };
 
   const raycaster = new THREE.Raycaster();
   const ndc = new THREE.Vector2();
@@ -405,6 +417,7 @@ export function createPlanetScene(
       clouds.setView(view);
       if (!view) precipitation.update(0, false, 1, 1, 0);
     },
+    setRiverRise: (metres) => uniforms.setRiverRise(metres),
     setTime(tick) {
       renderTick = tick;
       uniforms.setSunDirection(sunDirection(tick));

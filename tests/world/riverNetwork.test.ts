@@ -10,7 +10,9 @@ import {
   carveRivers,
   riverBankM,
   riverDepthM,
+  riverSurfaceLevels,
   riverWidthM,
+  createRiverCarveInfo,
   type RiverNetwork,
 } from '../../src/world/riverNetwork';
 
@@ -160,6 +162,37 @@ describe('buildRiverNetwork on a synthetic river', () => {
   });
 });
 
+describe('river water surface levels (M2-09)', () => {
+  // 0 -> 1 -> 2 -> 3 (lake, fixed 5) ; 4 -> 2 ; 3 -> 5 -> 6 (sea, fixed 0)
+  const next = Int32Array.from([1, 2, 3, 5, -1, 6, -1]);
+  next[4] = 2;
+  const order = Int32Array.from([0, 4, 1, 2, 3, 5, 6]);
+  const fixed = Float64Array.from([NaN, NaN, NaN, 5, NaN, NaN, 0]);
+
+  it('never rises downstream and keeps lake and sea levels', () => {
+    // Raw surfaces rise downstream (deeper channels) and dip below the lake before it.
+    const raw = Float64Array.from([9, 10, 4, 0, 7, 6, -3]);
+    const s = riverSurfaceLevels(next, order, raw, fixed);
+    for (let k = 0; k < next.length; k++) {
+      const r = next[k] as number;
+      if (r >= 0) expect(s[r]).toBeLessThanOrEqual(s[k] as number);
+    }
+    expect(s[3]).toBe(5); // lake level kept
+    expect(s[6]).toBe(0); // sea level kept
+    // The inlet reach that dipped below the lake is raised to meet it (no step at the inlet).
+    expect(s[2]).toBe(5);
+    expect(s[1]).toBe(9); // lowered to its donor's level (pass 1)
+    expect(s[5]).toBe(5); // the outlet reach falls from the lake level
+  });
+
+  it('is deterministic and leaves already monotone free levels unchanged', () => {
+    const raw = Float64Array.from([20, 18, 16, 0, 17, 4, 0]);
+    const a = riverSurfaceLevels(next, order, raw, fixed);
+    expect(Array.from(a)).toEqual(Array.from(riverSurfaceLevels(next, order, raw, fixed)));
+    expect(Array.from(a)).toEqual([20, 18, 16, 5, 17, 4, 0]);
+  });
+});
+
 describe('river network on the real planet (seed deity, n = 128)', () => {
   let data: PlanetData;
   let grid: PlanetGrid;
@@ -197,6 +230,54 @@ describe('river network on the real planet (seed deity, n = 128)', () => {
     for (let g = 0; g < net.segmentCount; g++) {
       expect(net.segments[g * S + 7]).toBeLessThanOrEqual(net.segments[g * S + 6] as number);
     }
+  });
+
+  it('water surfaces: above the bed, at lake / sea level at lake and ocean nodes, monotone (M2-09)', () => {
+    let lakes = 0;
+    let seas = 0;
+    for (let k = 0; k < net.nodeCount; k++) {
+      const c = net.nodeCell[k] as number;
+      expect(net.nodeSurface[k]).toBeGreaterThan(net.nodeBed[k] as number);
+      const r = net.nodeNext[k] as number;
+      if (r >= 0) expect(net.nodeSurface[r]).toBeLessThanOrEqual(net.nodeSurface[k] as number);
+      if ((data.fields.lakeId[c] as number) >= 0) {
+        expect(net.nodeSurface[k]).toBe(data.fields.lakeLevel[c]);
+        lakes++;
+      } else if ((data.fields.elevation[c] as number) < 0) {
+        expect(net.nodeSurface[k]).toBe(0);
+        seas++;
+      } else {
+        // Below the banks: at most the land surface minus a quarter of the channel depth.
+        expect(net.nodeSurface[k]).toBeLessThan(data.fields.elevation[c] as number);
+      }
+    }
+    expect(lakes).toBeGreaterThan(10);
+    expect(seas).toBeGreaterThan(100);
+    // Segment surfaces interpolate the node surfaces.
+    const S = RIVER_SEGMENT_STRIDE;
+    for (let g = 0; g < net.segmentCount; g++) {
+      expect(net.segments[g * S + 15]).toBeLessThanOrEqual(net.segments[g * S + 14] as number);
+    }
+  });
+
+  it('reports the channel weight and averaged surface / half width it reaches (M2-09)', () => {
+    const info = createRiverCarveInfo();
+    const S = RIVER_SEGMENT_STRIDE;
+    for (let g = 0; g < net.segmentCount; g += 13) {
+      const o = g * S;
+      const p = [0, 1, 2].map(
+        (i) => ((net.segments[o + i] as number) + (net.segments[o + 3 + i] as number)) / 2,
+      ) as [number, number, number];
+      const l = Math.hypot(...p);
+      carveRivers(net, grid, p[0] / l, p[1] / l, p[2] / l, 0.5, info);
+      expect(info.presence).toBe(1);
+      const lo = Math.min(net.segments[o + 15] as number, net.segments[o + 14] as number);
+      // Averaged with any other channel reached (confluences), else exactly this one's.
+      expect(info.surface).toBeGreaterThan(lo - 0.01);
+      expect(info.half).toBeGreaterThan(0);
+    }
+    carveRivers(net, grid, 0, 1, 0, 0.5, info);
+    if (info.presence === 0) expect(info.surface).toBeNaN();
   });
 
   it('carved channel floors never rise downstream along sampled rivers', () => {
