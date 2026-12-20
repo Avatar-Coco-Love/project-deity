@@ -53,7 +53,7 @@ describe('generatePlanet', () => {
 
   it('matches the snapshot hash (bump PLANET_GEN_VERSION and this hash together)', () => {
     const data = generatePlanet('deity', { gridN: SMALL_N });
-    expect(PLANET_GEN_VERSION).toBe(6);
+    expect(PLANET_GEN_VERSION).toBe(7);
     const hashes = Object.fromEntries(
       PLANET_FIELD_NAMES.map((name) => [name, hashPlanetField(data.fields[name])]),
     );
@@ -70,23 +70,26 @@ describe('generatePlanet', () => {
       lakeId: 3074890997,
       lakeLevel: 61877037,
       flowTo: 2661665814,
-      discharge: 3174764082,
-      river: 1010060163,
-      temperatureSpring: 3549847787,
-      temperatureSummer: 241703885,
-      temperatureAutumn: 3250763969,
-      temperatureWinter: 1625637267,
-      temperatureMean: 2607948346,
+      discharge: 3998187012,
+      river: 3606683190,
+      temperatureSpring: 2244546623,
+      temperatureSummer: 2679552793,
+      temperatureAutumn: 3122237302,
+      temperatureWinter: 21953912,
+      temperatureMean: 2957343524,
       windEast: 3599923637,
       windNorth: 593963754,
-      precipitationSpring: 2655279191,
-      precipitationSummer: 395161410,
-      precipitationAutumn: 2207708787,
-      precipitationWinter: 133251186,
-      precipitationAnnual: 3721290318,
-      biome: 578180776,
-      coast: 636705465,
+      precipitationSpring: 3495960306,
+      precipitationSummer: 275084819,
+      precipitationAutumn: 3704848021,
+      precipitationWinter: 2278423789,
+      precipitationAnnual: 3694915984,
+      biome: 1454290358,
+      coast: 3934870662,
       coastExposure: 1211163622,
+      currentEast: 654589611,
+      currentNorth: 460744646,
+      sstAnomaly: 385046526,
     });
   });
 

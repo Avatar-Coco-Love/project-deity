@@ -2,6 +2,8 @@ import { describe, expect, it } from 'vitest';
 import {
   LEGEND_STOPS,
   NO_DATA_TEXT,
+  compassToward,
+  formatCurrent,
   displayUnits,
   formatElevation,
   formatFieldValue,
@@ -124,6 +126,43 @@ describe('inspectionRows water (M2-09)', () => {
       water: { kind: 'lake', levelM: 104.9, depthM: 6.73 },
     });
     expect(rows[3]).toMatchObject({ label: 'Water', value: 'Lake, surface 105 m, 6.7 m deep' });
+  });
+});
+
+describe('ocean current row (M3-03)', () => {
+  const f = (name: string, value: number): FieldReading => ({
+    name,
+    info: PLANET_FIELD_INFO.currentEast,
+    value,
+    interpolated: true,
+  });
+  it('formats speed, direction of flow and the SST anomaly', () => {
+    expect(compassToward(0, 1)).toBe('N');
+    expect(compassToward(1, 0)).toBe('E');
+    expect(compassToward(-1, -0.4)).toBe('WSW');
+    expect(formatCurrent(-0.39, -0.16, 3.14)).toBe('0.42 m/s toward WSW, SST +3.1 °C');
+    expect(formatCurrent(0.001, 0, -2.06)).toBe('still water, SST -2.1 °C');
+    expect(formatCurrent(0, 0.2, null)).toBe('0.20 m/s toward N');
+  });
+  it('adds a Current row at sea points only', () => {
+    const sea: PointInspection = {
+      x: 0,
+      y: 0,
+      z: 1,
+      latDeg: 0,
+      lonDeg: 0,
+      elevation: -0.3,
+      elevationM: -76,
+      biome: 'Ocean',
+      biomeSource: 'planet',
+      cell: 5,
+      fields: [f('currentEast', 0.3), f('currentNorth', 0), f('sstAnomaly', -1.5)],
+    };
+    const row = inspectionRows(sea).find((r) => r.label === 'Current');
+    expect(row?.value).toBe('0.30 m/s toward E, SST -1.5 °C');
+    expect(
+      inspectionRows({ ...sea, elevation: 0.2 }).find((r) => r.label === 'Current'),
+    ).toBeUndefined();
   });
 });
 

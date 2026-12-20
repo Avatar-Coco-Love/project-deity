@@ -72,6 +72,16 @@ export interface ClimateParams {
   readonly precipScale: number;
   /** Neighbour-averaging passes applied to the seasonal precipitation (eddy mixing). */
   readonly smoothingPasses: number;
+  // --- Ocean-current coupling (M3-03) ---
+  /**
+   * Rain-out factor per C of the current-driven air temperature anomaly: the rate is multiplied
+   * by `exp(seaAnomalyRainPerC x anomaly)`, clamped to [`seaAnomalyMinRain`,
+   * `seaAnomalyMaxRain`]. Cold water stabilizes the air above it (fog and stratus, little rain:
+   * coastal deserts), warm water feeds convection.
+   */
+  readonly seaAnomalyRainPerC: number;
+  readonly seaAnomalyMinRain: number;
+  readonly seaAnomalyMaxRain: number;
 }
 
 export const DEFAULT_CLIMATE_PARAMS: ClimateParams = Object.freeze({
@@ -104,4 +114,7 @@ export const DEFAULT_CLIMATE_PARAMS: ClimateParams = Object.freeze({
   recycling: 0.6,
   precipScale: 500,
   smoothingPasses: 1,
+  seaAnomalyRainPerC: 0.12,
+  seaAnomalyMinRain: 0.35,
+  seaAnomalyMaxRain: 1.4,
 });

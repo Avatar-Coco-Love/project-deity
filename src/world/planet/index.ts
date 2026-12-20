@@ -24,6 +24,7 @@ export {
   biomeStage,
   climateStage,
   coastStage,
+  currentsStage,
   dischargeStage,
   gridStage,
   hydrologyStage,
@@ -73,3 +74,11 @@ export {
   type CoastInputs,
   type CoastParams,
 } from './coasts';
+export {
+  DEFAULT_CURRENTS_PARAMS,
+  computeCurrents,
+  solveOceanCurrents,
+  type CurrentsParams,
+  type CurrentsResult,
+  type OceanCurrentsResult,
+} from './currents';

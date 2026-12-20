@@ -126,6 +126,36 @@ describe('createWorld', () => {
     }
   });
 
+  it('currentAt and seaTemperatureAnomalyAt read the M3-03 current fields', () => {
+    const out = [0, 0];
+    let moving = 0;
+    for (const [x, y, z] of points) {
+      const cell = grid.cellOf(x, y, z);
+      const speed = world.currentAt(x, y, z, out);
+      const lake = (f.lakeId[cell] as number) >= 0;
+      const e = lake ? 0 : grid.sampleField(f.currentEast, x, y, z);
+      const n = lake ? 0 : grid.sampleField(f.currentNorth, x, y, z);
+      expect(out[0]).toBeCloseTo(e, 9);
+      expect(out[1]).toBeCloseTo(n, 9);
+      expect(speed).toBeCloseTo(Math.hypot(e, n), 9);
+      expect(world.currentAt(x, y, z)).toBe(speed);
+      expect(world.seaTemperatureAnomalyAt(x, y, z)).toBeCloseTo(
+        grid.sampleField(f.sstAnomaly, x, y, z),
+        9,
+      );
+      const s = world.sample(x, y, z);
+      expect(s.currentSpeed).toBe(speed);
+      expect([s.currentEast, s.currentNorth]).toEqual(out);
+      expect(s.sstAnomaly).toBe(world.seaTemperatureAnomalyAt(x, y, z));
+      if (speed > 0.02) moving++;
+    }
+    expect(moving).toBeGreaterThan(20);
+    // No current at land cell centres.
+    for (let c = 0; c < grid.cellCount; c++) {
+      if ((f.elevation[c] as number) >= 0) expect(world.currentAt(...center(c))).toBeCloseTo(0, 9);
+    }
+  });
+
   it('coastAt reads a class on shore cells and none inland and on the open sea (M3-02)', () => {
     let shore = 0;
     for (let c = 0; c < grid.cellCount; c++) {

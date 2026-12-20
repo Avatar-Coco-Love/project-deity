@@ -69,6 +69,46 @@ export function formatFieldValue(reading: FieldReading): string {
   return formatNumber(v);
 }
 
+/** 16-point compass names, clockwise from north. */
+const COMPASS = [
+  'N',
+  'NNE',
+  'NE',
+  'ENE',
+  'E',
+  'ESE',
+  'SE',
+  'SSE',
+  'S',
+  'SSW',
+  'SW',
+  'WSW',
+  'W',
+  'WNW',
+  'NW',
+  'NNW',
+] as const;
+
+/** Compass direction (16 points) a vector (east, north) points toward. */
+export function compassToward(east: number, north: number): string {
+  const deg = (Math.atan2(east, north) * 180) / Math.PI;
+  const k = Math.round((((deg % 360) + 360) % 360) / 22.5) % 16;
+  return COMPASS[k] as string;
+}
+
+/**
+ * Ocean current summary (M3-03): `0.42 m/s toward WSW, SST +3.1 °C` (speed, direction of flow,
+ * sea-surface temperature anomaly); `still water` below 1 cm/s.
+ */
+export function formatCurrent(east: number, north: number, sstAnomaly: number | null): string {
+  const speed = Math.hypot(east, north);
+  const flow =
+    speed < 0.01 ? 'still water' : `${speed.toFixed(2)} m/s toward ${compassToward(east, north)}`;
+  if (sstAnomaly === null || !Number.isFinite(sstAnomaly)) return flow;
+  const sign = sstAnomaly >= 0 ? '+' : '-';
+  return `${flow}, SST ${sign}${Math.abs(sstAnomaly).toFixed(1)} °C`;
+}
+
 /** Rows for the panel, in display order. Fields come straight from the registry readings. */
 export function inspectionRows(p: PointInspection): InspectorRow[] {
   const rows: InspectorRow[] = [
@@ -93,6 +133,18 @@ export function inspectionRows(p: PointInspection): InspectorRow[] {
     return rows;
   }
   if (p.cell !== null) rows.push({ label: 'Cell', value: String(p.cell) });
+  // Ocean current (M3-03) at sea points: speed, direction and SST anomaly in one line.
+  const reading = (name: string): number | null =>
+    p.fields?.find((f) => f.name === name)?.value ?? null;
+  const ce = reading('currentEast');
+  const cn = reading('currentNorth');
+  if (p.elevation < 0 && ce !== null && cn !== null) {
+    rows.push({
+      label: 'Current',
+      value: formatCurrent(ce, cn, reading('sstAnomaly')),
+      title: 'annual-mean ocean surface current and the sea-surface temperature anomaly (M3-03)',
+    });
+  }
   for (const f of p.fields) {
     rows.push({
       label: f.name,

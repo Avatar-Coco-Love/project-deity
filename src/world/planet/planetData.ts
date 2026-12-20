@@ -15,7 +15,7 @@ import { BOUNDARY_NAMES, CRUST_NAMES, LANDFORM_NAMES } from './tectonics';
  * (new or changed stage, field, parameter or terrain tweak), so caches and saves can tell stale
  * data from current data.
  */
-export const PLANET_GEN_VERSION = 6;
+export const PLANET_GEN_VERSION = 7;
 
 /** Typed arrays a field may use (all transferable). */
 export type PlanetFieldArray = Float32Array | Int32Array | Uint16Array | Uint8Array;
@@ -99,6 +99,16 @@ export interface PlanetFields {
   coast: Uint8Array;
   /** Wave exposure of shore cells in [0, 1] (fetch along the prevailing wind), 0 elsewhere. */
   coastExposure: Float32Array;
+  /** Annual-mean ocean surface current toward the east (m/s), 0 on land (M3-03). */
+  currentEast: Float32Array;
+  /** Annual-mean ocean surface current toward the north (m/s), 0 on land (M3-03). */
+  currentNorth: Float32Array;
+  /**
+   * Sea-surface temperature anomaly from the currents (C) against the latitude's temperature;
+   * over land the anomaly coastal air brings (fading inland), which the climate weights by
+   * `1 - continentality` (M3-03).
+   */
+  sstAnomaly: Float32Array;
 }
 
 /** Name of a per-cell field. */
@@ -318,6 +328,26 @@ export const PLANET_FIELD_INFO: { readonly [K in PlanetFieldName]: PlanetFieldIn
     array: 'f32',
     units: '0..1 (0 = sheltered or not a shore cell)',
     description: 'wave exposure: open fetch along the prevailing wind plus openness to the sea',
+  },
+  currentEast: {
+    stage: 'currents',
+    array: 'f32',
+    units: 'm/s toward the east',
+    description:
+      'annual-mean ocean surface current (wind-driven gyres, boundary and equatorial currents), eastward component; 0 on land',
+  },
+  currentNorth: {
+    stage: 'currents',
+    array: 'f32',
+    units: 'm/s toward the north',
+    description: 'annual-mean ocean surface current, northward component; 0 on land',
+  },
+  sstAnomaly: {
+    stage: 'currents',
+    array: 'f32',
+    units: 'C',
+    description:
+      'sea-surface temperature anomaly from currents and upwelling vs the latitude; on land what coastal air brings (fades inland)',
   },
 };
 
