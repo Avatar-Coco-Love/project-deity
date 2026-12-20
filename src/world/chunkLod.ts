@@ -12,6 +12,10 @@
  *    built), else the nearest built ancestor is. The drawn set never overlaps and never has more
  *    chunks than the selection, so the leaf cap is also a cap on draw calls and triangles;
  * 5. shows/hides resources and trims the LRU cache, never evicting drawn chunks or face roots.
+ *
+ * {@link ChunkLod.invalidate} (M2-04, overlay switching) marks every cached chunk stale: stale
+ * chunks keep being drawn but are requested again like missing ones (same order), and each is
+ * swapped for its rebuilt mesh in place, so the planet refreshes coarse-to-fine with no holes.
  */
 
 import { chunkKey, type ChunkId } from '../shared/chunk';
@@ -62,6 +66,8 @@ export class ChunkLod<R> {
   readonly #hooks: ChunkResourceHooks<R>;
   readonly #cache: LruCache<string, R>;
   #drawn = new Set<string>();
+  /** Cached chunks built from outdated inputs (see {@link invalidate}). */
+  #stale = new Set<string>();
   #stats: ChunkLodStats = { selected: 0, drawn: 0, cached: 0, pending: 0, built: 0, capped: false };
 
   constructor(options: ChunkLodOptions<R>) {
@@ -85,15 +91,35 @@ export class ChunkLod<R> {
     return this.#cache.size;
   }
 
+  /** Number of cached chunks still waiting to be rebuilt after {@link invalidate}. */
+  get staleCount(): number {
+    let n = 0;
+    for (const k of this.#stale) if (this.#cache.has(k)) n++;
+    return n;
+  }
+
+  /**
+   * Marks every cached chunk outdated (the builder's inputs changed). They stay drawn until their
+   * rebuilt meshes arrive, and are re-requested in the usual priority order.
+   */
+  invalidate(): void {
+    this.#stale = new Set(this.#cache.keys());
+  }
+
   /** Runs one frame of LOD management for `view`. */
   update(view: LodView): ChunkLodStats {
     const sel = this.#selector.select(view);
     const cache = this.#cache;
 
     // 2. Queue what is missing: roots first (the fallback of last resort), then coarse to fine.
-    const missing: ChunkId[] = rootIds().filter((id) => !cache.has(chunkKey(id)));
+    const stale = this.#stale;
+    const needs = (id: ChunkId): boolean => {
+      const k = chunkKey(id);
+      return !cache.has(k) || stale.has(k);
+    };
+    const missing: ChunkId[] = rootIds().filter(needs);
     const leaves = sel.leaves
-      .filter((id) => !cache.has(chunkKey(id)))
+      .filter(needs)
       .sort(
         (a, b) =>
           a.lod - b.lod || (sel.errors.get(chunkKey(b)) ?? 0) - (sel.errors.get(chunkKey(a)) ?? 0),
@@ -105,9 +131,15 @@ export class ChunkLod<R> {
     const results = this.#builder.poll();
     for (const data of results) {
       const key = chunkKey(data.id);
-      if (cache.has(key)) continue; // duplicate from an in-flight request
+      const replacing = stale.has(key) && cache.has(key);
+      if (cache.has(key) && !replacing) continue; // duplicate from an in-flight request
+      stale.delete(key);
       const r = this.#hooks.create(data);
-      this.#hooks.setVisible(r, false);
+      // A rebuilt stale chunk takes over its predecessor's visibility; the old one is hidden and
+      // then disposed by the cache when replaced.
+      const show = replacing && this.#drawn.has(key);
+      if (show) this.#hooks.setVisible(cache.peek(key) as R, false);
+      this.#hooks.setVisible(r, show);
       cache.set(key, r);
     }
 
@@ -151,6 +183,9 @@ export class ChunkLod<R> {
     for (const k of drawn) cache.get(k);
     this.#drawn = drawn;
     cache.trim((k) => drawn.has(k) || ROOT_KEYS.has(k));
+    if (stale.size > 0) {
+      for (const k of stale) if (!cache.has(k)) stale.delete(k);
+    }
 
     this.#stats = {
       selected: sel.leaves.length,
@@ -171,6 +206,7 @@ export class ChunkLod<R> {
     }
     this.#cache.clear();
     this.#drawn = new Set();
+    this.#stale = new Set();
     this.#builder.dispose();
   }
 }

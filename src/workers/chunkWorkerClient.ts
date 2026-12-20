@@ -4,14 +4,23 @@
  * code that touches `Worker`. See docs/ARCHITECTURE.md, "Chunk generation pipeline".
  */
 
-import { createSyncChunkBuilder, type ChunkBuilder } from '../world/chunkBuilder';
-import type { ChunkWorkerResponse, ChunkWorkerSharedData } from '../world/chunkWorkerProtocol';
+import type { ChunkId } from '../shared/chunk';
+import { createSyncChunkBuilder } from '../world/chunkBuilder';
+import {
+  mergeChunkShared,
+  resolveChunkShared,
+  type ChunkWorkerResponse,
+  type ChunkWorkerSharedData,
+} from '../world/chunkWorkerProtocol';
+import type { ChunkMeshData } from '../world/faceMesh';
+import type { PlanetGrid } from '../world/planetGrid';
+import { createTerrain, type Terrain } from '../world/terrain';
 import { createTerrainChunkBuild, type TerrainChunkConfig } from '../world/terrainChunk';
-import type { Terrain } from '../world/terrain';
 import {
   chunkWorkerCount,
   createWorkerChunkBuilder,
   type ChunkWorkerTransport,
+  type ConfigurableChunkBuilder,
 } from '../world/workerChunkBuilder';
 
 /** Wraps one module worker running `chunkWorker.ts` as a {@link ChunkWorkerTransport}. */
@@ -46,8 +55,43 @@ export interface TerrainChunkBuilderOptions {
   readonly maxResultsPerPoll?: number;
   /** Terrain for the main-thread fallback (avoids creating it twice). */
   readonly terrain?: Terrain;
-  /** One-time data for every worker (the M2-07 `PlanetData` seam). */
+  /** Initial shared data for every worker (the planet-data seam; later updates: `configure`). */
   readonly shared?: ChunkWorkerSharedData;
+  /**
+   * The main thread's planet grid for the synchronous builder (e.g. the planet view's grid), so
+   * it never rebuilds one on the main thread. When it returns null or a grid of another size,
+   * field overlays fall back to biome colors there.
+   */
+  readonly planetGrid?: () => PlanetGrid | null;
+}
+
+/**
+ * Main-thread {@link ConfigurableChunkBuilder} (no workers, or the pool's fallback): builds inside
+ * `poll()` under the sync budget; `configure` swaps the build function immediately.
+ */
+export function createConfigurableSyncBuilder(
+  config: TerrainChunkConfig,
+  shared: ChunkWorkerSharedData = {},
+  terrain: Terrain = createTerrain(config.seed),
+  planetGrid: () => PlanetGrid | null = () => null,
+): ConfigurableChunkBuilder {
+  let current = shared;
+  const makeBuild = (): ((id: ChunkId) => ChunkMeshData) => {
+    const grid = planetGrid();
+    const extras = resolveChunkShared(current, grid, () => null);
+    return createTerrainChunkBuild(config, terrain, extras);
+  };
+  let build = makeBuild();
+  const inner = createSyncChunkBuilder((id) => build(id));
+  return {
+    setWanted: (ids) => inner.setWanted(ids),
+    poll: () => inner.poll(),
+    dispose: () => inner.dispose(),
+    configure(update) {
+      current = mergeChunkShared(current, update);
+      build = makeBuild();
+    },
+  };
 }
 
 /**
@@ -57,9 +101,12 @@ export interface TerrainChunkBuilderOptions {
 export function createTerrainChunkBuilder(
   config: TerrainChunkConfig,
   options: TerrainChunkBuilderOptions = {},
-): ChunkBuilder {
-  const sync = (): ChunkBuilder =>
-    createSyncChunkBuilder(createTerrainChunkBuild(config, options.terrain));
+): ConfigurableChunkBuilder {
+  let terrain = options.terrain;
+  const sync = (shared: ChunkWorkerSharedData = options.shared ?? {}): ConfigurableChunkBuilder => {
+    terrain ??= createTerrain(config.seed);
+    return createConfigurableSyncBuilder(config, shared, terrain, options.planetGrid);
+  };
   const count =
     options.workers ??
     chunkWorkerCount(typeof navigator === 'undefined' ? undefined : navigator.hardwareConcurrency);

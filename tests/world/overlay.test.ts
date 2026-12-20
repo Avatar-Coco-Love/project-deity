@@ -1,0 +1,256 @@
+import { describe, expect, it } from 'vitest';
+import { elevationToMetres } from '../../src/shared/scale';
+import { faceMeshTestColor } from './overlayHelpers';
+import {
+  LOG_OVERLAY_DECADES,
+  RAMPS,
+  RAMP_LUT_SIZE,
+  TERRAIN_ELEVATION_OVERLAY,
+  createOverlayColorFn,
+  isCelsius,
+  overlayChoices,
+  overlayForPlanetField,
+  overlayT,
+  rampCss,
+  rampLinearLut,
+  rampSrgb,
+  type OverlaySpec,
+} from '../../src/world/overlay';
+import {
+  PLANET_FIELD_INFO,
+  PLANET_FIELD_NAMES,
+  generatePlanet,
+  type PlanetFieldInfo,
+} from '../../src/world/planet';
+import { createPlanetGrid } from '../../src/world/planetGrid';
+import { createTerrain } from '../../src/world/terrain';
+
+const f32 = (units = 'u', extra: Partial<PlanetFieldInfo> = {}): PlanetFieldInfo => ({
+  stage: 's',
+  array: 'f32',
+  units,
+  description: 'd',
+  ...extra,
+});
+
+describe('ramps', () => {
+  it('are well formed: ascending positions from 0 to 1, one color per stop', () => {
+    for (const ramp of Object.values(RAMPS)) {
+      expect(ramp.positions[0]).toBe(0);
+      expect(ramp.positions.at(-1)).toBe(1);
+      expect(ramp.colors).toHaveLength(ramp.positions.length);
+      for (let i = 1; i < ramp.positions.length; i++) {
+        expect(ramp.positions[i]).toBeGreaterThan(ramp.positions[i - 1] as number);
+      }
+    }
+  });
+
+  it('hit their end stops and clamp outside [0, 1]', () => {
+    expect(rampCss('viridis', 0)).toBe('#440154');
+    expect(rampCss('viridis', 1)).toBe('#fde725');
+    expect(rampCss('viridis', -3)).toBe('#440154');
+    expect(rampCss('viridis', 7)).toBe('#fde725');
+    expect(rampCss('coolwarm', 0.5)).toBe('#f7f7f7');
+  });
+
+  it('viridis gets monotonically lighter (sequential)', () => {
+    const lum = (t: number) => {
+      const [r, g, b] = rampSrgb('viridis', t);
+      return 0.2126 * r + 0.7152 * g + 0.0722 * b;
+    };
+    for (let i = 1; i <= 20; i++) expect(lum(i / 20)).toBeGreaterThan(lum((i - 1) / 20));
+  });
+
+  it('coolwarm is blue below the centre and red above (diverging)', () => {
+    const [r0, , b0] = rampSrgb('coolwarm', 0.1);
+    const [r1, , b1] = rampSrgb('coolwarm', 0.9);
+    expect(b0).toBeGreaterThan(r0);
+    expect(r1).toBeGreaterThan(b1);
+  });
+
+  it('linear LUT matches the sRGB ramp converted to linear', () => {
+    const lut = rampLinearLut('viridis');
+    expect(lut).toHaveLength(RAMP_LUT_SIZE * 3);
+    const [r] = rampSrgb('viridis', 1);
+    expect(lut[3 * (RAMP_LUT_SIZE - 1)]).toBeCloseTo(((r + 0.055) / 1.055) ** 2.4, 6);
+    expect(rampLinearLut('viridis')).toBe(lut); // cached
+  });
+});
+
+describe('overlayT', () => {
+  const lin: OverlaySpec = { ...TERRAIN_ELEVATION_OVERLAY, min: -2, max: 6 };
+  it('maps linearly and clamps', () => {
+    expect(overlayT(lin, -2)).toBe(0);
+    expect(overlayT(lin, 2)).toBe(0.5);
+    expect(overlayT(lin, 6)).toBe(1);
+    expect(overlayT(lin, 100)).toBe(1);
+    expect(overlayT(lin, -100)).toBe(0);
+    expect(overlayT(lin, NaN)).toBeNaN();
+    expect(overlayT({ ...lin, min: 3, max: 3 }, 3)).toBe(0.5);
+  });
+  it('maps log10 for log scale, zero and negatives to the bottom', () => {
+    const log: OverlaySpec = { ...lin, scale: 'log', min: 1, max: 1000 };
+    expect(overlayT(log, 1)).toBe(0);
+    expect(overlayT(log, 10)).toBeCloseTo(1 / 3, 12);
+    expect(overlayT(log, 1000)).toBe(1);
+    expect(overlayT(log, 0.5)).toBe(0);
+    // Non-positive values have no log: no data (the biome color shows through).
+    expect(overlayT(log, 0)).toBeNaN();
+    expect(overlayT(log, -5)).toBeNaN();
+  });
+  it('terrain overlay puts sea level at the ramp centre and shows metres', () => {
+    expect(overlayT(TERRAIN_ELEVATION_OVERLAY, 0)).toBe(0.5);
+    expect(TERRAIN_ELEVATION_OVERLAY.displayScale).toBeCloseTo(elevationToMetres(1), 9);
+  });
+});
+
+describe('overlayForPlanetField', () => {
+  it('uses the data range with a sequential ramp by default', () => {
+    const spec = overlayForPlanetField('rain', f32('mm/yr'), new Float32Array([5, NaN, 2, 9]));
+    expect(spec).toMatchObject({
+      id: 'field:rain',
+      label: 'rain',
+      source: 'field',
+      field: 'rain',
+      ramp: 'viridis',
+      scale: 'linear',
+      min: 2,
+      max: 9,
+      units: 'mm/yr',
+    });
+  });
+
+  it('uses a robust 1st-99th percentile range so outliers do not flatten the ramp', () => {
+    const data = new Float32Array(100_000).map((_, i) => (i % 1000) / 1000);
+    data[5] = 1e6;
+    data[6] = -1e6;
+    const spec = overlayForPlanetField('rain', f32('mm'), data);
+    expect(spec?.min).toBeGreaterThanOrEqual(0);
+    expect(spec?.min).toBeLessThan(0.05);
+    expect(spec?.max).toBeGreaterThan(0.95);
+    expect(spec?.max).toBeLessThanOrEqual(1);
+  });
+
+  it('centres °C fields on 0 with the diverging ramp', () => {
+    const spec = overlayForPlanetField('temp', f32('°C'), new Float32Array([-12, 3, 30]));
+    expect(spec).toMatchObject({ ramp: 'coolwarm', min: -30, max: 30, scale: 'linear' });
+    expect(overlayT(spec as OverlaySpec, 0)).toBe(0.5);
+    expect(isCelsius('degC')).toBe(true);
+    expect(isCelsius('C')).toBe(true); // the M2-06 climate fields
+    expect(isCelsius('cell index, -1 = ocean')).toBe(false);
+    expect(isCelsius('mean annual temperature, ° C')).toBe(true);
+    expect(isCelsius('m^3/s')).toBe(false);
+  });
+
+  it('uses log scale from the smallest positive value when hinted (discharge)', () => {
+    const spec = overlayForPlanetField(
+      'discharge',
+      f32('m^3/s', { scale: 'log' }),
+      new Float32Array([0, 0.5, 20, 4000]),
+    );
+    expect(spec).toMatchObject({ scale: 'log', min: 0.5, max: 4000 });
+    // At most LOG_OVERLAY_DECADES decades below the maximum.
+    const wide = overlayForPlanetField(
+      'discharge',
+      f32('km^2', { scale: 'log' }),
+      new Float32Array([1e-9, 3, 1000]),
+    );
+    expect(wide?.min).toBeCloseTo(1000 * 10 ** -LOG_OVERLAY_DECADES, 9);
+    // No positive values: falls back to linear.
+    expect(
+      overlayForPlanetField('d', f32('x', { scale: 'log' }), new Float32Array([0, 0]))?.scale,
+    ).toBe('linear');
+  });
+
+  it('skips integer fields and missing data', () => {
+    const intInfo: PlanetFieldInfo = { ...f32(), array: 'i32' };
+    expect(overlayForPlanetField('flowTo', intInfo, new Int32Array(4))).toBeNull();
+    expect(overlayForPlanetField('x', f32(), undefined)).toBeNull();
+  });
+
+  it('lists terrain height, then every Float32 registry field present in the data', () => {
+    expect(overlayChoices(null).map((o) => o.id)).toEqual(['terrain']);
+    const data = generatePlanet('deity', { gridN: 8 });
+    const real = overlayChoices(data);
+    const f32Names = PLANET_FIELD_NAMES.filter((n) => PLANET_FIELD_INFO[n].array === 'f32');
+    expect(real.map((o) => o.id)).toEqual(['terrain', ...f32Names.map((n) => `field:${n}`)]);
+    const byId = Object.fromEntries(real.map((o) => [o.id, o.spec()]));
+    expect(byId['field:temperatureMean']).toMatchObject({ ramp: 'coolwarm', scale: 'linear' });
+    expect(byId['field:discharge']).toMatchObject({ ramp: 'viridis', scale: 'log' });
+    expect(byId['field:precipitationAnnual']).toMatchObject({ ramp: 'viridis', scale: 'linear' });
+    expect(byId['field:flowTo']).toBeUndefined();
+    // lakeLevel is NaN outside lakes: the range ignores NaN.
+    expect(Number.isFinite(byId['field:lakeLevel']?.min)).toBe(true);
+    // Driven by the registry: extra fields appear, integer and absent ones do not.
+    const fields = data.fields as unknown as Record<string, unknown>;
+    fields['temperature'] = new Float32Array(data.cellCount).fill(4);
+    fields['flowTo'] = new Int32Array(data.cellCount);
+    const registry = {
+      elevation: f32('n'),
+      temperature: f32('°C'),
+      flowTo: { ...f32(), array: 'i32' as const },
+      notYet: f32(),
+    };
+    const choices = overlayChoices(data, registry);
+    expect(choices[2]?.spec()).toBe(choices[2]?.spec()); // memoized
+    expect(choices.map((o) => o.label)).toEqual(['Terrain height', 'elevation', 'temperature']);
+    expect(choices.map((o) => o.id)).toEqual(['terrain', 'field:elevation', 'field:temperature']);
+  });
+});
+
+describe('createOverlayColorFn', () => {
+  const terrain = createTerrain('deity');
+  it('colors terrain elevation through the ramp', () => {
+    const fn = createOverlayColorFn(TERRAIN_ELEVATION_OVERLAY, { terrain });
+    expect(fn).not.toBeNull();
+    const out = new Float32Array(3);
+    const e = terrain.elevationAt(0, 1, 0);
+    fn?.(0, 1, 0, out, 0);
+    const lut = rampLinearLut('topo');
+    const i = Math.round(overlayT(TERRAIN_ELEVATION_OVERLAY, e) * (RAMP_LUT_SIZE - 1));
+    expect([...out]).toEqual([lut[3 * i], lut[3 * i + 1], lut[3 * i + 2]]);
+  });
+
+  it('samples a planet field (constant field -> one color; NaN -> the terrain color)', () => {
+    const grid = createPlanetGrid(4);
+    const spec: OverlaySpec = {
+      ...TERRAIN_ELEVATION_OVERLAY,
+      id: 'field:t',
+      source: 'field',
+      field: 't',
+      ramp: 'viridis',
+      min: 0,
+      max: 10,
+    };
+    const fn = createOverlayColorFn(spec, {
+      terrain,
+      grid,
+      fields: { t: new Float32Array(grid.cellCount).fill(10) },
+    });
+    const top = rampLinearLut('viridis').slice(3 * (RAMP_LUT_SIZE - 1));
+    expect([...faceMeshTestColor(fn, 0.3, 0.8, -0.5)]).toEqual([...top]);
+    const nan = createOverlayColorFn(spec, {
+      terrain,
+      grid,
+      fields: { t: new Float32Array(grid.cellCount).fill(NaN) },
+    });
+    expect([...faceMeshTestColor(nan, 1, 0, 0)]).toEqual([
+      ...faceMeshTestColor(terrain.colorAt, 1, 0, 0),
+    ]);
+  });
+
+  it('returns null when the field or grid is missing (caller keeps biome colors)', () => {
+    const spec: OverlaySpec = { ...TERRAIN_ELEVATION_OVERLAY, source: 'field', field: 't' };
+    expect(createOverlayColorFn(spec, { terrain })).toBeNull();
+    expect(
+      createOverlayColorFn(spec, { terrain, grid: createPlanetGrid(4), fields: {} }),
+    ).toBeNull();
+    expect(
+      createOverlayColorFn(spec, {
+        terrain,
+        grid: createPlanetGrid(4),
+        fields: { t: new Float32Array(3) },
+      }),
+    ).toBeNull();
+  });
+});

@@ -1,0 +1,145 @@
+/**
+ * Text formatting for the world inspector panel and overlay legend (M2-04). Pure (no DOM), so it
+ * is unit-tested; `inspectorPanel.ts` and `overlayControl.ts` render the result.
+ */
+
+import { BIOME_FIELD, biomeName, type FieldReading, type PointInspection } from '../world/inspect';
+import { isCelsius, overlayT, rampCss, type OverlaySpec } from '../world/overlay';
+
+/** One panel row. */
+export interface InspectorRow {
+  readonly label: string;
+  readonly value: string;
+  /** Units (may be long registry text; shown small and clipped). */
+  readonly units?: string;
+  /** Tooltip / long description. */
+  readonly title?: string;
+}
+
+/** Shown for missing or non-finite values. */
+export const NO_DATA_TEXT = '\u2014';
+
+/**
+ * Compact number: integers up to 6 digits as is, otherwise ~3-4 significant digits, scientific
+ * outside [1e-3, 1e6). Never locale-dependent.
+ */
+export function formatNumber(v: number): string {
+  if (!Number.isFinite(v)) return NO_DATA_TEXT;
+  if (v === 0) return '0';
+  const a = Math.abs(v);
+  if (a >= 1e6 || a < 1e-3) return v.toExponential(2);
+  if (Number.isInteger(v)) return String(v);
+  if (a >= 100) return v.toFixed(0);
+  if (a >= 10) return v.toFixed(1);
+  if (a >= 1) return v.toFixed(2);
+  return v.toPrecision(3);
+}
+
+/** `12.35° N, 56.78° W`. */
+export function formatLatLon(latDeg: number, lonDeg: number): string {
+  const lat = `${Math.abs(latDeg).toFixed(2)}° ${latDeg >= 0 ? 'N' : 'S'}`;
+  const lon = `${Math.abs(lonDeg).toFixed(2)}° ${lonDeg >= 0 ? 'E' : 'W'}`;
+  return `${lat}, ${lon}`;
+}
+
+/** `123 m` / `-45 m (below sea level)`. */
+export function formatElevation(metres: number): string {
+  const m = Math.round(metres);
+  return m < 0 ? `${m} m (below sea level)` : `${m} m`;
+}
+
+/** Registry units for display: bare Celsius (`C`) becomes `°C`. */
+export function displayUnits(units: string): string {
+  return units.trim() === 'C' || (isCelsius(units) && units.length <= 5) ? '°C' : units;
+}
+
+/**
+ * A field value: integers for integer arrays (cell value; biome ids with their name), compact
+ * numbers for Float32.
+ */
+export function formatFieldValue(reading: FieldReading): string {
+  const v = reading.value;
+  if (v === null || !Number.isFinite(v)) return NO_DATA_TEXT;
+  if (reading.info.array !== 'f32') {
+    const id = Math.round(v);
+    return reading.name === BIOME_FIELD ? `${biomeName(id)} (${id})` : String(id);
+  }
+  return formatNumber(v);
+}
+
+/** Rows for the panel, in display order. Fields come straight from the registry readings. */
+export function inspectionRows(p: PointInspection): InspectorRow[] {
+  const rows: InspectorRow[] = [
+    { label: 'Location', value: formatLatLon(p.latDeg, p.lonDeg) },
+    { label: 'Elevation', value: formatElevation(p.elevationM) },
+    {
+      label: 'Biome',
+      value: p.biome,
+      title: p.biomeSource === 'planet' ? 'from planet data' : 'from terrain noise',
+    },
+  ];
+  if (p.fields === null) {
+    rows.push({ label: 'Planet data', value: 'generating...' });
+    return rows;
+  }
+  if (p.cell !== null) rows.push({ label: 'Cell', value: String(p.cell) });
+  for (const f of p.fields) {
+    rows.push({
+      label: f.name,
+      value: formatFieldValue(f),
+      units: displayUnits(f.info.units),
+      title: `${f.info.description} (${f.info.units}; stage ${f.info.stage}${
+        f.interpolated ? ', interpolated' : ', cell value'
+      })`,
+    });
+  }
+  return rows;
+}
+
+/** Legend content for an overlay. */
+export interface LegendModel {
+  readonly title: string;
+  /** Long units text that does not fit next to the numbers (shown small), if any. */
+  readonly unitsNote?: string;
+  readonly minText: string;
+  readonly maxText: string;
+  /** Centre label for diverging / log ramps (value at the ramp midpoint), else undefined. */
+  readonly midText?: string;
+  /** CSS `linear-gradient(...)` of the ramp, left = min. */
+  readonly gradient: string;
+}
+
+/** Number of color stops in the legend gradient. */
+export const LEGEND_STOPS = 12;
+
+/** Value at ramp position `t` (inverse of `overlayT`). */
+export function overlayValueAt(spec: OverlaySpec, t: number): number {
+  if (spec.scale === 'log' && spec.min > 0 && spec.max > 0) {
+    const lo = Math.log10(spec.min);
+    return 10 ** (lo + (Math.log10(spec.max) - lo) * t);
+  }
+  return spec.min + (spec.max - spec.min) * t;
+}
+
+/** Legend for `spec`: min/max (and mid) in display units, and the ramp gradient. */
+export function legendModel(spec: OverlaySpec): LegendModel {
+  const k = spec.displayScale ?? 1;
+  const shown = displayUnits(spec.units);
+  const units = shown.length <= 12 ? ` ${shown}` : '';
+  const fmt = (v: number): string => `${formatNumber(Number((v * k).toPrecision(4)))}${units}`;
+  const stops: string[] = [];
+  for (let i = 0; i < LEGEND_STOPS; i++) {
+    const t = i / (LEGEND_STOPS - 1);
+    stops.push(`${rampCss(spec.ramp, t)} ${(t * 100).toFixed(1)}%`);
+  }
+  const mid = overlayValueAt(spec, 0.5);
+  const showMid = spec.ramp !== 'viridis' || spec.scale === 'log';
+  return {
+    title: `${spec.label}${spec.scale === 'log' ? ' (log scale)' : ''}`,
+    ...(!units && shown ? { unitsNote: shown } : {}),
+    minText: fmt(spec.min),
+    maxText: fmt(spec.max),
+    ...(showMid && Number.isFinite(overlayT(spec, mid)) ? { midText: fmt(mid) } : {}),
+    gradient: `linear-gradient(to right, ${stops.join(', ')})`,
+  };
+}

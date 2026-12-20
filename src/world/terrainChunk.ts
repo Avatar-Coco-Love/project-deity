@@ -6,6 +6,9 @@
 
 import type { ChunkId } from '../shared/chunk';
 import { buildChunkMesh, type ChunkMeshData } from './faceMesh';
+import { createOverlayColorFn, type OverlaySpec } from './overlay';
+import type { PlanetFieldArray } from './planet/planetData';
+import type { PlanetGrid } from './planetGrid';
 import { createTerrain, type Terrain } from './terrain';
 
 /** Plain, structured-cloneable description of how terrain chunks are built for one planet. */
@@ -16,6 +19,17 @@ export interface TerrainChunkConfig {
   readonly radius: number;
   /** Vertices per chunk side. */
   readonly resolution: number;
+}
+
+/**
+ * Optional inputs beyond the seed (M2-04): a map overlay and the planet data it reads. Resolved
+ * objects (a live `PlanetGrid`), not wire data; see `resolveChunkShared` in `chunkWorkerProtocol`.
+ */
+export interface TerrainChunkExtras {
+  /** Recolor by this overlay instead of biome colors (null/undefined = biome colors). */
+  readonly overlay?: OverlaySpec | null;
+  readonly grid?: PlanetGrid | null;
+  readonly fields?: Readonly<Record<string, PlanetFieldArray | undefined>>;
 }
 
 /** Skirt depth = this many grid cells of the chunk's own lod (world units), capped at 0.05 R. */
@@ -30,16 +44,25 @@ export function skirtDepthForLod(lod: number, resolution: number, radius: number
 
 /**
  * Returns `id -> ChunkMeshData` for `config`: terrain heights (`radius * terrain.heightAt`),
- * biome vertex colors and a lod-dependent skirt. Pass `terrain` to reuse one already created for
- * `config.seed`; otherwise it is created here (once).
+ * biome vertex colors (or `extras.overlay` colors when its data is available) and a lod-dependent
+ * skirt. Pass `terrain` to reuse one already created for `config.seed`; otherwise it is created
+ * here (once). Heights never depend on `extras`.
  */
 export function createTerrainChunkBuild(
   config: TerrainChunkConfig,
   terrain: Terrain = createTerrain(config.seed),
+  extras: TerrainChunkExtras = {},
 ): (id: ChunkId) => ChunkMeshData {
   const { radius, resolution } = config;
   const heightFn = (x: number, y: number, z: number): number => radius * terrain.heightAt(x, y, z);
-  const colorFn = terrain.colorAt;
+  const overlayColor = extras.overlay
+    ? createOverlayColorFn(extras.overlay, {
+        terrain,
+        ...(extras.grid ? { grid: extras.grid } : {}),
+        ...(extras.fields ? { fields: extras.fields } : {}),
+      })
+    : null;
+  const colorFn = overlayColor ?? terrain.colorAt;
   return (id) =>
     buildChunkMesh(id, {
       resolution,

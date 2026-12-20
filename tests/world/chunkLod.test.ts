@@ -236,4 +236,37 @@ describe('ChunkLod', () => {
     expect(live.size).toBe(0);
     expect(counts().disposed).toBe(created);
   });
+
+  it('invalidate rebuilds every cached chunk in place without holes', () => {
+    const m = manualBuilder();
+    const { lod, visibleKeys, counts, live } = harness(m.builder);
+    const v = view(0.3, -0.4, 1.6);
+    for (let i = 0; i < 30; i++) {
+      lod.update(v);
+      m.release(m.wanted());
+    }
+    lod.update(v);
+    const settled = new Set(visibleKeys());
+    expect(settled.size).toBeGreaterThan(6);
+    expect(m.wanted()).toEqual([]);
+    const cached = lod.cachedCount;
+    const before = counts();
+    lod.invalidate();
+    expect(lod.staleCount).toBe(cached);
+    lod.update(v);
+    // Every drawn chunk and root is requested again (roots first, coarse to fine).
+    const wanted = m.wanted();
+    expect(wanted.slice(0, 6).every((id) => id.lod === 0)).toBe(true);
+    for (const k of settled) expect(wanted.map(chunkKey)).toContain(k);
+    // Release them a few at a time: the drawn set never changes, nothing disappears.
+    while (m.wanted().length > 0) {
+      m.release(m.wanted().slice(0, 5));
+      lod.update(v);
+      expect(new Set(visibleKeys())).toEqual(settled);
+    }
+    expect(lod.staleCount).toBe(0);
+    const after = counts();
+    expect(after.created - before.created).toBe(after.disposed - before.disposed);
+    expect(live.size).toBe(lod.cachedCount);
+  });
 });

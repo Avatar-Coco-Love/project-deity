@@ -12,15 +12,20 @@
  * - Upload cap: `poll()` returns at most `maxResultsPerPoll` meshes (wanted ones, in priority
  *   order); the rest wait for the next frame.
  * - Failure: a job error marks that chunk failed (never retried, reported via `onError`); if every
- *   worker dies, the pool switches to `fallback()` (the sync builder) when given.
+ *   worker dies, the pool switches to `fallback(shared)` (the sync builder) when given.
+ * - Reconfiguration (M2-04): `configure(update)` sends the shared-data update to every worker and
+ *   starts a new epoch: results of jobs dispatched before it are dropped on arrival, and ready
+ *   and failed results are cleared, so everything returned afterwards uses the new data.
  */
 
 import { chunkKey, type ChunkId } from '../shared/chunk';
 import type { ChunkBuilder } from './chunkBuilder';
-import type {
-  ChunkWorkerInit,
-  ChunkWorkerRequest,
-  ChunkWorkerResponse,
+import {
+  mergeChunkShared,
+  type ChunkWorkerInit,
+  type ChunkWorkerRequest,
+  type ChunkWorkerResponse,
+  type ChunkWorkerSharedData,
 } from './chunkWorkerProtocol';
 import type { ChunkMeshData } from './faceMesh';
 
@@ -47,8 +52,11 @@ export interface WorkerChunkBuilderOptions {
   readonly maxInFlightPerWorker?: number;
   /** Meshes returned per `poll()` (the per-frame upload cap). Default {@link WORKER_MAX_RESULTS_PER_POLL}. */
   readonly maxResultsPerPoll?: number;
-  /** Builder to switch to if every worker dies (e.g. the sync builder). */
-  readonly fallback?: () => ChunkBuilder;
+  /**
+   * Builder to switch to if every worker dies (e.g. the sync builder), given the current shared
+   * data (`init.shared` merged with every `configure` update).
+   */
+  readonly fallback?: (shared: ChunkWorkerSharedData) => ChunkBuilder;
   /** Called for each failed job or dead worker. Default: `console.error`. */
   readonly onError?: (message: string) => void;
 }
@@ -70,8 +78,18 @@ export interface WorkerChunkBuilderStats {
   readonly usingFallback: boolean;
 }
 
-/** A {@link ChunkBuilder} with pool counters. */
-export interface WorkerChunkBuilder extends ChunkBuilder {
+/** A {@link ChunkBuilder} whose build inputs can change (map overlay, planet data). */
+export interface ConfigurableChunkBuilder extends ChunkBuilder {
+  /**
+   * Merges `update` into the shared data. Every mesh `poll()` returns afterwards is built with the
+   * new data; work in flight or ready from before is dropped. The caller re-requests chunks it
+   * already has (e.g. `ChunkLod.invalidate()`).
+   */
+  configure(update: ChunkWorkerSharedData): void;
+}
+
+/** A {@link ConfigurableChunkBuilder} with pool counters. */
+export interface WorkerChunkBuilder extends ConfigurableChunkBuilder {
   readonly stats: WorkerChunkBuilderStats;
 }
 
@@ -100,9 +118,12 @@ export function chunkWorkerCount(
 
 interface Slot {
   readonly transport: ChunkWorkerTransport;
+  /** Job tokens (`jobToken(epoch, key)`) posted and not yet answered, any epoch. */
   readonly jobs: Set<string>;
   alive: boolean;
 }
+
+const jobToken = (epoch: number, key: string): string => `${epoch}|${key}`;
 
 /** Creates the worker-pool builder over `options.transports` and sends `init` to each. */
 export function createWorkerChunkBuilder(options: WorkerChunkBuilderOptions): WorkerChunkBuilder {
@@ -114,8 +135,10 @@ export function createWorkerChunkBuilder(options: WorkerChunkBuilderOptions): Wo
   /** Wanted ids, most urgent first, deduped. */
   let wanted: ChunkId[] = [];
   let wantedKeys = new Set<string>();
-  /** Key -> slot building it. */
+  /** Key -> slot building it (current epoch only). */
   const inFlight = new Map<string, Slot>();
+  let epoch = 0;
+  let shared: ChunkWorkerSharedData = options.init.shared ?? {};
   const ready = new Map<string, ChunkMeshData>();
   const failed = new Set<string>();
   let discarded = 0;
@@ -141,26 +164,33 @@ export function createWorkerChunkBuilder(options: WorkerChunkBuilderOptions): Wo
         }
       }
       if (!best) return; // every worker is full
-      best.jobs.add(key);
+      best.jobs.add(jobToken(epoch, key));
       inFlight.set(key, best);
-      best.transport.post({ type: 'build', key, id });
+      best.transport.post(
+        epoch === 0 ? { type: 'build', key, id } : { type: 'build', key, id, epoch },
+      );
     }
   };
 
-  const finish = (slot: Slot, key: string): void => {
-    slot.jobs.delete(key);
+  /** Frees the job's slot; returns false if it belongs to an older epoch (stale result). */
+  const finish = (slot: Slot, key: string, jobEpoch: number): boolean => {
+    slot.jobs.delete(jobToken(jobEpoch, key));
+    if (jobEpoch !== epoch) return false;
     if (inFlight.get(key) === slot) inFlight.delete(key);
+    return true;
   };
 
   const killSlot = (slot: Slot, reason: string): void => {
     if (!slot.alive) return;
     slot.alive = false;
-    for (const key of slot.jobs) inFlight.delete(key); // re-dispatched to other workers
+    for (const key of inFlight.keys()) {
+      if (inFlight.get(key) === slot) inFlight.delete(key); // re-dispatched to other workers
+    }
     slot.jobs.clear();
     slot.transport.terminate();
     onError(`worker died: ${reason}`);
     if (slots.every((s) => !s.alive) && options.fallback) {
-      fallback = options.fallback();
+      fallback = options.fallback(shared);
       fallback.setWanted(wanted.filter((id) => !ready.has(chunkKey(id))));
     }
   };
@@ -170,13 +200,12 @@ export function createWorkerChunkBuilder(options: WorkerChunkBuilderOptions): Wo
       (msg) => {
         if (disposed || !slot.alive) return;
         if (msg.type === 'built') {
-          finish(slot, msg.key);
-          // Keep every result until the next poll (the id may become wanted again before then).
-          ready.set(msg.key, msg.mesh);
+          // Keep every current result until the next poll (the id may become wanted again).
+          if (finish(slot, msg.key, msg.epoch)) ready.set(msg.key, msg.mesh);
+          else discarded++;
         } else if (msg.key === null) {
           killSlot(slot, `init failed: ${msg.message}`);
-        } else {
-          finish(slot, msg.key);
+        } else if (finish(slot, msg.key, msg.epoch ?? 0)) {
           failed.add(msg.key);
           onError(`chunk ${msg.key}: ${msg.message}`);
         }
@@ -239,6 +268,23 @@ export function createWorkerChunkBuilder(options: WorkerChunkBuilderOptions): Wo
       }
       dispatch();
       return out;
+    },
+    configure(update) {
+      if (disposed) return;
+      shared = mergeChunkShared(shared, update);
+      epoch++;
+      inFlight.clear(); // old jobs stay counted in their slots until they answer
+      ready.clear();
+      failed.clear();
+      for (const s of slots) {
+        if (s.alive) s.transport.post({ type: 'configure', epoch, shared: update });
+      }
+      if (fallback) {
+        fallback.dispose();
+        fallback = options.fallback ? options.fallback(shared) : null;
+        fallback?.setWanted(wanted);
+      }
+      dispatch();
     },
     dispose() {
       if (disposed) return;

@@ -8,6 +8,13 @@ import {
 import { buildChunkMesh } from '../../src/world/faceMesh';
 import { createTerrain } from '../../src/world/terrain';
 import { createTerrainChunkBuild, skirtDepthForLod } from '../../src/world/terrainChunk';
+import {
+  RAMP_LUT_SIZE,
+  TERRAIN_ELEVATION_OVERLAY,
+  rampLinearLut,
+  type OverlaySpec,
+} from '../../src/world/overlay';
+import { mergeChunkShared } from '../../src/world/chunkWorkerProtocol';
 
 const config = { seed: 'deity', radius: 1, resolution: 9 };
 
@@ -89,5 +96,87 @@ describe('createChunkWorkerHandler', () => {
     handle({ type: 'build', key: 'bad', id: bad });
     expect(out[1]?.msg).toMatchObject({ type: 'error', key: 'bad' });
     expect(out[1]?.transfer).toEqual([]);
+  });
+
+  it('colors chunks by a terrain overlay from init.shared (same as the main-thread build)', () => {
+    const { out, handle } = collect();
+    handle({ type: 'init', config, shared: { overlay: TERRAIN_ELEVATION_OVERLAY } });
+    const id: ChunkId = { face: 2, lod: 2, x: 1, y: 2 };
+    handle({ type: 'build', key: chunkKey(id), id });
+    const msg = out[0]?.msg;
+    if (msg?.type !== 'built') throw new Error('expected built');
+    const ref = createTerrainChunkBuild(config, createTerrain('deity'), {
+      overlay: TERRAIN_ELEVATION_OVERLAY,
+    })(id);
+    expect(msg.mesh.colors).toEqual(ref.colors);
+    expect(msg.mesh.colors).not.toEqual(createTerrainChunkBuild(config)(id).colors);
+    // Heights never depend on the overlay.
+    expect(msg.mesh.positions).toEqual(createTerrainChunkBuild(config)(id).positions);
+  });
+
+  it('configure: field overlay colors come from the planet field sampled in the worker', () => {
+    const { out, handle } = collect();
+    handle({ type: 'init', config });
+    const n = 4;
+    const field = new Float32Array(6 * n * n).fill(7.5);
+    const spec: OverlaySpec = {
+      id: 'field:t',
+      label: 't',
+      source: 'field',
+      field: 't',
+      ramp: 'viridis',
+      scale: 'linear',
+      min: 0,
+      max: 10,
+      units: 'u',
+    };
+    handle({ type: 'configure', epoch: 3, shared: { planetGridN: n, fields: { t: field } } });
+    handle({ type: 'configure', epoch: 4, shared: { overlay: spec } }); // fields are kept
+    const id: ChunkId = { face: 4, lod: 1, x: 0, y: 1 };
+    handle({ type: 'build', key: chunkKey(id), id, epoch: 4 });
+    const msg = out[0]?.msg;
+    if (msg?.type !== 'built') throw new Error('expected built');
+    expect(msg.epoch).toBe(4);
+    const lut = rampLinearLut('viridis');
+    const i = 3 * Math.round(0.75 * (RAMP_LUT_SIZE - 1));
+    const colors = msg.mesh.colors as Float32Array;
+    for (let v = 0; v < colors.length; v += 3) {
+      expect([colors[v], colors[v + 1], colors[v + 2]]).toEqual([lut[i], lut[i + 1], lut[i + 2]]);
+    }
+    // Overlay off again: biome colors.
+    handle({ type: 'configure', epoch: 5, shared: { overlay: null } });
+    handle({ type: 'build', key: chunkKey(id), id, epoch: 5 });
+    const again = out[1]?.msg;
+    expect(again?.type === 'built' && again.mesh.colors).toEqual(
+      createTerrainChunkBuild(config)(id).colors,
+    );
+  });
+
+  it('field overlays without the field fall back to biome colors', () => {
+    const { out, handle } = collect();
+    const spec: OverlaySpec = { ...TERRAIN_ELEVATION_OVERLAY, source: 'field', field: 'nope' };
+    handle({ type: 'init', config, shared: { planetGridN: 4, overlay: spec } });
+    const id: ChunkId = { face: 0, lod: 0, x: 0, y: 0 };
+    handle({ type: 'build', key: chunkKey(id), id });
+    const msg = out[0]?.msg;
+    expect(msg?.type === 'built' && msg.mesh.colors).toEqual(
+      createTerrainChunkBuild(config)(id).colors,
+    );
+  });
+
+  it('mergeChunkShared replaces present keys and merges fields by name', () => {
+    const a = new Float32Array(1);
+    const b = new Float32Array(2);
+    const merged = mergeChunkShared(
+      { planetGridN: 8, fields: { a }, overlay: TERRAIN_ELEVATION_OVERLAY },
+      { fields: { b } },
+    );
+    expect(merged).toEqual({
+      planetGridN: 8,
+      fields: { a, b },
+      overlay: TERRAIN_ELEVATION_OVERLAY,
+    });
+    expect(mergeChunkShared(merged, { overlay: null }).overlay).toBeNull();
+    expect(mergeChunkShared(merged, {}).overlay).toBe(TERRAIN_ELEVATION_OVERLAY);
   });
 });

@@ -7,22 +7,82 @@
 
 import { chunkKey, type ChunkId } from '../shared/chunk';
 import type { ChunkMeshData } from './faceMesh';
-import { createTerrainChunkBuild, type TerrainChunkConfig } from './terrainChunk';
+import type { OverlaySpec } from './overlay';
+import type { PlanetFieldArray } from './planet/planetData';
+import { createPlanetGrid, type PlanetGrid } from './planetGrid';
+import { createTerrain, type Terrain } from './terrain';
+import {
+  createTerrainChunkBuild,
+  type TerrainChunkConfig,
+  type TerrainChunkExtras,
+} from './terrainChunk';
 
 /**
- * One-time data every chunk worker needs besides the terrain config. Empty until M2-07, when it
- * carries the generated `PlanetData` (elevation correction, rivers, lakes) produced by the planet
- * worker; its typed arrays should then be transferred once per worker (or shared via
- * `SharedArrayBuffer` where available), never per chunk.
+ * Data every chunk worker keeps besides the terrain config (the planet-data seam). Sent in `init`
+ * and updated with `configure` messages, each carrying only what changed (see
+ * {@link mergeChunkShared}), so large arrays cross to each worker once:
+ * - `planetGridN`: the worker builds its own `PlanetGrid(planetGridN)` once (deterministic, off
+ *   the main thread; cheaper for the main thread than cloning the 6 MiB of grid buffers per worker).
+ * - `fields`: PlanetData fields by name, merged into what the worker already has. M2-04 sends a
+ *   field when an overlay first needs it; M2-07 adds the fields chunk detail needs.
+ * - `overlay`: the map overlay to color by (null = biome colors).
  */
-export type ChunkWorkerSharedData = Readonly<Record<string, never>>;
+export interface ChunkWorkerSharedData {
+  readonly planetGridN?: number;
+  readonly fields?: Readonly<Record<string, PlanetFieldArray>>;
+  readonly overlay?: OverlaySpec | null;
+}
+
+/** `update` applied over `base`: present keys replace, `fields` merge by name. */
+export function mergeChunkShared(
+  base: ChunkWorkerSharedData,
+  update: ChunkWorkerSharedData,
+): ChunkWorkerSharedData {
+  const out: {
+    planetGridN?: number;
+    fields?: Readonly<Record<string, PlanetFieldArray>>;
+    overlay?: OverlaySpec | null;
+  } = { ...base };
+  if (update.planetGridN !== undefined) out.planetGridN = update.planetGridN;
+  if (update.overlay !== undefined) out.overlay = update.overlay;
+  if (update.fields) out.fields = { ...base.fields, ...update.fields };
+  return out;
+}
+
+/**
+ * Resolves wire data into build inputs: the grid comes from `grid` when its size matches, else
+ * from `makeGrid(n)` (the worker builds it; the main-thread fallback passes the planet view's).
+ */
+export function resolveChunkShared(
+  shared: ChunkWorkerSharedData,
+  grid: PlanetGrid | null,
+  makeGrid: (n: number) => PlanetGrid | null = createPlanetGrid,
+): TerrainChunkExtras & { readonly grid: PlanetGrid | null } {
+  const n = shared.planetGridN;
+  const g = n === undefined ? grid : grid && grid.n === n ? grid : makeGrid(n);
+  return {
+    overlay: shared.overlay ?? null,
+    grid: g,
+    ...(shared.fields ? { fields: shared.fields } : {}),
+  };
+}
 
 /** First message to every worker: builds the terrain once. */
 export interface ChunkWorkerInit {
   readonly type: 'init';
   readonly config: TerrainChunkConfig;
-  /** The M2-07 seam for planet-scale data (see {@link ChunkWorkerSharedData}). */
+  /** Initial planet-scale data (see {@link ChunkWorkerSharedData}). */
   readonly shared?: ChunkWorkerSharedData;
+}
+
+/**
+ * Updates the shared data (merged, {@link mergeChunkShared}). Builds after it use the new data;
+ * `epoch` is the pool's new epoch (informational; builds carry their own).
+ */
+export interface ChunkWorkerConfigure {
+  readonly type: 'configure';
+  readonly epoch: number;
+  readonly shared: ChunkWorkerSharedData;
 }
 
 /** Build one chunk. `key` is `chunkKey(id)` and identifies the job. */
@@ -30,16 +90,20 @@ export interface ChunkWorkerBuild {
   readonly type: 'build';
   readonly key: string;
   readonly id: ChunkId;
+  /** Pool epoch the job belongs to (echoed back; results of older epochs are dropped). Default 0. */
+  readonly epoch?: number;
 }
 
 /** Main thread -> worker. */
-export type ChunkWorkerRequest = ChunkWorkerInit | ChunkWorkerBuild;
+export type ChunkWorkerRequest = ChunkWorkerInit | ChunkWorkerConfigure | ChunkWorkerBuild;
 
 /** A finished chunk; its buffers were transferred (zero-copy). */
 export interface ChunkWorkerBuilt {
   readonly type: 'built';
   readonly key: string;
   readonly mesh: ChunkMeshData;
+  /** The job's epoch (from {@link ChunkWorkerBuild}). */
+  readonly epoch: number;
   /** Build time inside the worker (ms), for stats. */
   readonly ms: number;
 }
@@ -50,6 +114,8 @@ export interface ChunkWorkerError {
   /** The failed job, or null for an init failure. */
   readonly key: string | null;
   readonly message: string;
+  /** The job's epoch (0 for init failures). */
+  readonly epoch?: number;
 }
 
 /** Worker -> main thread. */
@@ -68,36 +134,62 @@ export function meshTransferables(mesh: ChunkMeshData): ArrayBuffer[] {
 }
 
 /**
- * Creates the worker-side handler: `init` builds the terrain from the seed once; each `build`
- * posts back the mesh with its buffers in the transfer list. Never throws; failures are posted
- * as {@link ChunkWorkerError}.
+ * Creates the worker-side handler: `init` builds the terrain from the seed once; `configure`
+ * merges new shared data (building the planet grid once if needed) and rebuilds the chunk build
+ * function; each `build` posts back the mesh with its buffers in the transfer list. Never throws;
+ * failures are posted as {@link ChunkWorkerError}.
  */
 export function createChunkWorkerHandler(
   post: ChunkWorkerPost,
   now: () => number = () => performance.now(),
 ): (msg: ChunkWorkerRequest) => void {
   let build: ((id: ChunkId) => ChunkMeshData) | null = null;
+  let config: TerrainChunkConfig | null = null;
+  let terrain: Terrain | null = null;
+  let shared: ChunkWorkerSharedData = {};
+  let grid: PlanetGrid | null = null;
+  const rebuild = (): void => {
+    if (!config) return;
+    const extras = resolveChunkShared(shared, grid);
+    grid = extras.grid;
+    build = createTerrainChunkBuild(config, terrain ?? createTerrain(config.seed), extras);
+  };
   return (msg) => {
     switch (msg.type) {
       case 'init':
         try {
-          build = createTerrainChunkBuild(msg.config);
+          config = msg.config;
+          shared = msg.shared ?? {};
+          terrain = createTerrain(msg.config.seed);
+          rebuild();
         } catch (e) {
-          post({ type: 'error', key: null, message: String(e) }, []);
+          post({ type: 'error', key: null, message: String(e), epoch: 0 }, []);
+        }
+        return;
+      case 'configure':
+        try {
+          shared = mergeChunkShared(shared, msg.shared);
+          rebuild();
+        } catch (e) {
+          post({ type: 'error', key: null, message: String(e), epoch: msg.epoch }, []);
         }
         return;
       case 'build': {
+        const epoch = msg.epoch ?? 0;
         if (!build) {
-          post({ type: 'error', key: msg.key, message: 'build before init' }, []);
+          post({ type: 'error', key: msg.key, message: 'build before init', epoch }, []);
           return;
         }
         try {
           const t0 = now();
           const mesh = build(msg.id);
           if (chunkKey(mesh.id) !== msg.key) throw new Error(`key mismatch for ${msg.key}`);
-          post({ type: 'built', key: msg.key, mesh, ms: now() - t0 }, meshTransferables(mesh));
+          post(
+            { type: 'built', key: msg.key, mesh, epoch, ms: now() - t0 },
+            meshTransferables(mesh),
+          );
         } catch (e) {
-          post({ type: 'error', key: msg.key, message: String(e) }, []);
+          post({ type: 'error', key: msg.key, message: String(e), epoch }, []);
         }
         return;
       }

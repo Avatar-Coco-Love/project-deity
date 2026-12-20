@@ -3,8 +3,14 @@ import { OrbitCamera } from './orbitCamera';
 import { attachOrbitInput } from './orbitInput';
 import { LOD_CHUNK_RESOLUTION, createPlanetLod } from './planetLod';
 import { DEFAULT_WORLD_SEED } from '../shared/seed';
-import { createTerrain } from '../world/terrain';
+import type { ChunkWorkerSharedData } from '../world/chunkWorkerProtocol';
+import type { OverlaySpec } from '../world/overlay';
+import type { PlanetFieldArray } from '../world/planet/planetData';
+import type { PlanetView } from '../world/planet/planetView';
+import { raycastSurface, type SurfaceHit } from '../world/surfaceRaycast';
+import { createTerrain, type Terrain } from '../world/terrain';
 import { createTerrainChunkBuilder, parseChunkWorkers } from '../workers/chunkWorkerClient';
+import { createSurfaceMarker } from './surfaceMarker';
 
 /** Planet radius in world units. Terrain heights are relative to radius 1, so they scale with it. */
 export const PLANET_RADIUS = 1;
@@ -18,16 +24,40 @@ export interface PlanetSceneOptions {
    * sized from `navigator.hardwareConcurrency`.
    */
   readonly chunkWorkers?: number;
+  /**
+   * Called for every tap (M2-04 inspector) with the terrain point under it, or null when the tap
+   * missed the planet. The first tap of a double-tap is reported too (taps are not delayed).
+   */
+  readonly onTap?: (hit: SurfaceHit | null) => void;
+}
+
+/** The running scene (see {@link createPlanetScene}). */
+export interface PlanetScene {
+  /** The terrain being drawn (inspector queries use the same one). */
+  readonly terrain: Terrain;
+  /** Terrain point under the CSS-pixel position (client coordinates), or null. */
+  pick(clientX: number, clientY: number): SurfaceHit | null;
+  /** Shows the inspected-point marker at `hit`, or hides it (null). */
+  setMarker(hit: SurfaceHit | null): void;
+  /** Gives the scene the generated planet (enables field overlays). */
+  setPlanet(view: PlanetView): void;
+  /**
+   * Recolors the terrain by `overlay` (null = biome colors): the chunk builders are reconfigured
+   * (a field is sent to the workers the first time it is needed) and every chunk is rebuilt in the
+   * background, coarse to fine, old meshes staying drawn until replaced.
+   */
+  setOverlay(overlay: OverlaySpec | null): void;
+  dispose(): void;
 }
 
 /** Vertical field of view (degrees) on landscape screens. */
 const BASE_FOV = 50;
 
-/** The terrain planet with an orbit camera. Returns a dispose function. */
+/** The terrain planet with an orbit camera. */
 export function createPlanetScene(
   canvas: HTMLCanvasElement,
   options: PlanetSceneOptions = {},
-): () => void {
+): PlanetScene {
   const renderer = new THREE.WebGLRenderer({ canvas, antialias: true });
   renderer.setPixelRatio(Math.min(window.devicePixelRatio, 2));
 
@@ -41,21 +71,92 @@ export function createPlanetScene(
 
   const camera = new THREE.PerspectiveCamera(BASE_FOV, 1, 0.1, 100);
   const orbit = new OrbitCamera(camera, PLANET_RADIUS, undefined, maxHeight);
-  const input = attachOrbitInput(canvas, orbit);
+  const heightFn = (x: number, y: number, z: number): number =>
+    PLANET_RADIUS * terrain.heightAt(x, y, z);
+
+  const raycaster = new THREE.Raycaster();
+  const ndc = new THREE.Vector2();
+  const pick = (clientX: number, clientY: number): SurfaceHit | null => {
+    const rect = canvas.getBoundingClientRect();
+    if (rect.width <= 0 || rect.height <= 0) return null;
+    ndc.set(
+      ((clientX - rect.left) / rect.width) * 2 - 1,
+      -((clientY - rect.top) / rect.height) * 2 + 1,
+    );
+    camera.updateMatrixWorld();
+    raycaster.setFromCamera(ndc, camera);
+    const { origin: o, direction: d } = raycaster.ray;
+    return raycastSurface(o.x, o.y, o.z, d.x, d.y, d.z, {
+      radius: PLANET_RADIUS,
+      maxHeight,
+      heightFn,
+    });
+  };
+
+  const onTap = options.onTap;
+  const input = attachOrbitInput(
+    canvas,
+    orbit,
+    onTap
+      ? {
+          onIntent: (intent) => {
+            if (intent.type === 'tap') onTap(pick(intent.x, intent.y));
+          },
+        }
+      : {},
+  );
 
   // Quadtree LOD (M1-06) with chunks built in a worker pool (M1-07); the main thread only uploads.
+  let planetView: PlanetView | null = null;
   const workers = options.chunkWorkers ?? parseChunkWorkers(window.location.search);
+  const builder = createTerrainChunkBuilder(
+    { seed, radius: PLANET_RADIUS, resolution: LOD_CHUNK_RESOLUTION },
+    {
+      terrain,
+      planetGrid: () => planetView?.grid ?? null,
+      ...(workers !== undefined ? { workers } : {}),
+    },
+  );
   const planet = createPlanetLod({
     radius: PLANET_RADIUS,
     maxHeight,
-    heightFn: (x, y, z) => PLANET_RADIUS * terrain.heightAt(x, y, z),
+    heightFn,
     colorFn: terrain.colorAt,
-    builder: createTerrainChunkBuilder(
-      { seed, radius: PLANET_RADIUS, resolution: LOD_CHUNK_RESOLUTION },
-      { terrain, ...(workers !== undefined ? { workers } : {}) },
-    ),
+    builder,
   });
   scene.add(planet.object);
+
+  const marker = createSurfaceMarker();
+  scene.add(marker.object);
+
+  // What the chunk builders already hold (fields cross to the workers once).
+  let sentGridN: number | null = null;
+  const sentFields = new Set<string>();
+  const setOverlay = (overlay: OverlaySpec | null): void => {
+    let update: ChunkWorkerSharedData = { overlay };
+    if (overlay?.source === 'field' && overlay.field !== undefined) {
+      const view = planetView;
+      const field = view
+        ? (view.data.fields as unknown as Record<string, PlanetFieldArray | undefined>)[
+            overlay.field
+          ]
+        : undefined;
+      if (!view || !field) {
+        console.warn(`[overlay] no planet data for '${overlay.field}' yet`);
+        return;
+      }
+      if (sentGridN !== view.data.gridN) {
+        update = { ...update, planetGridN: view.data.gridN };
+        sentGridN = view.data.gridN;
+      }
+      if (!sentFields.has(overlay.field)) {
+        update = { ...update, fields: { [overlay.field]: field } };
+        sentFields.add(overlay.field);
+      }
+    }
+    builder.configure(update);
+    planet.invalidate();
+  };
 
   scene.add(new THREE.AmbientLight(0xffffff, 0.35));
   const sun = new THREE.DirectionalLight(0xffffff, 2.2);
@@ -85,14 +186,27 @@ export function createPlanetScene(
     input.update((now - lastFrame) / 1000, now);
     lastFrame = now;
     planet.update(camera, canvas.clientHeight);
+    marker.update(camera);
     renderer.render(scene, camera);
   });
 
-  return () => {
-    renderer.setAnimationLoop(null);
-    window.removeEventListener('resize', resize);
-    input.detach();
-    planet.dispose();
-    renderer.dispose();
+  return {
+    terrain,
+    pick,
+    setMarker: (hit) => marker.set(hit),
+    setPlanet(view) {
+      planetView = view;
+      sentGridN = null;
+      sentFields.clear();
+    },
+    setOverlay,
+    dispose() {
+      renderer.setAnimationLoop(null);
+      window.removeEventListener('resize', resize);
+      input.detach();
+      planet.dispose();
+      marker.dispose();
+      renderer.dispose();
+    },
   };
 }

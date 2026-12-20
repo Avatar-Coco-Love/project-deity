@@ -8,6 +8,7 @@ import {
   type ChunkWorkerResponse,
 } from '../../src/world/chunkWorkerProtocol';
 import type { ChunkMeshData } from '../../src/world/faceMesh';
+import { TERRAIN_ELEVATION_OVERLAY } from '../../src/world/overlay';
 import { LodSelector } from '../../src/world/quadtree';
 import { createTerrainChunkBuild } from '../../src/world/terrainChunk';
 import {
@@ -280,5 +281,58 @@ describe('createWorkerChunkBuilder', () => {
     expect(viaWorkers.stats.pending).toBe(0);
     expect([...viaWorkers.drawnKeys].sort()).toEqual([...sync.drawnKeys].sort());
     expect(viaWorkers.stats.drawn).toBeGreaterThan(6);
+  });
+
+  it('configure: posts the update, drops results of older epochs, rebuilds with the new data', () => {
+    const { workers, builder } = pool(1, { maxInFlightPerWorker: 2 });
+    const w = workers[0] as FakeWorker;
+    builder.setWanted(ids(3));
+    expect(w.jobs).toEqual(['0/4/0/0', '0/4/1/0']);
+    builder.configure({ overlay: TERRAIN_ELEVATION_OVERLAY });
+    expect(w.inbox.map((m) => m.type)).toEqual(['build', 'build', 'configure']);
+    // The two old jobs still occupy the worker: nothing new is dispatched until they answer.
+    expect(builder.stats.inFlight).toBe(0);
+    w.step();
+    w.step(); // old results arrive and are discarded; their slots free up
+    expect(builder.stats.discarded).toBe(2);
+    w.step(); // configure
+    builder.setWanted(ids(3));
+    const builds = w.inbox.filter((m) => m.type === 'build');
+    expect(builds.map((m) => (m.type === 'build' ? m.epoch : -1))).toEqual([1, 1]);
+    w.drain();
+    builder.setWanted(ids(3));
+    w.drain();
+    const meshes = builder.poll();
+    expect(keys(meshes)).toEqual(['0/4/0/0', '0/4/1/0', '0/4/2/0']);
+    const ref = createTerrainChunkBuild(config, undefined, { overlay: TERRAIN_ELEVATION_OVERLAY });
+    for (const m of meshes) expect(m.colors).toEqual(ref(m.id).colors);
+  });
+
+  it('configure clears ready results and recreates the fallback with the merged shared data', () => {
+    const workers = [new FakeWorker()];
+    const seen: unknown[] = [];
+    const builder = createWorkerChunkBuilder({
+      transports: workers,
+      init: { type: 'init', config, shared: { planetGridN: 4 } },
+      onError: () => {},
+      fallback: (shared) => {
+        seen.push(shared);
+        return createSyncChunkBuilder(createTerrainChunkBuild(config), { budgetMs: 1e9 });
+      },
+    });
+    const w = workers[0] as FakeWorker;
+    w.step();
+    builder.setWanted(ids(1));
+    w.drain();
+    expect(builder.stats.ready).toBe(1);
+    builder.configure({ overlay: null });
+    expect(builder.stats.ready).toBe(0);
+    w.crash('gone');
+    expect(seen).toEqual([{ planetGridN: 4, overlay: null }]);
+    builder.configure({ overlay: TERRAIN_ELEVATION_OVERLAY });
+    expect(seen).toHaveLength(2);
+    expect(seen[1]).toEqual({ planetGridN: 4, overlay: TERRAIN_ELEVATION_OVERLAY });
+    // The new fallback keeps the wanted list.
+    expect(keys(builder.poll())).toEqual(['0/4/0/0']);
   });
 });
