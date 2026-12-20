@@ -12,6 +12,8 @@ export const STAGE_LABELS: Readonly<Record<string, string>> = {
   climate: 'Turning the seasons',
   biomes: 'Seeding the wilds',
   discharge: 'Filling the rivers',
+  shelf: 'Shaping the shelves',
+  coasts: 'Washing the shores',
   // A planet cache hit (M2-13): the title switches to "Loading world...".
   load: 'Remembering the world',
   // After generation, while the first planet-aware chunks are built (M3-01a).

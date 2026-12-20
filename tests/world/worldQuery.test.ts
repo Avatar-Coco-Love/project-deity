@@ -120,7 +120,37 @@ describe('createWorld', () => {
       expect(world.isOcean(x, y, z)).toBe(expectedWater === 'ocean');
       expect(s.fertility).toBe(world.fertilityAt(x, y, z));
       expect(s.slope).toBe(world.slopeAt(x, y, z));
+      expect(s.coast).toBe(f.coast[cell]);
+      expect(world.coastAt(x, y, z)).toBe(f.coast[cell]);
+      expect(world.coastExposureAt(x, y, z)).toBe(f.coastExposure[cell]);
     }
+  });
+
+  it('coastAt reads a class on shore cells and none inland and on the open sea (M3-02)', () => {
+    let shore = 0;
+    for (let c = 0; c < grid.cellCount; c++) {
+      const t = world.coastAt(...center(c));
+      let land = 0;
+      let sea = 0;
+      for (let k = 0; k < 8; k++) {
+        const nb = grid.neighbours[c * 8 + k] as number;
+        if (nb < 0) continue;
+        const ocean = (f.elevation[nb] as number) < 0 && (f.lakeId[nb] as number) < 0;
+        if (ocean) sea++;
+        else land++;
+      }
+      const ocean = (f.elevation[c] as number) < 0 && (f.lakeId[c] as number) < 0;
+      const isShore = ocean ? land > 0 : sea > 0 && (f.lakeId[c] as number) < 0;
+      if (isShore) {
+        // Ocean shore cells next to a lake cell only may stay unclassified.
+        if (!ocean) expect(t).toBeGreaterThan(0);
+        if (t > 0) shore++;
+      } else {
+        expect(t).toBe(0);
+      }
+      expect(t).toBeLessThanOrEqual(5);
+    }
+    expect(shore).toBeGreaterThan(50);
   });
 
   it('gives fresh-water distance 0 at river and lake cells, capped elsewhere', () => {

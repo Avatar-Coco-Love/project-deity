@@ -111,6 +111,10 @@ export interface WorldSample {
   readonly slope: number;
   /** {@link fertility} in [0, 1]. */
   readonly fertility: number;
+  /** `CoastType` of the cell (M3-02; 0 = not a shore cell). */
+  readonly coast: number;
+  /** Wave exposure of the cell's shore in [0, 1] (0 off the coast). */
+  readonly coastExposure: number;
 }
 
 /**
@@ -138,6 +142,14 @@ export interface World {
   /** Ground slope (rise over run) by central differences over {@link WorldOptions.slopeStepRad}. */
   slopeAt(x: number, y: number, z: number): number;
   fertilityAt(x: number, y: number, z: number): number;
+  /**
+   * Coast class of the containing cell (M3-02, `CoastType`: beach, cliff, rocky, marsh / delta,
+   * coral shallows; `CoastType.None` = 0 inland and on the open sea). Shore cells are land cells
+   * next to the sea and sea cells next to land, so a point just offshore reads its coast too.
+   */
+  coastAt(x: number, y: number, z: number): number;
+  /** Wave exposure of the containing shore cell in [0, 1] (0 off the coast). */
+  coastExposureAt(x: number, y: number, z: number): number;
   /** Every query at once (allocates the result). */
   sample(x: number, y: number, z: number): WorldSample;
   sampleLatLon(latRad: number, lonRad: number): WorldSample;
@@ -288,6 +300,8 @@ export function createWorld(view: PlanetView, options: WorldOptions = {}): World
     const biome = f.biome[cell] as number;
     const lakeLevel = f.lakeLevel[cell] as number;
     return {
+      coast: f.coast[cell] as number,
+      coastExposure: f.coastExposure[cell] as number,
       x,
       y,
       z,
@@ -328,6 +342,8 @@ export function createWorld(view: PlanetView, options: WorldOptions = {}): World
     biomeAt,
     slopeAt,
     fertilityAt,
+    coastAt: (x, y, z) => f.coast[grid.cellOf(x, y, z)] as number,
+    coastExposureAt: (x, y, z) => f.coastExposure[grid.cellOf(x, y, z)] as number,
     sample,
     sampleLatLon: (latRad, lonRad) => {
       const p = latLonToVec3(latRad, lonRad);

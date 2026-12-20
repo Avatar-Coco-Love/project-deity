@@ -53,12 +53,12 @@ describe('generatePlanet', () => {
 
   it('matches the snapshot hash (bump PLANET_GEN_VERSION and this hash together)', () => {
     const data = generatePlanet('deity', { gridN: SMALL_N });
-    expect(PLANET_GEN_VERSION).toBe(5);
+    expect(PLANET_GEN_VERSION).toBe(6);
     const hashes = Object.fromEntries(
       PLANET_FIELD_NAMES.map((name) => [name, hashPlanetField(data.fields[name])]),
     );
     expect(hashes).toEqual({
-      elevation: 1059920645,
+      elevation: 803735741,
       elevationBase: 647921284,
       plateId: 3446769765,
       crust: 4281644800,
@@ -84,7 +84,9 @@ describe('generatePlanet', () => {
       precipitationAutumn: 2207708787,
       precipitationWinter: 133251186,
       precipitationAnnual: 3721290318,
-      biome: 334853025,
+      biome: 578180776,
+      coast: 636705465,
+      coastExposure: 1211163622,
     });
   });
 

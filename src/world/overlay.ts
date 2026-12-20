@@ -371,6 +371,8 @@ export const CATEGORY_COLORS: Readonly<Record<string, readonly (number | null)[]
   crust: [0x2166ac, 0xa6761d],
   boundary: [null, 0xd7301f, 0x2b8cbe, 0xfec44f],
   landform: [null, 0x8c2d04, 0xe6550d, 0x08306b, 0xc51b8a, 0x41b6c4, 0x31a354, 0xfec44f],
+  // M3-02: none, beach (sand), cliff (red-brown), rocky (grey), marsh / delta (olive), coral (cyan).
+  coast: [null, 0xf2d56b, 0xb2182b, 0x737373, 0x4d7a1f, 0x00c2c7],
 };
 
 /**

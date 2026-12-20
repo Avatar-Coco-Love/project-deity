@@ -23,10 +23,12 @@ export {
   PLANET_STAGES,
   biomeStage,
   climateStage,
+  coastStage,
   dischargeStage,
   gridStage,
   hydrologyStage,
   requireGrid,
+  shelfStage,
   tectonicsStage,
   type PlanetBuildContext,
   type PlanetStage,
@@ -60,3 +62,14 @@ export {
   type TectonicsParams,
   type TectonicsResult,
 } from './tectonics';
+export {
+  COAST_NAMES,
+  CoastType,
+  DEFAULT_COAST_PARAMS,
+  classifyCoast,
+  computeCoasts,
+  shapeShelf,
+  waveExposure,
+  type CoastInputs,
+  type CoastParams,
+} from './coasts';

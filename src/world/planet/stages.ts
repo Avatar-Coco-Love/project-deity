@@ -1,6 +1,7 @@
 /**
  * Planet generation stages. Each stage reads earlier results from the context and writes its own
- * (the grid, or fields). Order: grid, tectonics, hydrology, climate, biomes, discharge.
+ * (the grid, or fields). Order: grid, tectonics, hydrology, shelf, climate, biomes, discharge,
+ * coasts.
  * Pure: no DOM, no three.js, no Math.random (seeded RNG forks only). See docs/ARCHITECTURE.md,
  * "Planet generation".
  */
@@ -14,6 +15,7 @@ import {
   computeClimate,
   precipitationWeights,
 } from './climate';
+import { computeCoasts, shapeShelf } from './coasts';
 import type { PlanetFields } from './planetData';
 import { computeTectonics, noiseDetail } from './tectonics';
 
@@ -157,6 +159,22 @@ export const hydrologyStage: PlanetStage = {
   },
 };
 
+/**
+ * Continental shelf (M3-02): ocean cells near the coast get a shelf depth profile (shallow,
+ * light water near shore; narrow on active margins), in place in `elevation`. Only ocean depths
+ * change, so hydrology and climate (which read `< 0` = ocean) are unaffected. See
+ * docs/ARCHITECTURE.md, "Coasts".
+ */
+export const shelfStage: PlanetStage = {
+  name: 'shelf',
+  weight: 25,
+  run(ctx) {
+    const f = ctx.fields;
+    if (!f.elevation || !f.lakeId) throw new Error('shelf stage needs the hydrology stage first');
+    shapeShelf(requireGrid(ctx), f.elevation, f.lakeId, f.boundary ?? null);
+  },
+};
+
 /** The `elevation` field of `ctx`, or throws if no stage has written it. */
 function requireElevation(ctx: PlanetBuildContext): Float32Array {
   const e = ctx.fields.elevation;
@@ -232,12 +250,63 @@ export const dischargeStage: PlanetStage = {
   },
 };
 
+/**
+ * Coast classification (M3-02): `coast` (beach, cliff, rocky, marsh / delta, coral shallows) and
+ * `coastExposure` of shore cells from slope, wave exposure (fetch along the prevailing wind),
+ * temperature and river mouths. See docs/ARCHITECTURE.md, "Coasts".
+ */
+export const coastStage: PlanetStage = {
+  name: 'coasts',
+  weight: 40,
+  run(ctx, report) {
+    const f = ctx.fields;
+    const seasons = [
+      f.temperatureSpring,
+      f.temperatureSummer,
+      f.temperatureAutumn,
+      f.temperatureWinter,
+    ];
+    if (
+      !f.lakeId ||
+      !f.river ||
+      !f.flowTo ||
+      !f.discharge ||
+      !f.windEast ||
+      !f.windNorth ||
+      !f.temperatureMean ||
+      seasons.some((t) => !t)
+    ) {
+      throw new Error('coast stage needs the hydrology, climate and discharge stages first');
+    }
+    const r = computeCoasts(
+      requireGrid(ctx),
+      {
+        elevation: requireElevation(ctx),
+        lakeId: f.lakeId,
+        river: f.river,
+        flowTo: f.flowTo,
+        discharge: f.discharge,
+        windEast: f.windEast,
+        windNorth: f.windNorth,
+        temperatureMean: f.temperatureMean,
+        temperatureSeasons: seasons as Float32Array[],
+      },
+      undefined,
+      report,
+    );
+    f.coast = r.coast;
+    f.coastExposure = r.coastExposure;
+  },
+};
+
 /** The pipeline, in order. Append new stages here (and fields in `PLANET_FIELD_INFO`). */
 export const PLANET_STAGES: readonly PlanetStage[] = [
   gridStage,
   tectonicsStage,
   hydrologyStage,
+  shelfStage,
   climateStage,
   biomeStage,
   dischargeStage,
+  coastStage,
 ];

@@ -13,7 +13,7 @@ import {
 } from '../../src/ui/inspectorFormat';
 import type { FieldReading, PointInspection } from '../../src/world/inspect';
 import { TERRAIN_ELEVATION_OVERLAY, overlayT, type OverlaySpec } from '../../src/world/overlay';
-import type { PlanetFieldInfo } from '../../src/world/planet';
+import { PLANET_FIELD_INFO, type PlanetFieldInfo } from '../../src/world/planet';
 
 const info = (array: PlanetFieldInfo['array'], units = 'mm'): PlanetFieldInfo => ({
   stage: 'climate',
@@ -188,6 +188,14 @@ describe('categorical fields (M3-01)', () => {
     categorical: true,
     categories: ['none', 'convergent'],
   };
+
+  it('names the coast classes from the registry (M3-02)', () => {
+    const info = PLANET_FIELD_INFO.coast;
+    expect(info.categorical).toBe(true);
+    const r: FieldReading = { name: 'coast', info, value: 5, interpolated: false };
+    expect(formatFieldValue(r)).toBe('coral shallows (5)');
+    expect(formatFieldValue({ ...r, value: 2 })).toBe('cliff (2)');
+  });
 
   it('shows category names with the id', () => {
     const r: FieldReading = { name: 'boundary', info: cat, value: 1, interpolated: false };

@@ -23,6 +23,7 @@ import { LAKE_ICE_ALBEDO, SEA_ICE_ALBEDO, SEASONS_GLSL } from './seasons';
 import { FACET_STRENGTH, RELIEF_GLSL } from './relief';
 import { PLANET_RADIUS_M } from '../shared/scale';
 import { WATER_EDGE_M, WATER_GLSL } from './water';
+import { FOAM_ALBEDO, MURK_STRENGTH, SHORE_GLSL, waveTime } from './shore';
 import { seasonBlendWeights, seasonTrendWeights } from '../shared/solar';
 import { TEMPERATURE_SCALE } from '../world/faceMesh';
 import { RIBBON_EDGE_END, RIBBON_EDGE_START, RIVER_WATER_LINEAR } from '../world/planetTerrain';
@@ -58,6 +59,8 @@ export interface PlanetUniforms {
      * drawn as open sea, 1 = normal. Set by {@link PlanetUniforms.setReveal}.
      */
     readonly uReveal: THREE.IUniform<number>;
+    /** Shore wave clock in seconds (M3-02, wrapped), set by {@link PlanetUniforms.setWaveTime}. */
+    readonly uWaveTime: THREE.IUniform<number>;
   };
   /** Points the sun along the (normalized) direction. */
   setSunDirection(dir: Vec3): void;
@@ -72,6 +75,8 @@ export interface PlanetUniforms {
   setRiverRise(metres: number): void;
   /** Terrain opacity over the bare ocean globe (start-up reveal, M3-01a), clamped to [0, 1]. */
   setReveal(amount: number): void;
+  /** Advances the shore foam animation (M3-02) to `seconds` of a render clock (wall time). */
+  setWaveTime(seconds: number): void;
 }
 
 const W: [number, number, number, number] = [0, 0, 0, 0];
@@ -87,6 +92,7 @@ export function createPlanetUniforms(radius: number, sun: Vec3): PlanetUniforms 
     uSeasonTrendW: { value: new THREE.Vector4(0, 0, 0, 0) },
     uRiverRise: { value: 0 },
     uReveal: { value: 1 },
+    uWaveTime: { value: 0 },
   };
   return {
     values,
@@ -99,6 +105,9 @@ export function createPlanetUniforms(radius: number, sun: Vec3): PlanetUniforms 
     },
     setReveal(amount) {
       values.uReveal.value = Math.min(1, Math.max(0, Number.isFinite(amount) ? amount : 1));
+    },
+    setWaveTime(seconds) {
+      values.uWaveTime.value = waveTime(seconds);
     },
     setRiverRise(metres) {
       values.uRiverRise.value = Number.isFinite(metres) ? (radius * metres) / PLANET_RADIUS_M : 0;
@@ -130,6 +139,9 @@ varying mediump vec2 vRibbon;
 // 1 on skirt vertices (M3-10, set by chunkMeshToGeometry), 0 on the grid.
 attribute float skirt;
 varying mediump float vSkirt;
+// Shore (M3-02): surf strength and murk.
+attribute vec2 shore;
+varying mediump vec2 vShore;
 // Seasonal temperatures (Spring, Summer, Autumn, Winter) in hundredths of a degree C (M2-08).
 attribute vec4 seasonT;
 varying highp vec3 vWorldPos;
@@ -160,6 +172,7 @@ void main() {
   vFlow = water.y;
   vRibbon = ribbon;
   vSkirt = skirt;
+  vShore = shore;
   vNormal = normalize(mat3(modelMatrix) * nrm);
 #ifdef USE_COLOR
   vColor = color;
@@ -174,6 +187,8 @@ const TERRAIN_FRAGMENT = /* glsl */ `
 uniform float uPlanetRadius;
 uniform float uOverlay;
 uniform float uReveal;
+uniform highp float uWaveTime;
+varying mediump vec2 vShore;
 varying highp vec3 vWorldPos;
 varying highp vec3 vRel;
 varying mediump vec3 vNormal;
@@ -187,6 +202,7 @@ ${ATMOSPHERE_GLSL}
 ${WATER_GLSL}
 ${SEASONS_GLSL}
 ${RELIEF_GLSL}
+${SHORE_GLSL}
 void main() {
   highp vec3 toFrag = vWorldPos - cameraPosition;
   highp float tFrag = length(toFrag);
@@ -195,6 +211,10 @@ void main() {
   mediump vec3 n = normalize(vNormal);
   mediump vec3 V = -rd;
   highp float camDist = length(cameraPosition) / uPlanetRadius;
+  // Sea-floor depth under the fragment (M3-02 shore water) and its change across the pixel,
+  // taken in uniform control flow (derivatives are undefined inside per-pixel branches).
+  highp float floorDepthM = (uPlanetRadius - length(vWorldPos)) * (PLANET_RADIUS_M / uPlanetRadius);
+  highp float floorDepthFw = fwidth(floorDepthM);
   mediump float facet = facetAmount(camDist) * (1.0 - uOverlay) * (1.0 - step(0.001, vSkirt));
   if (facet > 0.0) {
     // Facets (M3-10): lean toward the flat triangle normal (screen derivatives), facing the
@@ -254,6 +274,20 @@ void main() {
       highp vec3 entry = cameraPosition + rd * oceanEntry;
       mediump vec3 ne = normalize(entry);
       col = waterShade(col, path * PLANET_RADIUS_M, ne, V, sun, ambient, sky);
+      if (!local && vShore != vec2(0.0)) {
+        // Shore water (M3-02): shallow tint, murk and the animated foam band, from the sea-floor
+        // depth under the fragment.
+        highp float depthM = floorDepthM;
+        mediump vec3 surfLight = sun * max(dot(ne, uSunDir), 0.0) + ambient;
+        mediump float pathEdge = smoothstep(0.0, ${f(WATER_EDGE_M)}, path * PLANET_RADIUS_M);
+        col += SHALLOW_TINT * surfLight * shallowTint(depthM) * pathEdge;
+        col = mix(col, MURK_COLOR * surfLight,
+          ${f(MURK_STRENGTH)} * vShore.y * pathEdge * (1.0 - exp(-0.5 * depthM)));
+        highp vec3 pm = vWorldPos * (PLANET_RADIUS_M / uPlanetRadius);
+        mediump float nz = grainNoise(pm * 0.04 + vec3(0.0, 0.0, uWaveTime * 0.05));
+        mediump float foam = shoreFoam(depthM, vShore.x, uWaveTime, floorDepthFw, nz, camDist);
+        col = mix(col, ${f(FOAM_ALBEDO)} * surfLight, foam);
+      }
       // Seasonal ice on the water surface, from the floor vertex's temperature: sea ice on the
       // ocean, fresh-water ice (sooner on still lakes than on rivers) on local water.
       mediump float ice = local ? freshIceCover(vClimate.x, vFlow) : seaIceCover(vClimate.x);

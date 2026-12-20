@@ -394,6 +394,29 @@ describe('buildChunkMesh', () => {
     expect(shaded.normals).toEqual(plain.normals);
   });
 
+  it('fills the shore attribute (quantized to bytes) and copies it to the skirt (M3-02)', () => {
+    const res = 5;
+    const m = buildChunkMesh(lod0(Face.PY), {
+      resolution: res,
+      skirtDepth: 0.01,
+      shoreFn: (x, _y, z, out, o) => {
+        out[o] = (z + 1) / 2;
+        out[o + 1] = x > 0 ? 0.5 : 0;
+      },
+    });
+    const s = m.shore as Uint8Array;
+    expect(s).toHaveLength((res * res + 4 * res) * 2);
+    const p = vertex(m.positions, 7);
+    const l = Math.hypot(p.x, p.y, p.z);
+    expect(s[14]).toBe(quantizeUnit((p.z / l + 1) / 2));
+    expect(s[15]).toBe(p.x > 0 ? quantizeUnit(0.5) : 0);
+    for (let k = 0; k < res; k++) {
+      expect(s[(res * res + k) * 2]).toBe(s[k * 2]);
+      expect(s[(res * res + k) * 2 + 1]).toBe(s[k * 2 + 1]);
+    }
+    expect(buildChunkMesh(lod0(Face.PY), { resolution: res }).shore).toBeUndefined();
+  });
+
   it('fills the ribbon attribute (quantized to bytes) and copies it to the skirt (M3-10)', () => {
     const res = 5;
     const m = buildChunkMesh(lod0(Face.PY), {

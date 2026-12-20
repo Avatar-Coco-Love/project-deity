@@ -7,6 +7,7 @@
 
 import { hash32 } from '../../shared/rng';
 import type { PlanetGridBuffers } from '../planetGrid';
+import { COAST_NAMES } from './coasts/params';
 import { BOUNDARY_NAMES, CRUST_NAMES, LANDFORM_NAMES } from './tectonics';
 
 /**
@@ -14,7 +15,7 @@ import { BOUNDARY_NAMES, CRUST_NAMES, LANDFORM_NAMES } from './tectonics';
  * (new or changed stage, field, parameter or terrain tweak), so caches and saves can tell stale
  * data from current data.
  */
-export const PLANET_GEN_VERSION = 5;
+export const PLANET_GEN_VERSION = 6;
 
 /** Typed arrays a field may use (all transferable). */
 export type PlanetFieldArray = Float32Array | Int32Array | Uint16Array | Uint8Array;
@@ -29,7 +30,8 @@ export type PlanetFieldArray = Float32Array | Int32Array | Uint16Array | Uint8Ar
 export interface PlanetFields {
   /**
    * Normalized elevation at the cell center, sea level = 0, in [-1, 1]: tectonic relief + M1-04
-   * noise detail (M3-01), after hydrology (small pits filled, stream-power erosion, diffusion).
+   * noise detail (M3-01), after hydrology (small pits filled, stream-power erosion, diffusion)
+   * and the continental shelf profile on ocean cells (M3-02 `shelf` stage).
    */
   elevation: Float32Array;
   /**
@@ -90,6 +92,13 @@ export interface PlanetFields {
   precipitationAnnual: Float32Array;
   /** Biome id (`world/biomes` `Biome`), classified from climate. */
   biome: Uint8Array;
+  /**
+   * Coast class of shore cells (`coasts` `CoastType`: beach, cliff, rocky, marsh / delta, coral
+   * shallows), 0 elsewhere (M3-02).
+   */
+  coast: Uint8Array;
+  /** Wave exposure of shore cells in [0, 1] (fetch along the prevailing wind), 0 elsewhere. */
+  coastExposure: Float32Array;
 }
 
 /** Name of a per-cell field. */
@@ -295,6 +304,20 @@ export const PLANET_FIELD_INFO: { readonly [K in PlanetFieldName]: PlanetFieldIn
     array: 'u8',
     units: 'Biome id (world/biomes)',
     description: 'Whittaker/Koppen-style biome from annual temperature and precipitation',
+  },
+  coast: {
+    stage: 'coasts',
+    array: 'u8',
+    units: 'coast id (coasts CoastType), 0 = not a shore cell',
+    description: 'coast class of shore cells from slope, wave exposure, temperature, river mouths',
+    categorical: true,
+    categories: COAST_NAMES,
+  },
+  coastExposure: {
+    stage: 'coasts',
+    array: 'f32',
+    units: '0..1 (0 = sheltered or not a shore cell)',
+    description: 'wave exposure: open fetch along the prevailing wind plus openness to the sea',
   },
 };
 

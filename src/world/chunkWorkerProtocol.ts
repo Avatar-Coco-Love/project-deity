@@ -185,6 +185,7 @@ export function meshTransferables(mesh: ChunkMeshData): ArrayBuffer[] {
     mesh.temperatures,
     mesh.water,
     mesh.ribbon,
+    mesh.shore,
     mesh.indices,
   ]) {
     if (a && a.buffer instanceof ArrayBuffer && !out.includes(a.buffer)) out.push(a.buffer);

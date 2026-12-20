@@ -384,6 +384,7 @@ export function createPlanetScene(
   renderer.setAnimationLoop(() => {
     const now = performance.now();
     const frameStart = lastFrame;
+    uniforms.setWaveTime(now / 1000);
     if (beforeFrame) beforeFrame((now - lastFrame) / 1000);
     input.update((now - lastFrame) / 1000, now);
     lastFrame = now;

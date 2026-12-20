@@ -27,6 +27,11 @@ export function chunkMeshToGeometry(data: ChunkMeshData): THREE.BufferGeometry {
     'ribbon',
     new THREE.BufferAttribute(data.ribbon ?? new Uint8Array(vertexCount * 2), 2, true),
   );
+  // Shore (M3-02): surf strength and murk, normalized bytes; zeros = no foam, clear water.
+  geometry.setAttribute(
+    'shore',
+    new THREE.BufferAttribute(data.shore ?? new Uint8Array(vertexCount * 2), 2, true),
+  );
   // Skirt flag (M3-10): vertices after the res x res grid are the skirt (faceMesh layout).
   const skirt = new Uint8Array(vertexCount);
   skirt.fill(1, Math.min(vertexCount, data.resolution * data.resolution));

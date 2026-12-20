@@ -11,9 +11,18 @@
 
 import { latLonToVec3 } from '../shared/cubeSphere';
 import { createRng } from '../shared/rng';
-import { PLANET_RADIUS_M, metresToElevation } from '../shared/scale';
+import { PLANET_RADIUS_M, elevationToMetres, metresToElevation } from '../shared/scale';
 import { BIOME_COLORS_LINEAR, Biome, MOUNTAIN_ELEVATION } from './biomes';
-import type { ColorFn, RibbonFn, WaterFn } from './faceMesh';
+import {
+  type CoastDetailFields,
+  type CoastWeights,
+  cliffOffset,
+  cliffProfile,
+  computeCoastDetailFields,
+  shoreFloorColor,
+  shoreLandColor,
+} from './coastDetail';
+import type { ColorFn, RibbonFn, ShoreFn, WaterFn } from './faceMesh';
 import { createFbm, createSimplex3, type Noise3 } from './noise';
 import type { PlanetFieldArray } from './planet/planetData';
 import type { PlanetData } from './planet/planetData';
@@ -49,6 +58,8 @@ export const PLANET_DETAIL_FIELDS = [
   'discharge',
   'river',
   'biome',
+  'coast',
+  'coastExposure',
 ] as const;
 
 /** The typed fields {@link createPlanetDetail} needs. */
@@ -63,6 +74,9 @@ export interface PlanetDetailFields {
   readonly discharge: Float32Array;
   readonly river: Uint8Array;
   readonly biome: Uint8Array;
+  /** M3-02 coast class and wave exposure of shore cells. */
+  readonly coast: Uint8Array;
+  readonly coastExposure: Float32Array;
 }
 
 /** Lake beds sit at least this far below the lake surface (metres). */
@@ -148,6 +162,10 @@ export const LUSH_TINT: readonly [number, number, number] = [0.7, 0.9, 0.6];
 export const SOIL_LINEAR: readonly [number, number, number] = [0.25, 0.16, 0.08];
 /** Raw lake weight over which the shape push fades in at the edge of the lake region. */
 const LAKE_SHAPE_EDGE = 0.15;
+/** Relative variation of the beach sand band's height (shore noise, M3-02). */
+export const SAND_BAND_NOISE = 0.35;
+/** Reef patch wavelength (unit-sphere units: 60 m, M3-02). */
+const REEF_WAVELENGTH = 60 / PLANET_RADIUS_M;
 /** Water depth (metres) over which lake/river colour fades in at the waterline. */
 const WATERLINE_M = 0.5;
 
@@ -161,7 +179,7 @@ const BEACH = Biome.Beach;
  * transferable). The planet worker builds it next to `PlanetData` and transfers it to the main
  * thread; chunk workers derive it from the raw fields themselves.
  */
-export interface PlanetDetailData {
+export interface PlanetDetailData extends CoastDetailFields {
   /**
    * `elevation - (elevationBase - tectonicElevation)`: the planet elevation minus its noise detail
    * at the cell centre, i.e. the M3-01 tectonic relief plus M2-05 erosion and pit filling. The
@@ -228,7 +246,9 @@ export function planetDetailFields(
     f.flowTo instanceof Int32Array &&
     f.discharge instanceof Float32Array &&
     f.river instanceof Uint8Array &&
-    f.biome instanceof Uint8Array;
+    f.biome instanceof Uint8Array &&
+    f.coast instanceof Uint8Array &&
+    f.coastExposure instanceof Float32Array;
   if (!ok) return null;
   for (const name of PLANET_DETAIL_FIELDS) if (f[name]?.length !== cellCount) return null;
   return f as unknown as PlanetDetailFields;
@@ -344,6 +364,7 @@ export function computePlanetDetailData(
   smoothCellFields(nb, [colorR, colorG, colorB, rockable], COLOR_SMOOTH_PASSES);
   const lakeShape = lakeWeight.slice();
   smoothCellFields(nb, [lakeShape], LAKE_SHAPE_SMOOTH_PASSES);
+  const coasts = computeCoastDetailFields(grid, fields.coast, fields.coastExposure);
   const noise = createNoiseDetail(seed);
   const riverSeed = createRng(seed).fork('rivers').seed;
   const rivers = buildRiverNetwork(
@@ -375,6 +396,7 @@ export function computePlanetDetailData(
     biome,
     uplift: fields.uplift,
     rivers,
+    ...coasts,
   };
 }
 
@@ -393,6 +415,8 @@ export function planetDetailFromData(
     data.lakeShape,
     data.colorR,
     data.biome,
+    data.coastSand,
+    data.coastSurf,
   ]) {
     if (a.length !== n) throw new RangeError('PlanetDetailData does not match the grid');
   }
@@ -479,6 +503,12 @@ export function planetDetailTransferables(data: PlanetDetailData): ArrayBuffer[]
     data.rockable,
     data.biome,
     data.uplift,
+    data.coastSand,
+    data.coastCliff,
+    data.coastRock,
+    data.coastMarsh,
+    data.coastReef,
+    data.coastSurf,
     data.seasonTemperature,
     r.nodeCell,
     r.nodeNext,
@@ -694,6 +724,11 @@ export interface PlanetChunkSurface {
    * floods it.
    */
   readonly waterAt: WaterFn;
+  /**
+   * The shore attribute (M3-02): `out[offset]` = surf strength (0..1, the shoreline foam band in
+   * the water shader), `out[offset + 1]` = murk (marsh / delta: muddy water). 0 away from coasts.
+   */
+  readonly shoreAt: ShoreFn;
 }
 
 /** The planet-aware terrain plus its water (M2-09). */
@@ -754,7 +789,17 @@ export function createPlanetTerrain(base: Terrain, detail: PlanetDetail): Planet
     uplift,
     colorDetailA,
     colorDetailB,
+    coastSand,
+    coastCliff,
+    coastRock,
+    coastMarsh,
+    coastReef,
+    coastSurf,
   } = detail;
+  const cliffP = cliffProfile(params.landRelief);
+  const metresPerE = elevationToMetres(1, params.landRelief);
+  const coastW: CoastWeights = { sand: 0, cliff: 0, rock: 0, marsh: 0, reef: 0 };
+  const tint = new Float64Array(3);
   const bedShape = detail.riverParams.bedShape;
   const lakeMargin = metresToElevation(LAKE_BED_MARGIN_M, params.landRelief);
   const waterline = metresToElevation(WATERLINE_M, params.landRelief);
@@ -778,12 +823,23 @@ export function createPlanetTerrain(base: Terrain, detail: PlanetDetail): Planet
   let cRiverP = 0;
   let cRiverS = NaN;
   let cRiverHalf = 0;
+  /** Height before the cliff profile, lake beds and channels (coast bands, M3-02). */
+  let cE0 = 0;
+  /** True when the point is within the coast band (cE0 in [bandLow, bandHigh]). */
+  let cCoast = false;
 
   function evaluate(x: number, y: number, z: number): void {
     if (x === cx && y === cy && z === cz) return;
     let e =
       noiseDetail.at(x, y, z, grid.sampleField(uplift, x, y, z)) +
       grid.sampleField(correction, x, y, z);
+    const e0 = e;
+    // Cliffs (M3-02): a steep face at the waterline where the coast is a cliff (before the lake
+    // push and the channels, so lake beds stay under water and rivers cut gorges through).
+    if (e0 > -cliffP.topEnd && e0 < cliffP.topEnd) {
+      const cw = grid.sampleField(coastCliff, x, y, z);
+      if (cw > 0) e += cliffOffset(e0, cw, cliffP);
+    }
     const w = grid.sampleField(lakeWeight, x, y, z);
     let level = NaN;
     if (w > 0) {
@@ -817,6 +873,8 @@ export function createPlanetTerrain(base: Terrain, detail: PlanetDetail): Planet
     cx = x;
     cy = y;
     cz = z;
+    cE0 = e0;
+    cCoast = e0 >= cliffP.bandLow && e0 <= cliffP.bandHigh;
     cE = e < -1 ? -1 : e > 1 ? 1 : e;
     cWet = wet;
     cLakeW = w;
@@ -898,6 +956,30 @@ export function createPlanetTerrain(base: Terrain, detail: PlanetDetail): Planet
     return biome[grid.cellOf(wx, wy, wz)] as Biome;
   }
 
+  /** Samples the coast weights at the direction into `coastW` (M3-02); false when all are 0. */
+  function sampleCoast(x: number, y: number, z: number): boolean {
+    const sand = grid.sampleField(coastSand, x, y, z);
+    const cliff = grid.sampleField(coastCliff, x, y, z);
+    const rock = grid.sampleField(coastRock, x, y, z);
+    const marsh = grid.sampleField(coastMarsh, x, y, z);
+    coastW.sand = sand;
+    coastW.cliff = cliff;
+    coastW.rock = rock;
+    coastW.marsh = marsh;
+    coastW.reef = sand > 0 ? grid.sampleField(coastReef, x, y, z) : 0;
+    return sand > 0 || cliff > 0 || rock > 0 || marsh > 0;
+  }
+  /** Reef patches (M3-02): thresholded noise, band-limited to the vertex spacing. */
+  function reefPatch(x: number, y: number, z: number, spacing: number): number {
+    const amp =
+      spacing > 0
+        ? smooth(COLOR_DETAIL_MIN_SPACINGS, COLOR_DETAIL_FULL_SPACINGS, REEF_WAVELENGTH / spacing)
+        : 1;
+    if (amp <= 0) return 0;
+    const f = 1 / REEF_WAVELENGTH;
+    return amp * smooth(0.1, 0.3, colorDetailB(x * f + 3.7, y * f - 5.1, z * f + 1.3));
+  }
+
   // Colour detail result (M3-10).
   let dR = 0;
   let dG = 0;
@@ -964,6 +1046,8 @@ export function createPlanetTerrain(base: Terrain, detail: PlanetDetail): Planet
       r = out[offset] as number;
       g = out[offset + 1] as number;
       b = out[offset + 2] as number;
+      const coastal = cCoast && sampleCoast(x, y, z);
+      let fadeIn = 1;
       if (-e < sandDepth) {
         // The shore: the land colour (with its detail) continues below the waterline and fades
         // to sand, so the colour is continuous where the drawn water meets the land (no
@@ -973,6 +1057,15 @@ export function createPlanetTerrain(base: Terrain, detail: PlanetDetail): Planet
         let lr = grid.sampleField(colorR, wx, wy, wz);
         let lg = grid.sampleField(colorG, wx, wy, wz);
         let lb = grid.sampleField(colorB, wx, wy, wz);
+        if (coastal) {
+          tint[0] = lr;
+          tint[1] = lg;
+          tint[2] = lb;
+          shoreLandColor(tint, cE0 * metresPerE, coastW, 1 + SAND_BAND_NOISE * shoreNoise(x, y, z));
+          lr = tint[0] as number;
+          lg = tint[1] as number;
+          lb = tint[2] as number;
+        }
         if (detailWeights) {
           colorDetail(x, y, z, lr, lg, lb, grid.sampleField(rockable, wx, wy, wz), detailWeights);
           lr = dR;
@@ -982,6 +1075,23 @@ export function createPlanetTerrain(base: Terrain, detail: PlanetDetail): Planet
         r = lr * (1 - t) + r * t;
         g = lg * (1 - t) + g * t;
         b = lb * (1 - t) + b * t;
+        fadeIn = t;
+      }
+      if (coastal) {
+        // Shore floors seen through the water: coral sand and reefs, rock, mud (M3-02).
+        tint[0] = r;
+        tint[1] = g;
+        tint[2] = b;
+        shoreFloorColor(
+          tint,
+          -e * metresPerE,
+          coastW,
+          coastW.reef > 0 ? reefPatch(x, y, z, spacing) : 0,
+          fadeIn,
+        );
+        r = tint[0] as number;
+        g = tint[1] as number;
+        b = tint[2] as number;
       }
     } else {
       warp(x, y, z);
@@ -994,6 +1104,16 @@ export function createPlanetTerrain(base: Terrain, detail: PlanetDetail): Planet
         r += (ROCK[0] - r) * rock;
         g += (ROCK[1] - g) * rock;
         b += (ROCK[2] - b) * rock;
+      }
+      if (cCoast && sampleCoast(x, y, z)) {
+        // Shores (M3-02): beach sand, cliff faces, shore rock, marsh (bands of the height).
+        tint[0] = r;
+        tint[1] = g;
+        tint[2] = b;
+        shoreLandColor(tint, cE0 * metresPerE, coastW, 1 + SAND_BAND_NOISE * shoreNoise(x, y, z));
+        r = tint[0] as number;
+        g = tint[1] as number;
+        b = tint[2] as number;
       }
       if (detailWeights) {
         colorDetail(x, y, z, r, g, b, rockableHere, detailWeights);
@@ -1204,6 +1324,16 @@ export function createPlanetTerrain(base: Terrain, detail: PlanetDetail): Planet
           waterOf(key);
           out[offset] = wLevel > 0 ? wLevel * landRelief : wLevel * oceanRelief;
           out[offset + 1] = wFlow;
+        },
+        shoreAt: (x, y, z, out, offset) => {
+          evaluate(x, y, z);
+          if (cCoast) {
+            out[offset] = grid.sampleField(coastSurf, x, y, z);
+            out[offset + 1] = grid.sampleField(coastMarsh, x, y, z);
+          } else {
+            out[offset] = 0;
+            out[offset + 1] = 0;
+          }
         },
       };
       surfaces.set(key, s);

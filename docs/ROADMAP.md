@@ -138,10 +138,11 @@ Design: decisions log entry 2026-12-20 ("Breathtaking world milestone"). Each ta
   Notes: these issues predate M3-01 (M2-07/M2-09 follow-ups); the M3-01a relief accent (tilted lighting normal from orbit) makes aliased normals more visible, so the normal filtering belongs here. Numbered after M3-09 to avoid renumbering; schedule it right after M3-01a.
   Done (2026-12-20): grid normals, band-limited colour detail + curvature shading, river ribbons, near-surface facets and grain, skirt shading, narrower lake fade. Left over: shallow lake shelves still follow the bilinear lake-core push (soft cell-shaped shallows seen through the water) and drawn-water shorelines are triangle-serrated at mid zoom (M3-02 coasts and shores); ridged-noise creases narrower than a lod-6 vertex spacing show as zigzags up close (needs a band-limited ridge function in the noise detail, which changes heights: PLANET_GEN_VERSION).
 
-- [ ] **M3-02 - Coastlines and shores**
+- [x] **M3-02 - Coastlines and shores**
   Goal: coasts that read as places: beaches, cliffs, shelves and surf.
   Acceptance: per-cell coast classification (beach, cliff, rocky, marsh/delta at river mouths, coral/tropical shallows) from slope, wave exposure (open fetch along the prevailing wind) and temperature; continental shelf depth profile so shallow water is lighter; chunk detail: sandy beach band, cliff faces where steep; render: depth-tinted water near shore and a shoreline foam/wave band animated in the water shader; `World.coastAt(dir)`; tests for the classification on synthetic coasts; budgets met.
   Depends on: M3-01.
+  Done (2026-12-20): `coast` + `coastExposure` planet fields (beach, cliff, rocky, marsh / delta, coral shallows; fetch-based wave exposure), `shelf` stage (light shelves, narrow on active margins), chunk cliffs and shore colours, shore attribute + shader depth tint, murk and animated foam, `World.coastAt`, coast overlay and inspector (PLANET_GEN_VERSION 6). Left over: the M3-10 lake items (shallow lake shelves following the bilinear lake-core push; triangle-serrated drawn lake/river shorelines at mid zoom) concern per-vertex lake/river water and are still open; coast classes are per ~78 m cell (tiny islands take neighbours' class); coastal chunks build ~0.7 ms slower (per-cell gating of the coast sampling could win most of it back).
 
 - [ ] **M3-03 - Ocean currents and climate coupling**
   Goal: oceans that move heat, so coasts differ (warm western Europe, cold-current deserts).

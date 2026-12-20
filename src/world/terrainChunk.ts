@@ -10,6 +10,7 @@ import {
   type ChunkMeshData,
   type ColorFn,
   type RibbonFn,
+  type ShoreFn,
   type TemperatureFn,
   type WaterFn,
 } from './faceMesh';
@@ -112,6 +113,7 @@ export function createTerrainChunkBuild(
     colorFn: ColorFn;
     waterFn?: WaterFn;
     ribbonFn?: RibbonFn;
+    shoreFn?: ShoreFn;
     prepare?: (id: ChunkId) => void;
     curvatureShade?: number;
   }
@@ -125,6 +127,7 @@ export function createTerrainChunkBuild(
       h = {
         colorFn: surface.colorAt,
         ribbonFn: surface.ribbonAt,
+        shoreFn: surface.shoreAt,
         curvatureShade: CHUNK_CURVATURE_SHADE,
         prepare: (id) => {
           const b = nodeBounds(id);
@@ -150,7 +153,7 @@ export function createTerrainChunkBuild(
       ? createTemperatureFn(extras.grid, extras.seasonTemperature, terrain)
       : noClimate;
   return (id) => {
-    const { colorFn, waterFn, ribbonFn, prepare, curvatureShade } = hooksFor(id.lod);
+    const { colorFn, waterFn, ribbonFn, shoreFn, prepare, curvatureShade } = hooksFor(id.lod);
     prepare?.(id);
     return buildChunkMesh(id, {
       resolution,
@@ -160,6 +163,7 @@ export function createTerrainChunkBuild(
       colorFn,
       ...(waterFn ? { waterFn } : {}),
       ...(ribbonFn ? { ribbonFn } : {}),
+      ...(shoreFn ? { shoreFn } : {}),
       ...(curvatureShade ? { curvatureShade } : {}),
       temperatureFn,
     });
