@@ -71,11 +71,17 @@ planet.then(
     const { data } = result;
     console.info(
       `[planet] seed=${String(data.seed)} v${data.version} n=${data.gridN} cells=${data.cellCount} ` +
-        `worker ${result.workerMs.toFixed(0)} ms, total ${result.totalMs.toFixed(0)} ms`,
+        `worker ${result.workerMs.toFixed(0)} ms (terrain detail ${result.detailMs.toFixed(0)} ms), ` +
+        `total ${result.totalMs.toFixed(0)} ms`,
     );
     perfHud?.setPlanetTiming(result.workerMs, result.totalMs);
     planetView = result.view;
-    scene.setPlanet(result.view);
+    scene.setPlanet(result.view, result.detail);
+    // The terrain is now planet-aware (M2-07): keep the pin on the new surface.
+    if (inspected) {
+      inspected = scene.snapToSurface(inspected);
+      scene.setMarker(inspected);
+    }
     overlayControl.setOptions(overlayChoices(data));
     refreshInspector();
   },

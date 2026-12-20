@@ -21,6 +21,7 @@
 import { chunkKey, type ChunkId } from '../shared/chunk';
 import type { ChunkBuilder } from './chunkBuilder';
 import {
+  copySharedForTransfer,
   mergeChunkShared,
   type ChunkWorkerInit,
   type ChunkWorkerRequest,
@@ -31,8 +32,11 @@ import type { ChunkMeshData } from './faceMesh';
 
 /** A `postMessage`-like channel to one worker. */
 export interface ChunkWorkerTransport {
-  /** Sends a request (requests carry no transferables). */
-  post(msg: ChunkWorkerRequest): void;
+  /**
+   * Sends a request. `transfer` lists buffers to move rather than copy (`configure` transfers
+   * per-worker copies of its field arrays, {@link copySharedForTransfer}).
+   */
+  post(msg: ChunkWorkerRequest, transfer?: ArrayBuffer[]): void;
   /**
    * Registers the receivers: `onMessage` for protocol responses, `onFatal` when the worker itself
    * failed (script load or uncaught error) and will produce nothing more.
@@ -285,7 +289,11 @@ export function createWorkerChunkBuilder(options: WorkerChunkBuilderOptions): Wo
       ready.clear();
       failed.clear();
       for (const s of slots) {
-        if (s.alive) s.transport.post({ type: 'configure', epoch, shared: update });
+        if (!s.alive) continue;
+        // A copy per worker, transferred: ~2x cheaper on the main thread than structured
+        // cloning the same arrays (M2-07 sends ~2.5 MiB of planet fields to every worker).
+        const { shared: copy, transfer } = copySharedForTransfer(update);
+        s.transport.post({ type: 'configure', epoch, shared: copy }, transfer);
       }
       if (fallback) {
         fallback.dispose();

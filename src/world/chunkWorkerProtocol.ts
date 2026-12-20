@@ -10,6 +10,7 @@ import type { ChunkMeshData } from './faceMesh';
 import type { OverlaySpec } from './overlay';
 import type { PlanetFieldArray } from './planet/planetData';
 import { createPlanetGrid, type PlanetGrid } from './planetGrid';
+import { planetDetailFor } from './planetTerrain';
 import { createTerrain, type Terrain } from './terrain';
 import {
   createTerrainChunkBuild,
@@ -24,13 +25,18 @@ import {
  * - `planetGridN`: the worker builds its own `PlanetGrid(planetGridN)` once (deterministic, off
  *   the main thread; cheaper for the main thread than cloning the 6 MiB of grid buffers per worker).
  * - `fields`: PlanetData fields by name, merged into what the worker already has. M2-04 sends a
- *   field when an overlay first needs it; M2-07 adds the fields chunk detail needs.
+ *   field when an overlay first needs it; M2-07 sends `PLANET_DETAIL_FIELDS` once with
+ *   `planetDetail: true`.
  * - `overlay`: the map overlay to color by (null = biome colors).
+ * - `planetDetail` (M2-07): build chunks with the planet-aware terrain (`createPlanetTerrain`)
+ *   once the grid and every `PLANET_DETAIL_FIELDS` field are present; the worker derives the
+ *   detail (correction, lake and colour fields, river index) once per planet.
  */
 export interface ChunkWorkerSharedData {
   readonly planetGridN?: number;
   readonly fields?: Readonly<Record<string, PlanetFieldArray>>;
   readonly overlay?: OverlaySpec | null;
+  readonly planetDetail?: boolean;
 }
 
 /** `update` applied over `base`: present keys replace, `fields` merge by name. */
@@ -42,27 +48,56 @@ export function mergeChunkShared(
     planetGridN?: number;
     fields?: Readonly<Record<string, PlanetFieldArray>>;
     overlay?: OverlaySpec | null;
+    planetDetail?: boolean;
   } = { ...base };
   if (update.planetGridN !== undefined) out.planetGridN = update.planetGridN;
+  if (update.planetDetail !== undefined) out.planetDetail = update.planetDetail;
   if (update.overlay !== undefined) out.overlay = update.overlay;
   if (update.fields) out.fields = { ...base.fields, ...update.fields };
   return out;
 }
 
 /**
+ * `shared` with each field array replaced by a copy, plus the copies' buffers (a transfer list):
+ * one worker's `configure` payload, so the main thread keeps its arrays and moves the copies.
+ */
+export function copySharedForTransfer(shared: ChunkWorkerSharedData): {
+  shared: ChunkWorkerSharedData;
+  transfer: ArrayBuffer[];
+} {
+  if (!shared.fields) return { shared, transfer: [] };
+  const fields: Record<string, PlanetFieldArray> = {};
+  const transfer: ArrayBuffer[] = [];
+  for (const [name, arr] of Object.entries(shared.fields)) {
+    const copy = arr.slice();
+    fields[name] = copy;
+    transfer.push(copy.buffer);
+  }
+  return { shared: { ...shared, fields }, transfer };
+}
+
+/**
  * Resolves wire data into build inputs: the grid comes from `grid` when its size matches, else
  * from `makeGrid(n)` (the worker builds it; the main-thread fallback passes the planet view's).
+ * With `planetDetail` and a `base` (the seed's M1-04 terrain), the planet detail is derived from
+ * the fields (memoized per grid + field arrays: `planetDetailFor`), null while data is missing.
  */
 export function resolveChunkShared(
   shared: ChunkWorkerSharedData,
   grid: PlanetGrid | null,
   makeGrid: (n: number) => PlanetGrid | null = createPlanetGrid,
+  base: { readonly terrain: Terrain; readonly seed: number | string } | null = null,
 ): TerrainChunkExtras & { readonly grid: PlanetGrid | null } {
   const n = shared.planetGridN;
   const g = n === undefined ? grid : grid && grid.n === n ? grid : makeGrid(n);
+  const detail =
+    shared.planetDetail && g && base
+      ? planetDetailFor(g, shared.fields, base.terrain, base.seed)
+      : null;
   return {
     overlay: shared.overlay ?? null,
     grid: g,
+    detail,
     ...(shared.fields ? { fields: shared.fields } : {}),
   };
 }
@@ -150,9 +185,13 @@ export function createChunkWorkerHandler(
   let grid: PlanetGrid | null = null;
   const rebuild = (): void => {
     if (!config) return;
-    const extras = resolveChunkShared(shared, grid);
+    terrain ??= createTerrain(config.seed);
+    const extras = resolveChunkShared(shared, grid, createPlanetGrid, {
+      terrain,
+      seed: config.seed,
+    });
     grid = extras.grid;
-    build = createTerrainChunkBuild(config, terrain ?? createTerrain(config.seed), extras);
+    build = createTerrainChunkBuild(config, terrain, extras);
   };
   return (msg) => {
     switch (msg.type) {
