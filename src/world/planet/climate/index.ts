@@ -8,7 +8,7 @@ export {
   climateAltitudeKm,
   computeTemperatures,
 } from './temperature';
-export { computeWind, prevailingWind, seasonBandShift, upwindPointers } from './wind';
+export { computeWind, prevailingWind, seasonBandShift } from './wind';
 export { computeContinentality, distanceToOcean } from './continentality';
 export {
   computeSeasonPrecipitation,
@@ -18,7 +18,18 @@ export {
   type PrecipScratch,
   type SeasonPrecipitationInput,
 } from './precipitation';
-export { createTransportScratch, solveTransport, type TransportScratch } from './transport';
+export {
+  TRANSPORT_MAX_SWEEPS,
+  createTransportScratch,
+  createUpwindGeometry,
+  createUpwindStencil,
+  solveTransport,
+  upwindStencil,
+  upwindValue,
+  type TransportScratch,
+  type UpwindGeometry,
+  type UpwindStencil,
+} from './transport';
 export {
   BEACH_MIN_MEAN_C,
   BOREAL_MEAN_C,

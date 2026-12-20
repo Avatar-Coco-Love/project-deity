@@ -180,6 +180,89 @@ export function partitionPlates(
 }
 
 /**
+ * Sub-cell distance (radians) from every plate-boundary cell's centre to the plate boundary itself
+ * (M3-12); 0 on cells with no neighbour on another plate. The boundary is where the warped
+ * partition score of the two plates is equal: along each segment from a boundary cell `c` to a
+ * neighbour `m` on another plate, the crossing is at the fraction `t = g(c) / (g(c) - g(m))` of
+ * the score difference `g = score(own plate) - score(other plate)` (linear between the two
+ * centres), and the offset is the smallest `t * |c m|` over those neighbours. Distances measured
+ * from boundary cell centres plus this offset follow the true boundary curve between cell
+ * centres instead of stepping with the grid (a boundary that runs along a grid line would
+ * otherwise pin every feature profile, and the coast between a trench and a coastal range, to
+ * that grid line). Where the contiguity pass moved a cell to another plate (the scores disagree
+ * with the labels) the crossing falls back to the midpoint.
+ */
+export function boundaryOffsets(
+  grid: PlanetGrid,
+  plates: readonly Plate[],
+  plateId: Uint8Array,
+  warp: Float32Array | null,
+  amplitude: number,
+): Float32Array {
+  const { cellCount: n, centers, neighbours } = grid;
+  const count = plates.length;
+  const seeds = new Float64Array(3 * count);
+  const inv = new Float64Array(count);
+  for (let i = 0; i < count; i++) {
+    const p = plates[i] as Plate;
+    seeds[3 * i] = centers[3 * p.seedCell] as number;
+    seeds[3 * i + 1] = centers[3 * p.seedCell + 1] as number;
+    seeds[3 * i + 2] = centers[3 * p.seedCell + 2] as number;
+    inv[i] = 1 / (p.growth * p.growth);
+  }
+  const pos = new Float64Array(3);
+  const warped = (c: number): Float64Array => {
+    let x = centers[3 * c] as number;
+    let y = centers[3 * c + 1] as number;
+    let z = centers[3 * c + 2] as number;
+    if (warp) {
+      x += amplitude * (warp[3 * c] as number);
+      y += amplitude * (warp[3 * c + 1] as number);
+      z += amplitude * (warp[3 * c + 2] as number);
+      const l = Math.sqrt(x * x + y * y + z * z);
+      x /= l;
+      y /= l;
+      z /= l;
+    }
+    pos[0] = x;
+    pos[1] = y;
+    pos[2] = z;
+    return pos;
+  };
+  const score = (p: Float64Array, i: number): number =>
+    (2 -
+      2 *
+        ((p[0] as number) * (seeds[3 * i] as number) +
+          (p[1] as number) * (seeds[3 * i + 1] as number) +
+          (p[2] as number) * (seeds[3 * i + 2] as number))) *
+    (inv[i] as number);
+  const offset = new Float32Array(n);
+  for (let c = 0; c < n; c++) {
+    const own = plateId[c] as number;
+    let best = Infinity;
+    for (let k = 0; k < 8; k++) {
+      const m = neighbours[c * 8 + k] as number;
+      if (m === NO_NEIGHBOUR) continue;
+      const other = plateId[m] as number;
+      if (other === own) continue;
+      const pc = warped(c);
+      const gc = score(pc, own) - score(pc, other);
+      const pm = warped(m);
+      const gm = score(pm, own) - score(pm, other);
+      // Expected: gc <= 0 (c prefers its own plate), gm >= 0 (m prefers the other).
+      const t = gc <= 0 && gm >= 0 && gm - gc > 0 ? -gc / (gm - gc) : 0.5;
+      const dx = (centers[3 * m] as number) - (centers[3 * c] as number);
+      const dy = (centers[3 * m + 1] as number) - (centers[3 * c + 1] as number);
+      const dz = (centers[3 * m + 2] as number) - (centers[3 * c + 2] as number);
+      const d = t * Math.sqrt(dx * dx + dy * dy + dz * dz);
+      if (d < best) best = d;
+    }
+    if (best < Infinity) offset[c] = best;
+  }
+  return offset;
+}
+
+/**
  * Surface velocity (cm/yr, tangent vector) of `plate` at unit direction (x, y, z):
  * `rate x (pole x p)`. Written to `out[0..2]`.
  */

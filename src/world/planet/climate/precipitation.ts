@@ -10,7 +10,13 @@
 
 import { NO_NEIGHBOUR, type PlanetGrid } from '../../planetGrid';
 import type { ClimateParams } from './params';
-import { type TransportScratch, createTransportScratch, solveTransport } from './transport';
+import {
+  type TransportScratch,
+  type UpwindStencil,
+  createTransportScratch,
+  solveTransport,
+  upwindValue,
+} from './transport';
 
 /** Inputs for {@link computeSeasonPrecipitation}; all arrays are per cell. */
 export interface SeasonPrecipitationInput {
@@ -22,9 +28,11 @@ export interface SeasonPrecipitationInput {
   readonly altitudeKm: Float64Array;
   /** Season temperature (C). */
   readonly temperature: Float32Array;
-  /** Upwind neighbour (self where calm) and distance to it (m = km of climate distance). */
-  readonly up: Int32Array;
-  readonly stepM: Float64Array;
+  /**
+   * Upwind stencil of the season's wind (M3-12; the two neighbours bracketing the upwind
+   * direction and the distance to the upwind point, m = km of climate distance).
+   */
+  readonly stencil: UpwindStencil;
   /** Thermal-equator shift for the season (radians). */
   readonly shiftRad: number;
   /** Optional rain-out factor per cell (M3-03: air stability over cold / warm currents). */
@@ -91,7 +99,8 @@ export function computeSeasonPrecipitation(
   scratch: PrecipScratch,
   out: Float32Array,
 ): void {
-  const { lat, isOcean, altitudeKm, temperature, up, stepM, shiftRad } = input;
+  const { lat, isOcean, altitudeKm, temperature, stencil, shiftRad } = input;
+  const { up0, stepM } = stencil;
   const rainFactor = input.rainFactor ?? null;
   const { a, b, rate, moisture, rateTable } = scratch;
   const n = lat.length;
@@ -102,9 +111,9 @@ export function computeSeasonPrecipitation(
     rateTable[r] = latitudeRainRate((r / (rows - 1)) * 180 - 90 - shiftDeg, params);
   }
   for (let c = 0; c < n; c++) {
-    const u = up[c] as number;
     const step = stepM[c] as number;
-    const rise = (altitudeKm[c] as number) - (altitudeKm[u] as number);
+    const calm = (up0[c] as number) === c && step === 0;
+    const rise = (altitudeKm[c] as number) - upwindValue(stencil, altitudeKm, c);
     const x = ((lat[c] as number) / Math.PI + 0.5) * (rows - 1);
     const row = Math.max(0, Math.min(rows - 2, Math.floor(x)));
     const t = x - row;
@@ -113,7 +122,7 @@ export function computeSeasonPrecipitation(
     else if (rise < 0) r *= Math.exp(params.leePerKm * rise);
     if (rainFactor) r *= rainFactor[c] as number;
     rate[c] = r;
-    if (u === c) {
+    if (calm) {
       a[c] = 0;
       b[c] = isOcean[c]
         ? params.oceanHumidity * Math.exp(params.ccRate * ((temperature[c] as number) - 25))
@@ -130,17 +139,16 @@ export function computeSeasonPrecipitation(
       b[c] = 0;
     }
   }
-  solveTransport(up, a, b, moisture, scratch.transport);
+  solveTransport(stencil, a, b, moisture, scratch.transport);
   const scale = params.precipScale * 1000;
   for (let c = 0; c < n; c++) {
-    const inflow = moisture[up[c] as number] as number;
-    out[c] = scale * inflow * (rate[c] as number);
+    out[c] = scale * upwindValue(stencil, moisture, c) * (rate[c] as number);
   }
 }
 
 /**
  * `passes` rounds of neighbour averaging: `v = (v + mean(neighbours)) / 2` (models eddy mixing
- * across the prevailing wind and hides the 8-direction quantization of the upwind graph).
+ * across the prevailing wind).
  */
 export function smoothField(
   grid: PlanetGrid,

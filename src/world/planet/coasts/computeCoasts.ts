@@ -43,8 +43,10 @@ function landShoreMask(grid: PlanetGrid, ocean: Uint8Array, lakeId: Int32Array):
  * to `shelfBreakDepthM` at the shelf width, then blend back into the tectonic floor over
  * `shelfSlopeWidth` (smoothstep). The width is `shelfWidthPassive` cells, narrowing to
  * `shelfWidthActive` within `activeMarginReach` cells of a convergent plate boundary (trenches
- * and coastal ranges have narrow shelves). Ocean cells stay at least `minDepthM` deep, land and
- * lake cells are untouched. `boundary` may be null (all margins passive).
+ * and coastal ranges have narrow shelves). Ocean cells stay at least `minDepthM` deep, and
+ * first-ring cells deep enough that the drawn coastline moves at most `shelfCoastShift` of a cell
+ * (M3-12: a constant shallow first ring pinned every coast to the ocean cell centres, so coasts
+ * along grid lines were drawn ruler-straight). Land and lake cells are untouched. `boundary` may be null (all margins passive).
  */
 export function shapeShelf(
   grid: PlanetGrid,
@@ -81,6 +83,27 @@ export function shapeShelf(
       });
     }
   }
+  // Deepest each first-ring ocean cell must stay so the coastline (the zero crossing towards
+  // each land neighbour in E / N / W / S, as the bilinear sampler draws it) moves at most
+  // `shelfCoastShift` of a cell seaward (M3-12). Computed on the unshaped floor.
+  const keep = new Float32Array(n);
+  const neighbours = grid.neighbours;
+  for (let c = 0; c < n; c++) {
+    if (ocean[c] === 0) continue;
+    const b0 = elevation[c] as number;
+    let bound = 0;
+    for (let k = 0; k < 8; k += 2) {
+      const m = neighbours[c * 8 + k] as number;
+      if (m === NO_NEIGHBOUR || sources[m] === 0) continue;
+      const a = elevation[m] as number;
+      if (!(a > 0)) continue;
+      const t0 = a / (a - b0);
+      const t1 = Math.min(1, t0 + params.shelfCoastShift);
+      const b = (-a * (1 - t1)) / t1;
+      if (b < bound) bound = b;
+    }
+    keep[c] = bound;
+  }
   const coastDepth = metresToElevation(params.shelfCoastDepthM);
   const breakDepth = metresToElevation(params.shelfBreakDepthM);
   const minDepth = metresToElevation(params.minDepthM);
@@ -100,6 +123,7 @@ export function shapeShelf(
     const target = -(coastDepth + (breakDepth - coastDepth) * u);
     const e = elevation[c] as number;
     let shaped = e + (target - e) * w;
+    if (shaped > (keep[c] as number)) shaped = keep[c] as number;
     if (shaped > -minDepth) shaped = -minDepth;
     elevation[c] = Math.fround(shaped);
   }

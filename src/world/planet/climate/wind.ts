@@ -1,11 +1,10 @@
 /**
- * Prevailing surface wind bands and the upwind cell graph used for moisture transport.
+ * Prevailing surface wind bands (the upwind stencil used for moisture transport is in
+ * `transport.ts`).
  * See docs/ARCHITECTURE.md, "Climate".
  */
 
 import { declinationAt, SEASON_CENTRE_YEAR_FRACTIONS } from '../../../shared/solar';
-import { NO_NEIGHBOUR, type PlanetGrid } from '../../planetGrid';
-import { chordToAngle } from './geometry';
 import type { ClimateParams } from './params';
 
 /** Latitude step (degrees) of the wind profile tables. */
@@ -73,73 +72,5 @@ export function computeWind(
     prevailingWind(((lat[c] as number) - shiftRad) * toDeg, out);
     east[c] = out[0] as number;
     north[c] = out[1] as number;
-  }
-}
-
-/**
- * For every cell, the neighbour lying most nearly upwind (opposite to the wind vector) and the
- * distance to it in metres (great-circle, `radiusM`). Writes `up[c]` and `stepM[c]`. Where the
- * wind is zero the cell points at itself (no transport).
- */
-export function upwindPointers(
-  grid: PlanetGrid,
-  east: Float32Array,
-  north: Float32Array,
-  radiusM: number,
-  up: Int32Array,
-  stepM: Float64Array,
-): void {
-  const { centers, neighbours, cellCount } = grid;
-  for (let c = 0; c < cellCount; c++) {
-    const x = centers[3 * c] as number;
-    const y = centers[3 * c + 1] as number;
-    const z = centers[3 * c + 2] as number;
-    const rxz = Math.sqrt(x * x + z * z);
-    let ex: number;
-    let ez: number;
-    if (rxz < 1e-12) {
-      ex = 1;
-      ez = 0;
-    } else {
-      ex = z / rxz;
-      ez = -x / rxz;
-    }
-    // North = (-y x / rxz, rxz, -y z / rxz) = up x east.
-    const nx = -y * ez;
-    const ny = z * ex - x * ez;
-    const nz = y * ex;
-    const u = east[c] as number;
-    const v = north[c] as number;
-    // Upwind direction (opposite to the wind), 3D tangent vector.
-    const wx = -(u * ex + v * nx);
-    const wy = -(v * ny);
-    const wz = -(u * ez + v * nz);
-    let best = c;
-    if (wx * wx + wy * wy + wz * wz > 1e-12) {
-      let bestScore = -Infinity;
-      for (let k = 0; k < 8; k++) {
-        const m = neighbours[c * 8 + k] as number;
-        if (m === NO_NEIGHBOUR) continue;
-        const dx = (centers[3 * m] as number) - x;
-        const dy = (centers[3 * m + 1] as number) - y;
-        const dz = (centers[3 * m + 2] as number) - z;
-        const score = (dx * wx + dy * wy + dz * wz) / Math.sqrt(dx * dx + dy * dy + dz * dz);
-        if (score > bestScore) {
-          bestScore = score;
-          best = m;
-        }
-      }
-    }
-    up[c] = best;
-    if (best === c) {
-      stepM[c] = 0;
-    } else {
-      stepM[c] =
-        chordToAngle(
-          (centers[3 * best] as number) - x,
-          (centers[3 * best + 1] as number) - y,
-          (centers[3 * best + 2] as number) - z,
-        ) * radiusM;
-    }
   }
 }

@@ -9,7 +9,7 @@
 import { NO_NEIGHBOUR, type PlanetGrid } from '../../planetGrid';
 import { chordToAngle } from './geometry';
 import type { ClimateParams } from './params';
-import { type TransportScratch, solveTransport } from './transport';
+import { type TransportScratch, type UpwindStencil, solveTransport } from './transport';
 
 /**
  * Distance in metres (along the cell graph, edge length = great-circle distance between centers
@@ -114,28 +114,28 @@ export function distanceToOcean(
  * Continentality per cell in [0, 1]: 0 over the ocean; over land
  * `1 - max(exp(-d / coastInfluenceKm), maritime)`, where `d` is the distance to the ocean (km of
  * climate distance = game metres) and `maritime` is ocean air carried along the (annual) upwind
- * graph `up`/`stepM`, decaying as `exp(-step / maritimeReachKm)` per land cell.
+ * stencil (M3-12), decaying as `exp(-step / maritimeReachKm)` per land step.
  */
 export function computeContinentality(
   isOcean: Uint8Array,
   distM: Float64Array,
-  up: Int32Array,
-  stepM: Float64Array,
+  stencil: UpwindStencil,
   params: ClimateParams,
   scratch: TransportScratch,
 ): Float32Array {
   const n = isOcean.length;
+  const { up0, stepM } = stencil;
   const a = new Float64Array(n);
   const b = new Float64Array(n);
   for (let c = 0; c < n; c++) {
     if (isOcean[c]) {
       b[c] = 1;
-    } else if ((up[c] as number) !== c) {
+    } else if ((up0[c] as number) !== c) {
       a[c] = Math.exp(-(stepM[c] as number) / params.maritimeReachKm);
     }
   }
   const maritime = new Float64Array(n);
-  solveTransport(up, a, b, maritime, scratch);
+  solveTransport(stencil, a, b, maritime, scratch);
   const out = new Float32Array(n);
   for (let c = 0; c < n; c++) {
     if (isOcean[c]) continue;
