@@ -7,7 +7,16 @@ import { createOverlayControl } from './ui/overlayControl';
 import { createPerfHud, type PerfHud } from './ui/perfHud';
 import { FrameStats, parsePerfFlag } from './ui/perfStats';
 import { createTimeControl } from './ui/timeControl';
-import { createSim, createSimDriver, parseStartTick, parseTimeSpeed } from './sim';
+import {
+  DEFAULT_START_TICK,
+  createSim,
+  createSimDriver,
+  parseStartTick,
+  parseTimeSpeed,
+} from './sim';
+import { riverFlowAt, sampleWeather } from './sim/weather/view';
+import { weatherRows } from './ui/weatherFormat';
+import { createWeatherClient } from './workers/weatherClient';
 import { inspectPoint } from './world/inspect';
 import { overlayChoices } from './world/overlay';
 import type { PlanetView } from './world/planet';
@@ -30,10 +39,24 @@ const panel = createInspectorPanel(document.body, {
     scene.setMarker(null);
   },
 });
+let lastInspectorRefresh = -Infinity;
 const refreshInspector = (): void => {
   if (!inspected) return;
+  lastInspectorRefresh = performance.now();
   const { dirX, dirY, dirZ } = inspected;
-  panel.show(inspectionRows(inspectPoint(dirX, dirY, dirZ, scene.terrain, planetView)));
+  const point = inspectPoint(dirX, dirY, dirZ, scene.terrain, planetView);
+  const rows = inspectionRows(point);
+  // Weather at the point (M2-10), lapse-corrected to its elevation, and its river's flow.
+  const wv = weather.getView();
+  if (wv) {
+    const w = sampleWeather(wv, dirX, dirY, dirZ, driver.renderTick, point.elevation);
+    const isRiver =
+      point.cell !== null && planetView?.data.fields.river[point.cell] === 1 && point.elevation > 0;
+    rows.push(
+      ...weatherRows(w, isRiver && point.cell !== null ? riverFlowAt(wv, point.cell) : null),
+    );
+  }
+  panel.show(rows);
 };
 
 // Perf HUD (M1-08): toggle with the corner button or backquote; `?perf=1` starts it visible.
@@ -42,13 +65,35 @@ let perfHud: PerfHud | null = null;
 // The sim (M2-08) runs on the main thread for now (it only keeps the world time); it is stepped at
 // the start of every animation frame and the scene is lit at the interpolated tick. Debug:
 // `?tick=N` start tick, `?speed=0|1|10|100` start speed.
-const startTick = parseStartTick(window.location.search);
+const startTick = parseStartTick(window.location.search) ?? DEFAULT_START_TICK;
 const startSpeed = parseTimeSpeed(window.location.search);
+// Weather (M2-10) runs in its own worker once the planet exists; the sim advances it every tick
+// and emits its events. Deterministic from the seed, the planet and the start tick.
+const weather = createWeatherClient({
+  seed,
+  startTick,
+  onView: (view) => {
+    scene.setWeather(view);
+    // An open inspector follows the weather (at most once a second).
+    if (inspected && performance.now() - lastInspectorRefresh > 1000) refreshInspector();
+  },
+  onReady: (ms) => console.info(`[weather] worker ready in ${ms.toFixed(0)} ms`),
+});
 const sim = createSim({
   seed,
-  ...(startTick !== null ? { startTick } : {}),
+  startTick,
+  weather,
   ...(startSpeed !== null ? { timeSpeed: startSpeed } : {}),
 });
+for (const type of [
+  'StormStarted',
+  'StormEnded',
+  'SnowfallStarted',
+  'DroughtStarted',
+  'FloodStarted',
+] as const) {
+  sim.on(type, (e) => console.debug(`[weather] ${e.type} at tick ${e.tick}`, e));
+}
 const driver = createSimDriver(sim);
 const simStats = new FrameStats(600);
 const timeControl = createTimeControl({
@@ -84,6 +129,7 @@ perfHud = createPerfHud({
     return {
       ...scene.perf,
       sim: { tick: v.tick, speed: v.timeSpeed, stepMeanMs: s.workMeanMs, stepMaxMs: s.workMaxMs },
+      weather: weather.getView() ? weather.stats : null,
     };
   },
   visible: perfFlag,
@@ -116,7 +162,13 @@ planet.then(
     planetView = result.view;
     const t0 = performance.now();
     scene.setPlanet(result.view, result.detail);
-    console.info(`[planet] setPlanet ${(performance.now() - t0).toFixed(1)} ms (main thread)`);
+    const t1 = performance.now();
+    // `?weather=0` keeps the weather off (perf comparisons, debugging).
+    if (new URLSearchParams(window.location.search).get('weather') !== '0') weather.setPlanet(data);
+    console.info(
+      `[planet] setPlanet ${(t1 - t0).toFixed(1)} ms, weather start ` +
+        `${(performance.now() - t1).toFixed(1)} ms (main thread)`,
+    );
     // The terrain is now planet-aware (M2-07): keep the pin on the new surface.
     if (inspected) {
       inspected = scene.snapToSurface(inspected);

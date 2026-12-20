@@ -131,6 +131,15 @@ describe('perfRows', () => {
     expect(row(snapshot(), 'Sim').value).toBe('-');
     const sim = { tick: 5, speed: 100, stepMeanMs: 0.0123, stepMaxMs: 0.25 };
     expect(row({ ...snapshot(), sim }, 'Sim').value).toBe('x100: 0.012 ms/frame (max 0.25)');
+    expect(row(snapshot(), 'Weather').value).toBe('-');
+    const weather = { step: 4000, stepMs: 0.734, lagSteps: 3 };
+    expect(row({ ...snapshot(), weather }, 'Weather')).toMatchObject({
+      value: '0.73 ms/step (worker), 3 behind',
+      level: 'ok',
+    });
+    expect(row({ ...snapshot(), weather: { ...weather, lagSteps: 400 } }, 'Weather').level).toBe(
+      'warn',
+    );
   });
 
   it('flags every budget violation', () => {

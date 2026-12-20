@@ -37,6 +37,16 @@ function describeEvent(ev: GameEvent): string {
       return `season:${ev.season}/${ev.year}@${ev.tick}`;
     case 'TimeSpeedChanged':
       return `speed:${ev.previous}->${ev.speed}@${ev.tick}`;
+    case 'StormStarted':
+      return `storm:${ev.stormId}+${ev.intensity}@${ev.tick}`;
+    case 'StormEnded':
+      return `storm:${ev.stormId}-@${ev.tick}`;
+    case 'SnowfallStarted':
+      return `snow@${ev.tick}`;
+    case 'DroughtStarted':
+      return `drought@${ev.tick}`;
+    case 'FloodStarted':
+      return `flood:${ev.flowFactor}@${ev.tick}`;
     default:
       return assertNever(ev);
   }
@@ -92,6 +102,22 @@ describe('events', () => {
     expect(describeEvent({ type: 'TimeSpeedChanged', speed: 0, previous: 1, tick: 9 })).toBe(
       'speed:1->0@9',
     );
+    const position = latLonToVec3(0.5, 1);
+    const weather: GameEvent[] = [
+      { type: 'StormStarted', stormId: 4, position, intensity: 0.6, tick: 10 },
+      { type: 'StormEnded', stormId: 4, position, tick: 20 },
+      { type: 'SnowfallStarted', position, tick: 30 },
+      { type: 'DroughtStarted', position, tick: 40 },
+      { type: 'FloodStarted', position, flowFactor: 3.5, tick: 50 },
+    ];
+    expect(weather.map(describeEvent)).toEqual([
+      'storm:4+0.6@10',
+      'storm:4-@20',
+      'snow@30',
+      'drought@40',
+      'flood:3.5@50',
+    ]);
+    for (const e of weather) expect(JSON.parse(JSON.stringify(e))).toEqual(e);
   });
 
   it('are plain JSON-serializable data', () => {
@@ -100,7 +126,16 @@ describe('events', () => {
 
   it('EventOf / EventHandler narrow by type', () => {
     expectTypeOf<GameEventType>().toEqualTypeOf<
-      'EffigyBuilt' | 'FogRevealed' | 'DayStarted' | 'SeasonChanged' | 'TimeSpeedChanged'
+      | 'EffigyBuilt'
+      | 'FogRevealed'
+      | 'DayStarted'
+      | 'SeasonChanged'
+      | 'TimeSpeedChanged'
+      | 'StormStarted'
+      | 'StormEnded'
+      | 'SnowfallStarted'
+      | 'DroughtStarted'
+      | 'FloodStarted'
     >();
     expectTypeOf<EventOf<'FogRevealed'>['radius']>().toEqualTypeOf<number>();
     expectTypeOf<EventHandler<'EffigyBuilt'>>().parameter(0).toHaveProperty('effigyId');

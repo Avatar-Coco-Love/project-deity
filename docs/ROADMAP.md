@@ -98,7 +98,7 @@ Depends on M1-06/M1-07 for M2-07 onward; M2-01 to M2-03 are pure modules and may
   Acceptance: lake surfaces at their water level, river ribbons following the channels with width from discharge, both LOD-aware and seam-free; shares the water look with M1-09; budgets met.
   Depends on: M1-09, M2-07.
 
-- [ ] **M2-10 - Dynamic weather**
+- [x] **M2-10 - Dynamic weather**
   Goal: weather that moves, changes with the seasons and feeds the rivers.
   Acceptance: a coarse weather grid (default n = 32, 6,144 cells) advanced in a worker at ~1 Hz: temperature, humidity, wind, cloud, precipitation, driven by the M2-06 climate, season and time of day; deterministic from seed + tick; emits events (e.g. `StormStarted`, `SnowfallStarted`); recent rain raises river discharge (floods possible), drought lowers it; clouds and rain/snow rendered within budgets; tests for determinism and that seasonal averages track the climate fields.
 
