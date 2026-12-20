@@ -22,6 +22,7 @@ import {
 import { encodeSeaLevelTemperatures } from '../world/seasonalTemperature';
 import { raycastSurface, type SurfaceHit } from '../world/surfaceRaycast';
 import { createTerrain, type Terrain } from '../world/terrain';
+import { CHUNK_VEGETATION_FIELDS } from '../world/terrainChunk';
 import type { WorkerChunkBuilderStats } from '../world/workerChunkBuilder';
 import { createTerrainChunkBuilder, parseChunkWorkers } from '../workers/chunkWorkerClient';
 import { createSurfaceMarker } from './surfaceMarker';
@@ -463,7 +464,10 @@ export function createPlanetScene(
       // Seasonal vertex temperatures (M2-08): encoded by the planet worker, else here.
       const seasonTemperature = detail.seasonTemperature ?? encodeSeasons(view);
       builder.configure(
-        withPlanetData({ planetDetail: true, seasonTemperature }, view, PLANET_DETAIL_FIELDS),
+        withPlanetData({ planetDetail: true, seasonTemperature }, view, [
+          ...PLANET_DETAIL_FIELDS,
+          ...CHUNK_VEGETATION_FIELDS,
+        ]),
       );
       planet.invalidate();
       revealPlanetSet(reveal, performance.now());

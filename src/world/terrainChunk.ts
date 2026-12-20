@@ -12,6 +12,7 @@ import {
   type RibbonFn,
   type ShoreFn,
   type TemperatureFn,
+  type VegetationFn,
   type WaterFn,
 } from './faceMesh';
 import { createOverlayColorFn, type OverlaySpec } from './overlay';
@@ -26,6 +27,24 @@ import {
 import { nodeBounds } from './quadtree';
 import { createTemperatureFn } from './seasonalTemperature';
 import { createTerrain, type Terrain } from './terrain';
+import { createPlantScatter, type PlantScatter } from './vegetation/scatter';
+
+/**
+ * Planet fields the chunk vegetation reads (M3-04), sent to the chunk workers once with
+ * `PLANET_DETAIL_FIELDS`.
+ */
+export const CHUNK_VEGETATION_FIELDS = ['vegetationCover', 'treeCover'] as const;
+
+/** The two vegetation fields of `extras` if both are present and match the grid. */
+function vegetationFields(
+  extras: TerrainChunkExtras,
+): { cover: Float32Array; tree: Float32Array } | null {
+  const g = extras.grid;
+  const cover = extras.fields?.vegetationCover;
+  const tree = extras.fields?.treeCover;
+  if (!g || !(cover instanceof Float32Array) || !(tree instanceof Float32Array)) return null;
+  return cover.length === g.cellCount && tree.length === g.cellCount ? { cover, tree } : null;
+}
 
 /** Plain, structured-cloneable description of how terrain chunks are built for one planet. */
 export interface TerrainChunkConfig {
@@ -152,10 +171,36 @@ export function createTerrainChunkBuild(
     !extras.overlay && extras.grid && extras.seasonTemperature
       ? createTemperatureFn(extras.grid, extras.seasonTemperature, terrain)
       : noClimate;
+  // Vegetation (M3-04): per-vertex cover at every lod, plant instances at the finest lods; only
+  // on planet-aware chunks with the vegetation fields, and not under overlays.
+  const veg = isPlanetTerrain(terrain) && !extras.overlay ? vegetationFields(extras) : null;
+  let vegetationFn: VegetationFn | undefined;
+  let scatter: PlantScatter | null = null;
+  if (veg && extras.grid && isPlanetTerrain(terrain)) {
+    const g = extras.grid;
+    vegetationFn = (x, y, z, out, offset) => {
+      if (!(terrain.elevationAt(x, y, z) > 0)) {
+        out[offset] = 0;
+        out[offset + 1] = 0;
+        return;
+      }
+      out[offset] = g.sampleField(veg.cover, x, y, z);
+      out[offset + 1] = g.sampleField(veg.tree, x, y, z);
+    };
+    scatter = createPlantScatter({
+      seed: config.seed,
+      radius,
+      terrain,
+      grid: g,
+      vegetationCover: veg.cover,
+      treeCover: veg.tree,
+      temperatureFn: temperatureFn === noClimate ? null : temperatureFn,
+    });
+  }
   return (id) => {
     const { colorFn, waterFn, ribbonFn, shoreFn, prepare, curvatureShade } = hooksFor(id.lod);
     prepare?.(id);
-    return buildChunkMesh(id, {
+    const mesh = buildChunkMesh(id, {
       resolution,
       radius,
       skirtDepth: skirtDepthForLod(id.lod, resolution, radius),
@@ -165,7 +210,10 @@ export function createTerrainChunkBuild(
       ...(ribbonFn ? { ribbonFn } : {}),
       ...(shoreFn ? { shoreFn } : {}),
       ...(curvatureShade ? { curvatureShade } : {}),
+      ...(vegetationFn ? { vegetationFn } : {}),
       temperatureFn,
     });
+    const plants = scatter?.chunk(id);
+    return plants ? { ...mesh, plants } : mesh;
   };
 }

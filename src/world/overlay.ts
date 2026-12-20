@@ -390,6 +390,27 @@ export const CATEGORY_COLORS: Readonly<Record<string, readonly (number | null)[]
   landform: [null, 0x8c2d04, 0xe6550d, 0x08306b, 0xc51b8a, 0x41b6c4, 0x31a354, 0xfec44f],
   // M3-02: none, beach (sand), cliff (red-brown), rocky (grey), marsh / delta (olive), coral (cyan).
   coast: [null, 0xf2d56b, 0xb2182b, 0x737373, 0x4d7a1f, 0x00c2c7],
+  // M3-04 plant types (PlantType order): none, then trees (greens, palm cyan, acacia olive),
+  // shrubs (browns), grasses (light greens and yellows).
+  vegetationType: [
+    null,
+    0x4daf4a,
+    0x1b5e20,
+    0xb8e186,
+    0x00441b,
+    0x17becf,
+    0xbcbd22,
+    0x8c6d31,
+    0x637939,
+    0xe7cb94,
+    0x2ca25f,
+    0x9c755f,
+    0xa1d76a,
+    0xf2cf5b,
+    0xbab0ac,
+    0xf7e8a8,
+    0x31a354,
+  ],
 };
 
 /**

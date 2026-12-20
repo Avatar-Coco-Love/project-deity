@@ -14,7 +14,9 @@ import { Biome } from './biomes';
 import { distanceToOcean } from './planet/climate/continentality';
 import { SEASONAL_PRECIPITATION_FIELDS, SEASONAL_TEMPERATURE_FIELDS } from './planet/planetData';
 import type { PlanetView } from './planet/planetView';
+import type { PlanetGrid } from './planetGrid';
 import type { Terrain } from './terrain';
+import { PlantType, forageIndex, paletteFor } from './vegetation/palette';
 
 /** Season index 0..3 (Spring, Summer, Autumn, Winter): the `sim/clock` `Season` ids. */
 export type WorldSeason = 0 | 1 | 2 | 3;
@@ -68,16 +70,50 @@ export function fertility(i: FertilityInputs): number {
   if (i.water === 'ocean' || i.water === 'lake') return 0;
   if (i.biome === Biome.SeaIce || i.biome === Biome.Snow) return 0;
   const p = FERTILITY_PARAMS;
-  const temp =
-    smoothstep(p.warmMin, p.warmFull, i.warmestC) *
-    (1 - smoothstep(p.heatStart, p.heatEnd, i.warmestC));
-  const rain = smoothstep(p.rainMin, p.rainFull, i.precipitationAnnualMm);
-  const d = Number.isFinite(i.freshWaterDistanceM) ? Math.max(0, i.freshWaterDistanceM) : Infinity;
-  const irrigated = p.irrigation * Math.exp(-d / p.irrigationScaleM);
-  const moisture = 1 - (1 - rain) * (1 - irrigated);
+  const temp = fertilityTemperature(i.warmestC);
+  const moisture = fertilityMoisture(i.precipitationAnnualMm, i.freshWaterDistanceM);
   const flat = 1 - smoothstep(p.slopeFlat, p.slopeSteep, i.slope);
   const f = temp * moisture * flat;
   return f === f ? clamp(f, 0, 1) : 0;
+}
+
+/** The temperature term of {@link fertility}: a growing season, minus heat stress. */
+export function fertilityTemperature(warmestC: number): number {
+  const p = FERTILITY_PARAMS;
+  return (
+    smoothstep(p.warmMin, p.warmFull, warmestC) * (1 - smoothstep(p.heatStart, p.heatEnd, warmestC))
+  );
+}
+
+/**
+ * The moisture term of {@link fertility} in [0, 1]: rain-fed `smoothstep(100, 700, rain)`, raised
+ * by irrigation from fresh water `distanceM` away (`0.7 exp(-d / 200 m)`). Also used by the
+ * vegetation cover (M3-04).
+ */
+export function fertilityMoisture(precipitationAnnualMm: number, distanceM: number): number {
+  const p = FERTILITY_PARAMS;
+  const rain = smoothstep(p.rainMin, p.rainFull, precipitationAnnualMm);
+  const d = Number.isFinite(distanceM) ? Math.max(0, distanceM) : Infinity;
+  const irrigated = p.irrigation * Math.exp(-d / p.irrigationScaleM);
+  return 1 - (1 - rain) * (1 - irrigated);
+}
+
+/** Vegetation at one point (M3-04, {@link World.vegetationAt}). Cover values are ground fractions. */
+export interface VegetationSample {
+  /** Plant cover in [0, 1] (`tree + shrub + grass`). */
+  cover: number;
+  treeCover: number;
+  shrubCover: number;
+  grassCover: number;
+  /** Dominant plant type of the containing cell (`PlantType`, 0 = bare). */
+  dominant: number;
+  /** Standing wood, tonnes of dry wood per hectare (tree cover x the biome's wood density). */
+  woodTPerHa: number;
+  /**
+   * Forage index in [0, 1] (`forageIndex`: grass, shrub and tree cover by palatability and their
+   * seasonal foliage): the given season's, or the mean of the four seasons.
+   */
+  forage: number;
 }
 
 /** Everything the world knows at one point. */
@@ -125,6 +161,8 @@ export interface WorldSample {
    * brings (the `sstAnomaly` field).
    */
   readonly sstAnomaly: number;
+  /** Vegetation (M3-04), forage as the mean of the four seasons. */
+  readonly vegetation: VegetationSample;
 }
 
 /**
@@ -171,6 +209,19 @@ export interface World {
    * anomaly the coastal air brings (fading inland).
    */
   seaTemperatureAnomalyAt(x: number, y: number, z: number): number;
+  /**
+   * Vegetation (M3-04): interpolated `vegetationCover` / `treeCover` split into tree, shrub and
+   * grass by the containing cell's biome palette, the cell's dominant plant type, standing wood
+   * and the forage index of `season` (or the mean of the four seasons when omitted). All 0 on
+   * the ocean and lakes. Writes into `out` when given (allocation-free) and returns it.
+   */
+  vegetationAt(
+    x: number,
+    y: number,
+    z: number,
+    season?: WorldSeason,
+    out?: VegetationSample,
+  ): VegetationSample;
   /** Every query at once (allocates the result). */
   sample(x: number, y: number, z: number): WorldSample;
   sampleLatLon(latRad: number, lonRad: number): WorldSample;
@@ -195,12 +246,25 @@ export function freshWaterDistanceField(
   maxM = FRESH_WATER_MAX_DISTANCE_M,
 ): Float32Array {
   const { lakeId, river } = view.data.fields;
-  const n = view.data.cellCount;
+  return freshWaterDistanceCells(view.grid, lakeId, river, maxM);
+}
+
+/**
+ * {@link freshWaterDistanceField} on a bare grid and fields (the M3-04 `vegetation` stage runs it
+ * before any `PlanetView` exists).
+ */
+export function freshWaterDistanceCells(
+  grid: PlanetGrid,
+  lakeId: Int32Array,
+  river: Uint8Array,
+  maxM = FRESH_WATER_MAX_DISTANCE_M,
+): Float32Array {
+  const n = grid.cellCount;
   const sources = new Uint8Array(n);
   for (let c = 0; c < n; c++) {
     sources[c] = (lakeId[c] as number) >= 0 || river[c] === 1 ? 1 : 0;
   }
-  const dist = distanceToOcean(view.grid, sources, PLANET_RADIUS_M, maxM);
+  const dist = distanceToOcean(grid, sources, PLANET_RADIUS_M, maxM);
   const out = new Float32Array(n);
   for (let c = 0; c < n; c++) {
     const d = dist[c] as number;
@@ -320,6 +384,56 @@ export function createWorld(view: PlanetView, options: WorldOptions = {}): World
   const seaTemperatureAnomalyAt = (x: number, y: number, z: number): number =>
     grid.sampleField(f.sstAnomaly, x, y, z);
 
+  const vegetationAt = (
+    x: number,
+    y: number,
+    z: number,
+    season?: WorldSeason,
+    out: VegetationSample = {
+      cover: 0,
+      treeCover: 0,
+      shrubCover: 0,
+      grassCover: 0,
+      dominant: PlantType.None,
+      woodTPerHa: 0,
+      forage: 0,
+    },
+  ): VegetationSample => {
+    const c = grid.cellOf(x, y, z);
+    const water = waterAt(x, y, z);
+    const p = paletteFor(f.biome[c] as number);
+    let cover =
+      water === 'ocean' || water === 'lake' ? 0 : grid.sampleField(f.vegetationCover, x, y, z);
+    if (!(cover > 0) || p.maxCover <= 0) cover = 0;
+    const tree =
+      cover > 0 ? Math.min(cover, Math.max(0, grid.sampleField(f.treeCover, x, y, z))) : 0;
+    const shrub = (cover - tree) * p.shrubShare;
+    const grass = cover - tree - shrub;
+    out.cover = cover;
+    out.treeCover = tree;
+    out.shrubCover = shrub;
+    out.grassCover = grass;
+    out.dominant = cover > 0 ? (f.vegetationType[c] as number) : PlantType.None;
+    out.woodTPerHa = tree * p.woodTPerHa;
+    let forage = 0;
+    if (cover > 0) {
+      const meanC = temperatureC(x, y, z);
+      const one = (s: WorldSeason): number =>
+        forageIndex(
+          p,
+          tree,
+          shrub,
+          grass,
+          meanC,
+          grid.sampleField(tSeasons[s] as Float32Array, x, y, z),
+          grid.sampleField(pSeasons[s] as Float32Array, x, y, z),
+        );
+      forage = season === undefined ? (one(0) + one(1) + one(2) + one(3)) / 4 : one(season);
+    }
+    out.forage = forage;
+    return out;
+  };
+
   const sample = (x: number, y: number, z: number): WorldSample => {
     const cell = grid.cellOf(x, y, z);
     const current = [0, 0];
@@ -337,6 +451,7 @@ export function createWorld(view: PlanetView, options: WorldOptions = {}): World
     const biome = f.biome[cell] as number;
     const lakeLevel = f.lakeLevel[cell] as number;
     return {
+      vegetation: vegetationAt(x, y, z),
       coast: f.coast[cell] as number,
       coastExposure: f.coastExposure[cell] as number,
       currentEast: current[0] as number,
@@ -387,6 +502,7 @@ export function createWorld(view: PlanetView, options: WorldOptions = {}): World
     coastExposureAt: (x, y, z) => f.coastExposure[grid.cellOf(x, y, z)] as number,
     currentAt,
     seaTemperatureAnomalyAt,
+    vegetationAt,
     sample,
     sampleLatLon: (latRad, lonRad) => {
       const p = latLonToVec3(latRad, lonRad);
