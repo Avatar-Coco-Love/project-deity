@@ -30,8 +30,8 @@ export function createChunkWorkerTransport(): ChunkWorkerTransport {
     name: 'chunk-worker',
   });
   return {
-    post(msg) {
-      worker.postMessage(msg);
+    post(msg, transfer) {
+      worker.postMessage(msg, transfer ?? []);
     },
     listen(onMessage, onFatal) {
       worker.onmessage = (e: MessageEvent<ChunkWorkerResponse>) => onMessage(e.data);
@@ -78,7 +78,7 @@ export function createConfigurableSyncBuilder(
   let current = shared;
   const makeBuild = (): ((id: ChunkId) => ChunkMeshData) => {
     const grid = planetGrid();
-    const extras = resolveChunkShared(current, grid, () => null);
+    const extras = resolveChunkShared(current, grid, () => null, { terrain, seed: config.seed });
     return createTerrainChunkBuild(config, terrain, extras);
   };
   let build = makeBuild();

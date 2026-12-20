@@ -84,7 +84,7 @@ Depends on M1-06/M1-07 for M2-07 onward; M2-01 to M2-03 are pure modules and may
   Goal: temperature and rainfall from physics, biomes from climate.
   Acceptance: per-season (4) temperature from insolation (latitude, tilt, season), altitude lapse rate and ocean moderation; prevailing wind bands (trade winds, westerlies, polar easterlies); moisture carried from oceans along the wind, rained out by uplift over mountains (rain shadows) and by distance inland; annual and seasonal precipitation fields; biomes classified from annual temperature and precipitation (replacing noise moisture); tests: equator warmer than poles in the annual mean, summer hemisphere warmer than winter, the lee side of a synthetic mountain range is drier than the windward side, deserts appear in the subtropical high band and continental interiors across test seeds.
 
-- [ ] **M2-07 - Terrain detail from planet data**
+- [x] **M2-07 - Terrain detail from planet data**
   Goal: zoomed-in chunks agree with the planet: rivers, lakes, canyons and climate biomes visible up close.
   Acceptance: `elevationAt` = M1-04 noise + interpolated planet correction (eroded minus original at cell centers), so fine noise detail is kept and macro changes appear; river channels carved into chunk heights with width/depth from discharge; lake beds below their water level; biome and colors from M2-06 climate; all seam tests still pass; chunk generation time within budget; still a pure function of direction + PlanetData (worker-safe).
   Depends on: M1-06, M1-07, M2-05, M2-06.

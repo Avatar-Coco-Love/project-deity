@@ -5,6 +5,7 @@
  */
 
 import { type PlanetData, type PlanetView, createPlanetView } from '../world/planet';
+import type { PlanetDetailData } from '../world/planetTerrain';
 import type { PlanetWorkerRequest, PlanetWorkerResponse } from './planetProtocol';
 
 /** The slice of `Worker` the client uses (lets tests pass a fake). */
@@ -26,8 +27,12 @@ export interface RequestPlanetOptions {
 export interface PlanetResult {
   readonly data: PlanetData;
   readonly view: PlanetView;
-  /** Generation time inside the worker (ms). */
+  /** Generation time inside the worker (ms), including the detail. */
   readonly workerMs: number;
+  /** Terrain detail derived in the worker (M2-07), or null if it was not sent. */
+  readonly detail: PlanetDetailData | null;
+  /** Detail derivation time inside the worker (ms; 0 without detail). */
+  readonly detailMs: number;
   /** Request-to-result wall time on the main thread (ms), including worker start-up. */
   readonly totalMs: number;
 }
@@ -64,7 +69,14 @@ export function requestPlanet(
         finish();
         try {
           const view = createPlanetView(msg.data);
-          resolve({ data: msg.data, view, workerMs: msg.ms, totalMs: performance.now() - t0 });
+          resolve({
+            data: msg.data,
+            view,
+            workerMs: msg.ms,
+            detail: msg.detail ?? null,
+            detailMs: msg.detailMs ?? 0,
+            totalMs: performance.now() - t0,
+          });
         } catch (err) {
           reject(err instanceof Error ? err : new Error(String(err)));
         }

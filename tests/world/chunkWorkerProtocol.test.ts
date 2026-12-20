@@ -14,7 +14,7 @@ import {
   rampLinearLut,
   type OverlaySpec,
 } from '../../src/world/overlay';
-import { mergeChunkShared } from '../../src/world/chunkWorkerProtocol';
+import { copySharedForTransfer, mergeChunkShared } from '../../src/world/chunkWorkerProtocol';
 
 const config = { seed: 'deity', radius: 1, resolution: 9 };
 
@@ -178,5 +178,27 @@ describe('createChunkWorkerHandler', () => {
     });
     expect(mergeChunkShared(merged, { overlay: null }).overlay).toBeNull();
     expect(mergeChunkShared(merged, {}).overlay).toBe(TERRAIN_ELEVATION_OVERLAY);
+  });
+});
+
+describe('copySharedForTransfer', () => {
+  it('copies each field array and lists the copies for transfer', () => {
+    const a = new Float32Array([1, 2, 3]);
+    const b = new Uint8Array([4, 5]);
+    const shared = { planetGridN: 8, overlay: null, planetDetail: true, fields: { a, b } };
+    const { shared: out, transfer } = copySharedForTransfer(shared);
+    expect(out.planetGridN).toBe(8);
+    expect(out.planetDetail).toBe(true);
+    expect(out.fields?.a).toEqual(a);
+    expect(out.fields?.a).not.toBe(a);
+    expect(out.fields?.b).toEqual(b);
+    expect(transfer).toEqual([out.fields?.a?.buffer, out.fields?.b?.buffer]);
+    // Transferring the copies leaves the originals intact.
+    structuredClone(out, { transfer });
+    expect(Array.from(a)).toEqual([1, 2, 3]);
+    expect(copySharedForTransfer({ overlay: null })).toEqual({
+      shared: { overlay: null },
+      transfer: [],
+    });
   });
 });

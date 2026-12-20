@@ -4,6 +4,7 @@
  */
 
 import { generatePlanet, planetTransferables } from '../world/planet';
+import { planetDetailDataFor, planetDetailTransferables } from '../world/planetTerrain';
 import type { PlanetWorkerRequest, PlanetWorkerResponse } from './planetProtocol';
 import { handlePlanetRequest } from './planetWorkerHandler';
 
@@ -18,5 +19,7 @@ scope.onmessage = (e) => {
     generate: generatePlanet,
     transferables: planetTransferables,
     now: () => performance.now(),
+    detail: planetDetailDataFor,
+    detailTransferables: planetDetailTransferables,
   });
 };

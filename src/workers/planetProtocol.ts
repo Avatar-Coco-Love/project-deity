@@ -4,6 +4,7 @@
  */
 
 import type { PlanetData } from '../world/planet';
+import type { PlanetDetailData } from '../world/planetTerrain';
 
 /** Main thread -> worker. */
 export interface PlanetGenerateRequest {
@@ -32,6 +33,13 @@ export interface PlanetDoneMessage {
   readonly data: PlanetData;
   /** Generation time inside the worker, milliseconds. */
   readonly ms: number;
+  /**
+   * Terrain detail derived from `data` (M2-07), so the main thread never derives it. Absent if the
+   * handler has no detail step or it failed.
+   */
+  readonly detail?: PlanetDetailData;
+  /** Detail derivation time inside the worker (ms), included in `ms`. */
+  readonly detailMs?: number;
 }
 
 /** Worker -> main thread: generation threw. */

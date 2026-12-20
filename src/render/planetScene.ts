@@ -8,6 +8,15 @@ import type { ChunkWorkerSharedData } from '../world/chunkWorkerProtocol';
 import type { OverlaySpec } from '../world/overlay';
 import type { PlanetFieldArray } from '../world/planet/planetData';
 import type { PlanetView } from '../world/planet/planetView';
+import {
+  PLANET_DETAIL_FIELDS,
+  createPlanetTerrain,
+  planetDetailFor,
+  planetDetailFromData,
+  primePlanetDetail,
+  type PlanetDetail,
+  type PlanetDetailData,
+} from '../world/planetTerrain';
 import { raycastSurface, type SurfaceHit } from '../world/surfaceRaycast';
 import { createTerrain, type Terrain } from '../world/terrain';
 import type { WorkerChunkBuilderStats } from '../world/workerChunkBuilder';
@@ -50,14 +59,24 @@ export interface PlanetScenePerf {
 
 /** The running scene (see {@link createPlanetScene}). */
 export interface PlanetScene {
-  /** The terrain being drawn (inspector queries use the same one). */
+  /**
+   * The terrain being drawn (inspector queries use the same one): the M1-04 noise terrain until
+   * the planet data arrives, then the planet-aware terrain (M2-07).
+   */
   readonly terrain: Terrain;
   /** Terrain point under the CSS-pixel position (client coordinates), or null. */
   pick(clientX: number, clientY: number): SurfaceHit | null;
+  /** `hit` moved radially onto the current terrain surface (e.g. after the terrain changed). */
+  snapToSurface(hit: SurfaceHit): SurfaceHit;
   /** Shows the inspected-point marker at `hit`, or hides it (null). */
   setMarker(hit: SurfaceHit | null): void;
-  /** Gives the scene the generated planet (enables field overlays). */
-  setPlanet(view: PlanetView): void;
+  /**
+   * Gives the scene the generated planet: enables field overlays and switches the terrain to the
+   * planet-aware one (M2-07; detail fields go to the chunk workers once, every chunk is rebuilt
+   * coarse to fine while the old meshes stay drawn). `detail` is the planet worker's derived
+   * detail; without it the detail is derived here (main-thread work, a fallback).
+   */
+  setPlanet(view: PlanetView, detail?: PlanetDetailData | null): void;
   /**
    * Recolors the terrain by `overlay` (null = biome colors): the chunk builders are reconfigured
    * (a field is sent to the workers the first time it is needed) and every chunk is rebuilt in the
@@ -84,9 +103,12 @@ export function createPlanetScene(
   scene.background = new THREE.Color(0x0b0d17);
 
   const seed = options.seed ?? DEFAULT_WORLD_SEED;
-  const terrain = createTerrain(seed);
-  // Terrain heights are in units of planet radius; the highest point is landRelief * radius.
-  const maxHeight = PLANET_RADIUS * terrain.params.landRelief;
+  const baseTerrain = createTerrain(seed);
+  // Replaced by the planet-aware terrain when the planet data arrives (same params, same bounds).
+  let terrain: Terrain = baseTerrain;
+  // Terrain heights are in units of planet radius; the highest point is landRelief * radius
+  // (the planet-aware terrain clamps to the same range: carving and lake beds only lower).
+  const maxHeight = PLANET_RADIUS * baseTerrain.params.landRelief;
 
   const camera = new THREE.PerspectiveCamera(BASE_FOV, 1, 0.1, 100);
   const orbit = new OrbitCamera(camera, PLANET_RADIUS, undefined, maxHeight);
@@ -131,7 +153,7 @@ export function createPlanetScene(
   const builder = createTerrainChunkBuilder(
     { seed, radius: PLANET_RADIUS, resolution: LOD_CHUNK_RESOLUTION },
     {
-      terrain,
+      terrain: baseTerrain,
       planetGrid: () => planetView?.grid ?? null,
       ...(workers !== undefined ? { workers } : {}),
     },
@@ -140,7 +162,7 @@ export function createPlanetScene(
     radius: PLANET_RADIUS,
     maxHeight,
     heightFn,
-    colorFn: terrain.colorAt,
+    colorFn: baseTerrain.colorAt,
     builder,
   });
   scene.add(planet.object);
@@ -151,6 +173,29 @@ export function createPlanetScene(
   // What the chunk builders already hold (fields cross to the workers once).
   let sentGridN: number | null = null;
   const sentFields = new Set<string>();
+  /** Adds the grid size and the named fields the builders do not hold yet to `update`. */
+  const withPlanetData = (
+    update: ChunkWorkerSharedData,
+    view: PlanetView,
+    names: readonly string[],
+  ): ChunkWorkerSharedData => {
+    const all = view.data.fields as unknown as Record<string, PlanetFieldArray | undefined>;
+    let out = update;
+    if (sentGridN !== view.data.gridN) {
+      out = { ...out, planetGridN: view.data.gridN };
+      sentGridN = view.data.gridN;
+    }
+    const fields: Record<string, PlanetFieldArray> = {};
+    let any = false;
+    for (const name of names) {
+      const field = all[name];
+      if (!field || sentFields.has(name)) continue;
+      fields[name] = field;
+      sentFields.add(name);
+      any = true;
+    }
+    return any ? { ...out, fields } : out;
+  };
   const setOverlay = (overlay: OverlaySpec | null): void => {
     let update: ChunkWorkerSharedData = { overlay };
     if (overlay?.source === 'field' && overlay.field !== undefined) {
@@ -164,14 +209,7 @@ export function createPlanetScene(
         console.warn(`[overlay] no planet data for '${overlay.field}' yet`);
         return;
       }
-      if (sentGridN !== view.data.gridN) {
-        update = { ...update, planetGridN: view.data.gridN };
-        sentGridN = view.data.gridN;
-      }
-      if (!sentFields.has(overlay.field)) {
-        update = { ...update, fields: { [overlay.field]: field } };
-        sentFields.add(overlay.field);
-      }
+      update = withPlanetData(update, view, [overlay.field]);
     }
     builder.configure(update);
     planet.invalidate();
@@ -212,13 +250,37 @@ export function createPlanetScene(
   });
 
   return {
-    terrain,
+    get terrain() {
+      return terrain;
+    },
     pick,
+    snapToSurface(hit) {
+      const r = PLANET_RADIUS + heightFn(hit.dirX, hit.dirY, hit.dirZ);
+      return { ...hit, x: hit.dirX * r, y: hit.dirY * r, z: hit.dirZ * r };
+    },
     setMarker: (hit) => marker.set(hit),
-    setPlanet(view) {
+    setPlanet(view, detailData) {
       planetView = view;
       sentGridN = null;
       sentFields.clear();
+      // Planet-aware terrain (M2-07): the planet worker's detail, registered so the sync builder
+      // reuses it; derived here only as a fallback.
+      const fields = view.data.fields as unknown as Record<string, PlanetFieldArray | undefined>;
+      let detail: PlanetDetail | null;
+      if (detailData) {
+        detail = planetDetailFromData(view.grid, detailData, seed);
+        primePlanetDetail(view.grid, fields, baseTerrain, seed, detail);
+      } else {
+        console.warn('[planet] no terrain detail from the worker; deriving it on the main thread');
+        detail = planetDetailFor(view.grid, fields, baseTerrain, seed);
+      }
+      if (!detail) {
+        console.warn('[planet] data lacks the terrain detail fields; keeping the noise terrain');
+        return;
+      }
+      terrain = createPlanetTerrain(baseTerrain, detail);
+      builder.configure(withPlanetData({ planetDetail: true }, view, PLANET_DETAIL_FIELDS));
+      planet.invalidate();
     },
     setOverlay,
     get perf(): PlanetScenePerf {
