@@ -13,6 +13,8 @@ export interface PlanetGenerateRequest {
   readonly seed: number | string;
   /** Planet-grid cells per face side; omitted = default (128). */
   readonly gridN?: number;
+  /** `false` skips the planet cache (M2-13, `?cache=0`): always generate, never store. */
+  readonly cache?: boolean;
 }
 
 /** Worker -> main thread: progress of one stage (throttled by the worker). */
@@ -40,6 +42,19 @@ export interface PlanetDoneMessage {
   readonly detail?: PlanetDetailData;
   /** Detail derivation time inside the worker (ms), included in `ms`. */
   readonly detailMs?: number;
+  /** True when `data` came from the planet cache (M2-13) instead of being generated. */
+  readonly fromCache?: boolean;
+  /**
+   * True when the worker still has background work (the cache write or LRU touch): the client
+   * keeps it alive until {@link PlanetIdleMessage} (or a timeout) instead of terminating it.
+   */
+  readonly background?: boolean;
+}
+
+/** Worker -> main thread: background work after `done` finished; the worker may be terminated. */
+export interface PlanetIdleMessage {
+  readonly type: 'idle';
+  readonly requestId: number;
 }
 
 /** Worker -> main thread: generation threw. */
@@ -50,4 +65,5 @@ export interface PlanetErrorMessage {
 }
 
 export type PlanetWorkerRequest = PlanetGenerateRequest;
-export type PlanetWorkerResponse = PlanetProgressMessage | PlanetDoneMessage | PlanetErrorMessage;
+export type PlanetWorkerResponse =
+  PlanetProgressMessage | PlanetDoneMessage | PlanetErrorMessage | PlanetIdleMessage;
