@@ -133,7 +133,7 @@ export interface Terrain {
   sample(x: number, y: number, z: number, out?: TerrainSample): TerrainSample;
   /** Writes the linear-RGB vertex color (3 floats) at `out[offset..offset+2]` (a `ColorFn`). */
   colorAt(x: number, y: number, z: number, out: Float32Array, offset: number): void;
-  /** {@link heightAt} by latitude/longitude in radians (the `World.getHeightAt(lat, lon)` base). */
+  /** {@link heightAt} by latitude/longitude in radians (render height; world queries use `World.elevationM`). */
   getHeightAt(lat: number, lon: number): number;
 }
 
