@@ -52,6 +52,9 @@ import {
   precipitationVisibility,
 } from './precipitation';
 import { DEFAULT_START_TICK } from '../sim/sim';
+import { createVegetationLayer, type VegetationStats } from './vegetation';
+import { encodeSeasonRain } from '../world/vegetation/snap';
+import { CHUNK_SEASON_RAIN_FIELD } from '../world/terrainChunk';
 
 /** Planet radius in world units. Terrain heights are relative to radius 1, so they scale with it. */
 export const PLANET_RADIUS = 1;
@@ -98,6 +101,8 @@ export interface PlanetScenePerf {
   readonly chunks: ChunkLodStats;
   /** Worker pool counters, or null when chunks are built on the main thread. */
   readonly pool: WorkerChunkBuilderStats | null;
+  /** Plant instances of the last frame (M3-05), null while the layer is off. */
+  readonly vegetation: VegetationStats | null;
 }
 
 /** The running scene (see {@link createPlanetScene}). */
@@ -167,6 +172,8 @@ export interface PlanetScene {
     orbitState: OrbitState;
     drawnChunkKeys(): string[];
     partialChunkKeys(): string[];
+    /** Plant instance counters of the last frame (M3-05), null while the layer is off. */
+    vegetation(): VegetationStats | null;
   };
   dispose(): void;
 }
@@ -184,6 +191,19 @@ function encodeSeasons(view: PlanetView): Int8Array | null {
     return null;
   }
   return encodeSeaLevelTemperatures(f.elevation, seasons as Float32Array[]);
+}
+
+/** The 4 seasonal precipitation fields encoded for the plants' dry-season foliage (M3-05). */
+function seasonRainFor(view: PlanetView): Uint8Array | null {
+  const f = view.data.fields;
+  const seasons = [
+    f.precipitationSpring,
+    f.precipitationSummer,
+    f.precipitationAutumn,
+    f.precipitationWinter,
+  ];
+  if (seasons.some((p) => !(p instanceof Float32Array))) return null;
+  return encodeSeasonRain(seasons as Float32Array[]);
 }
 
 /** Vertical field of view (degrees) on landscape screens. */
@@ -276,6 +296,8 @@ export function createPlanetScene(
   const startTick = options.startTick ?? DEFAULT_START_TICK;
   const uniforms = createPlanetUniforms(PLANET_RADIUS, sunDirection(startTick));
   uniforms.setYearFraction(yearFraction(startTick));
+  // Vegetation (M3-05): plant instances of the chunks drawn whole near the camera.
+  const vegetation = createVegetationLayer({ radius: PLANET_RADIUS, uniforms });
   const planet = createPlanetLod({
     radius: PLANET_RADIUS,
     maxHeight,
@@ -284,10 +306,37 @@ export function createPlanetScene(
     colorFn: baseTerrain.colorAt,
     builder,
     material: createTerrainMaterial(uniforms),
+    plantMaterial: createTerrainMaterial(uniforms, true),
+    onChunk: {
+      created: (key, data, mesh) => vegetation.chunkCreated(key, data, mesh),
+      disposed: (key, mesh) => vegetation.chunkDisposed(key, mesh),
+    },
   });
   planet.object.visible = false;
   uniforms.setReveal(0);
   scene.add(planet.object);
+  vegetation.object.visible = false;
+  scene.add(vegetation.object);
+  let vegetationStats: VegetationStats | null = null;
+  let overlayOn = false;
+  const noPlants: ReadonlySet<string> = new Set();
+  const updateVegetation = (now: number): void => {
+    const on = planet.object.visible && uniforms.values.uReveal.value >= 1 && !overlayOn;
+    vegetation.object.visible = on;
+    if (!on) {
+      vegetationStats = null;
+      planet.setPlantChunks(noPlants);
+      return;
+    }
+    vegetationStats = vegetation.update(
+      camera,
+      planet.drawnKeys,
+      planet.visibleTriangles(camera),
+      now / 1000,
+    );
+    planet.setPlantChunks(vegetation.treeChunks);
+    uniforms.values.uPlantFade.value.copy(vegetation.treeFade);
+  };
   const sky = createSkyMesh(uniforms);
   scene.add(sky);
 
@@ -315,6 +364,16 @@ export function createPlanetScene(
       const w = sampleWeather(view, d.x, d.y, d.z, renderTick, terrain.elevationAt(d.x, d.y, d.z));
       intensity = precipitationIntensity(w.precipitation) * vis;
       snow = w.snow;
+      // Wind at the view centre sways the plants (M3-05): east / north to world space.
+      const cl = Math.cos(pitch);
+      const sl = Math.sin(pitch);
+      const co = Math.cos(yaw);
+      const so = Math.sin(yaw);
+      vegetation.setWind(
+        w.windEast * co - w.windNorth * sl * so,
+        w.windNorth * cl,
+        -w.windEast * so - w.windNorth * sl * co,
+      );
       const sun = uniforms.values.uSunDir.value;
       cosSun = d.x * sun.x + d.y * sun.y + d.z * sun.z;
     }
@@ -395,6 +454,7 @@ export function createPlanetScene(
     }
     builder.configure(update);
     uniforms.setOverlay(overlay !== null);
+    overlayOn = overlay !== null;
     planet.invalidate();
   };
 
@@ -434,6 +494,7 @@ export function createPlanetScene(
     }
     marker.update(camera);
     camera.updateMatrixWorld();
+    updateVegetation(now);
     updateSkyCamera(uniforms, camera);
     updateWeather((now - frameStart) / 1000, now);
     renderer.render(scene, camera);
@@ -473,11 +534,16 @@ export function createPlanetScene(
       terrain = createPlanetTerrain(baseTerrain, detail);
       // Seasonal vertex temperatures (M2-08): encoded by the planet worker, else here.
       const seasonTemperature = detail.seasonTemperature ?? encodeSeasons(view);
+      const update = withPlanetData({ planetDetail: true, seasonTemperature }, view, [
+        ...PLANET_DETAIL_FIELDS,
+        ...CHUNK_VEGETATION_FIELDS,
+      ]);
+      // Season rain for the plants' dry-season foliage (M3-05; ~1 ms here, once per planet).
+      const rain = seasonRainFor(view);
       builder.configure(
-        withPlanetData({ planetDetail: true, seasonTemperature }, view, [
-          ...PLANET_DETAIL_FIELDS,
-          ...CHUNK_VEGETATION_FIELDS,
-        ]),
+        rain
+          ? { ...update, fields: { ...update.fields, [CHUNK_SEASON_RAIN_FIELD]: rain } }
+          : update,
       );
       planet.invalidate();
       revealPlanetSet(reveal, performance.now());
@@ -511,18 +577,26 @@ export function createPlanetScene(
       },
       drawnChunkKeys: () => [...planet.drawnKeys],
       partialChunkKeys: () => [...planet.partialKeys],
+      vegetation: () => vegetationStats,
     },
     get perf(): PlanetScenePerf {
       const { triangles, calls } = renderer.info.render;
       const pool =
         'stats' in builder ? (builder as { stats: WorkerChunkBuilderStats }).stats : null;
-      return { triangles, drawCalls: calls, chunks: planet.stats, pool };
+      return {
+        triangles,
+        drawCalls: calls,
+        chunks: planet.stats,
+        pool,
+        vegetation: vegetationStats,
+      };
     },
     dispose() {
       renderer.setAnimationLoop(null);
       window.removeEventListener('resize', resize);
       input.detach();
       planet.dispose();
+      vegetation.dispose();
       sky.geometry.dispose();
       (sky.material as THREE.Material).dispose();
       marker.dispose();

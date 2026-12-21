@@ -155,6 +155,7 @@ if (perfFlag) {
       drawn: scene.debug.drawnChunkKeys(),
       partial: scene.debug.partialChunkKeys(),
     }),
+    vegetation: () => scene.debug.vegetation(),
   };
 }
 

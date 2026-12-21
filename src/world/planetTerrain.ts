@@ -1030,6 +1030,13 @@ export interface PlanetTerrain extends Terrain {
    */
   waterLevelAt(x: number, y: number, z: number): number;
   /**
+   * Signed distance (metres, > 0 inside the lake) from the direction to the nearest lake
+   * shoreline, the smooth `lakeShoreDist` the lake banks follow (M3-11), or -Infinity farther than
+   * `LAKE_SHORE_DIST_MAX_M` from any lake (gated like the banks: free away from lakes). M3-05 keeps
+   * plants off the beach with it.
+   */
+  lakeShoreDistanceAt(x: number, y: number, z: number): number;
+  /**
    * Colour and water hooks for chunks with vertex spacing `spacing` (unit-sphere units,
    * {@link chunkVertexSpacing}; 0 = full detail). Pure functions of the direction for a given
    * spacing, so chunks of one lod share identical seam vertices.
@@ -1877,6 +1884,10 @@ export function createPlanetTerrain(
       return heightAt(d.x, d.y, d.z);
     },
     waterLevelAt,
+    lakeShoreDistanceAt(x: number, y: number, z: number): number {
+      evaluate(x, y, z);
+      return cLakeD;
+    },
     chunkSurface,
   };
 }

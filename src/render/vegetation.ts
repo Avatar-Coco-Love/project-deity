@@ -1,0 +1,697 @@
+/**
+ * Vegetation rendering (M3-05): the M3-04 plants of the chunks drawn whole near the camera as
+ * instanced low-poly trees, shrubs and grass tufts (three {@link InstancePool}s, one draw call
+ * each), with seasonal colour (autumn, bare winter, snow on crowns, dry-season browning, from the
+ * per-plant climate and foliage the chunk worker attaches) and a gentle wind sway. Farther out the
+ * terrain shader tints forests by their tree cover; near the camera that tint fades out as the
+ * trees fade in (shrinking to nothing at the fade distance), over the same distance band. The
+ * layer draws only what the frame's triangle budget leaves after the terrain
+ * ({@link instanceTriangleBudget}), nearest chunks first. See docs/ARCHITECTURE.md, "Vegetation
+ * rendering".
+ */
+
+import * as THREE from 'three';
+import { parseChunkKey } from '../shared/chunk';
+import { PLANET_RADIUS_M } from '../shared/scale';
+import { hexToLinearRgb } from '../world/biomes';
+import { TEMPERATURE_SCALE, type ChunkMeshData } from '../world/faceMesh';
+import { PLANT_TYPE_COUNT, PLANT_TYPES, PlantKind, PlantType } from '../world/vegetation/palette';
+import type { PlantInstances } from '../world/vegetation/scatter';
+import { ATMOSPHERE_GLSL, glslFloat as f, glslVec3 as v3, type Rgb } from './atmosphere';
+import {
+  INSTANCE_GLSL,
+  InstancePool,
+  approach,
+  instanceTriangleBudget,
+  planInstanceSources,
+  type InstanceAttributeSpec,
+  type InstanceSource,
+} from './instancing';
+import type { PlanetUniforms } from './planetMaterials';
+import {
+  AUTUMN_COLD_C,
+  AUTUMN_COLD_FULL_C,
+  AUTUMN_COLOR,
+  AUTUMN_PEAK_C,
+  AUTUMN_TREND_FULL,
+  AUTUMN_TREND_START,
+  AUTUMN_WARM_C,
+  SNOW_ALBEDO,
+  SNOW_FULL_C,
+  SNOW_START_C,
+} from './seasons';
+
+/** The three pools: index = {@link PlantKind} (tree, shrub, grass). */
+export const VEGETATION_POOLS = ['trees', 'shrubs', 'grass'] as const;
+
+/** Frame triangle budget ("Performance budgets"). */
+export const FRAME_TRIANGLE_BUDGET = 150_000;
+/** Triangles kept for the other passes (sky 2, clouds 2, rain 1, marker, arrows off with plants). */
+export const VEGETATION_TRIANGLE_RESERVE = 2_000;
+/** Most triangles the vegetation may draw even when the terrain leaves more. */
+export const VEGETATION_TRIANGLE_CAP = 90_000;
+
+/**
+ * Distance (metres from the camera) where each kind has faded out completely (trees, shrubs,
+ * grass). Plants shrink to nothing between `VEGETATION_FADE_NEAR` x this and this; beyond it trees
+ * are the terrain's canopy tint. Trees come from lod-5 chunks (~1.8 km from the camera on an
+ * 800 px viewport), shrubs and grass from lod 6 (~0.9 km).
+ */
+export const VEGETATION_FADE_FAR_M: readonly [number, number, number] = [1500, 800, 520];
+/** Fraction of the fade distance over which plants are drawn at full size. */
+export const VEGETATION_FADE_NEAR = 0.6;
+/** Time constant (s) of the fade distance following the budget. */
+export const VEGETATION_FADE_TAU_S = 0.35;
+/** Seconds a newly drawn chunk's plants take to grow in (no popping as chunks split). */
+export const VEGETATION_GROW_S = 0.6;
+/**
+ * Stylized size per kind (pillar: readable from the god's view): shrubs and grass tufts are drawn
+ * larger than life so they read from the lowest orbit (~200-450 m above the ground).
+ */
+export const VEGETATION_KIND_SCALE: readonly [number, number, number] = [1, 1.6, 3.2];
+/** Wind sway: fraction of the plant height per m/s of wind at the top (trees; grass x3). */
+export const VEGETATION_SWAY_PER_MPS = 0.004;
+/** Wind used when there is no weather (m/s): a light breeze. */
+export const VEGETATION_DEFAULT_WIND_MPS = 3;
+
+/**
+ * Shape of a plant type, as fractions of its height: crown (bottom apex, ring height, top apex,
+ * ring radius) and trunk (top, base radius). Grass tufts use the crown fields as (blade base
+ * radius, -, tip height, tip radius).
+ */
+interface PlantShape {
+  readonly crown: readonly [number, number, number, number];
+  readonly trunk: readonly [number, number];
+  /** Bark colour (sRGB). */
+  readonly bark: number;
+  /** Colour when bare / dormant (sRGB). */
+  readonly bare: number;
+  /** Crown radius when bare (fraction; 1 = keeps its crown). */
+  readonly bareCrown: number;
+  /** How strongly the leaves turn to autumn colours (0 for evergreens and dry-season plants). */
+  readonly autumn: number;
+}
+
+const BARK = 0x5a4632;
+/** Shapes by plant type id (index 0 unused). */
+const SHAPES: readonly PlantShape[] = (() => {
+  const s = (
+    crown: [number, number, number, number],
+    trunk: [number, number],
+    bare: number,
+    bareCrown: number,
+    autumn: number,
+    bark = BARK,
+  ): PlantShape => ({ crown, trunk, bark, bare, bareCrown, autumn });
+  const out: PlantShape[] = [];
+  out[PlantType.None] = s([0, 0, 0, 0], [0, 0], 0, 1, 0);
+  out[PlantType.BroadleafTree] = s([0.3, 0.62, 1, 0.36], [0.55, 0.05], 0x6e6256, 0.55, 0.9);
+  out[PlantType.Conifer] = s([0.16, 0.2, 1, 0.26], [0.3, 0.045], 0x1b3a24, 1, 0);
+  out[PlantType.Birch] = s([0.36, 0.7, 1, 0.22], [0.6, 0.04], 0x8a7f74, 0.5, 1, 0xd8d2c6);
+  out[PlantType.RainforestTree] = s([0.55, 0.78, 1, 0.4], [0.7, 0.045], 0x24461f, 1, 0);
+  out[PlantType.Palm] = s([0.84, 0.9, 0.96, 0.42], [0.9, 0.035], 0x6c6a3a, 1, 0, 0x7c6a4e);
+  out[PlantType.Acacia] = s([0.55, 0.72, 0.84, 0.6], [0.62, 0.045], 0x8d7c4c, 0.75, 0);
+  out[PlantType.Shrub] = s([0, 0.45, 1, 0.6], [0, 0], 0x7a6a55, 0.6, 0.7);
+  out[PlantType.EvergreenShrub] = s([0, 0.42, 1, 0.55], [0, 0], 0x2f4626, 1, 0);
+  out[PlantType.DesertScrub] = s([0, 0.3, 1, 0.75], [0, 0], 0x8f7d58, 0.8, 0);
+  out[PlantType.Cactus] = s([0, 0.88, 1, 0.13], [0, 0], 0x4a6a3e, 1, 0);
+  out[PlantType.DwarfShrub] = s([0, 0.35, 1, 0.85], [0, 0], 0x7d6650, 0.7, 0.5);
+  out[PlantType.Grass] = s([0.3, 0, 0.7, 0.95], [0, 0], 0xb59f62, 1, 0.3);
+  out[PlantType.TallGrass] = s([0.25, 0, 0.9, 0.8], [0, 0], 0xc8b06a, 1, 0);
+  out[PlantType.Sedge] = s([0.3, 0, 0.6, 1], [0, 0], 0xa69467, 1, 0.3);
+  out[PlantType.DuneGrass] = s([0.25, 0, 0.8, 0.85], [0, 0], 0xb7ad7a, 1, 0);
+  out[PlantType.Fern] = s([0.18, 0, 0.5, 1.05], [0, 0], 0x6f5a36, 1, 0.4);
+  return out;
+})();
+
+/** Vertex roles of the base meshes (the shader places each vertex by role and type). */
+const ROLE = { CrownBottom: 0, CrownRing: 1, CrownTop: 2, TrunkBase: 3, TrunkTop: 4 } as const;
+const ROLE_BLADE_BASE = 5;
+const ROLE_BLADE_TIP = 6;
+
+/** Crown sides (a 5-sided bipyramid: 10 triangles). */
+const CROWN_SIDES = 5;
+/** Trunk sides (a 3-sided pyramid: 3 triangles). */
+const TRUNK_SIDES = 3;
+/** Grass blades per tuft (one triangle each, splayed so the tuft reads from above). */
+const GRASS_BLADES = 5;
+
+/** Base mesh of a pool: `shape` = (role, cos, sin) per vertex, indexed. */
+function shapeGeometry(kind: PlantKind): THREE.BufferGeometry {
+  const shape: number[] = [];
+  const index: number[] = [];
+  const vert = (role: number, angle: number): number => {
+    shape.push(role, Math.cos(angle), Math.sin(angle));
+    return shape.length / 3 - 1;
+  };
+  if (kind === PlantKind.Grass) {
+    for (let b = 0; b < GRASS_BLADES; b++) {
+      const a = (2 * Math.PI * b) / GRASS_BLADES + 0.4;
+      const p = vert(ROLE_BLADE_BASE, a - 0.7);
+      const q = vert(ROLE_BLADE_BASE, a + 0.7);
+      const t = vert(ROLE_BLADE_TIP, a);
+      index.push(p, q, t);
+    }
+  } else {
+    // Crown: bottom apex, ring, top apex; CCW from outside in the right-handed local frame.
+    const bottom = vert(ROLE.CrownBottom, 0);
+    const ring: number[] = [];
+    for (let k = 0; k < CROWN_SIDES; k++)
+      ring.push(vert(ROLE.CrownRing, (2 * Math.PI * k) / CROWN_SIDES));
+    const top = vert(ROLE.CrownTop, 0);
+    for (let k = 0; k < CROWN_SIDES; k++) {
+      const a = ring[k] as number;
+      const b = ring[(k + 1) % CROWN_SIDES] as number;
+      index.push(a, b, bottom, b, a, top);
+    }
+    if (kind === PlantKind.Tree) {
+      const base: number[] = [];
+      for (let k = 0; k < TRUNK_SIDES; k++) {
+        base.push(vert(ROLE.TrunkBase, (2 * Math.PI * k) / TRUNK_SIDES + 0.3));
+      }
+      const apex = vert(ROLE.TrunkTop, 0);
+      for (let k = 0; k < TRUNK_SIDES; k++) {
+        index.push(base[(k + 1) % TRUNK_SIDES] as number, base[k] as number, apex);
+      }
+    }
+  }
+  const g = new THREE.BufferGeometry();
+  // `position` is required by three.js (draw range, bounding volumes); the shader ignores it.
+  g.setAttribute('position', new THREE.BufferAttribute(new Float32Array(shape.length), 3));
+  g.setAttribute('shape', new THREE.BufferAttribute(new Float32Array(shape), 3));
+  g.setIndex(index);
+  return g;
+}
+
+/** Per-instance attributes (28 + 4 bytes per plant). */
+const INSTANCE_ATTRIBUTES: readonly InstanceAttributeSpec[] = [
+  { name: 'iPos', itemSize: 3, type: 'float32' },
+  { name: 'iAttr', itemSize: 4, type: 'uint8' },
+  { name: 'iClimate', itemSize: 4, type: 'int16' },
+  { name: 'iFoliage', itemSize: 4, type: 'uint8' },
+  { name: 'iBorn', itemSize: 1, type: 'float32' },
+];
+
+const lin = (hex: number): Rgb => hexToLinearRgb(hex);
+
+/** Per-type uniform tables (`uShapeA`, `uShapeB`, `uLeafA`, `uLeafB`, `uBare`, `uBark`). */
+function typeTables(): Record<string, THREE.IUniform> {
+  const shapeA: THREE.Vector4[] = [];
+  const shapeB: THREE.Vector4[] = [];
+  const leafA: THREE.Vector3[] = [];
+  const leafB: THREE.Vector3[] = [];
+  const bare: THREE.Vector4[] = [];
+  const bark: THREE.Vector4[] = [];
+  for (let t = 0; t < PLANT_TYPE_COUNT; t++) {
+    const info = PLANT_TYPES[t];
+    const sh = SHAPES[t] as PlantShape;
+    const scale = info ? (VEGETATION_KIND_SCALE[info.kind] as number) : 1;
+    const [h0, h1] = info ? info.heightM : [0, 0];
+    shapeA.push(new THREE.Vector4(...sh.crown));
+    shapeB.push(new THREE.Vector4(sh.trunk[0], sh.trunk[1], h0 * scale, h1 * scale));
+    const [c0, c1] = info ? info.colors : [0, 0];
+    leafA.push(new THREE.Vector3(...lin(c0)));
+    leafB.push(new THREE.Vector3(...lin(c1)));
+    bare.push(new THREE.Vector4(...lin(sh.bare), sh.autumn));
+    bark.push(new THREE.Vector4(...lin(sh.bark), sh.bareCrown));
+  }
+  return {
+    uShapeA: { value: shapeA },
+    uShapeB: { value: shapeB },
+    uLeafA: { value: leafA },
+    uLeafB: { value: leafB },
+    uBare: { value: bare },
+    uBark: { value: bark },
+  };
+}
+
+const N = PLANT_TYPE_COUNT;
+const VERTEX = /* glsl */ `
+uniform float uPlanetRadius;
+uniform vec4 uSeasonW;
+uniform vec4 uSeasonTrendW;
+uniform vec4 uShapeA[${N}];
+uniform vec4 uShapeB[${N}];
+uniform vec3 uLeafA[${N}];
+uniform vec3 uLeafB[${N}];
+uniform vec4 uBare[${N}];
+uniform vec4 uBark[${N}];
+uniform vec2 uFade;
+uniform float uTime;
+uniform vec3 uWind;
+attribute vec3 shape;
+attribute vec3 iPos;
+attribute vec4 iAttr;
+attribute vec4 iClimate;
+attribute vec4 iFoliage;
+attribute float iBorn;
+varying mediump vec3 vOffset;
+varying mediump vec3 vUp;
+varying mediump vec3 vAlbedo;
+varying mediump float vSnow;
+varying highp vec3 vWorld;
+${INSTANCE_GLSL}
+void main() {
+  int t = int(iAttr.x + 0.5);
+  vec4 A = uShapeA[t];
+  vec4 B = uShapeB[t];
+  // Season now (M2-08 blend; temperatures and foliage per plant from the chunk worker).
+  float T = dot(iClimate, uSeasonW);
+  float trend = dot(iClimate, uSeasonTrendW);
+  float fol = clamp(dot(iFoliage, uSeasonW) * ${f(TEMPERATURE_SCALE / 255)}, 0.0, 1.0);
+  float snow = 1.0 - smoothstep(${f(SNOW_FULL_C)}, ${f(SNOW_START_C)}, T);
+  float role = shape.x;
+  bool blade = role > 4.5;
+  bool trunk = role > 2.5 && !blade;
+  vec3 up = normalize(iPos);
+  float H = mix(B.z, B.w, iAttr.y / 255.0);
+  // Grass and low shrubs sink under snow.
+  if (blade) H *= 1.0 - 0.85 * snow;
+  float fade = distanceFade(length(iPos - cameraPosition), uFade) *
+    smoothstep(0.0, ${f(VEGETATION_GROW_S)}, uTime - iBorn);
+  float crown = mix(uBark[t].w, 1.0, fol);
+  vec3 lp;
+  if (role < 0.5) lp = vec3(0.0, A.x, 0.0);
+  else if (role < 1.5) lp = vec3(shape.y * A.w * crown, A.y, shape.z * A.w * crown);
+  else if (role < 2.5) lp = vec3(0.0, A.z, 0.0);
+  else if (role < 3.5) lp = vec3(shape.y * B.y, 0.0, shape.z * B.y);
+  else if (role < 4.5) lp = vec3(0.0, B.x, 0.0);
+  else if (role < 5.5) lp = vec3(shape.y * A.x, 0.0, shape.z * A.x);
+  else lp = vec3(shape.y * A.w, A.z, shape.z * A.w);
+  mat3 F = surfaceFrame(up, iAttr.w * ${f((2 * Math.PI) / 256)});
+  vec3 off = F * lp;
+  // Wind (M2-10 weather at the view centre): tangential sway, stronger for grass blades.
+  float phase = dot(iPos, vec3(1731.3, 2311.7, 1937.1)) + iAttr.w * 0.1;
+  vec3 w = uWind - up * dot(uWind, up);
+  off += windSway(w * (blade ? 3.0 : 1.0), lp.y, phase, uTime);
+  float metres = H * fade;
+  vOffset = off * metres;
+  vUp = up;
+  vec3 world = iPos + off * (metres * uPlanetRadius / ${f(PLANET_RADIUS_M)});
+  vWorld = world;
+  vec3 leaf = mix(uLeafA[t], uLeafB[t], iAttr.z / 255.0);
+  // Autumn (deciduous): while cooling, in the leaf-turning window (as the terrain tint).
+  float cooling = smoothstep(${f(AUTUMN_TREND_START)}, ${f(AUTUMN_TREND_FULL)}, -trend);
+  float leafWindow = (1.0 - smoothstep(${f(AUTUMN_PEAK_C)}, ${f(AUTUMN_WARM_C)}, T)) *
+    smoothstep(${f(AUTUMN_COLD_C)}, ${f(AUTUMN_COLD_FULL_C)}, T);
+  leaf = mix(leaf, ${v3(AUTUMN_COLOR)}, uBare[t].w * cooling * leafWindow);
+  vAlbedo = trunk ? uBark[t].rgb : mix(uBare[t].rgb, leaf, fol);
+  vSnow = snow * (trunk ? 0.2 : 1.0);
+  gl_Position = projectionMatrix * viewMatrix * vec4(world, 1.0);
+}
+`;
+
+const FRAGMENT = /* glsl */ `
+varying mediump vec3 vOffset;
+varying mediump vec3 vUp;
+varying mediump vec3 vAlbedo;
+varying mediump float vSnow;
+varying highp vec3 vWorld;
+${ATMOSPHERE_GLSL}
+void main() {
+  // Flat faces (low-poly): the triangle's own normal, facing the camera.
+  mediump vec3 n = cross(dFdx(vOffset), dFdy(vOffset));
+  mediump float nl = length(n);
+  n = nl > 0.0 ? n / nl : vUp;
+  mediump vec3 V = normalize(cameraPosition - vWorld);
+  if (dot(n, V) < 0.0) n = -n;
+  mediump vec3 up = normalize(vUp);
+  mediump float nUp = dot(n, up);
+  // Snow on crowns and branches facing up (conifers in winter).
+  mediump vec3 albedo = mix(vAlbedo, ${v3(SNOW_ALBEDO)}, vSnow * 0.85 * smoothstep(0.05, 0.55, nUp));
+  mediump float cosSun = dot(up, uSunDir);
+  mediump vec3 col = albedo * (sunlightColor(cosSun) * max(dot(n, uSunDir), 0.0) +
+    ambientColor(cosSun) * (0.75 + 0.25 * nUp));
+  col = mix(col, skyColor(cosSun), hazeAmount(dot(up, V)));
+  gl_FragColor = vec4(col, 1.0);
+  #include <tonemapping_fragment>
+  #include <colorspace_fragment>
+}
+`;
+
+/** One chunk's plants split by pool (copied once when the chunk arrives). */
+interface ChunkPlants {
+  readonly key: string;
+  readonly lod: number;
+  /** The chunk mesh the plants came with (a rebuilt chunk replaces it). */
+  readonly token: unknown;
+  readonly counts: [number, number, number];
+  readonly pools: readonly PoolArrays[];
+  /** Bounding sphere of the plants (world units), tall plants included. */
+  readonly cx: number;
+  readonly cy: number;
+  readonly cz: number;
+  readonly radius: number;
+  /** Render clock time the chunk's plants of each pool were first drawn (grow-in), or NaN. */
+  born: [number, number, number];
+}
+
+interface PoolArrays {
+  readonly iPos: Float32Array;
+  readonly iAttr: Uint8Array;
+  readonly iClimate: Int16Array;
+  readonly iFoliage: Uint8Array;
+}
+
+/** Splits a chunk's plants by kind (pool). */
+function splitPlants(key: string, token: unknown, plants: PlantInstances): ChunkPlants | null {
+  const n = plants.count;
+  if (n === 0) return null;
+  const counts: [number, number, number] = [0, 0, 0];
+  const kindOf = new Uint8Array(n);
+  let tallest = 0;
+  for (let k = 0; k < n; k++) {
+    const info = PLANT_TYPES[plants.attributes[4 * k] as number];
+    const kind = info ? info.kind : PlantKind.Grass;
+    kindOf[k] = kind;
+    counts[kind]++;
+    if (info)
+      tallest = Math.max(
+        tallest,
+        (info.heightM[1] as number) * (VEGETATION_KIND_SCALE[kind] as number),
+      );
+  }
+  const pools: PoolArrays[] = counts.map((c) => ({
+    iPos: new Float32Array(3 * c),
+    iAttr: new Uint8Array(4 * c),
+    iClimate: new Int16Array(4 * c),
+    iFoliage: new Uint8Array(4 * c).fill(255),
+  }));
+  const fill = [0, 0, 0];
+  let cx = 0;
+  let cy = 0;
+  let cz = 0;
+  const pos = plants.positions;
+  for (let k = 0; k < n; k++) {
+    const kind = kindOf[k] as number;
+    const at = fill[kind] as number;
+    fill[kind] = at + 1;
+    const p = pools[kind] as PoolArrays;
+    p.iPos.set(pos.subarray(3 * k, 3 * k + 3), 3 * at);
+    p.iAttr.set(plants.attributes.subarray(4 * k, 4 * k + 4), 4 * at);
+    if (plants.climate) p.iClimate.set(plants.climate.subarray(4 * k, 4 * k + 4), 4 * at);
+    else p.iClimate.fill(40 * TEMPERATURE_SCALE, 4 * at, 4 * at + 4);
+    if (plants.foliage) p.iFoliage.set(plants.foliage.subarray(4 * k, 4 * k + 4), 4 * at);
+    cx += pos[3 * k] as number;
+    cy += pos[3 * k + 1] as number;
+    cz += pos[3 * k + 2] as number;
+  }
+  cx /= n;
+  cy /= n;
+  cz /= n;
+  let r2 = 0;
+  for (let k = 0; k < n; k++) {
+    const dx = (pos[3 * k] as number) - cx;
+    const dy = (pos[3 * k + 1] as number) - cy;
+    const dz = (pos[3 * k + 2] as number) - cz;
+    r2 = Math.max(r2, dx * dx + dy * dy + dz * dz);
+  }
+  return {
+    key,
+    lod: parseChunkKey(key).lod,
+    token,
+    counts,
+    pools,
+    cx,
+    cy,
+    cz,
+    radius: Math.sqrt(r2) + tallest / PLANET_RADIUS_M,
+    born: [NaN, NaN, NaN],
+  };
+}
+
+/** Counters of the last {@link VegetationLayer.update}. */
+export interface VegetationStats {
+  /** Instances drawn per pool (trees, shrubs, grass). */
+  readonly instances: readonly [number, number, number];
+  readonly triangles: number;
+  /** The budget the terrain left this frame. */
+  readonly budget: number;
+  /** Chunks with plants drawn whole and in the view; chunks whose plants are drawn. */
+  readonly candidates: number;
+  readonly chunks: number;
+  /** Current fade-out distance per pool (metres). */
+  readonly fadeFarM: readonly [number, number, number];
+  /** True if the budget dropped plants the fade distance wanted (fading out toward the cut). */
+  readonly cut: boolean;
+  /** Main-thread time of the last update (ms) and whether it refilled the pools. */
+  readonly updateMs: number;
+  readonly repacked: boolean;
+}
+
+/** Options of {@link createVegetationLayer}. */
+export interface VegetationLayerOptions {
+  readonly radius: number;
+  /** The planet's shared uniforms (sun, season, radius). */
+  readonly uniforms: PlanetUniforms;
+}
+
+/** The instanced vegetation of the drawn planet. */
+export interface VegetationLayer {
+  readonly object: THREE.Group;
+  /** A chunk mesh arrived (its `plants`, if any, become drawable). */
+  chunkCreated(key: string, data: ChunkMeshData, token: unknown): void;
+  /** A chunk mesh was freed (`token` = the one given to `chunkCreated`). */
+  chunkDisposed(key: string, token: unknown): void;
+  /**
+   * Chooses and fills the instances for this frame: chunks in `drawnKeys` (drawn whole) inside the
+   * camera frustum, nearest first, within `instanceTriangleBudget(terrainTriangles)`. `nowS` is a
+   * render clock in seconds (wind, grow-in).
+   */
+  update(
+    camera: THREE.PerspectiveCamera,
+    drawnKeys: ReadonlySet<string>,
+    terrainTriangles: number,
+    nowS: number,
+  ): VegetationStats;
+  /** Chunks whose trees are drawn (the terrain fades its canopy tint there). */
+  readonly treeChunks: ReadonlySet<string>;
+  /** Tree fade (near, far) in world units, for the terrain's canopy tint. */
+  readonly treeFade: THREE.Vector2;
+  /** Wind at the view (world-space vector, m/s). */
+  setWind(x: number, y: number, z: number): void;
+  readonly stats: VegetationStats;
+  dispose(): void;
+}
+
+const FRUSTUM = new THREE.Frustum();
+const PROJ = new THREE.Matrix4();
+const SPHERE = new THREE.Sphere();
+
+/** Creates the vegetation layer (three pools, hidden until plants arrive). */
+export function createVegetationLayer(options: VegetationLayerOptions): VegetationLayer {
+  const { radius } = options;
+  const toWorld = radius / PLANET_RADIUS_M;
+  const group = new THREE.Group();
+  group.name = 'vegetation';
+  const tables = typeTables();
+  const shared = options.uniforms.values;
+  const time = { value: 0 };
+  const wind = { value: new THREE.Vector3() };
+  const fades = VEGETATION_POOLS.map(() => ({ value: new THREE.Vector2(0, 0) }));
+  const fullFar = VEGETATION_FADE_FAR_M.map((m) => m * toWorld);
+  const fadeFar = [...fullFar];
+  const bases = VEGETATION_POOLS.map((_, kind) => shapeGeometry(kind as PlantKind));
+  const pools = VEGETATION_POOLS.map((name, kind) => {
+    const material = new THREE.ShaderMaterial({
+      name: `vegetation-${name}`,
+      uniforms: {
+        uSunDir: shared.uSunDir,
+        uPlanetRadius: shared.uPlanetRadius,
+        uSeasonW: shared.uSeasonW,
+        uSeasonTrendW: shared.uSeasonTrendW,
+        ...tables,
+        uFade: fades[kind] as THREE.IUniform,
+        uTime: time,
+        uWind: wind,
+      },
+      vertexShader: VERTEX,
+      fragmentShader: FRAGMENT,
+      side: kind === PlantKind.Grass ? THREE.DoubleSide : THREE.FrontSide,
+    });
+    const pool = new InstancePool({
+      name: `vegetation-${name}`,
+      geometry: bases[kind] as THREE.BufferGeometry,
+      material,
+      attributes: INSTANCE_ATTRIBUTES,
+      capacity: 1024,
+    });
+    group.add(pool.mesh);
+    return pool;
+  });
+  const tris = pools.map((p) => p.trianglesPerInstance);
+  const chunks = new Map<string, ChunkPlants>();
+  let drawnOrder: string[] = [];
+  let included = new Set<ChunkPlants>();
+  let lastTime = NaN;
+  let clockStart = NaN;
+  const treeChunks = new Set<string>();
+  const treeFade = new THREE.Vector2();
+  const zero: [number, number, number] = [0, 0, 0];
+  let stats: VegetationStats = {
+    instances: zero,
+    triangles: 0,
+    budget: 0,
+    candidates: 0,
+    chunks: 0,
+    fadeFarM: [...VEGETATION_FADE_FAR_M] as [number, number, number],
+    cut: false,
+    updateMs: 0,
+    repacked: false,
+  };
+  const setWind = (x: number, y: number, z: number): void => {
+    wind.value.set(x, y, z).multiplyScalar(VEGETATION_SWAY_PER_MPS);
+  };
+  setWind(VEGETATION_DEFAULT_WIND_MPS, 0, 0);
+
+  const candidates: { c: ChunkPlants; source: InstanceSource }[] = [];
+  return {
+    object: group,
+    treeChunks,
+    treeFade,
+    setWind,
+    get stats() {
+      return stats;
+    },
+    chunkCreated(key, data, token) {
+      if (!data.plants) return;
+      const c = splitPlants(key, token, data.plants);
+      if (c) chunks.set(key, c);
+    },
+    chunkDisposed(key, token) {
+      if (chunks.get(key)?.token === token) chunks.delete(key);
+    },
+    update(camera, drawnKeys, terrainTriangles, nowS) {
+      const t0 = performance.now();
+      const dt = Number.isFinite(lastTime) ? Math.min(0.25, Math.max(0, nowS - lastTime)) : 0;
+      lastTime = nowS;
+      if (!Number.isFinite(clockStart)) clockStart = nowS;
+      time.value = nowS - clockStart;
+      PROJ.multiplyMatrices(camera.projectionMatrix, camera.matrixWorldInverse);
+      FRUSTUM.setFromProjectionMatrix(PROJ);
+      const cam = camera.position;
+      candidates.length = 0;
+      for (const key of drawnKeys) {
+        const c = chunks.get(key);
+        if (!c) continue;
+        SPHERE.center.set(c.cx, c.cy, c.cz);
+        SPHERE.radius = c.radius;
+        if (!FRUSTUM.intersectsSphere(SPHERE)) continue;
+        const d = Math.max(0, Math.hypot(cam.x - c.cx, cam.y - c.cy, cam.z - c.cz) - c.radius);
+        candidates.push({ c, source: { distance: d, counts: c.counts } });
+      }
+      candidates.sort((a, b) => a.source.distance - b.source.distance);
+      const budget = instanceTriangleBudget(terrainTriangles, {
+        total: FRAME_TRIANGLE_BUDGET,
+        reserve: VEGETATION_TRIANGLE_RESERVE,
+        cap: VEGETATION_TRIANGLE_CAP,
+      });
+      // Plan against the full fade distances (no feedback from the current fade, so no
+      // oscillation); the fade distance then follows where the budget cut, smoothly.
+      const plan = planInstanceSources(
+        candidates.map((e) => e.source),
+        tris,
+        fullFar,
+        budget,
+      );
+      let cut = false;
+      for (let p = 0; p < 3; p++) {
+        const c = plan.cut[p] as number;
+        if (c < Infinity) cut = true;
+        const target = Math.min(fullFar[p] as number, c);
+        // Inward (a cut) at the base time constant, outward slower (the budget may cut again).
+        const tau =
+          target < (fadeFar[p] as number) ? VEGETATION_FADE_TAU_S : 3 * VEGETATION_FADE_TAU_S;
+        fadeFar[p] = approach(fadeFar[p] as number, target, dt, tau);
+        (fades[p] as { value: THREE.Vector2 }).value.set(
+          (fadeFar[p] as number) * VEGETATION_FADE_NEAR,
+          fadeFar[p] as number,
+        );
+      }
+      treeFade.copy((fades[PlantKind.Tree] as { value: THREE.Vector2 }).value);
+      // Refill only when the drawn set changed.
+      const order: string[] = [];
+      for (let i = 0; i < candidates.length; i++) {
+        const row = plan.include[i] as boolean[];
+        const e = candidates[i] as { c: ChunkPlants; source: InstanceSource };
+        // Beyond the current fade distance a pool's plants would be drawn at size 0: skip them.
+        for (let p = 0; p < 3; p++) row[p] = !!row[p] && e.source.distance < (fadeFar[p] as number);
+        order.push(`${e.c.key}:${row[0] ? 1 : 0}${row[1] ? 1 : 0}${row[2] ? 1 : 0}`);
+      }
+      let repacked = false;
+      let same = order.length === drawnOrder.length;
+      for (let i = 0; same && i < order.length; i++) same = order[i] === drawnOrder[i];
+      if (!same) {
+        repacked = true;
+        drawnOrder = order;
+        // Trees already drawn by a parent or child chunk last frame keep their age (same trees).
+        const drawnBefore = new Set(treeChunks);
+        treeChunks.clear();
+        const before = included;
+        included = new Set();
+        for (const pool of pools) pool.begin();
+        for (let i = 0; i < candidates.length; i++) {
+          const row = plan.include[i] as readonly boolean[];
+          const c = (candidates[i] as { c: ChunkPlants }).c;
+          for (let p = 0; p < 3; p++) {
+            if (!row[p]) {
+              c.born[p] = NaN;
+              continue;
+            }
+            if (Number.isNaN(c.born[p])) {
+              c.born[p] =
+                p === PlantKind.Tree && relativeDrawn(c.key, drawnBefore) ? -1e9 : time.value;
+            }
+            const n = c.counts[p] as number;
+            const pool = pools[p] as InstancePool;
+            const first = pool.reserve(n);
+            const src = c.pools[p] as PoolArrays;
+            (pool.array('iPos') as Float32Array).set(src.iPos, 3 * first);
+            (pool.array('iAttr') as Uint8Array).set(src.iAttr, 4 * first);
+            (pool.array('iClimate') as Int16Array).set(src.iClimate, 4 * first);
+            (pool.array('iFoliage') as Uint8Array).set(src.iFoliage, 4 * first);
+            (pool.array('iBorn') as Float32Array).fill(c.born[p] as number, first, first + n);
+            if (p === PlantKind.Tree) treeChunks.add(c.key);
+            included.add(c);
+          }
+        }
+        for (const pool of pools) pool.end();
+        // Chunks no longer drawn grow in again when they come back.
+        for (const c of before) if (!included.has(c)) c.born = [NaN, NaN, NaN];
+      }
+      stats = {
+        instances: [pools[0]?.count ?? 0, pools[1]?.count ?? 0, pools[2]?.count ?? 0],
+        triangles: pools.reduce((s, p) => s + p.triangles, 0),
+        budget,
+        candidates: candidates.length,
+        chunks: candidates.filter((_, i) => (plan.include[i] as boolean[]).some(Boolean)).length,
+        fadeFarM: fadeFar.map((d) => d / toWorld) as [number, number, number],
+        cut,
+        updateMs: performance.now() - t0,
+        repacked,
+      };
+      return stats;
+    },
+    dispose() {
+      for (const [i, pool] of pools.entries()) {
+        pool.dispose();
+        (bases[i] as THREE.BufferGeometry).dispose();
+        (pool.mesh.material as THREE.Material).dispose();
+      }
+      chunks.clear();
+    },
+  };
+}
+
+/** True if the lod-5 parent or a lod-6 child of `key` is in `drawn` (the same trees). */
+function relativeDrawn(key: string, drawn: ReadonlySet<string>): boolean {
+  if (drawn.size === 0) return false;
+  const id = parseChunkKey(key);
+  if (id.lod > 0 && drawn.has(`${id.face}/${id.lod - 1}/${id.x >> 1}/${id.y >> 1}`)) return true;
+  for (let k = 0; k < 4; k++) {
+    if (drawn.has(`${id.face}/${id.lod + 1}/${2 * id.x + (k & 1)}/${2 * id.y + (k >> 1)}`)) {
+      return true;
+    }
+  }
+  return false;
+}

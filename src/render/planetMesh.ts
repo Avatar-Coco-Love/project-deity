@@ -35,6 +35,12 @@ export function chunkMeshToGeometry(data: ChunkMeshData): THREE.BufferGeometry {
   // Skirt drop (M3-10 flag, M3-11 depth): 0 on the grid, > 0 on skirt vertices (world units below
   // their edge vertex), so the shader knows the water depth at the chunk edge above a skirt.
   geometry.setAttribute('skirt', new THREE.BufferAttribute(skirtDrops(data), 1));
+  // Vegetation (M3-04 data, M3-05 canopy tint): plant cover and tree cover, normalized bytes;
+  // zeros = bare (the noise terrain, overlays).
+  geometry.setAttribute(
+    'vegetation',
+    new THREE.BufferAttribute(data.vegetation ?? new Uint8Array(vertexCount * 2), 2, true),
+  );
   geometry.setIndex(new THREE.BufferAttribute(data.indices, 1));
   geometry.computeBoundingSphere();
   return geometry;

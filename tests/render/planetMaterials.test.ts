@@ -30,7 +30,16 @@ describe('planet materials', () => {
     expect(u.values.uOverlay.value).toBe(1);
     const terrain = createTerrainMaterial(u);
     const sky = createSkyMesh(u);
-    expect(terrain.uniforms).toBe(u.values);
+    // Every shared uniform is the same object (M3-05 adds the per-material `uPlantsHere`).
+    for (const [name, value] of Object.entries(u.values)) {
+      expect((terrain.uniforms as Record<string, unknown>)[name]).toBe(value);
+    }
+    expect(terrain.uniforms.uPlantsHere?.value).toBe(0);
+    const plants = createTerrainMaterial(u, true);
+    expect(plants.uniforms.uPlantsHere?.value).toBe(1);
+    expect(plants.uniforms.uSunDir).toBe(u.values.uSunDir);
+    expect(plants.vertexShader).toBe(terrain.vertexShader);
+    expect(plants.fragmentShader).toBe(terrain.fragmentShader);
     expect((sky.material as THREE.ShaderMaterial).uniforms).toBe(u.values);
     expect(terrain.vertexColors).toBe(true);
     expect(sky.geometry.index?.count).toBe(6); // 2 triangles, 1 draw call
