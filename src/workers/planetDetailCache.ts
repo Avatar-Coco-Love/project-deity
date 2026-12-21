@@ -22,7 +22,7 @@ import {
 } from './planetCache';
 
 /** Detail record layout version (bump when {@link PlanetDetailCacheRecord} changes shape). */
-export const PLANET_DETAIL_CACHE_FORMAT = 1;
+export const PLANET_DETAIL_CACHE_FORMAT = 2;
 
 /**
  * The code version of the terrain detail: the hashed file name of the planet worker bundle
@@ -106,6 +106,8 @@ function detailLayout(
   bucketEntries: number,
 ): LayoutEntry[] {
   const out: LayoutEntry[] = CELL_ARRAYS.map((name) => ({ name, array: 'f32', length: cellCount }));
+  // M3-17: the four height fields' lattice slopes, 2 per cell each (format 2).
+  out.push({ name: 'heightSlopes', array: 'f32', length: 8 * cellCount });
   if (seasons) out.push({ name: 'seasonTemperature', array: 'i8', length: 4 * cellCount });
   const r = (name: keyof RiverNetwork, array: Kind, length: number): void => {
     out.push({ name: RIVER_PREFIX + name, array, length });
@@ -127,6 +129,7 @@ function sourceOf(detail: PlanetDetailData, name: string): Arr | undefined {
     return detail.rivers[name.slice(RIVER_PREFIX.length) as keyof RiverNetwork] as Arr | undefined;
   }
   if (name === 'seasonTemperature') return detail.seasonTemperature;
+  if (name === 'heightSlopes') return detail.heightSlopes;
   return detail[name as CellArrayName];
 }
 
@@ -260,7 +263,8 @@ export function unpackPlanetDetailRecord(
     Float32Array
   >;
   const season = views.get('seasonTemperature') as Int8Array | undefined;
-  return { ...cell, rivers, ...(season ? { seasonTemperature: season } : {}) };
+  const heightSlopes = views.get('heightSlopes') as Float32Array;
+  return { ...cell, rivers, heightSlopes, ...(season ? { seasonTemperature: season } : {}) };
 }
 
 /** The full detail for `data`: the cached part plus the planet's own `biome` and `uplift`. */
