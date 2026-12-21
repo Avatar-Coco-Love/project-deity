@@ -25,7 +25,10 @@ import {
   type HeightFn,
   CURVATURE_SHADE_MAX,
   quantizeUnit,
+  drawnLocalWaterAt,
+  vertexWaterDepth,
 } from '../../src/world/faceMesh';
+import { scanDryTriangles } from './drawnWaterHelpers';
 import { createTerrain } from '../../src/world/terrain';
 
 const lod0 = (face: FaceT): ChunkId => ({ face, lod: 0, x: 0, y: 0 });
@@ -627,5 +630,52 @@ describe('buildChunkMesh skirts', () => {
   it('rejects invalid skirt depths', () => {
     expect(() => buildChunkMesh(id, { skirtDepth: -1 })).toThrow(RangeError);
     expect(() => buildChunkMesh(id, { skirtDepth: Number.NaN })).toThrow(RangeError);
+  });
+});
+
+describe('drawn water depth (M3-20)', () => {
+  const M = 1 / 6371; // 1 m on the unit planet
+  const id = lod0(Face.PZ);
+  const mesh = (levelOffset: number): ChunkMeshData =>
+    buildChunkMesh(id, {
+      resolution: 9,
+      heightFn: (x) => 0.002 + 0.001 * x,
+      waterFn: (x, _y, _z, out, o) => {
+        out[o] = 0.002 + 0.001 * x + levelOffset;
+        out[o + 1] = x > 0 ? 1 : 0;
+      },
+      skirtDepth: 0.01,
+    });
+
+  it('is R + level - |p| per vertex, plus the river rise on flowing water', () => {
+    const m = mesh(-M);
+    for (const v of [0, 7, 40, 80]) expect(vertexWaterDepth(m, v) / M).toBeCloseTo(-1, 3);
+    const flowing = (m.water as Float32Array)[2 * 80 + 1] as number;
+    expect(vertexWaterDepth(m, 80, 1, 3 * M) / M).toBeCloseTo(-1 + 3 * flowing, 3);
+    expect(vertexWaterDepth(buildChunkMesh(id, { resolution: 3 }), 0)).toBeNaN();
+  });
+
+  it('keeps all-dry coarse triangles dry inside, where the sphere test flooded them', () => {
+    // Lod-0 triangles sag ~2 m below the sphere through their vertices on the 6371 m planet.
+    const scan = scanDryTriangles([mesh(-M)]);
+    expect(scan.dryTriangles).toBe(2 * 8 * 8);
+    expect(scan.drawnWet).toBe(0);
+    expect(scan.sphereWet).toBeGreaterThan(scan.points / 2);
+  });
+
+  it('draws water everywhere inside all-wet triangles and none over the sea level', () => {
+    const wet = mesh(M);
+    expect(drawnLocalWaterAt(wet, 0, 1, 10, 1 / 3, 1 / 3, 1 / 3)).toBe(true);
+    expect(scanDryTriangles([wet]).dryTriangles).toBe(0);
+    const sea = buildChunkMesh(id, {
+      resolution: 3,
+      heightFn: () => -0.01,
+      waterFn: (_x, _y, _z, out, o) => {
+        out[o] = -0.005;
+        out[o + 1] = 0;
+      },
+    });
+    expect(vertexWaterDepth(sea, 4)).toBeGreaterThan(0);
+    expect(drawnLocalWaterAt(sea, 0, 1, 4, 1 / 3, 1 / 3, 1 / 3)).toBe(false);
   });
 });

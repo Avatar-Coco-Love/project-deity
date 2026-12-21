@@ -419,6 +419,61 @@ export function buildChunkMesh(id: ChunkId, options: ChunkMeshOptions = {}): Chu
   };
 }
 
+/**
+ * Signed depth (world units) of the drawn lake / river water at vertex `v` of `mesh` (M3-20):
+ * `radius + level - |position|` with `level` = the water attribute's surface height plus
+ * `riverRise * flow` (the shader's rain-swollen rivers, world units); > 0 under water, about
+ * `-DRY_WATER_MARGIN_M` on dry land. The terrain vertex shader computes the same value
+ * (`vWaterDepth`, render/planetMaterials) and the fragment shader tests the sign of its linear
+ * interpolation across the triangle, so a triangle whose three vertices are dry is dry everywhere
+ * (testing the fragment's radius against the sphere `radius + level` instead flooded the
+ * interior of coarse triangles, which sag below the sphere through their vertices). NaN without
+ * a water attribute.
+ */
+export function vertexWaterDepth(
+  mesh: ChunkMeshData,
+  v: number,
+  radius = 1,
+  riverRise = 0,
+): number {
+  const water = mesh.water;
+  if (!water) return NaN;
+  const p = mesh.positions;
+  const r = Math.hypot(p[3 * v] as number, p[3 * v + 1] as number, p[3 * v + 2] as number);
+  const level = (water[2 * v] as number) + riverRise * (water[2 * v + 1] as number);
+  return radius + level - r;
+}
+
+/**
+ * Whether the terrain shader draws lake / river water at the point with barycentric weights
+ * (`wa`, `wb`, `wc`) of the grid triangle (`a`, `b`, `c`) of `mesh` (M3-20; skirts excluded):
+ * the interpolated level is above the sea (`> 0`) and the interpolated
+ * {@link vertexWaterDepth} is `> 0`, as in the fragment shader. M3-20 tests use it to check that
+ * dry land is never drawn as water and that lakes are.
+ */
+export function drawnLocalWaterAt(
+  mesh: ChunkMeshData,
+  a: number,
+  b: number,
+  c: number,
+  wa: number,
+  wb: number,
+  wc: number,
+  radius = 1,
+  riverRise = 0,
+): boolean {
+  const water = mesh.water;
+  if (!water) return false;
+  const level = (k: number): number =>
+    (water[2 * k] as number) + riverRise * (water[2 * k + 1] as number);
+  const l = wa * level(a) + wb * level(b) + wc * level(c);
+  const d =
+    wa * vertexWaterDepth(mesh, a, radius, riverRise) +
+    wb * vertexWaterDepth(mesh, b, radius, riverRise) +
+    wc * vertexWaterDepth(mesh, c, radius, riverRise);
+  return l > 0 && d > 0;
+}
+
 /** Scratch for one vertex's seasonal temperatures. */
 const T_SCRATCH = new Float32Array(4);
 /** Scratch for one vertex's ribbon. */
