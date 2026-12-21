@@ -10,7 +10,7 @@ import {
 import { ATMOSPHERE_HEIGHT } from '../../src/render/atmosphere';
 import { chunkMeshToGeometry } from '../../src/render/planetMesh';
 import { seasonBlendWeights, seasonTrendWeights } from '../../src/shared/solar';
-import { TEMPERATURE_SCALE, buildChunkMesh } from '../../src/world/faceMesh';
+import { TEMPERATURE_SCALE, buildChunkMesh, skirtDrops } from '../../src/world/faceMesh';
 import { NO_CLIMATE_TEMPERATURE } from '../../src/world/terrainChunk';
 
 describe('planet materials', () => {
@@ -151,5 +151,46 @@ describe('planet materials', () => {
     expect(m.vertexShader).toContain('attribute float skirt;');
     expect(m.fragmentShader).toContain('vRibbon.x');
     expect(m.fragmentShader).toContain('dFdx(vRel)');
+  });
+
+  it('shades skirt fragments at the chunk edge above them, also outside the skirt (M3-21)', () => {
+    const m = createTerrainMaterial(createPlanetUniforms(1, { x: 0, y: 0, z: 1 }));
+    // Any non-zero drop is a skirt fragment: with multisampling the fragment centre may lie above
+    // the skirt's top edge (drop < 0); the lifted point is the edge either way.
+    expect(m.fragmentShader).toContain('bool onSkirt = vSkirt != 0.0;');
+    expect(m.fragmentShader).toContain(
+      'highp vec3 worldPos = onSkirt ? vWorldPos * (1.0 + vSkirt / length(vWorldPos)) : vWorldPos;',
+    );
+    const body = m.fragmentShader.slice(m.fragmentShader.indexOf('highp vec3 toFrag'));
+    expect(body).not.toMatch(/vWorldPos/);
+    // The lift on a real skirt triangle (top edge a-b, bottom a2): inside it (w2 > 0) and
+    // extrapolated above its top (w2 < 0) the lifted point is on the edge, the raw one is not.
+    const id = { face: 2, lod: 3, x: 2, y: 5 } as const;
+    const mesh = buildChunkMesh(id, {
+      resolution: 9,
+      skirtDepth: 0.01,
+      heightFn: (x, y, z) => 0.003 * Math.sin(20 * x + 7 * z) + 0.002 * y,
+    });
+    const drops = skirtDrops(mesh);
+    const p = mesh.positions;
+    const v3 = (v: number): THREE.Vector3 =>
+      new THREE.Vector3(p[3 * v], p[3 * v + 1], p[3 * v + 2]);
+    const a = 3;
+    const b = 4; // grid vertices (k, 0) on side v0
+    const a2 = 81 + 3; // the skirt vertex under a
+    const edge = new THREE.Line3(v3(a), v3(b));
+    const near = new THREE.Vector3();
+    for (const w2 of [0.6, 0.05, -0.3, -1]) {
+      const wa = 0.5 - w2;
+      const wb = 0.5;
+      const raw = v3(a).multiplyScalar(wa).addScaledVector(v3(b), wb).addScaledVector(v3(a2), w2);
+      const drop =
+        wa * (drops[a] as number) + wb * (drops[b] as number) + w2 * (drops[a2] as number);
+      const lifted = raw.clone().multiplyScalar(1 + drop / raw.length());
+      edge.closestPointToPoint(lifted, true, near);
+      expect(near.distanceTo(lifted)).toBeLessThan(1e-3 * Math.abs(drop));
+      edge.closestPointToPoint(raw, true, near);
+      expect(near.distanceTo(raw)).toBeGreaterThan(0.5 * Math.abs(drop));
+    }
   });
 });

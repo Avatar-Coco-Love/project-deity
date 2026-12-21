@@ -226,22 +226,29 @@ ${SEASONS_GLSL}
 ${RELIEF_GLSL}
 ${SHORE_GLSL}
 void main() {
-  highp vec3 toFrag = vWorldPos - cameraPosition;
+  // Skirts (M3-10) are shaded as the chunk edge above them (M3-11: lake depth; M3-21: everything):
+  // the point the drop lifts the fragment to. With multisampling a pixel only partly covered by a
+  // skirt is shaded at its centre, often outside the thin skirt triangle and above its top edge
+  // (vSkirt < 0: extrapolated up the nearly edge-on wall, metres above the surface); shaded there,
+  // shallow sea read as light dashes along every chunk border, half a cell each (the other half is
+  // where the neighbour's surface wins the depth test). Grid fragments have vSkirt = 0 exactly.
+  bool onSkirt = vSkirt != 0.0;
+  highp vec3 worldPos = onSkirt ? vWorldPos * (1.0 + vSkirt / length(vWorldPos)) : vWorldPos;
+  highp vec3 toFrag = worldPos - cameraPosition;
   highp float tFrag = length(toFrag);
   highp vec3 rd = toFrag / tFrag;
-  mediump vec3 up = normalize(vWorldPos);
+  mediump vec3 up = normalize(worldPos);
   mediump vec3 n = normalize(vNormal);
   mediump vec3 V = -rd;
   highp float camDist = length(cameraPosition) / uPlanetRadius;
   // Sea-floor depth under the fragment (M3-02 shore water) and its change across the pixel,
   // taken in uniform control flow (derivatives are undefined inside per-pixel branches).
-  highp float floorDepthM = (uPlanetRadius - length(vWorldPos)) * (PLANET_RADIUS_M / uPlanetRadius);
+  highp float floorDepthM = (uPlanetRadius - length(worldPos)) * (PLANET_RADIUS_M / uPlanetRadius);
   highp float floorDepthFw = fwidth(floorDepthM);
   // Lake / river water depth at the fragment (M3-11; on a skirt, the depth at the chunk edge above
   // it: the drop interpolates exactly the fragment's depth below the edge) and its pixel span.
   highp float waterDepth = vWaterDepth - vSkirt;
   highp float waterDepthFw = fwidth(waterDepth) * (PLANET_RADIUS_M / uPlanetRadius);
-  bool onSkirt = vSkirt > 0.0;
   mediump float facet = facetAmount(camDist) * (1.0 - uOverlay) * (onSkirt ? 0.0 : 1.0);
   if (facet > 0.0) {
     // Facets (M3-10): lean toward the flat triangle normal (screen derivatives), facing the
@@ -272,7 +279,7 @@ void main() {
     // lod 0). The water surface is that depth above the fragment; the shoreline is where the
     // interpolated depth crosses 0 (M3-11: near it the depth is linear in a smooth distance to the
     // shoreline, so it is a smooth curve). Otherwise the sea sphere applies.
-    highp float fragR = length(vWorldPos);
+    highp float fragR = length(worldPos);
     // Skirts (seen through cracks between lods) hang below their top edge (M3-10, M3-11): under
     // lake or river water (the edge's depth > 0) they are water of the edge's depth; where the
     // edge is on land (its level is above the sea) dry land, not water or sea (they used to show
@@ -286,7 +293,7 @@ void main() {
     // lighting normal tilted more from orbit so mountain belts read (shading only).
     mediump float nUp = dot(n, up);
     mediump vec3 base = mix(vColor, ROCK_COLOR, slopeRock(nUp) * land);
-    if (facet > 0.0) base *= groundGrain(vWorldPos, ${f(PLANET_RADIUS_M)} / uPlanetRadius, facet / ${f(FACET_STRENGTH)});
+    if (facet > 0.0) base *= groundGrain(worldPos, ${f(PLANET_RADIUS_M)} / uPlanetRadius, facet / ${f(FACET_STRENGTH)});
     // Canopy (M3-05): forests read darker by their tree cover where no trees are drawn; where this
     // chunk's tree instances are drawn the tint fades out as they fade in (same distance band).
     mediump float plantsVis = uPlantsHere * (1.0 - smoothstep(uPlantFade.x, uPlantFade.y, tFrag));
@@ -311,7 +318,7 @@ void main() {
       col = waterShade(col, path * PLANET_RADIUS_M, ne, V, sun, ambient, sky);
       mediump vec3 surfLight = sun * max(dot(ne, uSunDir), 0.0) + ambient;
       mediump float pathEdge = smoothstep(0.0, ${f(WATER_EDGE_M)}, path * PLANET_RADIUS_M);
-      highp vec3 pm = vWorldPos * (PLANET_RADIUS_M / uPlanetRadius);
+      highp vec3 pm = worldPos * (PLANET_RADIUS_M / uPlanetRadius);
       mediump float still = local ? 1.0 - vFlow : 0.0;
       if (still > 0.0) {
         // Lake shores (M3-11): the shallow tint and a calm swash line (no surf bands) along the

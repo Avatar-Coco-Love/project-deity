@@ -18,6 +18,16 @@ import {
   type HeightFn,
 } from '../world/faceMesh';
 import { DRAWN_MAX_LOD, LodSelector, type LodOptions, type LodView } from '../world/quadtree';
+import {
+  EdgeMorpher,
+  applyEdgeMorph,
+  morphUpdateRanges,
+  sameEdgeMorph,
+  type EdgeMorph,
+  type AppliedEdgeMorph,
+  type DrawnPiece,
+  type MorphAttribute,
+} from '../world/lodEdgeMorph';
 import { skirtDepthForLod } from '../world/terrainChunk';
 import { chunkMeshToGeometry } from './planetMesh';
 import type { ChunkMeshData } from '../world/faceMesh';
@@ -48,6 +58,11 @@ export const LOD_MAX_LEAVES = 64;
 export const LOD_PREFETCH_CULL_SCALE = 1.2;
 /** Leaf cap of the build-ahead selection (1.5x the drawn cap, for the wider area). */
 export const LOD_PREFETCH_MAX_LEAVES = 96;
+/**
+ * Chunks whose LOD edge morph (M3-21) is applied per frame at most; the rest wait for the next
+ * frames (each costs a partial re-upload of the chunk's vertex buffers).
+ */
+export const LOD_MORPH_MAX_PER_FRAME = 6;
 /** LRU capacity (chunks); ~45 KB of buffers each, so ~9 MB. */
 export const LOD_CACHE_CAPACITY = 192;
 // Moved to `world/terrainChunk.ts` (M1-07: shared with the chunk workers); re-exported here.
@@ -188,6 +203,57 @@ export function createPlanetLod(options: PlanetLodOptions): PlanetLod {
   const wholeMaterial = (mesh: THREE.Mesh): THREE.Material =>
     plantMaterial && plantKeys.has(mesh.userData.key as string) ? plantMaterial : material;
 
+  // LOD edge morph (M3-21): set when the drawn cover changed during an update.
+  let coverChanged = false;
+  const morpher = new EdgeMorpher(resolution, lodOptions.maxLod);
+  /**
+   * Moves the edge vertices of drawn chunks onto coarser neighbours' edges (no T-junctions), in
+   * place in their buffers; only meshes next to a change of the cover are recomputed, and only
+   * those whose morph changed are touched and re-uploaded.
+   */
+  const updateEdgeMorphs = (): void => {
+    const pieces: DrawnPiece[] = [];
+    for (const key of lod.drawnKeys) {
+      const id = meshes.get(key)?.userData.id as ChunkId | undefined;
+      if (id) pieces.push({ mesh: id, region: id });
+    }
+    for (const [key, parts] of lod.partialChunks) {
+      const id = meshes.get(key)?.userData.id as ChunkId | undefined;
+      if (!id) continue;
+      for (const p of parts) {
+        const s = 2 ** p.depth;
+        pieces.push({
+          mesh: id,
+          region: { face: id.face, lod: id.lod + p.depth, x: id.x * s + p.x, y: id.y * s + p.y },
+        });
+      }
+    }
+    for (const [key, next] of morpher.update(pieces)) pendingMorphs.set(key, next);
+  };
+  /** Morphs computed but not applied yet (at most {@link LOD_MORPH_MAX_PER_FRAME} per frame). */
+  const pendingMorphs = new Map<string, EdgeMorph | null>();
+  const gridVertexCount = resolution * resolution;
+  const applyPendingMorphs = (): void => {
+    let applied = 0;
+    for (const [key, next] of pendingMorphs) {
+      if (applied >= LOD_MORPH_MAX_PER_FRAME) break;
+      pendingMorphs.delete(key);
+      const mesh = meshes.get(key);
+      // A chunk no longer drawn is morphed again when it is (its region is new to the cover).
+      if (!mesh || !mesh.visible) continue;
+      const prev = (mesh.userData.edgeMorph as AppliedEdgeMorph | null | undefined) ?? null;
+      if (sameEdgeMorph(prev?.morph, next)) continue;
+      const attrs = Object.values(mesh.geometry.attributes) as THREE.BufferAttribute[];
+      const ranges = morphUpdateRanges(prev?.morph ?? null, next, gridVertexCount);
+      mesh.userData.edgeMorph = applyEdgeMorph(attrs as unknown as MorphAttribute[], prev, next);
+      for (const a of attrs) {
+        for (const r of ranges) a.addUpdateRange(r.start * a.itemSize, r.count * a.itemSize);
+        a.needsUpdate = true;
+      }
+      applied++;
+    }
+  };
+
   const lod = new ChunkLod<THREE.Mesh>({
     selector: new LodSelector(lodOptions),
     builder,
@@ -207,16 +273,22 @@ export function createPlanetLod(options: PlanetLodOptions): PlanetLod {
         const mesh = new THREE.Mesh(chunkMeshToGeometry(data), material);
         mesh.name = `chunk-${key}`;
         mesh.userData.key = key;
+        mesh.userData.id = data.id;
         mesh.matrixAutoUpdate = false;
         group.add(mesh);
+        // A rebuilt chunk (invalidate) replaces a mesh that may be drawn: morph it afresh.
+        if (meshes.has(key)) morpher.markDirty(key);
         meshes.set(key, mesh);
+        coverChanged = true;
         onChunk?.created(key, data, mesh);
         return mesh;
       },
       setVisible(mesh, visible) {
         mesh.visible = visible;
+        coverChanged = true;
       },
       setParts(mesh, parts) {
+        coverChanged = true;
         const g = mesh.geometry;
         g.clearGroups();
         if (!parts) {
@@ -255,7 +327,13 @@ export function createPlanetLod(options: PlanetLodOptions): PlanetLod {
     object: group,
     material,
     update(camera, viewportHeightCss) {
-      return lod.update(lodViewForCamera(camera, viewportHeightCss));
+      const stats = lod.update(lodViewForCamera(camera, viewportHeightCss));
+      if (coverChanged) {
+        coverChanged = false;
+        updateEdgeMorphs();
+      }
+      if (pendingMorphs.size > 0) applyPendingMorphs();
+      return stats;
     },
     get stats() {
       return lod.stats;
