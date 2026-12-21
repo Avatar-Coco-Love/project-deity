@@ -110,7 +110,7 @@ Depends on M1-06/M1-07 for M2-07 onward; M2-01 to M2-03 are pure modules and may
 - [ ] **M2-12 - Real-device measurements**
   Goal: check the M2 budgets on real hardware.
   Acceptance: real-device planet generation time and frame budget notes in ARCHITECTURE.md (worker and total generation time, main-thread frame work and FPS while rotating, at the surface, with weather on); budgets or generation stages adjusted with evidence.
-  Notes: needs a physical mid-range phone; can be done together with M1-10. The IndexedDB cache exists since M2-13: measure both a cold start (`?cache=0`) and a return visit (cache hit), since the 3 s target may only hold for the second.
+  Notes: needs a physical mid-range phone; can be done together with M1-10. The IndexedDB cache exists since M2-13: measure both a cold start (`?cache=0`) and a return visit (cache hit), (the 3 s target is no longer a hard limit since 2026-12-21: generation runs behind the loading overlay; record the times and check the overlay's progress feels right).
 
 - [x] **M2-13 - Planet cache (IndexedDB)**
   Goal: returning to a seed loads the planet in well under its generation time; generation stays the source of truth.
