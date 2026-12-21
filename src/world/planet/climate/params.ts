@@ -82,6 +82,25 @@ export interface ClimateParams {
   readonly seaAnomalyRainPerC: number;
   readonly seaAnomalyMinRain: number;
   readonly seaAnomalyMaxRain: number;
+  // --- Pressure-driven winds (M3-15) ---
+  /**
+   * Rain-out factor from the season's sea-level pressure anomaly and the poleward part of the
+   * pressure-driven wind: the rate is multiplied by
+   * `exp(-pressureRainPerHpa x anomaly + polewardRainPerMs x poleward)`, clamped to
+   * [`pressureMinRain`, `pressureMaxRain`]. Lows (summer continents, monsoon troughs) converge and
+   * lift the air, highs (winter continents, the subtropical highs) subside; poleward flow on the
+   * western flank of a subtropical high rises (humid east coasts), equatorward flow on its
+   * eastern flank sinks (dry west coasts; the vorticity balance `beta v = f dw/dz`).
+   */
+  readonly pressureRainPerHpa: number;
+  readonly polewardRainPerMs: number;
+  /**
+   * The poleward term grows with `sin(latitude)` up to this latitude (degrees; full beyond): the
+   * vorticity balance needs the Coriolis parameter, and the term must not jump at the equator.
+   */
+  readonly polewardFullLatDeg: number;
+  readonly pressureMinRain: number;
+  readonly pressureMaxRain: number;
 }
 
 export const DEFAULT_CLIMATE_PARAMS: ClimateParams = Object.freeze({
@@ -117,4 +136,9 @@ export const DEFAULT_CLIMATE_PARAMS: ClimateParams = Object.freeze({
   seaAnomalyRainPerC: 0.12,
   seaAnomalyMinRain: 0.35,
   seaAnomalyMaxRain: 1.4,
+  pressureRainPerHpa: 0.06,
+  polewardRainPerMs: 0.15,
+  polewardFullLatDeg: 20,
+  pressureMinRain: 0.4,
+  pressureMaxRain: 2.5,
 });

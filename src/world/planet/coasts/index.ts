@@ -4,6 +4,7 @@ export {
   computeCoasts,
   oceanMask,
   shapeShelf,
+  seasonalWaveExposure,
   waveExposure,
   type CoastFieldInputs,
   type CoastResult,

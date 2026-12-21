@@ -8,6 +8,7 @@ import {
   classifyCoast,
   computeCoasts,
   shapeShelf,
+  seasonalWaveExposure,
   waveExposure,
 } from '../../../../src/world/planet';
 import { oceanMask, type CoastFieldInputs } from '../../../../src/world/planet/coasts';
@@ -268,6 +269,28 @@ describe('wave exposure at mid and high latitudes (M3-18)', () => {
       expect(sw).toBeGreaterThan(ne + 0.3);
     });
   }
+
+  it('averages the exposure over seasonal winds (M3-15 monsoon coasts)', () => {
+    const { ocean, side } = block(50);
+    const uniform = (v: number) => [0, 1, 2, 3].map(() => new Float32Array(N).fill(v));
+    // Four identical seasons: exactly the single-wind exposure.
+    for (const c of [...side.south, ...side.west]) {
+      expect(seasonalWaveExposure(grid, ocean, c, uniform(6), uniform(-3))).toBeCloseTo(
+        waveExposure(grid, ocean, c, 6, -3),
+        12,
+      );
+    }
+    // Onshore half the year, offshore the other half: the mean of the two exposures.
+    const east = [0, 1, 2, 3].map((s) => new Float32Array(N).fill(s < 2 ? 8 : -8));
+    const north = uniform(0);
+    for (const c of side.west) {
+      const both = seasonalWaveExposure(grid, ocean, c, east, north);
+      const on = waveExposure(grid, ocean, c, 8, 0);
+      const off = waveExposure(grid, ocean, c, -8, 0);
+      expect(both).toBeCloseTo((on + off) / 2, 12);
+      expect(on).toBeGreaterThan(off + 0.2);
+    }
+  });
 });
 
 describe('continental shelf (M3-02)', () => {

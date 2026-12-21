@@ -24,6 +24,7 @@ import { SEASON_CENTRE_YEAR_FRACTIONS, declinationAt } from '../../../shared/sol
 import { DEFAULT_CLIMATE_PARAMS, type ClimateParams } from '../climate/params';
 import { annualMeanInsolation, annualTemperatureFromInsolation } from '../climate/temperature';
 import { prevailingWind } from '../climate/wind';
+import { type LatLonGridShape, columnLongitude, latLonGridShape, rowLatitude } from '../latLonGrid';
 import {
   type CurrentsParams,
   DEFAULT_CURRENTS_PARAMS,
@@ -31,37 +32,52 @@ import {
   EARTH_RADIUS_M,
 } from './params';
 
-/** Coarse latitude-longitude ocean grid geometry. */
-export interface OceanGridShape {
-  readonly lonCells: number;
-  readonly latCells: number;
-  /** Polar limit of the rows (radians). */
-  readonly maxLat: number;
-  /** Cell sizes (radians). */
-  readonly dLon: number;
-  readonly dLat: number;
-}
+/** Coarse latitude-longitude ocean grid geometry (the shared {@link LatLonGridShape}). */
+export type OceanGridShape = LatLonGridShape;
 
 /** The grid shape of `params`. */
 export function oceanGridShape(params: CurrentsParams = DEFAULT_CURRENTS_PARAMS): OceanGridShape {
-  const maxLat = (params.maxLatDeg * Math.PI) / 180;
-  return {
-    lonCells: params.lonCells,
-    latCells: params.latCells,
-    maxLat,
-    dLon: (2 * Math.PI) / params.lonCells,
-    dLat: (2 * maxLat) / params.latCells,
-  };
+  return latLonGridShape(params.lonCells, params.latCells, params.maxLatDeg);
 }
 
-/** Latitude (radians) of row `j`. */
-export function rowLatitude(shape: OceanGridShape, j: number): number {
-  return -shape.maxLat + (j + 0.5) * shape.dLat;
+export { columnLongitude, rowLatitude };
+
+/**
+ * Seasonal surface winds on the ocean grid (M3-15, e.g. `CoarseWinds` of the `winds` stage):
+ * per season (`Season` order) the wind toward east / north (m/s) at every coarse cell centre.
+ */
+export interface SeasonalGridWinds {
+  readonly east: readonly Float32Array[];
+  readonly north: readonly Float32Array[];
 }
 
-/** Longitude (radians) of column `i`. */
-export function columnLongitude(shape: OceanGridShape, i: number): number {
-  return -Math.PI + (i + 0.5) * shape.dLon;
+/**
+ * The M2-06 prevailing wind bands (shifted with the thermal equator per season) on the ocean
+ * grid: the winds of an all-ocean planet, used when no pressure-driven winds are given.
+ */
+export function bandGridWinds(
+  shape: OceanGridShape,
+  climate: ClimateParams = DEFAULT_CLIMATE_PARAMS,
+): SeasonalGridWinds {
+  const { lonCells: ni, latCells: nj } = shape;
+  const east: Float32Array[] = [];
+  const north: Float32Array[] = [];
+  const w = [0, 0];
+  for (let s = 0; s < 4; s++) {
+    const shift =
+      climate.bandShift *
+      declinationAt((SEASON_CENTRE_YEAR_FRACTIONS[s] as number) - climate.bandShiftLag);
+    const e = new Float32Array(ni * nj);
+    const n = new Float32Array(ni * nj);
+    for (let j = 0; j < nj; j++) {
+      prevailingWind(((rowLatitude(shape, j) - shift) * 180) / Math.PI, w);
+      e.fill(w[0] as number, j * ni, (j + 1) * ni);
+      n.fill(w[1] as number, j * ni, (j + 1) * ni);
+    }
+    east.push(e);
+    north.push(n);
+  }
+  return { east, north };
 }
 
 /** Result of {@link solveOceanCurrents}; arrays are per coarse cell (`j * lonCells + i`). */
@@ -113,48 +129,82 @@ export function windStress(
 
 /**
  * Solves the currents and the SST anomaly over the coarse `ocean` mask (1 = ocean, per cell,
- * length `lonCells x latCells` of `params`).
+ * length `lonCells x latCells` of `params`), driven by the seasonal `winds` on the same grid
+ * (M3-15; default: the M2-06 bands, {@link bandGridWinds}). The wind stress is the mean over
+ * the seasons of `airDrag x |U| U` per cell; its curl
+ * `(1 / (R cos lat)) (d tau_n / d lon - d (tau_e cos lat) / d lat)` by central differences.
  */
 export function solveOceanCurrents(
   ocean: Uint8Array,
   params: CurrentsParams = DEFAULT_CURRENTS_PARAMS,
   climate: ClimateParams = DEFAULT_CLIMATE_PARAMS,
+  winds: SeasonalGridWinds | null = null,
 ): OceanCurrentsResult {
   const shape = oceanGridShape(params);
   const { lonCells: ni, latCells: nj, dLon, dLat } = shape;
   const count = ni * nj;
   if (ocean.length !== count) throw new Error('ocean mask length does not match the grid');
+  const w = winds ?? bandGridWinds(shape, climate);
+  for (let s = 0; s < 4; s++) {
+    if (
+      (w.east[s] as Float32Array).length !== count ||
+      (w.north[s] as Float32Array).length !== count
+    ) {
+      throw new Error('wind grid does not match the ocean grid');
+    }
+  }
   const R = EARTH_RADIUS_M;
   const twoOmega = 2 * EARTH_OMEGA;
 
-  // Per-row geometry and forcing.
+  // Per-row geometry; per-cell wind stress (seasonal mean), annual-mean zonal wind and forcing.
   const lat = new Float64Array(nj);
   const cosC = new Float64Array(nj);
   const cosN = new Float64Array(nj);
   const cosS = new Float64Array(nj);
-  const forcing = new Float64Array(nj);
-  const tauE = new Float64Array(nj);
-  const tauN = new Float64Array(nj);
   const t0 = new Float64Array(nj);
-  const stress = [0, 0];
   for (let j = 0; j < nj; j++) {
     const phi = rowLatitude(shape, j);
     lat[j] = phi;
     cosC[j] = Math.cos(phi);
     cosN[j] = Math.cos(phi + dLat / 2);
     cosS[j] = Math.cos(phi - dLat / 2);
-    windStress(phi, params, climate, stress);
-    tauE[j] = stress[0] as number;
-    tauN[j] = stress[1] as number;
-    windStress(phi + dLat / 2, params, climate, stress);
-    const txN = (stress[0] as number) * (cosN[j] as number);
-    windStress(phi - dLat / 2, params, climate, stress);
-    const txS = (stress[0] as number) * (cosS[j] as number);
-    // curl(tau) = -(1 / (R cos phi)) d(tau_x cos phi) / d phi (zonal-mean winds); the equation
-    // is multiplied by R^2, so the forcing is R^2 curl / (rho H).
-    const curl = -(txN - txS) / dLat / (R * (cosC[j] as number));
-    forcing[j] = (R * R * curl) / (params.waterDensity * params.layerDepthM);
     t0[j] = annualTemperatureFromInsolation(annualMeanInsolation(phi));
+  }
+  const tauE = new Float64Array(count);
+  const tauN = new Float64Array(count);
+  const windE = new Float64Array(count);
+  for (let s = 0; s < 4; s++) {
+    const es = w.east[s] as Float32Array;
+    const ns = w.north[s] as Float32Array;
+    for (let c = 0; c < count; c++) {
+      const u = es[c] as number;
+      const v = ns[c] as number;
+      const k = (params.airDrag * Math.sqrt(u * u + v * v)) / 4;
+      tauE[c] = (tauE[c] as number) + k * u;
+      tauN[c] = (tauN[c] as number) + k * v;
+      windE[c] = (windE[c] as number) + u / 4;
+    }
+  }
+  // The equation is multiplied by R^2, so the forcing is R^2 curl / (rho H).
+  const forcing = new Float64Array(count);
+  for (let j = 0; j < nj; j++) {
+    const jn = Math.min(nj - 1, j + 1);
+    const js = Math.max(0, j - 1);
+    const cc = cosC[j] as number;
+    const cn = Math.cos(lat[jn] as number);
+    const cs = Math.cos(lat[js] as number);
+    for (let i = 0; i < ni; i++) {
+      const c = j * ni + i;
+      const dTauN =
+        ((tauN[j * ni + ((i + 1) % ni)] as number) -
+          (tauN[j * ni + ((i - 1 + ni) % ni)] as number)) /
+        (2 * dLon);
+      const dTauE =
+        ((tauE[jn * ni + i] as number) * cn - (tauE[js * ni + i] as number) * cs) /
+        ((jn - js) * dLat);
+      const curl = (dTauN - dTauE) / (R * cc);
+      forcing[c] = (R * R * curl) / (params.waterDensity * params.layerDepthM);
+    }
   }
 
   // Streamfunction: column line relaxation. Each column (all rows of one longitude) is solved
@@ -223,7 +273,7 @@ export function solveOceanCurrents(
           rhs =
             (a + beta) * (psi[j * ni + ie] as number) +
             a * (psi[j * ni + iw] as number) -
-            (forcing[j] as number);
+            (forcing[c] as number);
         }
         const m = j > 0 ? d - lo * (cp[j - 1] as number) : d;
         cp[j] = up / m;
@@ -251,7 +301,7 @@ export function solveOceanCurrents(
         const pn = j < nj - 1 ? (psi[c + ni] as number) : 0;
         const ps = j > 0 ? (psi[c - ni] as number) : 0;
         sum +=
-          -(forcing[j] as number) -
+          -(forcing[c] as number) -
           ((diag[j] as number) * (psi[c] as number) -
             (aN[j] as number) * pn -
             (aS[j] as number) * ps -
@@ -291,25 +341,15 @@ export function solveOceanCurrents(
     j >= 0 && j < nj && ocean[j * ni + ((i + ni) % ni)] === 1;
   const psiAt = (i: number, j: number): number =>
     j >= 0 && j < nj ? (psi[j * ni + ((i + ni) % ni)] as number) : 0;
-  const wind = [0, 0];
   for (let j = 0; j < nj; j++) {
     const phi = lat[j] as number;
     const latDeg = (phi * 180) / Math.PI;
     const g = latDeg / params.equatorialDriftWidthDeg;
     const drift = params.equatorialDrift * Math.exp(-0.5 * g * g);
-    // Annual-mean zonal wind for the drift: the mean of the 4 shifted seasons.
-    let windE = 0;
-    for (let s = 0; s < 4; s++) {
-      const shift =
-        climate.bandShift *
-        declinationAt((SEASON_CENTRE_YEAR_FRACTIONS[s] as number) - climate.bandShiftLag);
-      prevailingWind(((phi - shift) * 180) / Math.PI, wind);
-      windE += (wind[0] as number) / 4;
-    }
     for (let i = 0; i < ni; i++) {
       const c = j * ni + i;
       if (!ocean[c]) continue;
-      let u = -(psiAt(i, j + 1) - psiAt(i, j - 1)) / (2 * R * dLat) + drift * windE;
+      let u = -(psiAt(i, j + 1) - psiAt(i, j - 1)) / (2 * R * dLat) + drift * (windE[c] as number);
       let v = (psiAt(i + 1, j) - psiAt(i - 1, j)) / (2 * R * (cosC[j] as number) * dLon);
       if ((u > 0 && !isOcean(i + 1, j)) || (u < 0 && !isOcean(i - 1, j))) u = 0;
       if ((v > 0 && !isOcean(i, j + 1)) || (v < 0 && !isOcean(i, j - 1))) v = 0;
@@ -334,11 +374,11 @@ export function solveOceanCurrents(
       (1 - smoothstep(params.upwellingFadeStartDeg, params.upwellingFadeEndDeg, absDeg));
     if (latFade <= 0) continue;
     const s = phi < 0 ? -1 : 1;
-    const mx = s * (tauN[j] as number);
-    const my = -s * (tauE[j] as number);
     for (let i = 0; i < ni; i++) {
       const c = j * ni + i;
       if (!ocean[c]) continue;
+      const mx = s * (tauN[c] as number);
+      const my = -s * (tauE[c] as number);
       let nx = 0;
       let ny = 0;
       if (!isOcean(i + 1, j)) nx -= 1;

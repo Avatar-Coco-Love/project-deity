@@ -8,6 +8,10 @@ import {
   RAMP_LUT_SIZE,
   TERRAIN_ELEVATION_OVERLAY,
   CURRENTS_OVERLAY_ID,
+  WINDS_SUMMER_OVERLAY_ID,
+  WINDS_WINTER_OVERLAY_ID,
+  WIND_ARROW_MIN_SPEED,
+  WIND_ARROW_REF_SPEED,
   createCategoricalColorFn,
   createOverlayColorFn,
   isCelsius,
@@ -18,6 +22,7 @@ import {
   rampLinearLut,
   rampSrgb,
   currentsOverlay,
+  windsOverlay,
   type OverlaySpec,
 } from '../../src/world/overlay';
 import {
@@ -184,9 +189,12 @@ describe('overlayForPlanetField', () => {
       (n) => PLANET_FIELD_INFO[n].array === 'f32' || PLANET_FIELD_INFO[n].categorical,
     );
     // M3-03: the ocean currents overlay (SST anomaly + arrows) right after terrain height.
+    // M3-15: the seasonal winds overlays (pressure + wind arrows) after it.
     expect(real.map((o) => o.id)).toEqual([
       'terrain',
       'currents',
+      'winds-summer',
+      'winds-winter',
       ...f32Names.map((n) => `field:${n}`),
     ]);
     const byId = Object.fromEntries(real.map((o) => [o.id, o.spec()]));
@@ -287,6 +295,38 @@ describe('createOverlayColorFn', () => {
         fields: { t: new Float32Array(3) },
       }),
     ).toBeNull();
+  });
+});
+
+describe('seasonal winds overlays (M3-15)', () => {
+  it('colour the sea-level pressure around 1013 hPa and name the season wind arrows', () => {
+    const data = generatePlanet('deity', { gridN: 8 });
+    for (const [season, id, p, e, n] of [
+      ['summer', WINDS_SUMMER_OVERLAY_ID, 'pressureSummer', 'windEastSummer', 'windNorthSummer'],
+      ['winter', WINDS_WINTER_OVERLAY_ID, 'pressureWinter', 'windEastWinter', 'windNorthWinter'],
+    ] as const) {
+      const spec = windsOverlay(data, season);
+      expect(spec).toMatchObject({
+        id,
+        source: 'field',
+        field: p,
+        ramp: 'coolwarm',
+        units: 'hPa',
+        vectors: {
+          east: e,
+          north: n,
+          minSpeed: WIND_ARROW_MIN_SPEED,
+          refSpeed: WIND_ARROW_REF_SPEED,
+        },
+      });
+      expect(spec.max).toBeGreaterThan(1013);
+      expect(spec.min + spec.max).toBeCloseTo(2026, 6);
+      expect(
+        overlayChoices(data)
+          .find((o) => o.id === id)
+          ?.spec(),
+      ).toEqual(spec);
+    }
   });
 });
 

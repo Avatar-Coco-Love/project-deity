@@ -5,6 +5,8 @@ export {
   PLANET_GEN_VERSION,
   SEASONAL_PRECIPITATION_FIELDS,
   SEASONAL_TEMPERATURE_FIELDS,
+  SEASONAL_WIND_EAST_FIELDS,
+  SEASONAL_WIND_NORTH_FIELDS,
   hashPlanetField,
   planetTransferables,
   type PlanetData,
@@ -26,6 +28,7 @@ export {
   coastStage,
   vegetationStage,
   currentsStage,
+  windsStage,
   dischargeStage,
   gridStage,
   hydrologyStage,
@@ -71,6 +74,7 @@ export {
   classifyCoast,
   computeCoasts,
   shapeShelf,
+  seasonalWaveExposure,
   waveExposure,
   type CoastInputs,
   type CoastParams,
@@ -83,3 +87,12 @@ export {
   type CurrentsResult,
   type OceanCurrentsResult,
 } from './currents';
+export {
+  DEFAULT_WINDS_PARAMS,
+  computeWinds,
+  solvePressureWinds,
+  zonalPressure,
+  type CoarseWinds,
+  type WindsParams,
+  type WindsResult,
+} from './winds';

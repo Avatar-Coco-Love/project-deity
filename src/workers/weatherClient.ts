@@ -13,6 +13,7 @@ import type { WeatherParams } from '../sim/weather/params';
 import type { WeatherStats, WeatherSystem } from '../sim/weather/system';
 import type { RiverSnapshot, WeatherSnapshot, WeatherView } from '../sim/weather/view';
 import type { PlanetData } from '../world/planet';
+import { SEASONAL_WIND_EAST_FIELDS, SEASONAL_WIND_NORTH_FIELDS } from '../world/planet/planetData';
 import { PlanetGrid } from '../world/planetGrid';
 import type { WeatherWorkerRequest, WeatherWorkerResponse } from './weatherProtocol';
 
@@ -49,6 +50,22 @@ function defaultWorker(): WeatherWorkerLike {
   }) as WeatherWorkerLike;
 }
 
+/** Copies of the seasonal wind fields (M3-15), if the data has all eight. */
+function seasonalWindInputs(data: PlanetData): Pick<WeatherPlanetInputs, 'wind'> {
+  const f = data.fields as Partial<PlanetData['fields']>;
+  const east = SEASONAL_WIND_EAST_FIELDS.map((k) => f[k]);
+  const north = SEASONAL_WIND_NORTH_FIELDS.map((k) => f[k]);
+  if (east.some((a) => !a) || north.some((a) => !a)) return {};
+  const copy = (a: (Float32Array | undefined)[]) =>
+    a.map((x) => (x as Float32Array).slice()) as [
+      Float32Array,
+      Float32Array,
+      Float32Array,
+      Float32Array,
+    ];
+  return { wind: { east: copy(east), north: copy(north) } };
+}
+
 /** Copies of the planet fields the weather needs (transferable, the view keeps its own). */
 export function weatherPlanetInputs(data: PlanetData): WeatherPlanetInputs {
   const f = data.fields;
@@ -71,6 +88,7 @@ export function weatherPlanetInputs(data: PlanetData): WeatherPlanetInputs {
     precipitationAnnual: f.precipitationAnnual.slice(),
     flowTo: f.flowTo.slice(),
     river: f.river.slice(),
+    ...seasonalWindInputs(data),
   };
 }
 
@@ -83,6 +101,7 @@ function inputTransferables(p: WeatherPlanetInputs): ArrayBuffer[] {
     p.precipitationAnnual,
     p.flowTo,
     p.river,
+    ...(p.wind ? [...p.wind.east, ...p.wind.north] : []),
   ].map((a) => a.buffer as ArrayBuffer);
 }
 

@@ -94,13 +94,27 @@ export interface OverlaySpec {
   /**
    * M3-03: a vector field drawn as arrows over the colours (field names of the east and north
    * components, e.g. `currentEast` / `currentNorth`). The scene draws them (`render/currentArrows`);
-   * the chunk colours ignore this.
+   * the chunk colours ignore this. M3-15: optional arrow scale (`minSpeed`: slower vectors get
+   * no arrow; `refSpeed`: speed of a full-length arrow; field units, default the currents').
    */
-  readonly vectors?: { readonly east: string; readonly north: string };
+  readonly vectors?: {
+    readonly east: string;
+    readonly north: string;
+    readonly minSpeed?: number;
+    readonly refSpeed?: number;
+  };
 }
 
 /** Id of the ocean currents overlay (M3-03). */
 export const CURRENTS_OVERLAY_ID = 'currents';
+
+/** Ids of the seasonal winds overlays (M3-15): pressure colours with wind arrows. */
+export const WINDS_SUMMER_OVERLAY_ID = 'winds-summer';
+export const WINDS_WINTER_OVERLAY_ID = 'winds-winter';
+
+/** Arrow scale of the winds overlays (m/s): no arrow below `minSpeed`, full length at `refSpeed`. */
+export const WIND_ARROW_MIN_SPEED = 0.5;
+export const WIND_ARROW_REF_SPEED = 8;
 
 /** Terrain elevation overlay (available before the planet data; sea level in the ramp centre). */
 export const TERRAIN_ELEVATION_OVERLAY: OverlaySpec = {
@@ -565,6 +579,44 @@ export function currentsOverlay(data: PlanetData): OverlaySpec {
   };
 }
 
+/**
+ * A seasonal winds overlay (M3-15): sea-level pressure (`pressureSummer` / `pressureWinter`,
+ * diverging around 1013 hPa, symmetric over the 99th percentile of the deviation) with the
+ * season's wind arrows (`windEastSummer` / `windNorthSummer`, ...).
+ */
+export function windsOverlay(data: PlanetData, season: 'summer' | 'winter'): OverlaySpec {
+  const summer = season === 'summer';
+  const field = summer ? data.fields.pressureSummer : data.fields.pressureWinter;
+  const sample: number[] = [];
+  const stride = Math.max(1, Math.floor(field.length / OVERLAY_RANGE_SAMPLES));
+  for (let i = 0; i < field.length; i += stride) {
+    const v = field[i] as number;
+    if (Number.isFinite(v)) sample.push(Math.abs(v - 1013));
+  }
+  sample.sort((a, b) => a - b);
+  const m =
+    sample.length > 0
+      ? (sample[Math.round((1 - OVERLAY_RANGE_PERCENTILE) * (sample.length - 1))] as number)
+      : 1;
+  return {
+    id: summer ? WINDS_SUMMER_OVERLAY_ID : WINDS_WINTER_OVERLAY_ID,
+    label: summer ? 'Winds, northern summer (pressure)' : 'Winds, northern winter (pressure)',
+    source: 'field',
+    field: summer ? 'pressureSummer' : 'pressureWinter',
+    ramp: 'coolwarm',
+    scale: 'linear',
+    min: 1013 - (m || 1),
+    max: 1013 + (m || 1),
+    units: 'hPa',
+    vectors: {
+      east: summer ? 'windEastSummer' : 'windEastWinter',
+      north: summer ? 'windNorthSummer' : 'windNorthWinter',
+      minSpeed: WIND_ARROW_MIN_SPEED,
+      refSpeed: WIND_ARROW_REF_SPEED,
+    },
+  };
+}
+
 /** An entry of the overlay selector; the spec (with the data range) is computed on first use. */
 export interface OverlayChoice {
   readonly id: string;
@@ -605,6 +657,25 @@ export function overlayChoices(
       label: 'Ocean currents',
       spec: () => (memo ??= currentsOverlay(data)),
     });
+  }
+  for (const season of ['summer', 'winter'] as const) {
+    const summer = season === 'summer';
+    const p = summer ? 'pressureSummer' : 'pressureWinter';
+    const e = summer ? 'windEastSummer' : 'windEastWinter';
+    const nn = summer ? 'windNorthSummer' : 'windNorthWinter';
+    if (
+      registry[p] !== undefined &&
+      fields[p] instanceof Float32Array &&
+      fields[e] instanceof Float32Array &&
+      fields[nn] instanceof Float32Array
+    ) {
+      let memo: OverlaySpec | null = null;
+      out.push({
+        id: summer ? WINDS_SUMMER_OVERLAY_ID : WINDS_WINTER_OVERLAY_ID,
+        label: summer ? 'Winds (northern summer)' : 'Winds (northern winter)',
+        spec: () => (memo ??= windsOverlay(data, season)),
+      });
+    }
   }
   for (const name of Object.keys(registry)) {
     const info = registry[name] as PlanetFieldInfo;
