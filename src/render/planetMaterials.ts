@@ -27,6 +27,7 @@ import { FOAM_ALBEDO, MURK_STRENGTH, SHORE_GLSL, waveTime } from './shore';
 import { seasonBlendWeights, seasonTrendWeights } from '../shared/solar';
 import { TEMPERATURE_SCALE } from '../world/faceMesh';
 import { RIBBON_EDGE_END, RIBBON_EDGE_START, RIVER_WATER_LINEAR } from '../world/planetTerrain';
+import { CANOPY_SHADE, CANOPY_TINT } from './canopy';
 
 /** Uniform values shared by the terrain and sky materials. */
 export interface PlanetUniforms {
@@ -61,6 +62,11 @@ export interface PlanetUniforms {
     readonly uReveal: THREE.IUniform<number>;
     /** Shore wave clock in seconds (M3-02, wrapped), set by {@link PlanetUniforms.setWaveTime}. */
     readonly uWaveTime: THREE.IUniform<number>;
+    /**
+     * Tree fade (near, far; world units from the camera) of the plant instances (M3-05): in chunks
+     * whose trees are drawn the canopy tint fades out over it as the trees fade in.
+     */
+    readonly uPlantFade: THREE.IUniform<THREE.Vector2>;
   };
   /** Points the sun along the (normalized) direction. */
   setSunDirection(dir: Vec3): void;
@@ -93,6 +99,7 @@ export function createPlanetUniforms(radius: number, sun: Vec3): PlanetUniforms 
     uRiverRise: { value: 0 },
     uReveal: { value: 1 },
     uWaveTime: { value: 0 },
+    uPlantFade: { value: new THREE.Vector2(0, 0) },
   };
   return {
     values,
@@ -145,6 +152,9 @@ varying highp float vSkirt;
 // Shore (M3-02): surf strength and murk.
 attribute vec2 shore;
 varying mediump vec2 vShore;
+// Vegetation (M3-04): plant cover and tree cover; the tree cover tints forests (M3-05).
+attribute vec2 vegetation;
+varying mediump float vCanopy;
 // Seasonal temperatures (Spring, Summer, Autumn, Winter) in hundredths of a degree C (M2-08).
 attribute vec4 seasonT;
 varying highp vec3 vWorldPos;
@@ -179,6 +189,7 @@ void main() {
   vRibbon = ribbon;
   vSkirt = skirt;
   vShore = shore;
+  vCanopy = vegetation.y;
   vNormal = normalize(mat3(modelMatrix) * nrm);
 #ifdef USE_COLOR
   vColor = color;
@@ -194,6 +205,10 @@ uniform float uPlanetRadius;
 uniform float uOverlay;
 uniform float uReveal;
 uniform highp float uWaveTime;
+uniform vec2 uPlantFade;
+// 1 in chunks whose tree instances are drawn (the plant variant of the material, M3-05).
+uniform float uPlantsHere;
+varying mediump float vCanopy;
 varying mediump vec2 vShore;
 varying highp vec3 vWorldPos;
 varying highp vec3 vRel;
@@ -272,6 +287,10 @@ void main() {
     mediump float nUp = dot(n, up);
     mediump vec3 base = mix(vColor, ROCK_COLOR, slopeRock(nUp) * land);
     if (facet > 0.0) base *= groundGrain(vWorldPos, ${f(PLANET_RADIUS_M)} / uPlanetRadius, facet / ${f(FACET_STRENGTH)});
+    // Canopy (M3-05): forests read darker by their tree cover where no trees are drawn; where this
+    // chunk's tree instances are drawn the tint fades out as they fade in (same distance band).
+    mediump float plantsVis = uPlantsHere * (1.0 - smoothstep(uPlantFade.x, uPlantFade.y, tFrag));
+    base = mix(base, base * ${v3(CANOPY_SHADE)}, vCanopy * ${f(CANOPY_TINT)} * land * (1.0 - plantsVis));
     mediump vec3 albedo = seasonalAlbedo(base, vClimate, nUp, land);
     // River ribbons (M3-10): river water where the interpolated ribbon weight crosses the edge,
     // on dry land only (drawn lake and river water cover the rest); frozen like a river.
@@ -338,11 +357,18 @@ void main() {
 }
 `;
 
-/** Terrain material: vertex colours (biomes or an overlay), lit per pixel, ocean drawn over. */
-export function createTerrainMaterial(uniforms: PlanetUniforms): THREE.ShaderMaterial {
+/**
+ * Terrain material: vertex colours (biomes or an overlay), lit per pixel, ocean drawn over. With
+ * `plants` (M3-05) the variant for chunks whose tree instances are drawn (`uPlantsHere` = 1: the
+ * canopy tint fades out near the camera); both share the program and every other uniform.
+ */
+export function createTerrainMaterial(
+  uniforms: PlanetUniforms,
+  plants = false,
+): THREE.ShaderMaterial {
   const material = new THREE.ShaderMaterial({
-    name: 'terrain',
-    uniforms: uniforms.values,
+    name: plants ? 'terrain-plants' : 'terrain',
+    uniforms: { ...uniforms.values, uPlantsHere: { value: plants ? 1 : 0 } },
     vertexShader: TERRAIN_VERTEX,
     fragmentShader: TERRAIN_FRAGMENT,
     vertexColors: true,

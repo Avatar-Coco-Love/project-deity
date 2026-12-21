@@ -29,12 +29,20 @@ import { nodeBounds } from './quadtree';
 import { createTemperatureFn } from './seasonalTemperature';
 import { createTerrain, type Terrain } from './terrain';
 import { createPlantScatter, type PlantScatter } from './vegetation/scatter';
+import { snapPlantsToMesh } from './vegetation/snap';
 
 /**
  * Planet fields the chunk vegetation reads (M3-04), sent to the chunk workers once with
  * `PLANET_DETAIL_FIELDS`.
  */
 export const CHUNK_VEGETATION_FIELDS = ['vegetationCover', 'treeCover'] as const;
+
+/**
+ * Key in the chunk workers' `fields` of the encoded season rain (M3-05, `encodeSeasonRain`, 4
+ * bytes per cell): the dry-season foliage of plants. Optional: without it dry-season plants
+ * follow only the frost.
+ */
+export const CHUNK_SEASON_RAIN_FIELD = 'plantSeasonRain';
 
 /** The two vegetation fields of `extras` if both are present and match the grid. */
 function vegetationFields(
@@ -45,6 +53,16 @@ function vegetationFields(
   const tree = extras.fields?.treeCover;
   if (!g || !(cover instanceof Float32Array) || !(tree instanceof Float32Array)) return null;
   return cover.length === g.cellCount && tree.length === g.cellCount ? { cover, tree } : null;
+}
+
+/** The encoded season rain of `extras` (M3-05) if present and matching the grid. */
+function seasonRainOf(
+  extras: TerrainChunkExtras,
+): { grid: PlanetGrid; encoded: Uint8Array } | null {
+  const g = extras.grid;
+  const rain = extras.fields?.[CHUNK_SEASON_RAIN_FIELD];
+  if (!g || !(rain instanceof Uint8Array) || rain.length !== 4 * g.cellCount) return null;
+  return { grid: g, encoded: rain };
 }
 
 /** Plain, structured-cloneable description of how terrain chunks are built for one planet. */
@@ -184,6 +202,7 @@ export function createTerrainChunkBuild(
   const veg = isPlanetTerrain(terrain) && !extras.overlay ? vegetationFields(extras) : null;
   let vegetationFn: VegetationFn | undefined;
   let scatter: PlantScatter | null = null;
+  const seasonRain = seasonRainOf(extras);
   if (veg && extras.grid && isPlanetTerrain(terrain)) {
     const g = extras.grid;
     vegetationFn = (x, y, z, out, offset) => {
@@ -222,6 +241,15 @@ export function createTerrainChunkBuild(
       temperatureFn,
     });
     const plants = scatter?.chunk(id);
-    return plants ? { ...mesh, plants } : mesh;
+    // M3-05: plants sit on this chunk's drawn triangles and carry their climate and foliage.
+    return plants
+      ? {
+          ...mesh,
+          plants: snapPlantsToMesh(plants, mesh, {
+            seasonRain,
+            noClimateC: NO_CLIMATE_TEMPERATURE,
+          }),
+        }
+      : mesh;
   };
 }

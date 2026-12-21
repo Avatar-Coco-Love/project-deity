@@ -1,0 +1,295 @@
+import { describe, expect, it } from 'vitest';
+import * as THREE from 'three';
+import {
+  InstancePool,
+  approach,
+  geometryTriangles,
+  instanceTriangleBudget,
+  planInstanceSources,
+} from '../../src/render/instancing';
+import { OrbitCamera } from '../../src/render/orbitCamera';
+import {
+  LOD_CHUNK_RESOLUTION,
+  createPlanetLod,
+  skirtDepthForLod,
+} from '../../src/render/planetLod';
+import { createPlanetUniforms } from '../../src/render/planetMaterials';
+import {
+  FRAME_TRIANGLE_BUDGET,
+  VEGETATION_FADE_FAR_M,
+  VEGETATION_TRIANGLE_RESERVE,
+  createVegetationLayer,
+} from '../../src/render/vegetation';
+import { chunkUvBounds, type ChunkId } from '../../src/shared/chunk';
+import { faceUvToSphere } from '../../src/shared/cubeSphere';
+import { PLANET_RADIUS_M } from '../../src/shared/scale';
+import { createSyncChunkBuilder } from '../../src/world/chunkBuilder';
+import { buildChunkMesh, type ChunkMeshData } from '../../src/world/faceMesh';
+import { PlantType } from '../../src/world/vegetation/palette';
+import type { PlantInstances } from '../../src/world/vegetation/scatter';
+
+const BASE_FOV = 50;
+
+function makeCamera(aspect: number): THREE.PerspectiveCamera {
+  const fov =
+    aspect >= 1
+      ? BASE_FOV
+      : THREE.MathUtils.radToDeg(
+          2 * Math.atan(Math.tan(THREE.MathUtils.degToRad(BASE_FOV / 2)) / aspect),
+        );
+  return new THREE.PerspectiveCamera(fov, aspect, 0.1, 100);
+}
+
+/**
+ * Synthetic dense plants (worse than any real chunk): every lattice cell of a lod-6 chunk holds a
+ * plant (trees, shrubs, grass in turn; 256), every cell of a lod-5 chunk a tree (1,024).
+ */
+function syntheticPlants(id: ChunkId): PlantInstances | undefined {
+  if (id.lod < 5) return undefined;
+  const per = 1024 >> id.lod;
+  const { uMin, uMax, vMin, vMax } = chunkUvBounds(id);
+  const n = per * per;
+  const positions = new Float32Array(3 * n);
+  const attributes = new Uint8Array(4 * n);
+  const kinds = [PlantType.BroadleafTree, PlantType.Shrub, PlantType.Grass];
+  for (let j = 0; j < per; j++) {
+    for (let i = 0; i < per; i++) {
+      const k = j * per + i;
+      const d = faceUvToSphere(
+        id.face,
+        uMin + ((uMax - uMin) * (i + 0.5)) / per,
+        vMin + ((vMax - vMin) * (j + 0.5)) / per,
+      );
+      positions.set([d.x, d.y, d.z], 3 * k);
+      attributes.set([id.lod === 6 ? (kinds[k % 3] as number) : PlantType.Conifer, k, k, k], 4 * k);
+    }
+  }
+  return { count: n, positions, attributes, cells: new Uint32Array(n) };
+}
+
+function buildWithPlants(id: ChunkId): ChunkMeshData {
+  const mesh = buildChunkMesh(id, {
+    resolution: LOD_CHUNK_RESOLUTION,
+    skirtDepth: skirtDepthForLod(id.lod, LOD_CHUNK_RESOLUTION, 1),
+  });
+  const plants = syntheticPlants(id);
+  return plants ? { ...mesh, plants } : mesh;
+}
+
+describe('InstancePool', () => {
+  it('grows, keeps what was written, and draws only the filled range', () => {
+    const base = new THREE.BufferGeometry();
+    base.setAttribute('position', new THREE.BufferAttribute(new Float32Array(9 * 3), 3));
+    base.setIndex([0, 1, 2, 3, 4, 5, 6, 7, 8]);
+    expect(geometryTriangles(base)).toBe(3);
+    const pool = new InstancePool({
+      name: 'test',
+      geometry: base,
+      material: new THREE.MeshBasicMaterial(),
+      attributes: [
+        { name: 'iPos', itemSize: 3, type: 'float32' },
+        { name: 'iTag', itemSize: 1, type: 'uint8' },
+      ],
+      capacity: 2,
+    });
+    let disposed = 0;
+    const geometryBefore = pool.mesh.geometry;
+    geometryBefore.addEventListener('dispose', () => disposed++);
+    pool.begin();
+    const a = pool.reserve(2);
+    (pool.array('iTag') as Uint8Array).set([7, 8], a);
+    const b = pool.reserve(3);
+    expect(b).toBe(2);
+    expect(pool.capacity).toBe(8);
+    expect(disposed).toBe(1);
+    (pool.array('iTag') as Uint8Array).set([9, 10, 11], b);
+    pool.end();
+    expect(pool.count).toBe(5);
+    expect(pool.triangles).toBe(15);
+    expect(Array.from((pool.array('iTag') as Uint8Array).subarray(0, 5))).toEqual([
+      7, 8, 9, 10, 11,
+    ]);
+    const g = pool.mesh.geometry as THREE.InstancedBufferGeometry;
+    expect(g.instanceCount).toBe(5);
+    expect(g.index).toBe(base.index);
+    expect((g.getAttribute('iPos') as THREE.InstancedBufferAttribute).updateRanges).toEqual([
+      { start: 0, count: 15 },
+    ]);
+    expect(pool.mesh.visible).toBe(true);
+    expect(pool.mesh.frustumCulled).toBe(false);
+    pool.begin();
+    pool.end();
+    expect(pool.count).toBe(0);
+    expect(pool.mesh.visible).toBe(false);
+    expect(() => pool.array('nope')).toThrow();
+    pool.dispose();
+  });
+});
+
+describe('instance budget', () => {
+  it('splits the frame budget: what the terrain and the reserve leave, capped', () => {
+    const o = { total: 150_000, reserve: 2_000, cap: 90_000 };
+    expect(instanceTriangleBudget(0, o)).toBe(90_000);
+    expect(instanceTriangleBudget(100_000, o)).toBe(48_000);
+    expect(instanceTriangleBudget(147_456, o)).toBe(544);
+    expect(instanceTriangleBudget(148_500, o)).toBe(0);
+    expect(instanceTriangleBudget(200_000, o)).toBe(0);
+  });
+
+  it('plans nearest sources first, per-pool distances, and reports where the budget cut', () => {
+    const sources = [
+      { distance: 1, counts: [10, 10, 10] },
+      { distance: 2, counts: [10, 0, 10] },
+      { distance: 5, counts: [10, 10, 10] },
+      { distance: 9, counts: [10, 10, 10] },
+    ];
+    const tris = [10, 5, 2];
+    // Grass only nearer than 3, shrubs nearer than 6, trees nearer than 10.
+    const far = [10, 6, 3];
+    const all = planInstanceSources(sources, tris, far, 1e9);
+    expect(all.include).toEqual([
+      [true, true, true],
+      [true, false, true],
+      [true, true, false],
+      [true, false, false],
+    ]);
+    expect(all.triangles).toBe(170 + 120 + 150 + 100);
+    expect(all.cut).toEqual([Infinity, Infinity, Infinity]);
+    const cut = planInstanceSources(sources, tris, far, 300);
+    expect(cut.include.map((r) => r.some(Boolean))).toEqual([true, true, false, false]);
+    expect(cut.triangles).toBe(290);
+    expect(cut.cut).toEqual([5, 5, Infinity]);
+  });
+
+  it('approaches a target independently of the frame rate', () => {
+    let a = 10;
+    for (let i = 0; i < 10; i++) a = approach(a, 0, 0.01, 0.1);
+    expect(a).toBeCloseTo(approach(10, 0, 0.1, 0.1), 9);
+    expect(approach(NaN, 3, 0.1, 1)).toBe(3);
+  });
+});
+
+describe('vegetation layer', () => {
+  /** Settles the LOD and the vegetation for a camera state; returns what three.js would draw. */
+  function settle(
+    planet: ReturnType<typeof createPlanetLod>,
+    layer: ReturnType<typeof createVegetationLayer>,
+    camera: THREE.PerspectiveCamera,
+    t0: number,
+  ): { terrain: number; plants: number; calls: number; instances: number } {
+    let stats = planet.update(camera, 800);
+    for (let i = 0; i < 100 && stats.pending > 0; i++) stats = planet.update(camera, 800);
+    camera.updateMatrixWorld();
+    let terrain = 0;
+    // A few frames so the fade distances follow the budget (the plan never depends on them).
+    for (let f = 0; f < 12; f++) {
+      terrain = planet.visibleTriangles(camera);
+      layer.update(camera, planet.drawnKeys, terrain, t0 + f * 0.25);
+      planet.setPlantChunks(layer.treeChunks);
+    }
+    const plants = layer.object.children.reduce((s, m) => {
+      const g = (m as THREE.Mesh).geometry as THREE.InstancedBufferGeometry;
+      return s + (m.visible ? g.instanceCount * ((g.index?.count ?? 0) / 3) : 0);
+    }, 0);
+    const frustum = new THREE.Frustum().setFromProjectionMatrix(
+      new THREE.Matrix4().multiplyMatrices(camera.projectionMatrix, camera.matrixWorldInverse),
+    );
+    let calls = layer.object.children.filter((m) => m.visible).length;
+    for (const child of planet.object.children) {
+      const mesh = child as THREE.Mesh;
+      if (!mesh.visible || !frustum.intersectsObject(mesh)) continue;
+      calls += Array.isArray(mesh.material) ? mesh.geometry.groups.length : 1;
+    }
+    const s = layer.stats;
+    return { terrain, plants, calls, instances: s.instances[0] + s.instances[1] + s.instances[2] };
+  }
+
+  it('keeps terrain + plants within the triangle and draw-call budgets at every sampled camera state', () => {
+    let lowest = 0;
+    for (const aspect of [0.46, 1.6]) {
+      const camera = makeCamera(aspect);
+      const orbit = new OrbitCamera(camera, 1);
+      const uniforms = createPlanetUniforms(1, { x: 0, y: 0, z: 1 });
+      const layer = createVegetationLayer({ radius: 1, uniforms });
+      const plantMaterial = new THREE.MeshBasicMaterial();
+      const planet = createPlanetLod({
+        radius: 1,
+        maxHeight: 0.04,
+        minHeight: -0.04,
+        builder: createSyncChunkBuilder(buildWithPlants, { maxPerPoll: 64, budgetMs: 1e9 }),
+        material: new THREE.MeshBasicMaterial(),
+        plantMaterial,
+        onChunk: {
+          created: (key, data, mesh) => layer.chunkCreated(key, data, mesh),
+          disposed: (key, mesh) => layer.chunkDisposed(key, mesh),
+        },
+      });
+      let t = 0;
+      for (const distance of [6, 3, 1.5, 1.2, 1.1, 1.08, 1.07]) {
+        for (const pitch of [-1.2, 0.35, 1.45]) {
+          orbit.state = { yaw: pitch * 2, pitch, distance };
+          const d = settle(planet, layer, camera, t);
+          t += 10;
+          expect(d.terrain + d.plants + VEGETATION_TRIANGLE_RESERVE).toBeLessThanOrEqual(
+            FRAME_TRIANGLE_BUDGET,
+          );
+          expect(d.plants).toBe(layer.stats.triangles);
+          expect(d.calls).toBeLessThanOrEqual(150 - 6);
+          if (distance >= 1.5) expect(d.instances).toBe(0);
+          if (distance === 1.07) lowest += d.instances;
+          // Tree chunks use the plant variant of the terrain material, whole chunks only.
+          for (const key of layer.treeChunks) expect(planet.drawnKeys.has(key)).toBe(true);
+          // Exactly those (the layer refills its set in place: the LOD keeps its own copy).
+          for (const child of planet.object.children) {
+            const mesh = child as THREE.Mesh;
+            const key = mesh.name.slice('chunk-'.length);
+            if (Array.isArray(mesh.material)) continue;
+            expect(mesh.material === plantMaterial).toBe(layer.treeChunks.has(key));
+          }
+        }
+      }
+      layer.dispose();
+      planet.dispose();
+    }
+    // Plants are drawn near the ground (the dense synthetic forest fills the budget there).
+    expect(lowest).toBeGreaterThan(1000);
+  });
+
+  it('draws plants only within their fade distance and lets go of disposed chunks', () => {
+    const camera = makeCamera(1.6);
+    const orbit = new OrbitCamera(camera, 1);
+    orbit.state = { yaw: 0.3, pitch: 0.2, distance: 1.07 };
+    const uniforms = createPlanetUniforms(1, { x: 0, y: 0, z: 1 });
+    const layer = createVegetationLayer({ radius: 1, uniforms });
+    const keys = new Set<string>();
+    const planet = createPlanetLod({
+      radius: 1,
+      maxHeight: 0.04,
+      builder: createSyncChunkBuilder(buildWithPlants, { maxPerPoll: 64, budgetMs: 1e9 }),
+      material: new THREE.MeshBasicMaterial(),
+      cacheCapacity: 24,
+      onChunk: {
+        created: (key, data, mesh) => {
+          keys.add(key);
+          layer.chunkCreated(key, data, mesh);
+        },
+        disposed: (key, mesh) => layer.chunkDisposed(key, mesh),
+      },
+    });
+    settle(planet, layer, camera, 0);
+    const s = layer.stats;
+    expect(s.instances[0]).toBeGreaterThan(0);
+    expect(s.triangles).toBeLessThanOrEqual(s.budget);
+    const far = (VEGETATION_FADE_FAR_M[0] / PLANET_RADIUS_M) * 1.0;
+    // Every drawn tree chunk is nearer than the tree fade distance.
+    expect(layer.treeFade.y).toBeLessThanOrEqual(far + 1e-12);
+    expect(layer.treeFade.x).toBeCloseTo(layer.treeFade.y * 0.6, 12);
+    // Away from the surface nothing is drawn and the tint is everywhere.
+    orbit.state = { yaw: 0.3, pitch: 0.2, distance: 3 };
+    settle(planet, layer, camera, 100);
+    expect(layer.stats.triangles).toBe(0);
+    expect(layer.treeChunks.size).toBe(0);
+    layer.dispose();
+    planet.dispose();
+  });
+});

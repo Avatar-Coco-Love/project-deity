@@ -21,15 +21,20 @@ import {
 } from '../../src/world/planetTerrain';
 import { createTemperatureFn } from '../../src/world/seasonalTemperature';
 import { createTerrain } from '../../src/world/terrain';
-import { createTerrainChunkBuild } from '../../src/world/terrainChunk';
+import { CHUNK_SEASON_RAIN_FIELD, createTerrainChunkBuild } from '../../src/world/terrainChunk';
+import type { ChunkMeshData } from '../../src/world/faceMesh';
+import { PLANET_RADIUS_M } from '../../src/shared/scale';
 import {
   BIOME_PALETTES,
+  PLANT_LAKE_BEACH_M,
   PLANT_LATTICE_N,
   PLANT_TYPE_COUNT,
   PLANT_TYPES,
   PlantKind,
   PlantType,
   createPlantScatter,
+  decodeSeasonRain,
+  encodeSeasonRain,
   foliage,
   forageIndex,
   paletteEntries,
@@ -474,10 +479,34 @@ describe('plant scatter', () => {
         expect(biome).not.toBe(Biome.SeaIce);
         // On the surface: radius 1 + height.
         expect(l).toBeCloseTo(1 + terrain.heightAt(dx, dy, dz), 6);
+        // Off lake beaches (M3-05): at least PLANT_LAKE_BEACH_M from the smooth shoreline.
+        const shore = terrain.lakeShoreDistanceAt(dx, dy, dz);
+        expect(shore).toBeLessThanOrEqual(-PLANT_LAKE_BEACH_M);
         checked++;
       }
     }
     expect(checked).toBeGreaterThan(200);
+  });
+
+  it('keeps lake beaches bare: no plant where the shore distance is above -PLANT_LAKE_BEACH_M', () => {
+    const ids = forestChunks().slice(0, 1);
+    const with8 = (d: number): PlantScatter =>
+      createPlantScatter({
+        seed: SEED,
+        radius: 1,
+        terrain: Object.assign(Object.create(terrain) as PlanetTerrain, {
+          lakeShoreDistanceAt: () => d,
+        }),
+        grid,
+        vegetationCover: data.fields.vegetationCover,
+        treeCover: data.fields.treeCover,
+        temperatureFn: createTemperatureFn(grid, seasonTemperature, terrain),
+      });
+    for (const id of ids) {
+      expect(plants(id).count).toBeGreaterThan(0);
+      expect(with8(-PLANT_LAKE_BEACH_M + 0.01).chunk(id)?.count).toBe(0);
+      expect(with8(-PLANT_LAKE_BEACH_M - 0.01).chunk(id)).toEqual(plants(id));
+    }
   });
 
   it('density ranks by fertility: plants per lod-6 chunk rise with fertility', () => {
@@ -539,7 +568,12 @@ describe('chunk vegetation', () => {
     expect(coarse.vegetation).toHaveLength((33 * 33 + 4 * 33) * 2);
     const fine = build(forest);
     expect(fine.plants?.count).toBeGreaterThan(0);
-    expect(fine.plants).toEqual(plants(forest));
+    // The scatter's plants, moved onto the chunk's drawn mesh with their climate (M3-05).
+    const raw = plants(forest);
+    expect(fine.plants?.cells).toEqual(raw.cells);
+    expect(fine.plants?.attributes).toEqual(raw.attributes);
+    expect(fine.plants?.climate).toHaveLength(4 * raw.count);
+    expect(fine.plants?.foliage).toHaveLength(4 * raw.count);
     // The transfer list carries the plant and vegetation buffers.
     const buffers = meshTransferables(fine);
     for (const a of [
@@ -547,6 +581,8 @@ describe('chunk vegetation', () => {
       fine.plants?.positions,
       fine.plants?.attributes,
       fine.plants?.cells,
+      fine.plants?.climate,
+      fine.plants?.foliage,
     ]) {
       expect(buffers).toContain((a as Uint8Array).buffer);
     }
@@ -573,6 +609,132 @@ describe('chunk vegetation', () => {
     expect(none.plants).toBeUndefined();
     expect(none.positions).toEqual(fine.positions);
     expect(none.colors).toEqual(fine.colors);
+  });
+});
+
+describe('plants on the drawn mesh (M3-05)', () => {
+  type V3 = readonly [number, number, number];
+  const sub = (a: V3, b: V3): V3 => [a[0] - b[0], a[1] - b[1], a[2] - b[2]];
+  const dot = (a: V3, b: V3): number => a[0] * b[0] + a[1] * b[1] + a[2] * b[2];
+  const cross = (a: V3, b: V3): V3 => [
+    a[1] * b[2] - a[2] * b[1],
+    a[2] * b[0] - a[0] * b[2],
+    a[0] * b[1] - a[1] * b[0],
+  ];
+  const at = (arr: Float32Array, k: number): V3 => [
+    arr[3 * k] as number,
+    arr[3 * k + 1] as number,
+    arr[3 * k + 2] as number,
+  ];
+  /** Radius where the ray along unit `d` hits a grid triangle of `mesh` (Moller-Trumbore), or NaN. */
+  function hitRadius(mesh: ChunkMeshData, d: V3): number {
+    const p = mesh.positions;
+    const gridIndices = (mesh.resolution - 1) * (mesh.resolution - 1) * 6;
+    let best = NaN;
+    for (let t = 0; t < gridIndices; t += 3) {
+      const A = at(p, mesh.indices[t] as number);
+      const e1 = sub(at(p, mesh.indices[t + 1] as number), A);
+      const e2 = sub(at(p, mesh.indices[t + 2] as number), A);
+      const h = cross(d, e2);
+      const det = dot(e1, h);
+      if (Math.abs(det) < 1e-18) continue;
+      const s: V3 = [-A[0], -A[1], -A[2]];
+      const u = dot(s, h) / det;
+      if (u < -1e-6 || u > 1 + 1e-6) continue;
+      const q = cross(s, e1);
+      const w = dot(d, q) / det;
+      if (w < -1e-6 || u + w > 1 + 1e-6) continue;
+      const r = dot(e2, q) / det;
+      if (r > 0 && !(r < best)) best = r;
+    }
+    return best;
+  }
+
+  it("moves each plant onto its chunk's flat triangles and attaches climate and foliage", () => {
+    const detail = createPlanetDetail(
+      grid,
+      planetDetailFields(data.fields as never, data.cellCount) as never,
+      createTerrain(SEED),
+      SEED,
+    );
+    const f = data.fields;
+    const rain = encodeSeasonRain([
+      f.precipitationSpring,
+      f.precipitationSummer,
+      f.precipitationAutumn,
+      f.precipitationWinter,
+    ]);
+    expect(rain).toHaveLength(4 * data.cellCount);
+    const c0 = 17;
+    expect(decodeSeasonRain(rain[c0] as number)).toBeCloseTo(
+      f.precipitationSpring[c0] as number,
+      -1,
+    );
+    const build = createTerrainChunkBuild(
+      { seed: SEED, radius: 1, resolution: 33 },
+      createTerrain(SEED),
+      {
+        detail,
+        grid,
+        seasonTemperature,
+        fields: {
+          vegetationCover: f.vegetationCover,
+          treeCover: f.treeCover,
+          [CHUNK_SEASON_RAIN_FIELD]: rain,
+        },
+      },
+    );
+    const [forest] = chunksWhere((c) => (f.treeCover[c] as number) > 0.3, 1, 6) as [ChunkId];
+    let moved = 0;
+    let checked = 0;
+    for (const id of [
+      forest,
+      { ...forest, lod: 5, x: forest.x >> 1, y: forest.y >> 1 } as ChunkId,
+    ]) {
+      const mesh = build(id);
+      const p = mesh.plants as PlantInstances;
+      const raw = plants(id);
+      expect(p.count).toBe(raw.count);
+      const temps = mesh.temperatures as Int16Array;
+      let tMin = Infinity;
+      let tMax = -Infinity;
+      for (let v = 0; v < 33 * 33; v++) {
+        tMin = Math.min(tMin, temps[4 * v + 1] as number);
+        tMax = Math.max(tMax, temps[4 * v + 1] as number);
+      }
+      for (let k = 0; k < p.count; k += 3) {
+        const q = at(p.positions, k);
+        const o = at(raw.positions, k);
+        const lq = Math.hypot(...q);
+        const lo = Math.hypot(...o);
+        // Same direction, radius of the drawn surface along it (within float precision).
+        for (let i = 0; i < 3; i++)
+          expect((q[i] as number) / lq).toBeCloseTo((o[i] as number) / lo, 6);
+        const d: V3 = [o[0] / lo, o[1] / lo, o[2] / lo];
+        expect(Math.abs(lq - hitRadius(mesh, d)) * PLANET_RADIUS_M).toBeLessThan(0.01);
+        if (Math.abs(lq - lo) * PLANET_RADIUS_M > 0.002) moved++;
+        // Summer temperature within the chunk's vertex range; foliage = M3-04 foliage per season.
+        const ts = p.climate?.[4 * k + 1] as number;
+        expect(ts).toBeGreaterThanOrEqual(tMin - 1);
+        expect(ts).toBeLessThanOrEqual(tMax + 1);
+        const info = PLANT_TYPES[p.attributes[4 * k] as number] as (typeof PLANT_TYPES)[number];
+        const cell = grid.cellOf(...d);
+        for (let s = 0; s < 4; s++) {
+          const want = foliage(
+            info.seasonality,
+            (p.climate?.[4 * k + s] as number) / 100,
+            decodeSeasonRain(rain[s * data.cellCount + cell] as number),
+          );
+          expect(Math.abs((p.foliage?.[4 * k + s] as number) - 255 * want)).toBeLessThanOrEqual(
+            0.5,
+          );
+        }
+        checked++;
+      }
+    }
+    expect(checked).toBeGreaterThan(30);
+    // The full-detail surface and the drawn mesh differ by more than float noise somewhere.
+    expect(moved).toBeGreaterThan(0);
   });
 });
 

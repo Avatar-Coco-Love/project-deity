@@ -45,6 +45,12 @@ export const PLANT_TREE_WARM_BARE = 3;
 export const PLANT_TREE_WARM_FULL = 7;
 /** Bytes per plant instance: 12 (position) + 4 (attributes) + 4 (lattice cell). */
 export const PLANT_INSTANCE_BYTES = 20;
+/**
+ * Lake beaches stay bare (M3-05): no plant within this many metres of a lake shoreline on the dry
+ * side (the smooth signed shore distance of M3-11; equals its exact beach ramp,
+ * `LAKE_SHORE_EXACT_M`), nor in the water.
+ */
+export const PLANT_LAKE_BEACH_M = 8;
 
 /**
  * The plants of one chunk. `count` instances, in lattice order (v rows, then u):
@@ -60,6 +66,14 @@ export interface PlantInstances {
   readonly positions: Float32Array;
   readonly attributes: Uint8Array;
   readonly cells: Uint32Array;
+  /**
+   * Render data (M3-05, `snapPlantsToMesh` in the chunk worker; then `positions` are on the
+   * chunk's drawn mesh): seasonal temperatures under the plant (4 Int16 per plant, hundredths of a
+   * degree C, Spring..Winter like the mesh's) and foliage at the 4 season centres (4 bytes,
+   * 0..255). +12 bytes per plant.
+   */
+  readonly climate?: Int16Array;
+  readonly foliage?: Uint8Array;
 }
 
 /** Inputs of {@link createPlantScatter}. */
@@ -67,8 +81,14 @@ export interface PlantScatterInputs {
   readonly seed: number | string;
   /** Planet radius in world units (positions scale with it). */
   readonly radius: number;
-  /** The planet-aware terrain (heights, `biomeAt`) with `waterLevelAt` (M2-09). */
-  readonly terrain: Terrain & { waterLevelAt(x: number, y: number, z: number): number };
+  /**
+   * The planet-aware terrain (heights, `biomeAt`) with `waterLevelAt` (M2-09) and, optionally, the
+   * signed lake shore distance (M3-11; plants keep off lake beaches, M3-05).
+   */
+  readonly terrain: Terrain & {
+    waterLevelAt(x: number, y: number, z: number): number;
+    lakeShoreDistanceAt?(x: number, y: number, z: number): number;
+  };
   readonly grid: PlanetGrid;
   /** The `vegetationCover` and `treeCover` planet fields. */
   readonly vegetationCover: Float32Array;
@@ -185,6 +205,10 @@ export function createPlantScatter(inputs: PlantScatterInputs): PlantScatter {
     const height = terrain.heightAt(x, y, z);
     if (!(terrain.elevationAt(x, y, z) > 0)) return false;
     if (Number.isFinite(terrain.waterLevelAt(x, y, z))) return false;
+    // Lake beaches (M3-05): the smooth shore distance, > 0 in the lake (free away from lakes).
+    if (terrain.lakeShoreDistanceAt && terrain.lakeShoreDistanceAt(x, y, z) > -PLANT_LAKE_BEACH_M) {
+      return false;
+    }
     const palette = paletteFor(biome);
     let meanC = NaN;
     if (temperatureFn && (kind === PlantKind.Tree || hasConditions(palette, kind))) {
@@ -300,7 +324,10 @@ export function createPlantScatter(inputs: PlantScatterInputs): PlantScatter {
 
 /** Bytes a chunk's plants add to its transfer (and its memory). */
 export function plantInstanceBytes(p: PlantInstances | null | undefined): number {
-  return p ? p.count * PLANT_INSTANCE_BYTES : 0;
+  if (!p) return 0;
+  return (
+    p.count * PLANT_INSTANCE_BYTES + (p.climate?.byteLength ?? 0) + (p.foliage?.byteLength ?? 0)
+  );
 }
 
 /** Metres per lattice cell at the face centre (documentation helper). */
