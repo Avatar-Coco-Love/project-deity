@@ -73,6 +73,21 @@ describe('vector arrows (M3-03)', () => {
     expect(len(4 * ref)).toBeCloseTo(len(ref), 6);
   });
 
+  it('lifts arrows above land by the lift field, not below sea level (M3-15)', () => {
+    const [e, no] = field(VECTOR_ARROW_DEFAULTS.refSpeed);
+    const height = new Float32Array(n).fill(-0.5);
+    for (let c = 0; c < n; c++) if ((grid.centers[3 * c] as number) > 0.5) height[c] = 1;
+    const pos = vectorArrowPositions(grid, e, no, { lift: { field: height, scale: 0.04 } });
+    let lifted = 0;
+    for (let v = 0; v < pos.length; v += 3) {
+      const r = Math.hypot(pos[v] as number, pos[v + 1] as number, pos[v + 2] as number);
+      expect(r).toBeGreaterThanOrEqual(VECTOR_ARROW_DEFAULTS.radius - 1e-6);
+      expect(r).toBeLessThanOrEqual(VECTOR_ARROW_DEFAULTS.radius + 0.04 + 1e-6);
+      if (r > VECTOR_ARROW_DEFAULTS.radius + 0.03) lifted++;
+    }
+    expect(lifted).toBeGreaterThan(0);
+  });
+
   it('builds one LineSegments object', () => {
     const layer = createVectorArrows(grid, ...field(VECTOR_ARROW_DEFAULTS.refSpeed));
     expect(layer.object.type).toBe('LineSegments');

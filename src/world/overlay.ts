@@ -102,6 +102,8 @@ export interface OverlaySpec {
     readonly north: string;
     readonly minSpeed?: number;
     readonly refSpeed?: number;
+    /** Lift the arrows over land (above the terrain's `elevation`), for winds (M3-15). */
+    readonly overLand?: boolean;
   };
 }
 
@@ -613,6 +615,7 @@ export function windsOverlay(data: PlanetData, season: 'summer' | 'winter'): Ove
       north: summer ? 'windNorthSummer' : 'windNorthWinter',
       minSpeed: WIND_ARROW_MIN_SPEED,
       refSpeed: WIND_ARROW_REF_SPEED,
+      overLand: true,
     },
   };
 }

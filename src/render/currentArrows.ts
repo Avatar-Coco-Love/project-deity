@@ -24,6 +24,11 @@ export interface VectorArrowOptions {
   readonly radius?: number;
   /** Latitudes beyond this (degrees) get no arrows. */
   readonly maxLatDeg?: number;
+  /**
+   * Lift each arrow by `max(0, field) * scale` above `radius` (M3-15: winds over land, the
+   * planet `elevation` field and the terrain's land relief), so land does not hide it.
+   */
+  readonly lift?: { readonly field: Float32Array; readonly scale: number };
 }
 
 export const VECTOR_ARROW_DEFAULTS = {
@@ -54,6 +59,7 @@ export function vectorArrowPositions(
   options: VectorArrowOptions = {},
 ): Float32Array {
   const o = { ...VECTOR_ARROW_DEFAULTS, ...options };
+  let radius: number = o.radius;
   const step = (o.spacingDeg * Math.PI) / 180;
   const maxLat = (o.maxLatDeg * Math.PI) / 180;
   const out: number[] = [];
@@ -74,7 +80,7 @@ export function vectorArrowPositions(
     const x = px + a * ex + b * nx;
     const y = py + b * ny;
     const z = pz + a * ez + b * nz;
-    const s = o.radius / Math.sqrt(x * x + y * y + z * z);
+    const s = radius / Math.sqrt(x * x + y * y + z * z);
     out.push(x * s, y * s, z * s);
   };
   for (let r = 0; r < rows; r++) {
@@ -93,6 +99,9 @@ export function vectorArrowPositions(
       const v = grid.sampleField(north, px, py, pz);
       const speed = Math.sqrt(u * u + v * v);
       if (!(speed >= o.minSpeed)) continue;
+      radius = o.lift
+        ? o.radius + Math.max(0, grid.sampleField(o.lift.field, px, py, pz)) * o.lift.scale
+        : o.radius;
       // Tangent basis: east = (cos lon, 0, -sin lon), north = (-sin lat sin lon, cos lat, ...).
       const ex = Math.cos(lon);
       const ez = -Math.sin(lon);

@@ -425,7 +425,7 @@ export function createPlanetScene(
       if (arrows) arrows.layer.object.visible = false;
       return;
     }
-    const key = `${vec.east}|${vec.north}|${vec.minSpeed ?? ''}|${vec.refSpeed ?? ''}`;
+    const key = `${vec.east}|${vec.north}|${vec.minSpeed ?? ''}|${vec.refSpeed ?? ''}|${vec.overLand ?? ''}`;
     if (arrows?.key !== key) {
       if (arrows) {
         scene.remove(arrows.layer.object);
@@ -434,6 +434,15 @@ export function createPlanetScene(
       const layer = createVectorArrows(view.grid, e, n, {
         ...(vec.minSpeed !== undefined ? { minSpeed: vec.minSpeed } : {}),
         ...(vec.refSpeed !== undefined ? { refSpeed: vec.refSpeed } : {}),
+        ...(vec.overLand === true
+          ? {
+              lift: {
+                field: view.data.fields.elevation,
+                // Cell-mean elevation: 1.25 x the relief clears most local detail.
+                scale: 1.25 * PLANET_RADIUS * terrain.params.landRelief,
+              },
+            }
+          : {}),
       });
       layer.setView(camera.position.length() / PLANET_RADIUS, camera.fov, canvas.clientHeight);
       arrows = { key, layer };
