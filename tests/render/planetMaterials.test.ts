@@ -112,24 +112,26 @@ describe('planet materials', () => {
     expect(m.vertexShader).toMatch(/float r = length\(wp\.xyz\);[^]*vWaterDepth =/);
     // Per fragment: its sign, never the radius against the sphere R + level (coarse triangles
     // sag below it and flooded dry land with a cell grid).
-    expect(m.fragmentShader).toContain(
-      'bool local = vWaterLevel > 0.0 && !dryTop && vWaterDepth > 0.0;',
-    );
-    expect(m.fragmentShader).toContain('highp float localR = fragR + vWaterDepth;');
+    // M3-11: on a skirt the interpolated drop is subtracted (the depth at the chunk edge), on the
+    // grid it is 0 (faceMesh drawnLocalWaterAt / drawnWaterWithSkirtAt mirror both).
+    expect(m.fragmentShader).toContain('highp float waterDepth = vWaterDepth - vSkirt;');
+    expect(m.fragmentShader).toContain('bool local = vWaterLevel > 0.0 && waterDepth > 0.0;');
+    expect(m.fragmentShader).toContain('highp float localR = fragR + waterDepth;');
     expect(m.fragmentShader).not.toContain('uPlanetRadius + vWaterLevel');
   });
 
-  it('every chunk geometry carries the ribbon (M3-10) and a skirt flag on the skirt vertices', () => {
+  it('every chunk geometry carries the ribbon (M3-10) and the skirt drop on the skirt vertices', () => {
     const id = { face: 0, lod: 0, x: 0, y: 0 } as const;
     const plain = chunkMeshToGeometry(buildChunkMesh(id, { resolution: 3, skirtDepth: 0.01 }));
     const ribbon = plain.getAttribute('ribbon');
     expect(ribbon.itemSize).toBe(2);
     expect(ribbon.normalized).toBe(true);
     expect(Array.from(ribbon.array as Uint8Array).every((v) => v === 0)).toBe(true);
-    const skirt = Array.from(plain.getAttribute('skirt').array as Uint8Array);
+    // M3-11: the drop below the edge vertex (world units), 0 on the grid.
+    const skirt = Array.from(plain.getAttribute('skirt').array as Float32Array);
     expect(skirt).toHaveLength(9 + 12);
     expect(skirt.slice(0, 9).every((v) => v === 0)).toBe(true);
-    expect(skirt.slice(9).every((v) => v === 255 || v === 1)).toBe(true);
+    for (const v of skirt.slice(9)) expect(v).toBeCloseTo(0.01, 6);
     const mesh = buildChunkMesh(id, {
       resolution: 3,
       ribbonFn: (_x, _y, _z, out, o) => out.fill(0.5, o, o + 2),

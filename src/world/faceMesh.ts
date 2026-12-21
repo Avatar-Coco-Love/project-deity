@@ -474,6 +474,69 @@ export function drawnLocalWaterAt(
   return l > 0 && d > 0;
 }
 
+/**
+ * Per-vertex skirt drop (M3-11, world units): 0 on the grid, and on each skirt vertex how far it
+ * hangs below its edge vertex (`|edge| - |skirt vertex|`), in the order {@link buildChunkMesh}
+ * writes them. The renderer uploads it as the `skirt` attribute: interpolated across a skirt
+ * triangle it is exactly the fragment's depth below the chunk edge (both are linear along the
+ * radial skirt), so the shader recovers the edge's water depth, `vWaterDepth - vSkirt`, and
+ * shades skirts under lake or river water as water.
+ */
+export function skirtDrops(mesh: ChunkMeshData): Float32Array {
+  const res = mesh.resolution;
+  const p = mesh.positions;
+  const vertexCount = p.length / 3;
+  const out = new Float32Array(vertexCount);
+  const grid = res * res;
+  if (vertexCount < grid + skirtVertexCount(res)) return out;
+  const last = res - 1;
+  const sides: ((k: number) => number)[] = [
+    (k) => k,
+    (k) => k * res + last,
+    (k) => last * res + (last - k),
+    (k) => (last - k) * res,
+  ];
+  let v = grid;
+  for (const along of sides) {
+    for (let k = 0; k < res; k++, v++) {
+      const t = along(k);
+      const top = Math.hypot(p[3 * t] as number, p[3 * t + 1] as number, p[3 * t + 2] as number);
+      const bottom = Math.hypot(p[3 * v] as number, p[3 * v + 1] as number, p[3 * v + 2] as number);
+      out[v] = top - bottom;
+    }
+  }
+  return out;
+}
+
+/**
+ * Whether the terrain shader draws lake / river water at the point with barycentric weights
+ * (`wa`, `wb`, `wc`) of any triangle of `mesh`, skirts included (M3-11): as
+ * {@link drawnLocalWaterAt} with the interpolated skirt drop ({@link skirtDrops}, `drops`)
+ * subtracted from the interpolated depth, i.e. the water depth at the chunk edge above a skirt
+ * fragment.
+ */
+export function drawnWaterWithSkirtAt(
+  mesh: ChunkMeshData,
+  drops: Float32Array,
+  a: number,
+  b: number,
+  c: number,
+  wa: number,
+  wb: number,
+  wc: number,
+  radius = 1,
+): boolean {
+  const water = mesh.water;
+  if (!water) return false;
+  const l =
+    wa * (water[2 * a] as number) + wb * (water[2 * b] as number) + wc * (water[2 * c] as number);
+  const d =
+    wa * (vertexWaterDepth(mesh, a, radius) - (drops[a] as number)) +
+    wb * (vertexWaterDepth(mesh, b, radius) - (drops[b] as number)) +
+    wc * (vertexWaterDepth(mesh, c, radius) - (drops[c] as number));
+  return l > 0 && d > 0;
+}
+
 /** Scratch for one vertex's seasonal temperatures. */
 const T_SCRATCH = new Float32Array(4);
 /** Scratch for one vertex's ribbon. */

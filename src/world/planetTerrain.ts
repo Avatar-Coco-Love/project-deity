@@ -93,11 +93,12 @@ export const LAKE_BED_MARGIN_M = 1.5;
  */
 export const LAKE_WEIGHT_START = 0.25;
 /**
- * Lake beds (M2-09): beds are pushed below the level by the larger of a *shape* weight, from the
- * smoothed lake mask `lakeShape` (+ shore noise) between {@link LAKE_SHAPE_START} and
- * {@link LAKE_SHAPE_FULL}, which gives round, natural shorelines, and a *core* weight from the raw
- * lake weight between {@link LAKE_WEIGHT_FULL_START} and {@link LAKE_WEIGHT_SURE}, which keeps
- * every lake cell (also one-cell-wide parts) under water.
+ * Lake shore indicator terms (M2-09 push weights; since M3-11 the per-cell indicator of
+ * {@link lakeShoreIndicator}): a *shape* term from the smoothed lake mask (`lakeShape`, see
+ * {@link LAKE_SHAPE_SMOOTH_PASSES}) between {@link LAKE_SHAPE_START} and {@link LAKE_SHAPE_FULL},
+ * which gives round shorelines, and a *core* term from the lake mask between
+ * {@link LAKE_WEIGHT_FULL_START} and {@link LAKE_WEIGHT_SURE}, which keeps every lake cell (also
+ * one-cell-wide parts) under water.
  */
 export const LAKE_SHAPE_START = 0.3;
 export const LAKE_SHAPE_FULL = 0.55;
@@ -106,6 +107,46 @@ export const LAKE_WEIGHT_FULL_START = 0.7;
 export const LAKE_WEIGHT_SURE = 0.95;
 /** Smoothing passes of the lake mask into `lakeShape` (as the colour fields). */
 export const LAKE_SHAPE_SMOOTH_PASSES = 2;
+/**
+ * Lake shorelines (M3-11). Per cell, a lake indicator `lambda = smax(a, b)` (smooth maximum,
+ * width {@link LAKE_SHORE_SMAX}) of the shape term `a` (`lakeShape` scaled so
+ * {@link LAKE_SHAPE_START} -> 0 and {@link LAKE_SHAPE_FULL} -> 1) and the core term `b` (the lake
+ * mask, {@link LAKE_WEIGHT_FULL_START} -> 0, {@link LAKE_WEIGHT_SURE} -> 1; non-lake cells are
+ * capped {@link LAKE_SHORE_DRY_MARGIN} below the level, so lake cells are always wet and others
+ * dry at their centre). The shoreline crosses each lake / non-lake cell pair where `lambda`
+ * interpolated linearly between their centres equals {@link LAKE_SHORE_LEVEL}, and
+ * `lakeShoreDist` is the signed distance (metres, > 0 in the lake, clamped to
+ * +-{@link LAKE_SHORE_DIST_MAX_M}) from each cell centre to the nearest crossing
+ * ({@link computeLakeShoreDistance}). Chunk vertices sample it with the C1 interpolant plus
+ * {@link LAKE_SHORE_NOISE_M} of shore noise: a smooth distance with a slope near 1, whose zero set
+ * is the shoreline. Beds and banks are shaped from it ({@link lakeShoreProfile}) and the drawn
+ * water's edge is interpolated from it, so shorelines are smooth curves and the shallows follow
+ * them (see docs/ARCHITECTURE.md, "Rivers and lakes rendering").
+ */
+export const LAKE_SHORE_LEVEL = 0.6;
+export const LAKE_SHORE_SMAX = 0.2;
+export const LAKE_SHORE_DRY_MARGIN = 0.3;
+export const LAKE_SHORE_DIST_MAX_M = 240;
+/** Shore noise (metres, the 2-octave `shoreNoise` fbm) added to the shore distance. */
+export const LAKE_SHORE_NOISE_M = 8;
+export const LAKE_SHORE_SLOPE = 0.12;
+export const LAKE_SHORE_EXACT_M = 8;
+export const LAKE_SHORE_BLEND_M = 24;
+/**
+ * Shelf: lake beds are at least `LAKE_SHELF_DEPTH_M * (1 - (1 - d / W)^2)` below the level,
+ * `W = 2 * LAKE_SHELF_DEPTH_M / LAKE_SHORE_SLOPE` (the same slope at the shoreline, full depth
+ * from W in), so the shallows follow the shoreline instead of the cell grid.
+ */
+export const LAKE_SHELF_DEPTH_M = 5;
+/** Dry banks within the lake region are at least `min(slope * |d|, this)` above the level. */
+export const LAKE_BANK_RISE_M = 1;
+/**
+ * Drawn shoreline band (M3-11): within `max(LAKE_SHORE_EXACT_M, this * vertex spacing)` of the
+ * lake or river edge the water attribute's depth is `LAKE_SHORE_SLOPE * d` (linear in the smooth
+ * signed distance), so the shoreline the shader interpolates is a smooth curve at every lod;
+ * blended to the true depth (same sign) over as much again.
+ */
+export const SHORE_BAND_SPACINGS = 1.5;
 /**
  * Colour-sampling domain warp: biome colours are sampled at the direction displaced by up to this
  * many cells (2-octave fbm with a wavelength of `COLOR_WARP_WAVELENGTH_CELLS`), so biome borders
@@ -166,8 +207,6 @@ const PATCH_FULL = 0.3;
 export const LUSH_TINT: readonly [number, number, number] = [0.7, 0.9, 0.6];
 /** Dry soil / bare ground (linear RGB) mixed in by the colour detail. */
 export const SOIL_LINEAR: readonly [number, number, number] = [0.25, 0.16, 0.08];
-/** Raw lake weight over which the shape push fades in at the edge of the lake region. */
-const LAKE_SHAPE_EDGE = 0.15;
 /** Relative variation of the beach sand band's height (shore noise, M3-02). */
 export const SAND_BAND_NOISE = 0.35;
 /** Reef patch wavelength (unit-sphere units: 60 m, M3-02). */
@@ -196,8 +235,12 @@ export interface PlanetDetailData extends CoastDetailFields {
   readonly uplift: Float32Array;
   /** 1 on lake cells, 0 elsewhere (sampled: smooth shore weight). */
   readonly lakeWeight: Float32Array;
-  /** The lake mask smoothed ({@link LAKE_SHAPE_SMOOTH_PASSES}): round shorelines (M2-09). */
-  readonly lakeShape: Float32Array;
+  /**
+   * Signed distance (metres, > 0 in lakes) from the cell centre to the lake shoreline (M3-11,
+   * {@link computeLakeShoreDistance}); `-LAKE_SHORE_DIST_MAX_M` away from lakes. Replaces M2-09's
+   * `lakeShape` (the smoothed mask it is derived from).
+   */
+  readonly lakeShoreDist: Float32Array;
   /** Lake level on lake cells and their neighbours (the highest adjacent lake), 0 elsewhere. */
   readonly lakeSurface: Float32Array;
   /** Biome colour (linear RGB) per cell; ocean cells carry their land neighbours' mean. */
@@ -216,14 +259,14 @@ export interface PlanetDetailData extends CoastDetailFields {
   readonly rivers: RiverNetwork;
   /**
    * Limited lattice slopes (`planetGridSmooth.fieldSlopes`, M3-17) of the four fields that shape
-   * heights and are sampled with the C1 `sampleSmooth`: `correction`, `uplift`, `lakeShape` and
+   * heights and are sampled with the C1 `sampleSmooth`: `correction`, `uplift`, `lakeShoreDist` and
    * `coastCliff`, each `2 * cellCount` long, in that order ({@link HEIGHT_SLOPE_FIELDS}).
    */
   readonly heightSlopes: Float32Array;
 }
 
 /** The fields of {@link PlanetDetailData.heightSlopes}, in order. */
-export const HEIGHT_SLOPE_FIELDS = ['correction', 'uplift', 'lakeShape', 'coastCliff'] as const;
+export const HEIGHT_SLOPE_FIELDS = ['correction', 'uplift', 'lakeShoreDist', 'coastCliff'] as const;
 
 /** {@link PlanetDetailData} resolved for sampling (grid, colour warp, parameters). */
 export interface PlanetDetail extends PlanetDetailData {
@@ -245,7 +288,7 @@ export interface PlanetDetail extends PlanetDetailData {
   /** Views into `heightSlopes` per field (M3-17). */
   readonly correctionSlopes: Float32Array;
   readonly upliftSlopes: Float32Array;
-  readonly lakeShapeSlopes: Float32Array;
+  readonly lakeShoreDistSlopes: Float32Array;
   readonly coastCliffSlopes: Float32Array;
 }
 
@@ -416,9 +459,10 @@ export function computePlanetDetailData(
   smoothCellFields(nb, [colorR, colorG, colorB, rockable], COLOR_SMOOTH_PASSES);
   const lakeShape = lakeWeight.slice();
   smoothCellFields(nb, [lakeShape], LAKE_SHAPE_SMOOTH_PASSES);
+  const lakeShoreDist = computeLakeShoreDistance(grid, lakeWeight, lakeShape);
   const coasts = computeCoastDetailFields(grid, fields.coast, fields.coastExposure);
   const heightSlopes = new Float32Array(8 * n);
-  const slopeFields = [correction, fields.uplift, lakeShape, coasts.coastCliff];
+  const slopeFields = [correction, fields.uplift, lakeShoreDist, coasts.coastCliff];
   for (const [k, f] of slopeFields.entries()) {
     fieldSlopes(grid, f, heightSlopes.subarray(2 * n * k, 2 * n * (k + 1)));
   }
@@ -447,7 +491,7 @@ export function computePlanetDetailData(
   return {
     correction,
     lakeWeight,
-    lakeShape,
+    lakeShoreDist,
     lakeSurface,
     colorR,
     colorG,
@@ -473,7 +517,7 @@ export function planetDetailFromData(
     data.correction,
     data.uplift,
     data.lakeWeight,
-    data.lakeShape,
+    data.lakeShoreDist,
     data.colorR,
     data.biome,
     data.coastSand,
@@ -510,7 +554,7 @@ export function planetDetailFromData(
     colorDetailB: createSimplex3(createRng(seed).fork('colorDetailB').seed),
     correctionSlopes: data.heightSlopes.subarray(0, 2 * n),
     upliftSlopes: data.heightSlopes.subarray(2 * n, 4 * n),
-    lakeShapeSlopes: data.heightSlopes.subarray(4 * n, 6 * n),
+    lakeShoreDistSlopes: data.heightSlopes.subarray(4 * n, 6 * n),
     coastCliffSlopes: data.heightSlopes.subarray(6 * n, 8 * n),
   };
 }
@@ -563,7 +607,7 @@ export function planetDetailTransferables(data: PlanetDetailData): ArrayBuffer[]
   const arrays = [
     data.correction,
     data.lakeWeight,
-    data.lakeShape,
+    data.lakeShoreDist,
     data.lakeSurface,
     data.colorR,
     data.colorG,
@@ -765,6 +809,182 @@ export function colorDetailWeights(spacing: number): Float64Array | null {
   return any ? w : null;
 }
 
+/**
+ * Lake shore profile (M3-11): the ground at signed distance `d` (metres, > 0 in the lake) from
+ * the shoreline of a lake at `level`, from the natural ground `e` (both in metres here; the
+ * terrain applies it in normalized elevation through a metre scale). Within
+ * {@link LAKE_SHORE_EXACT_M} the beach ramp `level - LAKE_SHORE_SLOPE * d` exactly, blended back
+ * to `e` over {@link LAKE_SHORE_BLEND_M}; in the lake never shallower than the shelf
+ * ({@link lakeShelfDepth}), on the bank (`d <= 0`) at least `min(slope |d|, LAKE_BANK_RISE_M)`
+ * above the level, by `fade` (0..1, the lake region's edge). Continuous in `d` and `e`; the
+ * ground is below the level exactly where `d > 0` (for `fade` 1).
+ */
+export function lakeShoreProfile(e: number, level: number, d: number, fade = 1): number {
+  const a = d < 0 ? -d : d;
+  const ramp = level - LAKE_SHORE_SLOPE * d;
+  const beta = fade * (1 - smooth(LAKE_SHORE_EXACT_M, LAKE_SHORE_EXACT_M + LAKE_SHORE_BLEND_M, a));
+  let g = e + (ramp - e) * beta;
+  if (d > 0) {
+    const shelf = level - lakeShelfDepth(d);
+    if (g > shelf) g = shelf;
+  } else {
+    const rise = LAKE_SHORE_SLOPE * a;
+    const bank = level + (rise < LAKE_BANK_RISE_M ? rise : LAKE_BANK_RISE_M);
+    if (g < bank) g += (bank - g) * fade;
+  }
+  return g;
+}
+
+/** Shelf depth (metres) at distance `d` (metres) into a lake: see {@link LAKE_SHELF_DEPTH_M}. */
+export function lakeShelfDepth(d: number): number {
+  if (!(d > 0)) return 0;
+  const t = 1 - (d * LAKE_SHORE_SLOPE) / (2 * LAKE_SHELF_DEPTH_M);
+  return t <= 0 ? LAKE_SHELF_DEPTH_M : LAKE_SHELF_DEPTH_M * (1 - t * t);
+}
+
+/** Smooth maximum of `a` and `b` (>= both, C-infinity, `width` wide; {@link LAKE_SHORE_SMAX}). */
+export function smoothMax(a: number, b: number, width: number): number {
+  const d = a - b;
+  return 0.5 * (a + b + Math.sqrt(d * d + width * width));
+}
+
+/** The lake indicator of a cell from its lake mask `w` (0 / 1) and `lakeShape` (M3-11). */
+export function lakeShoreIndicator(w: number, shape: number): number {
+  const a = (shape - LAKE_SHAPE_START) / (LAKE_SHAPE_FULL - LAKE_SHAPE_START);
+  const b = (w - LAKE_WEIGHT_FULL_START) / (LAKE_WEIGHT_SURE - LAKE_WEIGHT_FULL_START);
+  const l = smoothMax(a, b, LAKE_SHORE_SMAX);
+  const dry = LAKE_SHORE_LEVEL - LAKE_SHORE_DRY_MARGIN;
+  return w > 0 || l < dry ? l : dry;
+}
+
+/**
+ * Signed distance (metres, > 0 in lakes, clamped to +-{@link LAKE_SHORE_DIST_MAX_M}) from each
+ * cell centre to the lake shoreline (M3-11, see {@link LAKE_SHORE_LEVEL}): crossing points on the
+ * E / N / W / S neighbour pairs whose {@link lakeShoreIndicator} straddles the level (linear
+ * between the centres), then a vector distance transform (each cell keeps the nearest crossing
+ * point offered by itself or a neighbour, repeated until nothing changes) over the cells within
+ * reach of a lake. Chord distances on the unit sphere times the planet radius. Every other cell
+ * is `-LAKE_SHORE_DIST_MAX_M`.
+ */
+export function computeLakeShoreDistance(
+  grid: PlanetGrid,
+  lakeWeight: Float32Array,
+  lakeShape: Float32Array,
+): Float32Array {
+  const n = grid.cellCount;
+  const nb = grid.neighbours;
+  const C = grid.centers;
+  const capM = LAKE_SHORE_DIST_MAX_M;
+  const out = new Float32Array(n).fill(-capM);
+  const cap = capM / PLANET_RADIUS_M;
+  const level = LAKE_SHORE_LEVEL;
+  // Active cells: within reach of a lake cell (rings of the neighbour table).
+  const cellAngle = Math.PI / 2 / grid.n;
+  const rings = Math.ceil(cap / cellAngle) + 2;
+  const ring = new Int32Array(n).fill(-1);
+  let active: number[] = [];
+  for (let c = 0; c < n; c++) {
+    if ((lakeWeight[c] as number) > 0) {
+      ring[c] = 0;
+      active.push(c);
+    }
+  }
+  if (active.length === 0) return out;
+  let frontier = active;
+  for (let r = 1; r <= rings; r++) {
+    const next: number[] = [];
+    for (const c of frontier) {
+      for (let m = 0; m < 8; m++) {
+        const q = nb[c * 8 + m] as number;
+        if (q === NO_NEIGHBOUR || (ring[q] as number) >= 0) continue;
+        ring[q] = r;
+        next.push(q);
+      }
+    }
+    active = active.concat(next);
+    frontier = next;
+  }
+  const lam = new Float64Array(n);
+  for (const c of active)
+    lam[c] = lakeShoreIndicator(lakeWeight[c] as number, lakeShape[c] as number);
+  // Nearest crossing point per active cell.
+  const near = new Float64Array(3 * n);
+  const dist = new Float64Array(n).fill(Infinity);
+  const offer = (c: number, px: number, py: number, pz: number): boolean => {
+    const dx = (C[3 * c] as number) - px;
+    const dy = (C[3 * c + 1] as number) - py;
+    const dz = (C[3 * c + 2] as number) - pz;
+    const d = Math.sqrt(dx * dx + dy * dy + dz * dz);
+    if (!(d < (dist[c] as number))) return false;
+    dist[c] = d;
+    near[3 * c] = px;
+    near[3 * c + 1] = py;
+    near[3 * c + 2] = pz;
+    return true;
+  };
+  for (const c of active) {
+    const lc = lam[c] as number;
+    for (let m = 0; m < 4; m++) {
+      const q = nb[c * 8 + m] as number;
+      if (q === NO_NEIGHBOUR || (ring[q] as number) < 0) continue;
+      const lq = lam[q] as number;
+      if (lc > level === lq > level) continue;
+      const f = (lc - level) / (lc - lq);
+      const px = (C[3 * c] as number) + ((C[3 * q] as number) - (C[3 * c] as number)) * f;
+      const py =
+        (C[3 * c + 1] as number) + ((C[3 * q + 1] as number) - (C[3 * c + 1] as number)) * f;
+      const pz =
+        (C[3 * c + 2] as number) + ((C[3 * q + 2] as number) - (C[3 * c + 2] as number)) * f;
+      offer(c, px, py, pz);
+    }
+  }
+  for (let pass = 0; pass < 4 * rings; pass++) {
+    let changed = false;
+    for (let k = 0; k < active.length; k++) {
+      // Alternate the sweep direction (faster convergence); the result does not depend on it.
+      const c = (pass & 1 ? active[active.length - 1 - k] : active[k]) as number;
+      for (let m = 0; m < 8; m++) {
+        const q = nb[c * 8 + m] as number;
+        if (q === NO_NEIGHBOUR || !((dist[q] as number) < Infinity)) continue;
+        if (offer(c, near[3 * q] as number, near[3 * q + 1] as number, near[3 * q + 2] as number)) {
+          changed = true;
+        }
+      }
+    }
+    if (!changed) break;
+  }
+  for (const c of active) {
+    const d = dist[c] as number;
+    const m = d < cap ? d * PLANET_RADIUS_M : capM;
+    out[c] = (lam[c] as number) > level ? m : -m;
+  }
+  return out;
+}
+
+/**
+ * Drawn water depth at a vertex (M3-11) from the smooth signed distance `dd` (metres, > 0 under
+ * water) to the drawn water's edge and the true depth `trueDepth` (level - ground), both in the
+ * same units via `slope` (depth per metre): `slope * dd` within `band` of the edge, the true depth
+ * from `2 band` (or a tiny depth of `dd`'s sign where the true depth has the other sign), blended
+ * in between. Its sign is always `dd`'s, and it is linear in `dd` near the edge, so the
+ * interpolated shoreline is the zero set of the (smooth) interpolated distance.
+ */
+export function shapedWaterDepth(
+  dd: number,
+  trueDepth: number,
+  slope: number,
+  band: number,
+  tiny: number,
+): number {
+  const a = dd < 0 ? -dd : dd;
+  const kd = slope * dd;
+  if (a <= band) return kd;
+  const target =
+    dd > 0 ? (trueDepth > tiny ? trueDepth : tiny) : trueDepth < -tiny ? trueDepth : -tiny;
+  if (a >= 2 * band) return target;
+  return kd + (target - kd) * smooth(band, 2 * band, a);
+}
+
 /** Vertex spacing (unit-sphere units) of a chunk at `lod` with `resolution` vertices per side. */
 export function chunkVertexSpacing(lod: number, resolution: number): number {
   return Math.PI / 2 / 2 ** lod / (resolution - 1);
@@ -842,6 +1062,37 @@ export interface PlanetTerrainOptions {
 
 const coastMasks = new WeakMap<Float32Array, Uint8Array>();
 
+/** Depth (m) standing in for "wet" / "dry" where the true depth disagrees with the shoreline. */
+const SHORE_TINY_M = 0.01;
+const zeroSlopeArrays = new Map<number, Float32Array>();
+/** A shared all-zero slopes array for `cellCount` cells (never written). */
+function zeroSlopes(cellCount: number): Float32Array {
+  let z = zeroSlopeArrays.get(cellCount);
+  if (!z) {
+    z = new Float32Array(2 * cellCount);
+    zeroSlopeArrays.set(cellCount, z);
+  }
+  return z;
+}
+
+const shoreMasks = new WeakMap<Float32Array, Uint8Array>();
+
+/**
+ * 1 on cells whose lake shore distance is above `-LAKE_SHORE_DIST_MAX_M` (within reach of a lake
+ * shoreline), else 0 (M3-11, the M3-14 gating pattern): a stencil whose four cells are all 0 here
+ * samples exactly `-LAKE_SHORE_DIST_MAX_M` (all four models are that constant), i.e. no shore.
+ * Memoized per detail (keyed by its `lakeShoreDist` array).
+ */
+export function lakeShoreSupportMask(detail: { readonly lakeShoreDist: Float32Array }): Uint8Array {
+  let mask = shoreMasks.get(detail.lakeShoreDist);
+  if (mask) return mask;
+  const f = detail.lakeShoreDist;
+  mask = new Uint8Array(f.length);
+  for (let c = 0; c < f.length; c++) if ((f[c] as number) > -LAKE_SHORE_DIST_MAX_M) mask[c] = 1;
+  shoreMasks.set(f, mask);
+  return mask;
+}
+
 /**
  * 1 on cells where any coast weight (`coastSand` ... `coastSurf`) is nonzero, else 0 (M3-14):
  * a stencil whose four cells are all 0 here samples exactly 0 from every coast field. Memoized
@@ -889,7 +1140,6 @@ export function createPlanetTerrain(
     grid,
     correction,
     lakeWeight,
-    lakeShape,
     lakeSurface,
     colorR,
     colorG,
@@ -912,15 +1162,15 @@ export function createPlanetTerrain(
     coastSurf,
     correctionSlopes,
     upliftSlopes,
-    lakeShapeSlopes,
     coastCliffSlopes,
+    lakeShoreDist,
+    lakeShoreDistSlopes,
   } = detail;
   const cliffP = cliffProfile(params.landRelief);
   const metresPerE = elevationToMetres(1, params.landRelief);
   const coastW: CoastWeights = { sand: 0, cliff: 0, rock: 0, marsh: 0, reef: 0 };
   const tint = new Float64Array(3);
   const bedShape = detail.riverParams.bedShape;
-  const lakeMargin = metresToElevation(LAKE_BED_MARGIN_M, params.landRelief);
   const waterline = metresToElevation(WATERLINE_M, params.landRelief);
   const coastFade = metresToElevation(COAST_CARVE_FADE_M, params.landRelief);
   const sandDepth = metresToElevation(SEABED_SAND_M, params.landRelief);
@@ -928,11 +1178,19 @@ export function createPlanetTerrain(
   const bedFade = metresToElevation(BED_FADE_M, params.landRelief);
   const wetBand = metresToElevation(WET_BAND_M, params.landRelief);
   const carve = createRiverCarveInfo();
+  // The lake mask's C1 slopes (M3-11): a 0 / 1 mask has none (its one-sided differences never
+  // share a sign), so its smooth interpolant is the smootherstep blend of the cell values.
+  const lakeWeightSlopes = zeroSlopes(grid.cellCount);
+  const shoreSlopeE = metresToElevation(LAKE_SHORE_SLOPE, params.landRelief);
+  const shoreTiny = metresToElevation(SHORE_TINY_M, params.landRelief);
   const fast = options.fastSampling !== false;
   // Coast support mask: set by the first chunk surface (`chunkSurface(spacing > 0)`, chunk builds),
   // so the main thread's terrain (picking, the inspector) never computes it (~3 ms cold); without
   // it every coast sample is taken, with the same result.
   let coastMask: Uint8Array | null = null;
+  // Lake shore support (M3-11), set with the coast mask (any terrain with fast sampling: also the
+  // main thread's, it is ~0.3 ms).
+  const shoreMask: Uint8Array | null = fast ? lakeShoreSupportMask(detail) : null;
   const gridN = grid.n;
 
   // Sampling stencils (M3-14): the vertex's (set by `evaluate`, used by every field sampled at
@@ -987,6 +1245,10 @@ export function createPlanetTerrain(
   /** Sampled lake weight (> 0 within a cell of a lake cell) and the lake level there. */
   let cLakeW = 0;
   let cLakeLevel = NaN;
+  /** Signed distance (metres, > 0 in the lake) to the lake shoreline; -Infinity outside. */
+  let cLakeD = -Infinity;
+  /** Signed distance (unit-sphere chord) to the nearest river channel's edge, NaN if none. */
+  let cRiverEdge = NaN;
   /** River channel weight, averaged water surface and half width (riverNetwork). */
   let cRiverP = 0;
   let cRiverS = NaN;
@@ -1024,22 +1286,30 @@ export function createPlanetTerrain(
       const cw = smoothAtVertex(coastCliff, coastCliffSlopes);
       if (cw > 0) e += cliffOffset(e0, cw, cliffP);
     }
+    // Lake shore distance (M3-11), only where the stencil touches a cell within reach of a
+    // shoreline (gated like the coasts: elsewhere it is exactly the cap, i.e. no shore).
+    let lakeD = -Infinity;
+    if (
+      vBase < 0 ||
+      shoreMask === null ||
+      (shoreMask[vBase] as number) +
+        (shoreMask[vBase + 1] as number) +
+        (shoreMask[vBase + gridN] as number) +
+        (shoreMask[vBase + gridN + 1] as number) >
+        0
+    ) {
+      const sd = smoothAtVertex(lakeShoreDist, lakeShoreDistSlopes);
+      if (sd > -LAKE_SHORE_DIST_MAX_M) lakeD = sd + LAKE_SHORE_NOISE_M * shoreNoise(x, y, z);
+    }
     const w = atVertex(lakeWeight);
     let level = NaN;
     if (w > 0) {
+      // Lake shores (M3-11): the signed distance to the smooth shoreline shapes the bank, the
+      // beach ramp and the shelf (only within the lake region: w > 0 exactly where a stencil cell
+      // is a lake cell, the support of every lake field, so nothing else pays for it).
       level = atVertex(lakeSurface);
-      // Round shorelines from the smoothed mask (faded in from the region's edge), and every lake
-      // cell surely under water from the raw mask.
-      let push =
-        smooth(
-          LAKE_SHAPE_START,
-          LAKE_SHAPE_FULL,
-          smoothAtVertex(lakeShape, lakeShapeSlopes) + LAKE_SHORE_NOISE * shoreNoise(x, y, z),
-        ) * smooth(0, LAKE_SHAPE_EDGE, w);
-      const core = smooth(LAKE_WEIGHT_FULL_START, LAKE_WEIGHT_SURE, w);
-      if (core > push) push = core;
-      const target = level - lakeMargin;
-      if (push > 0 && e > target) e -= push * (e - target);
+      const fade = smooth(0, LAKE_WATER_FADE, smoothAtVertex(lakeWeight, lakeWeightSlopes));
+      e = lakeShoreProfile(e * metresPerE, level * metresPerE, lakeD, fade) / metresPerE;
     }
     let wet = 0;
     // Below sea level nothing is carved, but a river mouth's water (level -> 0) still reaches.
@@ -1063,6 +1333,8 @@ export function createPlanetTerrain(
     cWet = wet;
     cLakeW = w;
     cLakeLevel = level;
+    cLakeD = lakeD;
+    cRiverEdge = carve.edge;
     cRiverP = riverP;
     cRiverS = riverS;
     cRiverHalf = riverHalf;
@@ -1113,6 +1385,55 @@ export function createPlanetTerrain(
     }
     wLevel = dry + (level - dry) * presence;
     wFlow = flow;
+    shapeShore(spacing, riverP);
+  }
+
+  /**
+   * M3-11: near the edge of the drawn lake / river water the level is rewritten so the vertex's
+   * water depth is linear in the smooth signed distance to that edge (`shapedWaterDepth`), so
+   * the shoreline the shader interpolates is a smooth curve at every lod. The edge is the lake
+   * shoreline and, where a river is drawn at this spacing, the channel's edge (union: the larger
+   * distance).
+   */
+  function shapeShore(spacing: number, riverP: number): void {
+    const spacingM = spacing * PLANET_RADIUS_M;
+    let band = SHORE_BAND_SPACINGS * spacingM;
+    const trueDepth = wLevel - cE;
+    // The lake shoreline rules inside the lake region; outside it (the distance reaches further)
+    // it only shapes dry vertices, never another water's (a river's, a mouth's).
+    const lake = cLakeD !== -Infinity && (cLakeW > 0 || trueDepth <= 0);
+    // River edges only on land (below sea level a mouth's water meets the sea's own coast).
+    const river = riverP > 0 && cRiverEdge === cRiverEdge && cE > 0;
+    if (!lake && !river) return;
+    // Lake banks are exactly the linear beach ramp within LAKE_SHORE_EXACT_M of the shoreline, so
+    // where the band fits inside it (fine lods, full detail) the true depth is already linear in
+    // the distance: only its sign is taken from the shoreline (no puddles in bank hollows).
+    const lakeBand = band > LAKE_SHORE_EXACT_M ? band : 0;
+    if (band < LAKE_SHORE_EXACT_M) band = LAKE_SHORE_EXACT_M;
+    let depth = -Infinity;
+    if (lake) {
+      depth =
+        spacing > 0
+          ? shapedWaterDepth(cLakeD, trueDepth, shoreSlopeE, lakeBand, shoreTiny)
+          : // Full detail (picking): no lake water off the shoreline's lake side (bank hollows).
+            cLakeD <= 0 && trueDepth > -shoreTiny
+            ? -shoreTiny
+            : trueDepth;
+    }
+    if (river && !(spacing > 0)) {
+      // Full detail (picking) keeps the true river water (also where it crosses a lake's bank).
+      if (trueDepth > depth) depth = trueDepth;
+    } else if (river) {
+      // A river drawn only in part at this spacing (narrow channel) shrinks with its weight; the
+      // band is at most half the half width, so the channel's centre keeps its own level.
+      const drawW = riverDrawWeight(cRiverHalf, spacing);
+      const halfM = cRiverHalf * PLANET_RADIUS_M;
+      const bandR = band < 0.5 * halfM ? band : 0.5 * halfM;
+      const dr = cRiverEdge * PLANET_RADIUS_M - (1 - drawW) * (halfM + 2 * bandR);
+      const dRiver = shapedWaterDepth(dr, trueDepth, shoreSlopeE, bandR, shoreTiny);
+      if (dRiver > depth) depth = dRiver;
+    }
+    wLevel = cE + depth;
   }
 
   function waterLevelAt(x: number, y: number, z: number): number {
@@ -1326,7 +1647,9 @@ export function createPlanetTerrain(
       let bed = 0;
       let wetTint = 0;
       if (lakeDepth > -wetBand) {
-        const lakeP = smooth(0, LAKE_WATER_FADE, cLakeW);
+        // Only on the lake side of its shoreline (M3-11; bank hollows below the level stay dry).
+        const lakeP =
+          smooth(0, LAKE_WATER_FADE, cLakeW) * smooth(-2 * LAKE_SHORE_EXACT_M, 0, cLakeD);
         bed = lakeP * smooth(0, bedFade, lakeDepth);
         wetTint = lakeP * smooth(-wetBand, 0, lakeDepth);
       }

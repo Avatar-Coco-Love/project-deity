@@ -474,11 +474,18 @@ export interface RiverCarveInfo {
   presence: number;
   surface: number;
   half: number;
+  /**
+   * M3-11: signed distance (unit-sphere chord) to the edge of the nearest channel reached,
+   * `max over segments of (half width - d)`: > 0 inside a channel, < 0 on its bank; NaN when no
+   * channel is reached. A smooth function of the point wherever one segment is the maximum (the
+   * drawn river shoreline, see `planetTerrain`).
+   */
+  edge: number;
 }
 
 /** A fresh {@link RiverCarveInfo}. */
 export function createRiverCarveInfo(): RiverCarveInfo {
-  return { wet: 0, bed: NaN, presence: 0, surface: NaN, half: NaN };
+  return { wet: 0, bed: NaN, presence: 0, surface: NaN, half: NaN, edge: NaN };
 }
 
 /**
@@ -520,10 +527,12 @@ export function carveRivers(
       info.presence = 0;
       info.surface = NaN;
       info.half = NaN;
+      info.edge = NaN;
     }
     return e;
   }
   let presence = 0;
+  let edge = -Infinity;
   let sumP = 0;
   let sumPS = 0;
   let sumPH = 0;
@@ -555,6 +564,7 @@ export function carveRivers(
     const reach = half + bankA + (bankB - bankA) * t;
     if (d2 >= reach * reach) continue;
     const d = Math.sqrt(d2);
+    if (half - d > edge) edge = half - d;
     const bedA = seg[o + 6] as number;
     const bed = bedA + ((seg[o + 7] as number) - bedA) * t;
     if (d < nearest) {
@@ -597,6 +607,7 @@ export function carveRivers(
     info.presence = presence;
     info.surface = sumP > 0 ? sumPS / sumP : NaN;
     info.half = sumP > 0 ? sumPH / sumP : NaN;
+    info.edge = edge > -Infinity ? edge : NaN;
   }
   return best;
 }
