@@ -11,11 +11,13 @@ import {
 import { TEMPERATURE_SCALE, buildChunkMesh, type ChunkMeshData } from '../../src/world/faceMesh';
 import { generatePlanet, type PlanetData } from '../../src/world/planet';
 import { PlanetGrid } from '../../src/world/planetGrid';
+import { fieldSlopes, sampleSmooth } from '../../src/world/planetGridSmooth';
 import {
   COLOR_DETAIL_MIN_SPACINGS,
   COLOR_DETAIL_OCTAVES,
   COLOR_DETAIL_WAVELENGTH_M,
   COLOR_SMOOTH_PASSES,
+  HEIGHT_SLOPE_FIELDS,
   LAKE_BED_MARGIN_M,
   LAKE_WEIGHT_SURE,
   PLANET_DETAIL_FIELDS,
@@ -69,8 +71,16 @@ function fieldsOf(d: PlanetData): NonNullable<ReturnType<typeof planetDetailFiel
 const planetT = (): PlanetTerrain => planet as PlanetTerrain;
 
 /** The per-vertex noise detail the chunk terrain adds to the correction (M3-01). */
+// Height-shaping fields are sampled with the C1 interpolant (M3-17).
+const smoothAt = (
+  field: Float32Array,
+  slopes: Float32Array,
+  x: number,
+  y: number,
+  z: number,
+): number => sampleSmooth(grid, field, slopes, x, y, z);
 const noiseAt = (x: number, y: number, z: number): number =>
-  detail.noiseDetail.at(x, y, z, grid.sampleField(detail.uplift, x, y, z));
+  detail.noiseDetail.at(x, y, z, smoothAt(detail.uplift, detail.upliftSlopes, x, y, z));
 
 const center = (c: number): [number, number, number] => [
   grid.centers[3 * c] as number,
@@ -80,8 +90,8 @@ const center = (c: number): [number, number, number] => [
 
 /** Noise detail + correction + the M3-02 cliff profile: the height before lakes and channels. */
 const cliffed = (x: number, y: number, z: number): number => {
-  const e = noiseAt(x, y, z) + grid.sampleField(detail.correction, x, y, z);
-  const w = grid.sampleField(detail.coastCliff, x, y, z);
+  const e = noiseAt(x, y, z) + smoothAt(detail.correction, detail.correctionSlopes, x, y, z);
+  const w = smoothAt(detail.coastCliff, detail.coastCliffSlopes, x, y, z);
   return e + cliffOffset(e, w, cliffProfile(base.params.landRelief));
 };
 
@@ -206,6 +216,57 @@ describe('planet elevation = noise detail + interpolated correction', () => {
       checked++;
     }
     expect(checked).toBe(500);
+  });
+
+  it('carries the slopes of the four height fields in HEIGHT_SLOPE_FIELDS order (M3-17)', () => {
+    const n = grid.cellCount;
+    expect(detail.heightSlopes.length).toBe(8 * n);
+    for (const [k, name] of HEIGHT_SLOPE_FIELDS.entries()) {
+      const want = fieldSlopes(grid, detail[name]);
+      expect(detail.heightSlopes.subarray(2 * n * k, 2 * n * (k + 1))).toEqual(want);
+    }
+    expect(detail.correctionSlopes).toEqual(fieldSlopes(grid, detail.correction));
+    expect(detail.coastCliffSlopes).toEqual(fieldSlopes(grid, detail.coastCliff));
+  });
+
+  it('has no slope crease along cell-centre lines (C1 correction, M3-17)', () => {
+    // Jump of the slope (m per cell) across the cell-centre line through a land cell centre,
+    // along a straight neighbour: bilinear sampling of the same fields creases there.
+    const rivers = riverInfluenced();
+    const lakes = lakeInfluenced();
+    const h = 1e-3;
+    const toM = (e: number): number => e * base.params.landRelief * 6371;
+    const bilinear = (p: readonly [number, number, number]): number =>
+      detail.noiseDetail.at(p[0], p[1], p[2], grid.sampleField(detail.uplift, ...p)) +
+      grid.sampleField(detail.correction, ...p);
+    const rng = createRng('crease');
+    const smoothJumps: number[] = [];
+    const bilinearJumps: number[] = [];
+    for (let s = 0; s < 8000 && smoothJumps.length < 1000; s++) {
+      const c = Math.floor(rng.next() * grid.cellCount);
+      if (rivers[c] || lakes[c] || cliffInfluenced(c)) continue;
+      if ((data.fields.elevation[c] as number) <= 0.02) continue;
+      const o = grid.neighbours[c * 8 + 2 * Math.floor(rng.next() * 4)] as number;
+      const p0 = center(c);
+      const q = center(o);
+      const at = (t: number): [number, number, number] => {
+        const x = p0[0] + (q[0] - p0[0]) * t;
+        const y = p0[1] + (q[1] - p0[1]) * t;
+        const z = p0[2] + (q[2] - p0[2]) * t;
+        const l = Math.hypot(x, y, z);
+        return [x / l, y / l, z / l];
+      };
+      const jump = (f: (p: [number, number, number]) => number): number =>
+        Math.abs(toM(f(at(h)) - 2 * f(at(0)) + f(at(-h)))) / h;
+      smoothJumps.push(jump((p) => planet.elevationAt(...p)));
+      bilinearJumps.push(jump(bilinear));
+    }
+    const p90 = (a: number[]): number =>
+      [...a].sort((x, y) => x - y)[Math.floor(0.9 * a.length)] as number;
+    expect(smoothJumps.length).toBe(1000);
+    // Measured (deity, n = 128): bilinear p90 ~10 m per cell, smooth ~0.02 (noise curvature).
+    expect(p90(bilinearJumps)).toBeGreaterThan(2);
+    expect(p90(smoothJumps)).toBeLessThan(0.2);
   });
 
   it('is continuous across every face edge', () => {

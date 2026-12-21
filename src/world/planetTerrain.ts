@@ -28,6 +28,12 @@ import type { PlanetFieldArray } from './planet/planetData';
 import type { PlanetData } from './planet/planetData';
 import { type NoiseDetailFn, createNoiseDetail } from './planet/tectonics/detail';
 import { NO_NEIGHBOUR, PlanetGrid } from './planetGrid';
+import {
+  fieldSlopes,
+  sampleSmooth,
+  sampleSmoothEdge,
+  sampleSmoothStencil,
+} from './planetGridSmooth';
 import { encodeSeaLevelTemperatures } from './seasonalTemperature';
 import {
   DEFAULT_RIVER_PARAMS,
@@ -208,7 +214,16 @@ export interface PlanetDetailData extends CoastDetailFields {
    */
   readonly seasonTemperature?: Int8Array;
   readonly rivers: RiverNetwork;
+  /**
+   * Limited lattice slopes (`planetGridSmooth.fieldSlopes`, M3-17) of the four fields that shape
+   * heights and are sampled with the C1 `sampleSmooth`: `correction`, `uplift`, `lakeShape` and
+   * `coastCliff`, each `2 * cellCount` long, in that order ({@link HEIGHT_SLOPE_FIELDS}).
+   */
+  readonly heightSlopes: Float32Array;
 }
+
+/** The fields of {@link PlanetDetailData.heightSlopes}, in order. */
+export const HEIGHT_SLOPE_FIELDS = ['correction', 'uplift', 'lakeShape', 'coastCliff'] as const;
 
 /** {@link PlanetDetailData} resolved for sampling (grid, colour warp, parameters). */
 export interface PlanetDetail extends PlanetDetailData {
@@ -227,6 +242,11 @@ export interface PlanetDetail extends PlanetDetailData {
   readonly colorDetailB: Noise3;
   /** Per-vertex noise detail on top of `correction` (M3-01, `createNoiseDetail(seed)`). */
   readonly noiseDetail: NoiseDetailFn;
+  /** Views into `heightSlopes` per field (M3-17). */
+  readonly correctionSlopes: Float32Array;
+  readonly upliftSlopes: Float32Array;
+  readonly lakeShapeSlopes: Float32Array;
+  readonly coastCliffSlopes: Float32Array;
 }
 
 /** The detail fields from a field map, or null if one is missing or has the wrong type/length. */
@@ -397,6 +417,13 @@ export function computePlanetDetailData(
   const lakeShape = lakeWeight.slice();
   smoothCellFields(nb, [lakeShape], LAKE_SHAPE_SMOOTH_PASSES);
   const coasts = computeCoastDetailFields(grid, fields.coast, fields.coastExposure);
+  const heightSlopes = new Float32Array(8 * n);
+  const slopeFields = [correction, fields.uplift, lakeShape, coasts.coastCliff];
+  for (const [k, f] of slopeFields.entries()) {
+    fieldSlopes(grid, f, heightSlopes.subarray(2 * n * k, 2 * n * (k + 1)));
+  }
+  const correctionSlopes = heightSlopes.subarray(0, 2 * n);
+  const upliftSlopes = heightSlopes.subarray(2 * n, 4 * n);
   const noise = createNoiseDetail(seed);
   const riverSeed = createRng(seed).fork('rivers').seed;
   const rivers = buildRiverNetwork(
@@ -410,9 +437,10 @@ export function computePlanetDetailData(
       river: fields.river,
       seed: riverSeed,
       landRelief: terrain.params.landRelief,
+      // The same smooth (M3-17) surface as the chunk terrain's `evaluate`.
       surfaceAt: (x, y, z) =>
-        noise.at(x, y, z, grid.sampleField(fields.uplift, x, y, z)) +
-        grid.sampleField(correction, x, y, z),
+        noise.at(x, y, z, sampleSmooth(grid, fields.uplift, upliftSlopes, x, y, z)) +
+        sampleSmooth(grid, correction, correctionSlopes, x, y, z),
     },
     riverParams,
   );
@@ -429,6 +457,7 @@ export function computePlanetDetailData(
     uplift: fields.uplift,
     rivers,
     ...coasts,
+    heightSlopes,
   };
 }
 
@@ -455,6 +484,9 @@ export function planetDetailFromData(
   if (data.seasonTemperature && data.seasonTemperature.length !== 4 * n) {
     throw new RangeError('PlanetDetailData season temperatures do not match the grid');
   }
+  if (data.heightSlopes.length !== 8 * n) {
+    throw new RangeError('PlanetDetailData height slopes do not match the grid');
+  }
   if (data.rivers.bucketStart.length !== n + 1) {
     throw new RangeError('PlanetDetailData river index does not match the grid');
   }
@@ -476,6 +508,10 @@ export function planetDetailFromData(
     noiseDetail: createNoiseDetail(seed),
     colorDetailA: createSimplex3(createRng(seed).fork('colorDetailA').seed),
     colorDetailB: createSimplex3(createRng(seed).fork('colorDetailB').seed),
+    correctionSlopes: data.heightSlopes.subarray(0, 2 * n),
+    upliftSlopes: data.heightSlopes.subarray(2 * n, 4 * n),
+    lakeShapeSlopes: data.heightSlopes.subarray(4 * n, 6 * n),
+    coastCliffSlopes: data.heightSlopes.subarray(6 * n, 8 * n),
   };
 }
 
@@ -542,6 +578,7 @@ export function planetDetailTransferables(data: PlanetDetailData): ArrayBuffer[]
     data.coastReef,
     data.coastSurf,
     data.seasonTemperature,
+    data.heightSlopes,
     r.nodeCell,
     r.nodeNext,
     r.nodePos,
@@ -873,6 +910,10 @@ export function createPlanetTerrain(
     coastMarsh,
     coastReef,
     coastSurf,
+    correctionSlopes,
+    upliftSlopes,
+    lakeShapeSlopes,
+    coastCliffSlopes,
   } = detail;
   const cliffP = cliffProfile(params.landRelief);
   const metresPerE = elevationToMetres(1, params.landRelief);
@@ -909,6 +950,17 @@ export function createPlanetTerrain(
     return vBase >= 0
       ? grid.sampleStencil(field, vBase, vFs, vFt)
       : grid.sampleField(field, vx, vy, vz);
+  }
+  /**
+   * `field` at the current vertex with the C1 interpolant (M3-17; same stencil, bit-identical to
+   * `sampleSmooth(grid, field, slopes, vertex)`).
+   */
+  function smoothAtVertex(field: Float32Array, slopes: Float32Array): number {
+    return vBase >= 0
+      ? sampleSmoothStencil(gridN, field, slopes, vBase, vFs, vFt)
+      : fast
+        ? sampleSmoothEdge(grid, field, slopes, vx, vy, vz)
+        : sampleSmooth(grid, field, slopes, vx, vy, vz);
   }
   const wStencil = new Float64Array(2);
   let wBase = -1;
@@ -952,7 +1004,9 @@ export function createPlanetTerrain(
     vBase = fast ? grid.stencilOf(x, y, z, vStencil) : -1;
     vFs = vStencil[0] as number;
     vFt = vStencil[1] as number;
-    let e = noiseDetail.at(x, y, z, atVertex(uplift)) + atVertex(correction);
+    let e =
+      noiseDetail.at(x, y, z, smoothAtVertex(uplift, upliftSlopes)) +
+      smoothAtVertex(correction, correctionSlopes);
     const e0 = e;
     // Coast gating (M3-14): every coast weight is exactly 0 unless the stencil touches a cell of
     // their support (near face edges, without a stencil, always sample).
@@ -967,7 +1021,7 @@ export function createPlanetTerrain(
     // Cliffs (M3-02): a steep face at the waterline where the coast is a cliff (before the lake
     // push and the channels, so lake beds stay under water and rivers cut gorges through).
     if (nearCoast && e0 > -cliffP.topEnd && e0 < cliffP.topEnd) {
-      const cw = atVertex(coastCliff);
+      const cw = smoothAtVertex(coastCliff, coastCliffSlopes);
       if (cw > 0) e += cliffOffset(e0, cw, cliffP);
     }
     const w = atVertex(lakeWeight);
@@ -980,7 +1034,7 @@ export function createPlanetTerrain(
         smooth(
           LAKE_SHAPE_START,
           LAKE_SHAPE_FULL,
-          atVertex(lakeShape) + LAKE_SHORE_NOISE * shoreNoise(x, y, z),
+          smoothAtVertex(lakeShape, lakeShapeSlopes) + LAKE_SHORE_NOISE * shoreNoise(x, y, z),
         ) * smooth(0, LAKE_SHAPE_EDGE, w);
       const core = smooth(LAKE_WEIGHT_FULL_START, LAKE_WEIGHT_SURE, w);
       if (core > push) push = core;
