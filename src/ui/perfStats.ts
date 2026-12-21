@@ -144,6 +144,10 @@ export interface PerfChunkStats {
   readonly cached: number;
   /** Requested from the builder, not yet received (shown as "building"). */
   readonly pending: number;
+  /** Fallback parts of coarser chunks drawn for missing leaves (M3-19; shown when > 0). */
+  readonly parts?: number;
+  /** Missing-leaf regions drawn as nothing (M3-19; shown when > 0). */
+  readonly holes?: number;
 }
 
 /** Chunk worker pool counters (a subset of `WorkerChunkBuilderStats`). */
@@ -282,7 +286,11 @@ export function perfRows(s: PerfSnapshot, budgets = PERF_BUDGETS): PerfRow[] {
     },
     {
       label: 'Chunks',
-      value: `${s.chunks.drawn}/${s.chunks.selected} drawn, ${s.chunks.cached} cached, ${s.chunks.pending} building`,
+      value:
+        `${s.chunks.drawn}/${s.chunks.selected} drawn` +
+        (s.chunks.parts ? ` +${s.chunks.parts} parts` : '') +
+        (s.chunks.holes ? `, ${s.chunks.holes} holes` : '') +
+        `, ${s.chunks.cached} cached, ${s.chunks.pending} building`,
       level: 'ok',
     },
     {

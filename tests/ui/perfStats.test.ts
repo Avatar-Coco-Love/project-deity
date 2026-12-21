@@ -125,6 +125,12 @@ describe('perfRows', () => {
     expect(rows.every((r) => r.level === 'ok')).toBe(true);
     expect(row(snapshot(), 'Triangles').value).toBe('100,000');
     expect(row(snapshot(), 'Chunks').value).toBe('38/40 drawn, 90 cached, 2 building');
+    const partial = snapshot({
+      chunks: { selected: 40, drawn: 30, parts: 6, holes: 1, cached: 90, pending: 9 },
+    });
+    expect(row(partial, 'Chunks').value).toBe(
+      '30/40 drawn +6 parts, 1 holes, 90 cached, 9 building',
+    );
     expect(row(snapshot(), 'Workers').value).toBe('3: 2 in flight, 4 queued');
     expect(row(snapshot(), 'Chunk build').value).toBe('120 @ 4.2 ms');
     expect(row(snapshot(), 'Planet gen').value).toBe('900 ms worker / 1000 ms total');

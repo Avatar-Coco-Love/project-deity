@@ -171,7 +171,10 @@ export interface ChunkMeshData {
   readonly plants?: PlantInstances;
   /**
    * Triangle list, CCW from outside. Uint16 when the vertex count allows it. With a skirt, the
-   * grid triangles come first ({@link chunkIndexCount}), then {@link skirtIndexCount}.
+   * grid triangles come first ({@link chunkIndexCount}), then {@link skirtIndexCount}. Grid cells
+   * are in Morton (Z) order when `resolution - 1` is a power of two (M3-19), so every aligned
+   * sub-block of the chunk (the region of a descendant chunk) is one contiguous index range
+   * ({@link chunkPartIndexRange}); otherwise row by row. Two triangles (6 indices) per cell.
    */
   readonly indices: Uint16Array | Uint32Array;
 }
@@ -189,6 +192,73 @@ export function skirtVertexCount(resolution: number): number {
 /** Number of extra triangle indices a skirt adds to a chunk of the given resolution. */
 export function skirtIndexCount(resolution: number): number {
   return 4 * (resolution - 1) * 6;
+}
+
+/** A sub-block of a chunk: the region of its descendant `depth` lods down at offset (x, y). */
+export interface ChunkPart {
+  /** Lods below the chunk (>= 1). */
+  readonly depth: number;
+  /** Offset of the descendant inside the chunk, in [0, 2^depth). */
+  readonly x: number;
+  readonly y: number;
+}
+
+/**
+ * Deepest {@link ChunkPart} a chunk of this resolution can draw on its own (whole cells): log2 of
+ * the cells per side when that is a power of two (5 for 33 x 33), else 0 (no parts).
+ */
+export function chunkPartMaxDepth(resolution: number): number {
+  const cells = resolution - 1;
+  if (cells < 1 || (cells & (cells - 1)) !== 0) return 0;
+  return Math.round(Math.log2(cells));
+}
+
+/** Interleaves the low 16 bits of x (even bits) and y (odd bits). */
+function morton2(x: number, y: number): number {
+  const spread = (v: number): number => {
+    v &= 0xffff;
+    v = (v | (v << 8)) & 0x00ff00ff;
+    v = (v | (v << 4)) & 0x0f0f0f0f;
+    v = (v | (v << 2)) & 0x33333333;
+    v = (v | (v << 1)) & 0x55555555;
+    return v;
+  };
+  return (spread(x) | (spread(y) << 1)) >>> 0;
+}
+
+/** Row-major cell index (j * cells + i) of each Morton position, cached per resolution. */
+const CELL_ORDERS = new Map<number, Uint32Array | null>();
+
+function cellOrder(resolution: number): Uint32Array | null {
+  let order = CELL_ORDERS.get(resolution);
+  if (order === undefined) {
+    const cells = resolution - 1;
+    if (chunkPartMaxDepth(resolution) > 0) {
+      order = new Uint32Array(cells * cells);
+      for (let j = 0; j < cells; j++) {
+        for (let i = 0; i < cells; i++) order[morton2(i, j)] = j * cells + i;
+      }
+    } else order = null;
+    CELL_ORDERS.set(resolution, order);
+  }
+  return order;
+}
+
+/**
+ * Index range (into `ChunkMeshData.indices`) of the grid triangles of `part`, or null if the
+ * resolution cannot draw it ({@link chunkPartMaxDepth}). Skirt triangles are never included.
+ */
+export function chunkPartIndexRange(
+  resolution: number,
+  part: ChunkPart,
+): { readonly start: number; readonly count: number } | null {
+  const maxDepth = chunkPartMaxDepth(resolution);
+  if (!(part.depth >= 1 && part.depth <= maxDepth)) return null;
+  const n = 2 ** part.depth;
+  if (!(part.x >= 0 && part.x < n && part.y >= 0 && part.y < n)) return null;
+  const side = (resolution - 1) / n; // cells per side of the part, a power of two
+  const cells = side * side;
+  return { start: morton2(part.x, part.y) * cells * 6, count: cells * 6 };
 }
 
 /** Triangles of one chunk mesh, with or without a skirt. */
@@ -296,21 +366,25 @@ export function buildChunkMesh(id: ChunkId, options: ChunkMeshOptions = {}): Chu
   const indexCount = chunkIndexCount(res) + (skirt ? skirtIndexCount(res) : 0);
   const indices =
     vertexCount <= 0x10000 ? new Uint16Array(indexCount) : new Uint32Array(indexCount);
-  let k = 0;
-  for (let j = 0; j < last; j++) {
-    for (let i = 0; i < last; i++) {
-      const a = j * res + i; // (u0, v0)
-      const b = a + 1; // (u1, v0)
-      const c = a + res; // (u0, v1)
-      const e = c + 1; // (u1, v1)
-      // uAxis x vAxis = outward normal, so (a, b, e) and (a, e, c) are CCW from outside.
-      indices[k++] = a;
-      indices[k++] = b;
-      indices[k++] = e;
-      indices[k++] = a;
-      indices[k++] = e;
-      indices[k++] = c;
-    }
+  // Morton cell order when the cells per side are a power of two (see `ChunkMeshData.indices`).
+  const order = cellOrder(res);
+  const cellCount = last * last;
+  for (let n = 0; n < cellCount; n++) {
+    const cell = order ? (order[n] as number) : n;
+    const i = cell % last;
+    const j = (cell - i) / last;
+    const k = n * 6;
+    const a = j * res + i; // (u0, v0)
+    const b = a + 1; // (u1, v0)
+    const c = a + res; // (u0, v1)
+    const e = c + 1; // (u1, v1)
+    // uAxis x vAxis = outward normal, so (a, b, e) and (a, e, c) are CCW from outside.
+    indices[k] = a;
+    indices[k + 1] = b;
+    indices[k + 2] = e;
+    indices[k + 3] = a;
+    indices[k + 4] = e;
+    indices[k + 5] = c;
   }
 
   if (skirt) {
@@ -326,7 +400,7 @@ export function buildChunkMesh(id: ChunkId, options: ChunkMeshOptions = {}): Chu
       shore,
       vegetation,
       indices,
-      k,
+      cellCount * 6,
     );
   }
 
