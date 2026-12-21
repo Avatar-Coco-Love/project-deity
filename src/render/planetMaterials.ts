@@ -138,9 +138,10 @@ varying mediump float vFlow;
 // River ribbon (M3-10): weight (falls with the distance from the centreline) and opacity.
 attribute vec2 ribbon;
 varying mediump vec2 vRibbon;
-// 1 on skirt vertices (M3-10, set by chunkMeshToGeometry), 0 on the grid.
+// Skirt drop (M3-10 flag, M3-11 depth; set by chunkMeshToGeometry): 0 on the grid, how far a skirt
+// vertex hangs below its edge vertex (world units) on the skirt.
 attribute float skirt;
-varying mediump float vSkirt;
+varying highp float vSkirt;
 // Shore (M3-02): surf strength and murk.
 attribute vec2 shore;
 varying mediump vec2 vShore;
@@ -203,7 +204,7 @@ varying highp float vWaterLevel;
 varying highp float vWaterDepth;
 varying mediump float vFlow;
 varying mediump vec2 vRibbon;
-varying mediump float vSkirt;
+varying highp float vSkirt;
 ${ATMOSPHERE_GLSL}
 ${WATER_GLSL}
 ${SEASONS_GLSL}
@@ -221,7 +222,12 @@ void main() {
   // taken in uniform control flow (derivatives are undefined inside per-pixel branches).
   highp float floorDepthM = (uPlanetRadius - length(vWorldPos)) * (PLANET_RADIUS_M / uPlanetRadius);
   highp float floorDepthFw = fwidth(floorDepthM);
-  mediump float facet = facetAmount(camDist) * (1.0 - uOverlay) * (1.0 - step(0.001, vSkirt));
+  // Lake / river water depth at the fragment (M3-11; on a skirt, the depth at the chunk edge above
+  // it: the drop interpolates exactly the fragment's depth below the edge) and its pixel span.
+  highp float waterDepth = vWaterDepth - vSkirt;
+  highp float waterDepthFw = fwidth(waterDepth) * (PLANET_RADIUS_M / uPlanetRadius);
+  bool onSkirt = vSkirt > 0.0;
+  mediump float facet = facetAmount(camDist) * (1.0 - uOverlay) * (onSkirt ? 0.0 : 1.0);
   if (facet > 0.0) {
     // Facets (M3-10): lean toward the flat triangle normal (screen derivatives), facing the
     // camera.
@@ -249,14 +255,16 @@ void main() {
     // so dry vertices, 1 m above their level, keep the whole triangle dry; the per-pixel sphere
     // test |p| < R + level flooded the interior of coarse triangles, which sag 2-4 m below it at
     // lod 0). The water surface is that depth above the fragment; the shoreline is where the
-    // interpolated depth crosses 0. Otherwise the sea sphere applies.
+    // interpolated depth crosses 0 (M3-11: near it the depth is linear in a smooth distance to the
+    // shoreline, so it is a smooth curve). Otherwise the sea sphere applies.
     highp float fragR = length(vWorldPos);
-    highp float localR = fragR + vWaterDepth;
-    // Skirts (seen through cracks between lods) hang below their top edge: where that edge is on
-    // land (its level is above the sea), shade them as dry land, not as water or sea (M3-10;
-    // they used to show as dark dotted lines along chunk borders).
-    bool dryTop = vSkirt > 0.0 && vWaterLevel > 0.0;
-    bool local = vWaterLevel > 0.0 && !dryTop && vWaterDepth > 0.0;
+    // Skirts (seen through cracks between lods) hang below their top edge (M3-10, M3-11): under
+    // lake or river water (the edge's depth > 0) they are water of the edge's depth; where the
+    // edge is on land (its level is above the sea) dry land, not water or sea (they used to show
+    // as dark dotted lines along chunk borders).
+    bool local = vWaterLevel > 0.0 && waterDepth > 0.0;
+    bool dryTop = onSkirt && vWaterLevel > 0.0 && !local;
+    highp float localR = fragR + waterDepth;
     // Seasons (M2-08): autumn / winter vegetation and snow above sea level (not under water).
     mediump float land = local ? 0.0 : dryTop ? 1.0 : step(uPlanetRadius, fragR);
     // Relief accent (M3-01a): bare rock on steep land (true slope), then the seasons; lit with a
@@ -282,16 +290,26 @@ void main() {
       highp vec3 entry = cameraPosition + rd * oceanEntry;
       mediump vec3 ne = normalize(entry);
       col = waterShade(col, path * PLANET_RADIUS_M, ne, V, sun, ambient, sky);
+      mediump vec3 surfLight = sun * max(dot(ne, uSunDir), 0.0) + ambient;
+      mediump float pathEdge = smoothstep(0.0, ${f(WATER_EDGE_M)}, path * PLANET_RADIUS_M);
+      highp vec3 pm = vWorldPos * (PLANET_RADIUS_M / uPlanetRadius);
+      mediump float still = local ? 1.0 - vFlow : 0.0;
+      if (still > 0.0) {
+        // Lake shores (M3-11): the shallow tint and a calm swash line (no surf bands) along the
+        // shoreline, from the drawn water depth.
+        highp float depthM = waterDepth * (PLANET_RADIUS_M / uPlanetRadius);
+        col += SHALLOW_TINT * surfLight * (lakeTint(depthM) * pathEdge * still);
+        mediump float nz = grainNoise(pm * 0.04 + vec3(0.0, 0.0, uWaveTime * 0.05));
+        col = mix(col, ${f(FOAM_ALBEDO)} * surfLight,
+          lakeFoam(depthM, waterDepthFw, nz, camDist) * still);
+      }
       if (!local && vShore != vec2(0.0)) {
         // Shore water (M3-02): shallow tint, murk and the animated foam band, from the sea-floor
         // depth under the fragment.
         highp float depthM = floorDepthM;
-        mediump vec3 surfLight = sun * max(dot(ne, uSunDir), 0.0) + ambient;
-        mediump float pathEdge = smoothstep(0.0, ${f(WATER_EDGE_M)}, path * PLANET_RADIUS_M);
         col += SHALLOW_TINT * surfLight * shallowTint(depthM) * pathEdge;
         col = mix(col, MURK_COLOR * surfLight,
           ${f(MURK_STRENGTH)} * vShore.y * pathEdge * (1.0 - exp(-0.5 * depthM)));
-        highp vec3 pm = vWorldPos * (PLANET_RADIUS_M / uPlanetRadius);
         mediump float nz = grainNoise(pm * 0.04 + vec3(0.0, 0.0, uWaveTime * 0.05));
         mediump float foam = shoreFoam(depthM, vShore.x, uWaveTime, floorDepthFw, nz, camDist);
         col = mix(col, ${f(FOAM_ALBEDO)} * surfLight, foam);

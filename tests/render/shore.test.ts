@@ -4,7 +4,10 @@ import {
   FOAM_NEAR,
   FOAM_PERIOD_S,
   SHORE_GLSL,
+  LAKE_FOAM,
   WAVE_TIME_WRAP_S,
+  lakeFoam,
+  lakeTint,
   shallowTint,
   shoreFoam,
   waveTime,
@@ -63,5 +66,29 @@ describe('shore water (M3-02)', () => {
     expect(shallowTint(1)).toBeGreaterThan(0.9);
     expect(shallowTint(20)).toBe(0);
     expect(SHORE_GLSL).toContain('shoreFoam');
+  });
+});
+
+describe('lake shore water (M3-11)', () => {
+  it('tints shallow lake water and draws a calm swash line only (no surf, no moving crests)', () => {
+    expect(lakeTint(0)).toBe(0);
+    expect(lakeTint(0.2)).toBeGreaterThan(0.9);
+    expect(lakeTint(10)).toBe(0);
+    // A line at the waterline, never stronger than LAKE_FOAM, gone in deep water, on dry ground
+    // and from orbit.
+    expect(lakeFoam(0.01, 0.01, 1, 1.1)).toBeGreaterThan(0.8 * LAKE_FOAM);
+    expect(lakeFoam(0.01, 0.01, 1, 1.1)).toBeLessThanOrEqual(LAKE_FOAM);
+    expect(lakeFoam(1, 0.01, 1, 1.1)).toBe(0);
+    expect(lakeFoam(-0.1, 0.01, 1, 1.1)).toBe(0);
+    expect(lakeFoam(0.01, 0.01, 1, FOAM_FAR)).toBe(0);
+    // Monotone in depth: no wave bands.
+    let prev = Infinity;
+    for (let d = 0; d < 1; d += 0.01) {
+      const v = lakeFoam(d, 0.01, 0, 1.05);
+      expect(v).toBeLessThanOrEqual(prev + 1e-12);
+      prev = v;
+    }
+    expect(SHORE_GLSL).toContain('lakeFoam');
+    expect(SHORE_GLSL).toContain('lakeTint');
   });
 });

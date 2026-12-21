@@ -12,6 +12,8 @@ import {
   TEMPERATURE_SCALE,
   buildChunkMesh,
   drawnLocalWaterAt,
+  drawnWaterWithSkirtAt,
+  skirtDrops,
   vertexWaterDepth,
   type ChunkMeshData,
 } from '../../src/world/faceMesh';
@@ -32,7 +34,12 @@ import {
   COLOR_DETAIL_WAVELENGTH_M,
   COLOR_SMOOTH_PASSES,
   HEIGHT_SLOPE_FIELDS,
+  LAKE_BANK_RISE_M,
   LAKE_BED_MARGIN_M,
+  LAKE_SHELF_DEPTH_M,
+  LAKE_SHORE_DIST_MAX_M,
+  LAKE_SHORE_EXACT_M,
+  LAKE_SHORE_SLOPE,
   LAKE_WEIGHT_SURE,
   PLANET_DETAIL_FIELDS,
   computePlanetDetailData,
@@ -47,7 +54,12 @@ import {
   chunkVertexSpacing,
   colorDetailWeights,
   coastSupportMask,
+  computeLakeShoreDistance,
+  lakeShelfDepth,
+  lakeShoreProfile,
+  lakeShoreSupportMask,
   ribbonOpacity,
+  shapedWaterDepth,
   riverDrawWeight,
   type PlanetDetail,
   type PlanetTerrain,
@@ -799,6 +811,7 @@ describe('dry land is never drawn as lake water (M3-20)', () => {
   const toM = (e: number): number => e * base.params.landRelief * 6371;
   let coarse: ChunkMeshData[] = [];
   let lake: ChunkMeshData[] = [];
+  let shore: ChunkMeshData[] = [];
   beforeAll(() => {
     const seasonTemperature = planetDetailDataFor(data)?.seasonTemperature ?? null;
     const build = createTerrainChunkBuild({ seed: SEED, radius: 1, resolution: res }, base, {
@@ -836,6 +849,28 @@ describe('dry land is never drawn as lake water (M3-20)', () => {
     lake = [0, 1, 2, 3].map((k) =>
       build({ face: fu.face, lod: 6, x: cx + (k & 1), y: cy + (k >> 1) } as ChunkId),
     );
+    // lod-6 chunks on shores of the largest lakes, away from rivers (M3-11).
+    shore = [];
+    const rivers = riverInfluenced();
+    const lakes = [...count]
+      .sort((a, b) => b[1] - a[1])
+      .slice(0, 4)
+      .map((e) => e[0]);
+    for (const l of lakes) {
+      let found = -1;
+      for (let c = 0; c < data.cellCount && found < 0; c++) {
+        if (ids[c] !== l || rivers[c]) continue;
+        for (let m = 0; m < 4; m++) {
+          const q = grid.neighbours[c * 8 + m] as number;
+          if (q >= 0 && (ids[q] as number) < 0 && !rivers[q]) found = c;
+        }
+      }
+      if (found < 0) continue;
+      const su = sphereToFaceUv({ x: center(found)[0], y: center(found)[1], z: center(found)[2] });
+      const sx = Math.min(s - 1, Math.floor(((su.u + 1) / 2) * s));
+      const sy = Math.min(s - 1, Math.floor(((su.v + 1) / 2) * s));
+      shore.push(build({ face: su.face, lod: 6, x: sx, y: sy } as ChunkId));
+    }
   }, 30_000);
 
   it('keeps every interior point of an all-dry lod-0/1 triangle dry (the shader test)', () => {
@@ -858,7 +893,11 @@ describe('dry land is never drawn as lake water (M3-20)', () => {
           (p[3 * v + 1] as number) / r,
           (p[3 * v + 2] as number) / r,
         ];
-        if ((data.fields.lakeId[grid.cellOf(...d)] as number) < 0) continue;
+        const cell = grid.cellOf(...d);
+        if ((data.fields.lakeId[cell] as number) < 0) continue;
+        // River channels carved through a lake's bank hold river water (M3-11: drawn where the
+        // river is drawn at the chunk's lod, else the shader's ribbon).
+        if (detail.rivers.bucketStart[cell + 1] !== detail.rivers.bucketStart[cell]) continue;
         const level = planetT().waterLevelAt(...d);
         // Lake water at least 0.5 m deep at full detail: drawn at every lod (lakes do not depend
         // on the vertex spacing, unlike narrow rivers).
@@ -900,6 +939,190 @@ describe('dry land is never drawn as lake water (M3-20)', () => {
       });
     }
     expect(wetTriangles).toBeGreaterThan(1000);
+  });
+
+  it('shades skirts under lake or river water as water, and only those (M3-11)', () => {
+    const last = res - 1;
+    const sides: ((k: number) => number)[] = [
+      (k) => k,
+      (k) => k * res + last,
+      (k) => last * res + (last - k),
+      (k) => (last - k) * res,
+    ];
+    let wetSkirts = 0;
+    let drySkirts = 0;
+    for (const mesh of [...coarse, ...lake, ...shore]) {
+      const drops = skirtDrops(mesh);
+      let v = res * res;
+      for (const along of sides) {
+        for (let k = 0; k < res; k++, v++) {
+          const t = along(k);
+          expect(drops[v] as number).toBeGreaterThan(0);
+          // The skirt vertex carries its edge vertex's water depth: every point of a skirt
+          // triangle is drawn as water exactly where the chunk edge above it is.
+          const wetTop = drawnLocalWaterAt(mesh, t, t, t, 1, 0, 0);
+          expect(drawnWaterWithSkirtAt(mesh, drops, v, v, v, 1, 0, 0)).toBe(wetTop);
+          expect(drawnWaterWithSkirtAt(mesh, drops, t, t, t, 1, 0, 0)).toBe(wetTop);
+          if (wetTop) wetSkirts++;
+          else drySkirts++;
+        }
+      }
+    }
+    expect(wetSkirts).toBeGreaterThan(50);
+    expect(drySkirts).toBeGreaterThan(1000);
+  });
+
+  it('draws a smooth lake shoreline up close: depth changes gently across the edge (M3-11)', () => {
+    // On lod-6 chunks the drawn depth within a band of the edge is LAKE_SHORE_SLOPE x the smooth
+    // shore distance: a grid edge crossing the shoreline changes depth by about the slope x its
+    // length (no cell-shaped steps, so the interpolated waterline follows a smooth curve).
+    const edgeM = chunkVertexSpacing(6, res) * 6371;
+    let crossings = 0;
+    for (const mesh of shore) {
+      for (let j = 0; j < res; j++) {
+        for (let i = 0; i < res; i++) {
+          const a = j * res + i;
+          for (const b of [i + 1 < res ? a + 1 : -1, j + 1 < res ? a + res : -1]) {
+            if (b < 0) continue;
+            const da = vertexWaterDepth(mesh, a) * 6371;
+            const db = vertexWaterDepth(mesh, b) * 6371;
+            const wa = (mesh.water as Float32Array)[2 * a] as number;
+            if (!(wa > 0) || da > 0 === db > 0) continue;
+            const r = vertexRadius(mesh, a);
+            const p = mesh.positions;
+            const cell = grid.cellOf(
+              (p[3 * a] as number) / r,
+              (p[3 * a + 1] as number) / r,
+              (p[3 * a + 2] as number) / r,
+            );
+            if (detail.rivers.bucketStart[cell + 1] !== detail.rivers.bucketStart[cell]) continue;
+            crossings++;
+            expect(Math.abs(da - db)).toBeLessThan(3 * LAKE_SHORE_SLOPE * edgeM);
+          }
+        }
+      }
+    }
+    expect(crossings).toBeGreaterThan(20);
+  });
+});
+
+describe('lake shorelines (M3-11)', () => {
+  it('shapes the shore: beach ramp at the edge, shelf in the lake, bank above the level', () => {
+    const level = 100;
+    for (const e of [80, 99.5, 100, 100.5, 104, 130]) {
+      let prev = lakeShoreProfile(e, level, -80);
+      for (let d = -80; d <= 160; d += 0.05) {
+        const g = lakeShoreProfile(e, level, d);
+        // Continuous in d (slope at most ~ LAKE_SHORE_SLOPE plus the blend back to natural).
+        expect(Math.abs(g - prev)).toBeLessThan(0.05 * 1.5 + (0.05 * Math.abs(e - level)) / 8);
+        prev = g;
+        // Under the level exactly in the lake, at least the bank rise above it on the bank.
+        if (d > 0) expect(g).toBeLessThan(level);
+        else
+          expect(g).toBeGreaterThanOrEqual(
+            level + Math.min(LAKE_SHORE_SLOPE * -d, LAKE_BANK_RISE_M) - 1e-9,
+          );
+        // The exact ramp near the edge: a smooth shoreline whatever the natural ground.
+        if (Math.abs(d) <= LAKE_SHORE_EXACT_M && d > 0) {
+          expect(g).toBeLessThanOrEqual(level - LAKE_SHORE_SLOPE * d + 1e-9);
+        }
+        if (d > 0) expect(g).toBeLessThanOrEqual(level - lakeShelfDepth(d) + 1e-9);
+      }
+    }
+    // A lake region's rim (fade 0) leaves the natural ground.
+    expect(lakeShoreProfile(97, 100, -30, 0)).toBe(97);
+    expect(lakeShelfDepth(0)).toBe(0);
+    expect(lakeShelfDepth(-5)).toBe(0);
+    expect(lakeShelfDepth(1e4)).toBe(LAKE_SHELF_DEPTH_M);
+    for (let d = 0; d < 200; d += 1)
+      expect(lakeShelfDepth(d + 1)).toBeGreaterThanOrEqual(lakeShelfDepth(d));
+  });
+
+  it('draws water depth linear in the distance near the edge, of its sign everywhere', () => {
+    const slope = 0.12;
+    const band = 8;
+    for (const trueDepth of [-3, -0.001, 0, 0.5, 4]) {
+      let prev = shapedWaterDepth(-40, trueDepth, slope, band, 0.01);
+      for (let dd = -40; dd <= 40; dd += 0.01) {
+        const v = shapedWaterDepth(dd, trueDepth, slope, band, 0.01);
+        if (dd > 1e-9) expect(v).toBeGreaterThan(0);
+        if (dd < -1e-9) expect(v).toBeLessThan(0);
+        if (Math.abs(dd) <= band) expect(v).toBeCloseTo(slope * dd, 12);
+        if (
+          Math.abs(dd) >= 2 * band &&
+          Math.sign(trueDepth) === Math.sign(dd) &&
+          Math.abs(trueDepth) > 0.01
+        ) {
+          expect(v).toBe(trueDepth);
+        }
+        expect(Math.abs(v - prev)).toBeLessThan(0.05);
+        prev = v;
+      }
+    }
+  });
+
+  it('measures the signed distance to a synthetic round lake to within a cell', () => {
+    const n = grid.cellCount;
+    const cellM = (Math.PI / 2 / grid.n) * 6371;
+    for (const [lat, lon, radiusM] of [
+      [10, 20, 400],
+      [44.5, 45, 260], // across a cube-face corner region
+      [0.2, 44.9, 600], // across a cube-face edge
+    ] as const) {
+      const la = (lat * Math.PI) / 180;
+      const lo = (lon * Math.PI) / 180;
+      const c0: [number, number, number] = [
+        Math.cos(la) * Math.sin(lo),
+        Math.sin(la),
+        Math.cos(la) * Math.cos(lo),
+      ];
+      const trueDist = (c: number): number => {
+        const p = center(c);
+        const dot = p[0] * c0[0] + p[1] * c0[1] + p[2] * c0[2];
+        return radiusM - Math.acos(Math.min(1, dot)) * 6371;
+      };
+      const w = new Float32Array(n);
+      for (let c = 0; c < n; c++) if (trueDist(c) > 0) w[c] = 1;
+      const d = computeLakeShoreDistance(grid, w, w);
+      let near = 0;
+      for (let c = 0; c < n; c++) {
+        const t = trueDist(c);
+        const v = d[c] as number;
+        if (t < -LAKE_SHORE_DIST_MAX_M - 2 * cellM) {
+          expect(v).toBe(-LAKE_SHORE_DIST_MAX_M);
+          continue;
+        }
+        if (Math.abs(t) > LAKE_SHORE_DIST_MAX_M + cellM) continue;
+        near++;
+        // Lake cells are inside, dry cells outside; distance within a cell of the true one.
+        expect(Math.sign(v)).toBe(w[c] ? 1 : -1);
+        expect(Math.abs(v - t)).toBeLessThan(cellM);
+        // 1-Lipschitz between neighbours (a distance field: no cell-shaped steps).
+        for (let m = 0; m < 4; m++) {
+          const q = grid.neighbours[c * 8 + m] as number;
+          if (q < 0 || Math.abs(d[q] as number) >= LAKE_SHORE_DIST_MAX_M) continue;
+          if (Math.sign(d[q] as number) !== Math.sign(v)) continue;
+          const pc = center(c);
+          const pq = center(q);
+          const chord = Math.hypot(pc[0] - pq[0], pc[1] - pq[1], pc[2] - pq[2]) * 6371;
+          expect(Math.abs((d[q] as number) - v)).toBeLessThan(chord * 1.05 + 1e-3);
+        }
+      }
+      expect(near).toBeGreaterThan(30);
+    }
+  });
+
+  it('gates the shore distance by its support mask exactly (the M3-14 pattern)', () => {
+    const mask = lakeShoreSupportMask(detail);
+    let on = 0;
+    for (let c = 0; c < grid.cellCount; c++) {
+      const v = detail.lakeShoreDist[c] as number;
+      if (mask[c]) on++;
+      else expect(v).toBe(-LAKE_SHORE_DIST_MAX_M);
+      if ((data.fields.lakeId[c] as number) >= 0) expect(v).toBeGreaterThan(0);
+    }
+    expect(on).toBeGreaterThan(100);
+    expect(on).toBeLessThan(grid.cellCount / 4);
   });
 });
 

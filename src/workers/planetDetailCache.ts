@@ -22,7 +22,7 @@ import {
 } from './planetCache';
 
 /** Detail record layout version (bump when {@link PlanetDetailCacheRecord} changes shape). */
-export const PLANET_DETAIL_CACHE_FORMAT = 2;
+export const PLANET_DETAIL_CACHE_FORMAT = 3;
 
 /**
  * The code version of the terrain detail: the hashed file name of the planet worker bundle
@@ -76,7 +76,7 @@ type Arr = Float32Array | Float64Array | Int32Array | Int8Array;
 const CELL_ARRAYS = [
   'correction',
   'lakeWeight',
-  'lakeShape',
+  'lakeShoreDist',
   'lakeSurface',
   'colorR',
   'colorG',

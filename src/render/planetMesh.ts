@@ -1,5 +1,5 @@
 import * as THREE from 'three';
-import { TEMPERATURE_SCALE, type ChunkMeshData } from '../world/faceMesh';
+import { TEMPERATURE_SCALE, skirtDrops, type ChunkMeshData } from '../world/faceMesh';
 import { NO_CLIMATE_TEMPERATURE } from '../world/terrainChunk';
 
 /** Uploads pure chunk mesh data (from `src/world/faceMesh.ts`) into a BufferGeometry. */
@@ -32,10 +32,9 @@ export function chunkMeshToGeometry(data: ChunkMeshData): THREE.BufferGeometry {
     'shore',
     new THREE.BufferAttribute(data.shore ?? new Uint8Array(vertexCount * 2), 2, true),
   );
-  // Skirt flag (M3-10): vertices after the res x res grid are the skirt (faceMesh layout).
-  const skirt = new Uint8Array(vertexCount);
-  skirt.fill(1, Math.min(vertexCount, data.resolution * data.resolution));
-  geometry.setAttribute('skirt', new THREE.BufferAttribute(skirt, 1, true));
+  // Skirt drop (M3-10 flag, M3-11 depth): 0 on the grid, > 0 on skirt vertices (world units below
+  // their edge vertex), so the shader knows the water depth at the chunk edge above a skirt.
+  geometry.setAttribute('skirt', new THREE.BufferAttribute(skirtDrops(data), 1));
   geometry.setIndex(new THREE.BufferAttribute(data.indices, 1));
   geometry.computeBoundingSphere();
   return geometry;

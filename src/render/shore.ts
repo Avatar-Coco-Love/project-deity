@@ -75,6 +75,39 @@ export function shoreFoam(
   return foam * (1 - smoothstep(FOAM_NEAR, FOAM_FAR, camDist));
 }
 
+/**
+ * Lake shores (M3-11): the shallow tint fades out over this depth (m) of drawn lake water
+ * (lakes are shallower than shelves: their beds reach ~5 m within ~80 m of the shore), and the
+ * calm swash line (no surf bands: small sheltered water) has this strength.
+ */
+export const LAKE_TINT_DEPTH_M = 4;
+export const LAKE_FOAM = 0.55;
+
+/** Shallow tint weight at lake water depth `depthM` (M3-11). */
+export function lakeTint(depthM: number): number {
+  return depthM <= 0 ? 0 : 1 - smoothstep(0, LAKE_TINT_DEPTH_M, depthM);
+}
+
+/**
+ * Calm lake foam (M3-11) at drawn water depth `depthM` with the depth change across the pixel
+ * `pixelDepthM`, break-up noise `noise` in [-1, 1] and camera distance `camDist` (planet radii):
+ * the swash line of {@link shoreFoam} only (widened by the pixel span so it never breaks up),
+ * {@link LAKE_FOAM} strong, faded out from orbit like the sea's. Mirrors `lakeFoam` in the GLSL.
+ */
+export function lakeFoam(
+  depthM: number,
+  pixelDepthM: number,
+  noise: number,
+  camDist: number,
+): number {
+  if (depthM < 0) return 0;
+  const swash = 1 - smoothstep(SWASH_DEPTH_M, 2 * SWASH_DEPTH_M + pixelDepthM, depthM);
+  const patchy = smoothstep(-0.6, 0.4, noise);
+  return (
+    LAKE_FOAM * 0.85 * swash * (0.5 + 0.5 * patchy) * (1 - smoothstep(FOAM_NEAR, FOAM_FAR, camDist))
+  );
+}
+
 /** Shallow-water tint weight at sea-floor depth `depthM`. */
 export function shallowTint(depthM: number): number {
   return depthM <= 0 ? 0 : 1 - smoothstep(0, SHALLOW_TINT_DEPTH_M, depthM);
@@ -82,7 +115,8 @@ export function shallowTint(depthM: number): number {
 
 /**
  * GLSL mirror (needs `RELIEF_GLSL` for `grainNoise` and `uSunDir`): `shoreFoam(depthM, surf,
- * time, pixelDepthM, noise, camDist)`, `shallowTint(depthM)`, `SHALLOW_TINT`, `MURK_COLOR`,
+ * time, pixelDepthM, noise, camDist)`, `shallowTint(depthM)`, `lakeTint(depthM)`,
+ * `lakeFoam(depthM, pixelDepthM, noise, camDist)` (M3-11), `SHALLOW_TINT`, `MURK_COLOR`,
  * `FOAM_ALBEDO`.
  */
 export const SHORE_GLSL = /* glsl */ `
@@ -105,5 +139,16 @@ mediump float shoreFoam(highp float depthM, mediump float surf, highp float time
   mediump float waves = crest * cover * resolved * patchy;
   mediump float foam = surf * max(waves, 0.85 * swash * (0.5 + 0.5 * patchy));
   return foam * (1.0 - smoothstep(${f(FOAM_NEAR)}, ${f(FOAM_FAR)}, camDist));
+}
+mediump float lakeTint(highp float depthM) {
+  return depthM <= 0.0 ? 0.0 : 1.0 - smoothstep(0.0, ${f(LAKE_TINT_DEPTH_M)}, depthM);
+}
+mediump float lakeFoam(highp float depthM, highp float pixelDepthM, mediump float noise,
+    highp float camDist) {
+  if (depthM < 0.0) return 0.0;
+  mediump float swash = 1.0 - smoothstep(${f(SWASH_DEPTH_M)}, ${f(2 * SWASH_DEPTH_M)} + pixelDepthM, depthM);
+  mediump float patchy = smoothstep(-0.6, 0.4, noise);
+  return ${f(LAKE_FOAM * 0.85)} * swash * (0.5 + 0.5 * patchy) *
+    (1.0 - smoothstep(${f(FOAM_NEAR)}, ${f(FOAM_FAR)}, camDist));
 }
 `;
