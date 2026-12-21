@@ -45,6 +45,11 @@ export interface LodView {
    * view get the lod they will have once they come into view.
    */
   readonly cullScale?: number;
+  /**
+   * Leaf cap for this selection (M3-06 ground-view budget split), at most the selector's
+   * `maxLeaves` (default that).
+   */
+  readonly maxLeaves?: number;
 }
 
 /** Tuning for {@link LodSelector}. */
@@ -305,6 +310,7 @@ export class LodSelector {
       return { id, key, error, priority };
     };
 
+    const maxLeaves = Math.max(6, Math.min(o.maxLeaves, Math.floor(view.maxLeaves ?? o.maxLeaves)));
     const heap = new MaxHeap<Node>((a, b) => a.priority - b.priority);
     const leaves = new Map<string, Node>();
     for (const id of rootIds()) {
@@ -323,7 +329,7 @@ export class LodSelector {
         const n = makeNode(c);
         if (n) children.push(n);
       }
-      if (leaves.size - 1 + children.length > o.maxLeaves) {
+      if (leaves.size - 1 + children.length > maxLeaves) {
         capped = true;
         break;
       }

@@ -1,7 +1,7 @@
 import * as THREE from 'three';
 import { OrbitCamera, parseViewParam, type OrbitState } from './orbitCamera';
 import { attachOrbitInput } from './orbitInput';
-import { LOD_CHUNK_RESOLUTION, createPlanetLod } from './planetLod';
+import { LOD_CHUNK_RESOLUTION, createPlanetLod, terrainLeafCap } from './planetLod';
 import { DEFAULT_WORLD_SEED } from '../shared/seed';
 import type { ChunkLodStats } from '../world/chunkLod';
 import type { ChunkWorkerSharedData } from '../world/chunkWorkerProtocol';
@@ -33,7 +33,7 @@ import {
   revealWantsChunks,
   updateReveal,
 } from './reveal';
-import { SPACE_COLOR } from './atmosphere';
+import { SPACE_COLOR, aerialWeight } from './atmosphere';
 import {
   createPlanetUniforms,
   createSkyMesh,
@@ -41,6 +41,7 @@ import {
   updateSkyCamera,
 } from './planetMaterials';
 import type { Vec3 } from '../shared/math';
+import { PLANET_RADIUS_M } from '../shared/scale';
 import type { Tick } from '../shared/types';
 import { sunDirection, yearFraction } from '../sim/clock';
 import { displayBlend, sampleWeather, type WeatherView } from '../sim/weather/view';
@@ -174,6 +175,19 @@ export interface PlanetScene {
     partialChunkKeys(): string[];
     /** Plant instance counters of the last frame (M3-05), null while the layer is off. */
     vegetation(): VegetationStats | null;
+    /**
+     * The camera after the last frame (M3-06): position, tilt and ground blend, height above the
+     * ground under it (metres), clip planes and the terrain leaf cap.
+     */
+    camera(): {
+      position: [number, number, number];
+      tilt: number;
+      ground: number;
+      clearanceM: number;
+      near: number;
+      far: number;
+      leafCap: number;
+    };
   };
   dispose(): void;
 }
@@ -248,6 +262,9 @@ export function createPlanetScene(
     const level = terrain.waterLevelAt(x, y, z);
     return level === level ? Math.max(h, PLANET_RADIUS * level * terrain.params.landRelief) : h;
   };
+
+  // Ground view (M3-06): the camera keeps above the ground and water, and its target rides on it.
+  orbit.setSurface(surfaceFn);
 
   const raycaster = new THREE.Raycaster();
   const ndc = new THREE.Vector2();
@@ -328,6 +345,7 @@ export function createPlanetScene(
       planet.setPlantChunks(noPlants);
       return;
     }
+    vegetation.setGround(orbit.groundBlend());
     vegetationStats = vegetation.update(
       camera,
       planet.drawnKeys,
@@ -498,9 +516,13 @@ export function createPlanetScene(
     uniforms.setWaveTime(now / 1000);
     if (beforeFrame) beforeFrame((now - lastFrame) / 1000);
     input.update((now - lastFrame) / 1000, now);
+    orbit.update((now - lastFrame) / 1000);
     lastFrame = now;
+    // Ground view (M3-06): aerial haze and the ground sky, and the terrain's share of the budget.
+    const range = orbit.altitudeRatio();
+    uniforms.setGround(aerialWeight(range));
     if (revealWantsChunks(reveal)) {
-      planet.update(camera, canvas.clientHeight);
+      planet.update(camera, canvas.clientHeight, terrainLeafCap(orbit.groundBlend()));
       const r = updateReveal(reveal, now, planet.stats);
       planet.object.visible = r.amount > 0;
       uniforms.setReveal(r.amount);
@@ -599,6 +621,15 @@ export function createPlanetScene(
       drawnChunkKeys: () => [...planet.drawnKeys],
       partialChunkKeys: () => [...planet.partialKeys],
       vegetation: () => vegetationStats,
+      camera: () => ({
+        position: [camera.position.x, camera.position.y, camera.position.z],
+        tilt: orbit.pose.tilt,
+        ground: orbit.pose.ground,
+        clearanceM: (orbit.clearance / PLANET_RADIUS) * PLANET_RADIUS_M,
+        near: camera.near,
+        far: camera.far,
+        leafCap: terrainLeafCap(orbit.groundBlend()),
+      }),
     },
     get perf(): PlanetScenePerf {
       const { triangles, calls } = renderer.info.render;

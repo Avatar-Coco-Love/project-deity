@@ -1,5 +1,7 @@
 import { describe, expect, it } from 'vitest';
 import {
+  DETAIL_BASE_M,
+  detailAmplitude,
   FACET_FAR,
   FACET_NEAR,
   FACET_STRENGTH,
@@ -63,5 +65,22 @@ describe('relief accent (M3-01a)', () => {
     }
     expect(RELIEF_GLSL).toContain('mediump float facetAmount(highp float distance)');
     expect(RELIEF_GLSL).toContain('groundGrain(');
+  });
+});
+
+describe('ground detail by biome (M3-06)', () => {
+  it('rock and sparse ground are rougher than meadows; the GLSL has the detail term', () => {
+    const meadow = detailAmplitude(1, 0, 0);
+    const forest = detailAmplitude(0.9, 1, 0);
+    const desert = detailAmplitude(0.05, 0, 0);
+    const rock = detailAmplitude(0.3, 0, 1);
+    expect(meadow).toBeCloseTo(DETAIL_BASE_M, 12);
+    expect(forest).toBeGreaterThan(meadow);
+    expect(desert).toBeGreaterThan(forest);
+    expect(rock).toBeGreaterThan(desert);
+    expect(detailAmplitude(2, 2, 2)).toBeLessThanOrEqual(detailAmplitude(1, 1, 1) + 1e-12);
+    expect(RELIEF_GLSL).toContain('highp vec4 grainNoiseD(highp vec3 p)');
+    expect(RELIEF_GLSL).toContain('mediump vec3 groundDetail(');
+    expect(RELIEF_GLSL).not.toMatch(/NaN|undefined/);
   });
 });

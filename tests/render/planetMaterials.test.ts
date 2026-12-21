@@ -4,6 +4,7 @@ import {
   createPlanetUniforms,
   createSkyMesh,
   createTerrainMaterial,
+  placeViewQuad,
   skyQuadHalfSize,
   updateSkyCamera,
 } from '../../src/render/planetMaterials';
@@ -57,6 +58,54 @@ describe('planet materials', () => {
     expect(u.values.uSkyRight.value.x).toBeCloseTo(half, 9);
     expect(u.values.uSkyUp.value.y).toBeCloseTo(half, 9);
     expect(u.values.uSkyRight.value.z).toBeCloseTo(0, 9);
+  });
+
+  it('covers the whole view for a tilted or low camera (M3-06 ground sky)', () => {
+    const u = createPlanetUniforms(1, { x: 0, y: 0, z: 1 });
+    // Orbit: centre at the origin (unchanged).
+    const orbitCam = new THREE.PerspectiveCamera(50, 1.5, 0.1, 10);
+    orbitCam.position.set(0, 0, 3);
+    orbitCam.lookAt(0, 0, 0);
+    orbitCam.updateMatrixWorld();
+    updateSkyCamera(u, orbitCam);
+    expect(u.values.uSkyCenter.value.length()).toBe(0);
+    // Ground view: 20 m up, looking at the horizon.
+    for (const [cam, aspect] of [
+      [new THREE.PerspectiveCamera(50, 1.6, 0.001, 1), 1.6],
+      [new THREE.PerspectiveCamera(92, 0.46, 0.001, 1), 0.46],
+    ] as const) {
+      cam.position.set(0, 0, 1.003);
+      cam.up.set(0, 0, 1);
+      cam.lookAt(0, 1, 0.9);
+      cam.updateMatrixWorld();
+      cam.updateProjectionMatrix();
+      const full = placeViewQuad(
+        cam,
+        1.06,
+        u.values.uSkyCenter.value,
+        u.values.uSkyRight.value,
+        u.values.uSkyUp.value,
+      );
+      expect(full).toBe(true);
+      // The quad's corners project outside the screen: every pixel is covered.
+      const c = u.values.uSkyCenter.value;
+      for (const [sx, sy] of [
+        [-1, -1],
+        [1, -1],
+        [1, 1],
+        [-1, 1],
+      ] as const) {
+        const p = c
+          .clone()
+          .addScaledVector(u.values.uSkyRight.value, sx)
+          .addScaledVector(u.values.uSkyUp.value, sy)
+          .project(cam);
+        expect(Math.abs(p.x)).toBeGreaterThan(1);
+        expect(Math.abs(p.y)).toBeGreaterThan(1);
+        expect(Math.abs(p.x)).toBeLessThan(1.1);
+      }
+      expect(aspect).toBeGreaterThan(0);
+    }
   });
 
   it('sets the season blend weights (scaled for hundredths of a degree)', () => {

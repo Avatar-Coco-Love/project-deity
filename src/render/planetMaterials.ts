@@ -11,6 +11,9 @@ import type { Vec3 } from '../shared/math';
 import {
   ATMOSPHERE_GLOW,
   ATMOSPHERE_HEIGHT,
+  SUN_DISC_BRIGHTNESS,
+  SUN_DISC_COS_INNER,
+  SUN_DISC_COS_OUTER,
   ATMOSPHERE_GLSL,
   OVERLAY_AMBIENT,
   OVERLAY_DIFFUSE,
@@ -20,7 +23,7 @@ import {
   glslVec3 as v3,
 } from './atmosphere';
 import { LAKE_ICE_ALBEDO, SEA_ICE_ALBEDO, SEASONS_GLSL } from './seasons';
-import { FACET_STRENGTH, RELIEF_GLSL } from './relief';
+import { FACET_STRENGTH, RELIEF_GLSL, ROCK_SLOPE_STRENGTH } from './relief';
 import { PLANET_RADIUS_M } from '../shared/scale';
 import { WATER_EDGE_M, WATER_GLSL } from './water';
 import { FOAM_ALBEDO, MURK_STRENGTH, SHORE_GLSL, waveTime } from './shore';
@@ -42,6 +45,16 @@ export interface PlanetUniforms {
      */
     readonly uSkyRight: THREE.IUniform<THREE.Vector3>;
     readonly uSkyUp: THREE.IUniform<THREE.Vector3>;
+    /**
+     * Centre of the sky quad (M3-06): the planet centre (silhouette quad), or a point ahead of a
+     * tilted camera with the half-axes spanning the whole view (full-screen quad).
+     */
+    readonly uSkyCenter: THREE.IUniform<THREE.Vector3>;
+    /**
+     * Ground weight (M3-06, `aerialWeight` of the camera range): 0 = the orbit sky and haze, 1 =
+     * the sky and aerial perspective seen from the ground. Set by {@link PlanetUniforms.setGround}.
+     */
+    readonly uGround: THREE.IUniform<number>;
     /**
      * Season blend (M2-08): weights of the vertex's 4 season-centre temperatures for "now"
      * (`seasonBlendWeights`) and for the quarter-year trend (`seasonTrendWeights`), set by
@@ -83,6 +96,8 @@ export interface PlanetUniforms {
   setReveal(amount: number): void;
   /** Advances the shore foam animation (M3-02) to `seconds` of a render clock (wall time). */
   setWaveTime(seconds: number): void;
+  /** Ground-sky and aerial-haze weight in [0, 1] (M3-06), clamped. */
+  setGround(weight: number): void;
 }
 
 const W: [number, number, number, number] = [0, 0, 0, 0];
@@ -94,6 +109,8 @@ export function createPlanetUniforms(radius: number, sun: Vec3): PlanetUniforms 
     uOverlay: { value: 0 },
     uSkyRight: { value: new THREE.Vector3(1, 0, 0) },
     uSkyUp: { value: new THREE.Vector3(0, 1, 0) },
+    uSkyCenter: { value: new THREE.Vector3(0, 0, 0) },
+    uGround: { value: 0 },
     uSeasonW: { value: new THREE.Vector4(1, 0, 0, 0) },
     uSeasonTrendW: { value: new THREE.Vector4(0, 0, 0, 0) },
     uRiverRise: { value: 0 },
@@ -112,6 +129,9 @@ export function createPlanetUniforms(radius: number, sun: Vec3): PlanetUniforms 
     },
     setReveal(amount) {
       values.uReveal.value = Math.min(1, Math.max(0, Number.isFinite(amount) ? amount : 1));
+    },
+    setGround(weight) {
+      values.uGround.value = Math.min(1, Math.max(0, Number.isFinite(weight) ? weight : 0));
     },
     setWaveTime(seconds) {
       values.uWaveTime.value = waveTime(seconds);
@@ -155,6 +175,8 @@ varying mediump vec2 vShore;
 // Vegetation (M3-04): plant cover and tree cover; the tree cover tints forests (M3-05).
 attribute vec2 vegetation;
 varying mediump float vCanopy;
+// Plant cover (M3-06 ground detail by biome).
+varying mediump float vCover;
 // Seasonal temperatures (Spring, Summer, Autumn, Winter) in hundredths of a degree C (M2-08).
 attribute vec4 seasonT;
 varying highp vec3 vWorldPos;
@@ -190,6 +212,7 @@ void main() {
   vSkirt = skirt;
   vShore = shore;
   vCanopy = vegetation.y;
+  vCover = vegetation.x;
   vNormal = normalize(mat3(modelMatrix) * nrm);
 #ifdef USE_COLOR
   vColor = color;
@@ -209,6 +232,7 @@ uniform vec2 uPlantFade;
 // 1 in chunks whose tree instances are drawn (the plant variant of the material, M3-05).
 uniform float uPlantsHere;
 varying mediump float vCanopy;
+varying mediump float vCover;
 varying mediump vec2 vShore;
 varying highp vec3 vWorldPos;
 varying highp vec3 vRel;
@@ -250,6 +274,8 @@ void main() {
   highp float waterDepth = vWaterDepth - vSkirt;
   highp float waterDepthFw = fwidth(waterDepth) * (PLANET_RADIUS_M / uPlanetRadius);
   mediump float facet = facetAmount(camDist) * (1.0 - uOverlay) * (onSkirt ? 0.0 : 1.0);
+  // Ground footprint of a pixel in metres (M3-06 ground detail), in uniform control flow.
+  highp float pxM = length(fwidth(vRel)) * (PLANET_RADIUS_M / uPlanetRadius);
   if (facet > 0.0) {
     // Facets (M3-10): lean toward the flat triangle normal (screen derivatives), facing the
     // camera.
@@ -294,6 +320,12 @@ void main() {
     mediump float nUp = dot(n, up);
     mediump vec3 base = mix(vColor, ROCK_COLOR, slopeRock(nUp) * land);
     if (facet > 0.0) base *= groundGrain(worldPos, ${f(PLANET_RADIUS_M)} / uPlanetRadius, facet / ${f(FACET_STRENGTH)});
+    if (facet > 0.0 && land > 0.0) {
+      // Ground detail by biome (M3-06): micro-relief in the lighting normal, albedo patterns.
+      base *= groundDetail(worldPos * (PLANET_RADIUS_M / uPlanetRadius), pxM,
+        facet / ${f(FACET_STRENGTH)} * land, vCover, vCanopy,
+        slopeRock(nUp) * ${f(1 / ROCK_SLOPE_STRENGTH)}, n);
+    }
     // Canopy (M3-05): forests read darker by their tree cover where no trees are drawn; where this
     // chunk's tree instances are drawn the tint fades out as they fade in (same distance band).
     mediump float plantsVis = uPlantsHere * (1.0 - smoothstep(uPlantFade.x, uPlantFade.y, tFrag));
@@ -357,7 +389,9 @@ void main() {
       sky);
     col = mix(sea, col, uReveal);
   }
-  col = mix(col, sky, hazeAmount(dot(up, V)) * haze);
+  // Haze (M1-09; M3-06: aerial perspective from the ground, blended in by uGround).
+  col = applyHaze(col, worldPos, uPlanetRadius, PLANET_RADIUS_M / uPlanetRadius, sky,
+    hazeAmount(dot(up, V)) * haze);
   gl_FragColor = vec4(col, 1.0);
   #include <tonemapping_fragment>
   #include <colorspace_fragment>
@@ -386,11 +420,13 @@ export function createTerrainMaterial(
 const SKY_VERTEX = /* glsl */ `
 uniform vec3 uSkyRight;
 uniform vec3 uSkyUp;
+uniform vec3 uSkyCenter;
 varying highp vec3 vWorld;
 void main() {
   // A camera-facing quad through the planet centre covering the atmosphere's silhouette: sky
-  // pixels outside it are plain space (the clear colour), so only the rim is shaded.
-  vWorld = position.x * uSkyRight + position.y * uSkyUp;
+  // pixels outside it are plain space (the clear colour), so only the rim is shaded. For a tilted
+  // camera (M3-06) the quad covers the whole view instead (uSkyCenter ahead of the camera).
+  vWorld = uSkyCenter + position.x * uSkyRight + position.y * uSkyUp;
   gl_Position = projectionMatrix * viewMatrix * vec4(vWorld, 1.0);
   // On the far plane: drawn only where nothing else was (depth test LEQUAL against 1.0).
   gl_Position.z = gl_Position.w;
@@ -413,7 +449,8 @@ void main() {
     mediump float cs = dot(n, uSunDir);
     mediump vec3 sky = skyColor(cs);
     col = waterShade(vec3(0.0), 1000.0, n, -rd, sunlightColor(cs), ambientColor(cs), sky);
-    col = mix(col, sky, hazeAmount(dot(n, -rd)));
+    col = applyHaze(col, ro + rd * oceanEntry, uPlanetRadius, PLANET_RADIUS_M / uPlanetRadius, sky,
+      hazeAmount(dot(n, -rd)));
   } else {
     // Atmosphere rim: glow by the ray's lowest height above the surface, coloured by the sun
     // there (blue by day, sunset at the terminator, nothing at night), brighter toward the sun.
@@ -424,6 +461,14 @@ void main() {
     mediump float cs = dot(pc / d, uSunDir);
     mediump float fwd = pow(max(dot(rd, uSunDir), 0.0), 8.0);
     col += skyColor(cs) * (glow * ${f(ATMOSPHERE_GLOW)} * (1.0 + 1.5 * fwd));
+    if (uGround > 0.0) {
+      // From inside the atmosphere (M3-06 ground view): the ground sky, with the sun's disc.
+      mediump vec3 camUp = normalize(ro);
+      mediump float mu = dot(rd, uSunDir);
+      mediump vec3 g = groundSky(rd, camUp) + sunlightColor(dot(camUp, uSunDir)) *
+        (${f(SUN_DISC_BRIGHTNESS)} * smoothstep(${f(SUN_DISC_COS_OUTER)}, ${f(SUN_DISC_COS_INNER)}, mu));
+      col = mix(col, g, uGround);
+    }
   }
   gl_FragColor = vec4(col, 1.0);
   #include <tonemapping_fragment>
@@ -469,19 +514,56 @@ export function skyQuadHalfSize(distance: number, outerRadius: number): number {
 }
 
 const AXIS = new THREE.Vector3();
+const FWD = new THREE.Vector3();
+
+/** Cosine above which a camera counts as looking at the planet centre (silhouette quads). */
+const CENTRE_VIEW_COS = 1 - 1e-6;
+
+/**
+ * Places a camera-facing quad covering a sphere of radius `outerRadius` around the planet centre
+ * (writes `center`, `right`, `up`): through the centre and sized to the silhouette while the
+ * camera looks at the centre from outside the sphere (as before M3-06), else (a tilted camera, or
+ * one inside the sphere) a full-screen quad ahead of the camera, 2% larger than the view. Shared
+ * by the sky pass and the cloud layer. Returns true for the full-screen quad.
+ */
+export function placeViewQuad(
+  camera: THREE.Camera,
+  outerRadius: number,
+  center: THREE.Vector3,
+  right: THREE.Vector3,
+  up: THREE.Vector3,
+): boolean {
+  const m = camera.matrixWorld;
+  const d = camera.position.length();
+  FWD.setFromMatrixColumn(m, 2).normalize().negate();
+  const towardCentre = d > 0 ? -FWD.dot(camera.position) / d : 1;
+  const persp = camera as THREE.PerspectiveCamera;
+  if ((towardCentre >= CENTRE_VIEW_COS && d > outerRadius) || !persp.isPerspectiveCamera) {
+    const half = Math.min(skyQuadHalfSize(d, outerRadius), 1e3 * outerRadius);
+    center.set(0, 0, 0);
+    right.copy(AXIS.setFromMatrixColumn(m, 0).normalize()).multiplyScalar(half);
+    up.copy(AXIS.setFromMatrixColumn(m, 1).normalize()).multiplyScalar(half);
+    return false;
+  }
+  // Full screen: a quad at distance k ahead spanning the frustum (2% margin). Its depth does not
+  // matter (the shaders put it on the far plane or in front of everything); a large k keeps the
+  // per-pixel ray direction (vWorld - cameraPosition) precise.
+  const k = outerRadius;
+  const tanY = Math.tan(THREE.MathUtils.degToRad(persp.fov) / 2) * 1.02 * k;
+  center.copy(camera.position).addScaledVector(FWD, k);
+  right.copy(AXIS.setFromMatrixColumn(m, 0).normalize()).multiplyScalar(tanY * persp.aspect);
+  up.copy(AXIS.setFromMatrixColumn(m, 1).normalize()).multiplyScalar(tanY);
+  return true;
+}
 
 /** Sizes and orients the sky quad for `camera` (call after the camera moved, before rendering). */
 export function updateSkyCamera(uniforms: PlanetUniforms, camera: THREE.Camera): void {
   const radius = uniforms.values.uPlanetRadius.value;
-  const half = Math.min(
-    skyQuadHalfSize(camera.position.length(), radius * (1 + ATMOSPHERE_HEIGHT)),
-    1e3 * radius,
+  placeViewQuad(
+    camera,
+    radius * (1 + ATMOSPHERE_HEIGHT),
+    uniforms.values.uSkyCenter.value,
+    uniforms.values.uSkyRight.value,
+    uniforms.values.uSkyUp.value,
   );
-  const m = camera.matrixWorld;
-  uniforms.values.uSkyRight.value
-    .copy(AXIS.setFromMatrixColumn(m, 0).normalize())
-    .multiplyScalar(half);
-  uniforms.values.uSkyUp.value
-    .copy(AXIS.setFromMatrixColumn(m, 1).normalize())
-    .multiplyScalar(half);
 }

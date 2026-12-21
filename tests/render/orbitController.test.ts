@@ -5,11 +5,18 @@ import {
   HOME_DISTANCE_FACTOR,
   HOME_PITCH,
   OrbitCamera,
+  MAX_TILT,
   approachOrbit,
   orbitLimitsForRadius,
+  zoomOrbit,
   type OrbitState,
 } from '../../src/render/orbitCamera';
-import { OrbitController } from '../../src/render/orbitController';
+import {
+  OrbitController,
+  TURN_PER_PIXEL,
+  dragToMotion,
+  dragToRotation,
+} from '../../src/render/orbitController';
 import type { GestureIntent } from '../../src/render/gestures';
 
 function makeController(initial?: Partial<OrbitState>): {
@@ -154,10 +161,14 @@ describe('OrbitController', () => {
     ctl.pointerDown(1, 100, 300, 0);
     ctl.pointerDown(2, 200, 300, 0);
     ctl.pointerMove(1, 50, 300, 20);
-    ctl.pointerMove(2, 250, 300, 40); // 100 -> 200 px apart: distance halves
-    expect(orbit.state.distance).toBeCloseTo(1.5);
-    ctl.pointerMove(1, 0, 300, 60);
-    ctl.pointerMove(2, 300, 300, 80); // further apart: clamped at min
+    ctl.pointerMove(2, 250, 300, 40); // 100 -> 200 px apart: zoom by 1/2 (M3-06 zoom curve)
+    expect(orbit.state.distance).toBeCloseTo(
+      zoomOrbit({ yaw: 0, pitch: 0, distance: 3 }, 0.5, orbit.limits).distance,
+      9,
+    );
+    expect(orbit.state.distance).toBeLessThan(2);
+    ctl.pointerMove(1, -1000, 300, 60);
+    ctl.pointerMove(2, 1300, 300, 80); // much further apart: clamped at min
     expect(orbit.state.distance).toBe(orbit.limits.minDistance);
     ctl.pointerMove(1, 140, 300, 100);
     ctl.pointerMove(2, 160, 300, 120); // 20 px apart: zoom far out, clamped at max
@@ -214,5 +225,62 @@ describe('OrbitController', () => {
     ctl.update(1 / 60, 600);
     ctl.pointerUp(1, 5, 6, 700);
     expect(intents.map((i) => i.type)).toEqual(['grab', 'hold', 'release']);
+  });
+});
+
+describe('ground view input (M3-06)', () => {
+  it('blends orbit rotation into look / move by the ground blend and heading', () => {
+    // Orbit, heading 0: exactly the M1-05 rotation.
+    const o = dragToMotion(30, -12, 0.5, 0, 0, 0.3);
+    const r = dragToRotation(30, -12, 0.5);
+    expect(o.dYaw).toBeCloseTo(r.dYaw, 15);
+    expect(o.dPitch).toBeCloseTo(r.dPitch, 15);
+    expect(o.dHeading).toBeCloseTo(0, 15);
+    // Ground: a horizontal drag only turns (right = turn left), a vertical one moves along the
+    // heading (down = forward).
+    const turn = dragToMotion(40, 0, 0.01, 1, 0.7, 0.2);
+    expect(turn.dYaw).toBeCloseTo(0, 15);
+    expect(turn.dPitch).toBeCloseTo(0, 15);
+    expect(turn.dHeading).toBeCloseTo(-40 * TURN_PER_PIXEL, 15);
+    const east = dragToMotion(0, 20, 0.01, 1, Math.PI / 2, 0);
+    expect(east.dYaw).toBeGreaterThan(0);
+    expect(Math.abs(east.dPitch)).toBeLessThan(1e-15);
+    const north = dragToMotion(0, 20, 0.01, 1, 0, 0);
+    expect(north.dPitch).toBeGreaterThan(0);
+    // Moves keep their length at high latitudes on the ground.
+    const hi = dragToMotion(0, 20, 0.01, 1, Math.PI / 2, 1.2);
+    expect(hi.dYaw * Math.cos(1.2)).toBeCloseTo(east.dYaw, 12);
+  });
+
+  it('pinch descends to the ground view; there a drag turns about the camera and moves forward', () => {
+    const { orbit, ctl } = makeController({ yaw: 0, pitch: 0, distance: 3 });
+    ctl.pointerDown(1, 100, 300, 0);
+    ctl.pointerDown(2, 200, 300, 0);
+    ctl.pointerMove(1, -2000, 300, 20);
+    ctl.pointerMove(2, 2300, 300, 40);
+    ctl.pointerUp(1, -2000, 300, 300);
+    ctl.pointerUp(2, 2300, 300, 300);
+    expect(orbit.state.distance).toBe(orbit.limits.minDistance);
+    expect(orbit.groundBlend()).toBe(1);
+    expect(orbit.pose.tilt).toBeCloseTo(MAX_TILT, 12);
+    orbit.state = { ...orbit.state, heading: 0 };
+    const cam = orbit.camera.position.clone();
+    ctl.pointerDown(1, 100, 100, 1000);
+    ctl.pointerMove(1, 160, 100, 1050);
+    ctl.pointerUp(1, 160, 100, 1400);
+    expect(orbit.state.heading).toBeCloseTo(-60 * TURN_PER_PIXEL, 9);
+    expect(orbit.camera.position.distanceTo(cam)).toBeLessThan(1e-4);
+    const before = orbit.state;
+    ctl.pointerDown(1, 100, 100, 2000);
+    ctl.pointerMove(1, 100, 180, 2050);
+    ctl.pointerUp(1, 100, 180, 2400);
+    // Forward along the heading (here a little west of north).
+    expect(orbit.state.pitch).toBeGreaterThan(before.pitch);
+    expect(orbit.state.yaw).toBeLessThan(before.yaw);
+    // Double-tap goes home, heading back to north.
+    ctl.recenter();
+    run(ctl, 200, 1 / 60, 3000);
+    expect(orbit.state.heading ?? 0).toBe(0);
+    expect(orbit.state.distance).toBe(HOME_DISTANCE_FACTOR);
   });
 });

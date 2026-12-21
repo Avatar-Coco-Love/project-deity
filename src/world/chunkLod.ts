@@ -235,7 +235,20 @@ export class ChunkLod<R> {
     // not split, not finer than one of its leaves), after everything visible, coarse to fine.
     const ahead: ChunkId[] = [];
     if (this.#prefetch) {
-      const wide = this.#prefetch.selector.select({ ...view, cullScale: this.#prefetch.cullScale });
+      const wideCap = this.#prefetch.selector.options.maxLeaves;
+      const wide = this.#prefetch.selector.select({
+        ...view,
+        cullScale: this.#prefetch.cullScale,
+        // A reduced drawn cap (M3-06) shrinks the build-ahead cap in proportion.
+        ...(view.maxLeaves !== undefined
+          ? {
+              maxLeaves: Math.ceil(
+                (wideCap * Math.min(view.maxLeaves, this.#selector.options.maxLeaves)) /
+                  this.#selector.options.maxLeaves,
+              ),
+            }
+          : {}),
+      });
       for (const id of wide.leaves) {
         const k = chunkKey(id);
         if (sel.leafKeys.has(k) || sel.splitKeys.has(k)) continue;
@@ -345,13 +358,15 @@ export class ChunkLod<R> {
         childIds(id).map((c) => resolve(c, a)),
       );
     };
+    // Draw-call cap: the selector's, or the view's lower leaf cap (M3-06 ground view).
+    const maxDrawn = Math.min(this.#maxDrawn, view.maxLeaves ?? Infinity);
     let pieces: Piece[];
     for (;;) {
       pieces = [];
       for (const root of rootIds()) pieces.push(...resolve(root, undefined));
       let count = 0;
       for (const p of pieces) if (p.kind !== 'hole') count++;
-      if (count <= this.#maxDrawn) break;
+      if (count <= maxDrawn) break;
       // Over the cap (zooming out while rotating): stop keeping the largest group of last frame's
       // chunks under a missing leaf and resolve again. Rare; each pass removes one group.
       let worst: string | undefined;

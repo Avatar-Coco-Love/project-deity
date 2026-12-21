@@ -52,6 +52,37 @@ export const SPACE_COLOR: Rgb = [0.0033, 0.004, 0.0086];
 export const OVERLAY_AMBIENT = 0.55;
 export const OVERLAY_DIFFUSE = 0.5;
 
+/**
+ * Aerial perspective (M3-06, ground view): haze along the ray from the camera to a point, as the
+ * optical depth of an exponential atmosphere, `AERIAL_DENSITY_PER_M` per metre at sea level with
+ * scale height `AERIAL_SCALE_HEIGHT_M` (stylized: about 43% haze at 1 km near the ground, so
+ * ridges a few kilometres away fade into the sky). The orbit model above ({@link hazeAmount}) is
+ * blended into it by the ground weight ({@link aerialWeight}).
+ */
+export const AERIAL_DENSITY_PER_M = 1 / 1800;
+export const AERIAL_SCALE_HEIGHT_M = 250;
+/**
+ * Camera range (planet radii) below which the ground sky and aerial haze are full, and above
+ * which the orbit look is unchanged (1.07R and above: as before M3-06).
+ */
+export const AERIAL_FULL_RANGE = 0.02;
+export const AERIAL_NONE_RANGE = 0.07;
+/** Ground sky (M3-06): zenith and horizon as multiples of {@link skyColor} and of its luminance. */
+export const SKY_ZENITH_SCALE = 0.8;
+export const SKY_HORIZON_SCALE = 0.55;
+export const SKY_HORIZON_WHITE = 0.55;
+/** Exponent of the horizon brightening (larger = thinner band). */
+export const SKY_HORIZON_POWER = 4;
+/** Sun glare (forward scattering) around the sun: broad and tight lobes (exponent, strength). */
+export const GLARE_WIDE: readonly [number, number] = [6, 0.25];
+export const GLARE_TIGHT: readonly [number, number] = [48, 0.55];
+/** Sun disc in the ground sky (sky pass only): cosines of its soft edge and its brightness. */
+export const SUN_DISC_COS_OUTER = 0.99985;
+export const SUN_DISC_COS_INNER = 0.99993;
+export const SUN_DISC_BRIGHTNESS = 12;
+/** Strength of the sunset glow toward the sun near the horizon. */
+export const SUNSET_GLOW = 0.8;
+
 function smoothstep(e0: number, e1: number, x: number): number {
   const t = Math.min(1, Math.max(0, (x - e0) / (e1 - e0)));
   return t * t * (3 - 2 * t);
@@ -95,6 +126,57 @@ export function atmosphereGlow(height: number): number {
   return (1 - x) ** ATMOSPHERE_FALLOFF;
 }
 
+/**
+ * Weight of the ground sky and aerial haze for a camera whose range to its target is `range`
+ * planet radii: 1 below {@link AERIAL_FULL_RANGE}, 0 above {@link AERIAL_NONE_RANGE}.
+ */
+export function aerialWeight(range: number): number {
+  return 1 - smoothstep(AERIAL_FULL_RANGE, AERIAL_NONE_RANGE, range);
+}
+
+/**
+ * Optical depth from a camera `hCam` metres above sea level to a point `hPoint` metres high,
+ * `dist` metres away: the integral of `AERIAL_DENSITY_PER_M * exp(-h / H)` along the straight
+ * segment (exact for a flat exponential atmosphere; the planet's curvature is ignored).
+ */
+export function aerialDepth(hCam: number, hPoint: number, dist: number): number {
+  const H = AERIAL_SCALE_HEIGHT_M;
+  const a = Math.max(0, hCam);
+  const b = Math.max(0, hPoint);
+  const x = (b - a) / H;
+  const e =
+    Math.abs(x) < 1e-3 ? Math.exp(-a / H) * (1 - x / 2) : (Math.exp(-a / H) - Math.exp(-b / H)) / x;
+  return AERIAL_DENSITY_PER_M * dist * e;
+}
+
+/** Haze fraction for {@link aerialDepth}. */
+export function aerialHaze(hCam: number, hPoint: number, dist: number): number {
+  return 1 - Math.exp(-aerialDepth(hCam, hPoint, dist));
+}
+
+/**
+ * Sky colour seen from the ground (M3-06) along a ray with elevation sine `e` (clamped to >= 0:
+ * below the horizon the haze takes the horizon colour) and cosine `mu` to the sun, for a sun
+ * elevation sine `cosSun` at the camera: a zenith-to-horizon gradient of {@link skyColor}, a
+ * sunset glow toward a low sun and forward-scattering glare around it (no sun disc).
+ */
+export function groundSkyColor(e: number, mu: number, cosSun: number): [number, number, number] {
+  const base = skyColor(cosSun);
+  const luma = 0.3 * base[0] + 0.4 * base[1] + 0.3 * base[2];
+  const t = (1 - Math.max(0, e)) ** SKY_HORIZON_POWER;
+  const m = Math.max(0, mu);
+  const sun = sunlightColor(cosSun);
+  const glare = GLARE_WIDE[1] * m ** GLARE_WIDE[0] + GLARE_TIGHT[1] * m ** GLARE_TIGHT[0];
+  const set = Math.exp(-((cosSun / SUNSET_WIDTH) ** 2)) * SUNSET_GLOW * m ** 3 * t;
+  const out: [number, number, number] = [0, 0, 0];
+  for (let i = 0; i < 3; i++) {
+    const zen = (base[i] as number) * SKY_ZENITH_SCALE;
+    const hor = (base[i] as number) * SKY_HORIZON_SCALE + luma * SKY_HORIZON_WHITE;
+    out[i] = zen + (hor - zen) * t + (sun[i] as number) * glare + (SKY_SUNSET[i] as number) * set;
+  }
+  return out;
+}
+
 const f = (v: number): string => {
   const s = String(v);
   return s.includes('.') || s.includes('e') ? s : `${s}.0`;
@@ -102,11 +184,16 @@ const f = (v: number): string => {
 const v3 = (c: Rgb): string => `vec3(${f(c[0])}, ${f(c[1])}, ${f(c[2])})`;
 
 /**
- * GLSL mirror of the functions above (declares `uniform vec3 uSunDir`): `sunlightColor`,
- * `ambientColor`, `skyColor`, `hazeAmount`, `atmosphereGlow`. Colour maths in mediump.
+ * GLSL mirror of the functions above (declares `uniform vec3 uSunDir` and `uniform float
+ * uGround`, the {@link aerialWeight} of the camera, M3-06): `sunlightColor`, `ambientColor`,
+ * `skyColor`, `hazeAmount`, `atmosphereGlow`, `aerialDepth`, `groundSky`, and
+ * `applyHaze(col, worldPos, R, metresPerUnit, orbitSky, orbitHaze)`, the haze every surface
+ * shader ends with: the orbit haze toward `orbitSky`, blended by `uGround` into the aerial haze
+ * toward the ground sky along the view ray. Colour maths in mediump.
  */
 export const ATMOSPHERE_GLSL = /* glsl */ `
 uniform vec3 uSunDir;
+uniform float uGround;
 mediump vec3 sunlightColor(mediump float cosSun) {
   mediump float day = smoothstep(${f(SUN_RISE_START)}, ${f(SUN_RISE_END)}, cosSun);
   mediump float warm = 1.0 - smoothstep(0.0, ${f(SUN_WARM_END)}, cosSun);
@@ -128,6 +215,45 @@ mediump float hazeAmount(mediump float mu) {
 mediump float atmosphereGlow(mediump float height) {
   mediump float x = clamp(height / ${f(ATMOSPHERE_HEIGHT)}, 0.0, 1.0);
   return pow(1.0 - x, ${f(ATMOSPHERE_FALLOFF)});
+}
+highp float aerialDepth(highp float hCam, highp float hPoint, highp float dist) {
+  highp float a = max(hCam, 0.0);
+  highp float b = max(hPoint, 0.0);
+  highp float x = (b - a) * ${f(1 / AERIAL_SCALE_HEIGHT_M)};
+  highp float ea = exp(-a * ${f(1 / AERIAL_SCALE_HEIGHT_M)});
+  highp float e = abs(x) < 1e-3 ? ea * (1.0 - 0.5 * x) : (ea - exp(-b * ${f(1 / AERIAL_SCALE_HEIGHT_M)})) / x;
+  return ${f(AERIAL_DENSITY_PER_M)} * dist * e;
+}
+mediump vec3 groundSky(mediump vec3 rd, mediump vec3 up) {
+  mediump float cs = dot(up, uSunDir);
+  mediump vec3 base = skyColor(cs);
+  mediump float luma = dot(base, vec3(0.3, 0.4, 0.3));
+  mediump float t = pow(1.0 - max(dot(rd, up), 0.0), ${f(SKY_HORIZON_POWER)});
+  mediump float m = max(dot(rd, uSunDir), 0.0);
+  mediump vec3 zen = base * ${f(SKY_ZENITH_SCALE)};
+  mediump vec3 hor = base * ${f(SKY_HORIZON_SCALE)} + luma * ${f(SKY_HORIZON_WHITE)};
+  mediump float glare = ${f(GLARE_WIDE[1])} * pow(m, ${f(GLARE_WIDE[0])}) + ${f(GLARE_TIGHT[1])} * pow(m, ${f(GLARE_TIGHT[0])});
+  mediump float k = cs / ${f(SUNSET_WIDTH)};
+  mediump float set = exp(-k * k) * ${f(SUNSET_GLOW)} * m * m * m * t;
+  return mix(zen, hor, t) + sunlightColor(cs) * glare + ${v3(SKY_SUNSET)} * set;
+}
+// Haze at the end of a surface shader (M3-06): the orbit haze (amount orbitHaze toward orbitSky)
+// blended by uGround into the aerial haze toward the ground sky along the view ray.
+mediump vec3 applyHaze(mediump vec3 col, highp vec3 worldPos, highp float R, highp float mPerUnit,
+    mediump vec3 orbitSky, mediump float orbitHaze) {
+  mediump vec3 hazeCol = orbitSky;
+  mediump float amount = orbitHaze;
+  if (uGround > 0.0) {
+    highp vec3 toP = worldPos - cameraPosition;
+    highp float dist = length(toP);
+    highp vec3 camUp = normalize(cameraPosition);
+    highp float hCam = (length(cameraPosition) - R) * mPerUnit;
+    highp float hP = (length(worldPos) - R) * mPerUnit;
+    mediump float aer = 1.0 - exp(-aerialDepth(hCam, hP, dist * mPerUnit));
+    amount = mix(orbitHaze, aer, uGround);
+    hazeCol = mix(orbitSky, groundSky(toP / dist, camUp), uGround);
+  }
+  return mix(col, hazeCol, amount);
 }
 `;
 

@@ -13,14 +13,30 @@ import {
   zoomOrbit,
   type OrbitState,
   parseViewParam,
+  MIN_RANGE_M,
+  GROUND_CLEARANCE_M,
+  MAX_TILT,
+  TILT_FULL_RANGE,
+  TILT_START_RANGE,
+  ZOOM_KNEE_FACTOR,
+  approachOrbit,
+  autoTilt,
+  clipPlanesForView,
+  groundBlend,
+  orbitPose,
+  turnAboutCamera,
 } from '../../src/render/orbitCamera';
+import { latLonToVec3 } from '../../src/shared/cubeSphere';
+import { PLANET_RADIUS_M } from '../../src/shared/scale';
 import { dragToRotation, wheelToZoomFactor } from '../../src/render/orbitController';
 
 const limits = orbitLimitsForRadius(2);
 
 describe('orbit camera math', () => {
   it('derives distance limits from the planet radius', () => {
-    expect(limits.minDistance).toBeCloseTo(2.14);
+    expect(limits.minDistance).toBeCloseTo(2 * MIN_DISTANCE_FACTOR);
+    // M3-06: the camera may come down to MIN_RANGE_M from its target.
+    expect((MIN_DISTANCE_FACTOR - 1) * PLANET_RADIUS_M).toBeCloseTo(MIN_RANGE_M, 9);
     expect(limits.maxDistance).toBeCloseTo(12);
     expect(limits.maxPitch).toBeLessThan(Math.PI / 2);
   });
@@ -53,8 +69,8 @@ describe('orbit camera math', () => {
     s = rotateOrbit(s, 0.3, 10, limits);
     expect(s.yaw).toBeCloseTo(0.3);
     expect(s.pitch).toBe(DEFAULT_MAX_PITCH);
-    s = zoomOrbit(s, 0.5, limits);
-    expect(s.distance).toBeCloseTo(3);
+    s = zoomOrbit(s, 0.8, limits);
+    expect(s.distance).toBeCloseTo(4.8); // above the knee (2R = 4): proportional, as before
     s = zoomOrbit(s, 0.01, limits);
     expect(s.distance).toBe(limits.minDistance);
     expect(zoomOrbit(s, -1, limits)).toBe(s);
@@ -90,7 +106,7 @@ describe('clip planes', () => {
   it('keeps the near plane in front of the highest terrain and scales it with altitude', () => {
     const h = 0.04;
     let prevNear = 0;
-    for (const d of [MIN_DISTANCE_FACTOR, 1.1, 1.5, 3, 6]) {
+    for (const d of [1.07, 1.1, 1.5, 3, 6]) {
       const { near, far } = clipPlanesForDistance(d, 1, h);
       expect(near).toBeGreaterThan(0);
       expect(near).toBeLessThan(d - 1 - h); // highest possible terrain is never clipped
@@ -99,8 +115,6 @@ describe('clip planes', () => {
       expect(far / near).toBeLessThan(200); // depth precision
       prevNear = near;
     }
-    // The min distance stays above the highest terrain (land relief 0.04 R).
-    expect(MIN_DISTANCE_FACTOR - 1).toBeGreaterThan(h);
     // Degenerate: inside the terrain band, near stays positive.
     expect(clipPlanesForDistance(1.01, 1, h).near).toBeGreaterThan(0);
   });
@@ -122,7 +136,7 @@ describe('OrbitCamera', () => {
     expect(cam.far).toBeGreaterThan(orbit.limits.maxDistance + 0.5);
     // Clip planes follow the distance.
     const farNear = cam.near;
-    orbit.zoom(0.01);
+    orbit.zoom(0.5);
     expect(cam.near).toBeLessThan(farNear);
     expect(cam.near).toBeLessThan(orbit.state.distance - 1 - orbit.maxSurfaceHeight);
     expect(cam.projectionMatrix.elements[10]).toBeCloseTo(
@@ -148,6 +162,192 @@ describe('parseViewParam', () => {
     expect(parseViewParam('?view=', 1)).toBeNull();
     expect(parseViewParam('?view=1', 1)).toBeNull();
     expect(parseViewParam('?view=a,b', 1)).toBeNull();
-    expect(parseViewParam('?view=1,2,3,4', 1)).toBeNull();
+    expect(parseViewParam('?view=1,2,3,4,5,6', 1)).toBeNull();
+  });
+});
+
+describe('ground view (M3-06)', () => {
+  const R = 1;
+  const lim = orbitLimitsForRadius(R);
+  const angle = (a: THREE.Vector3, b: THREE.Vector3): number =>
+    Math.acos(Math.min(1, Math.max(-1, a.dot(b) / (a.length() * b.length()))));
+
+  it('blends the tilt in smoothly below 1.5R, up to the full tilt near the ground', () => {
+    expect(groundBlend(TILT_START_RANGE)).toBe(0);
+    expect(groundBlend(2)).toBe(0);
+    expect(groundBlend(TILT_FULL_RANGE)).toBe(1);
+    expect(groundBlend(MIN_DISTANCE_FACTOR - 1)).toBe(1);
+    expect(autoTilt(0.001)).toBe(MAX_TILT);
+    let prev = 0;
+    for (let k = 0; k <= 400; k++) {
+      const range = TILT_START_RANGE * (TILT_FULL_RANGE / TILT_START_RANGE) ** (k / 400);
+      const g = groundBlend(range);
+      expect(g).toBeGreaterThanOrEqual(prev);
+      expect(g - prev).toBeLessThan(0.006); // no jumps
+      prev = g;
+    }
+  });
+
+  it('places the camera: untilted it is the M1-05 orbit camera, tilted it looks at the target', () => {
+    const s = { yaw: 0.4, pitch: 0.3, distance: 2 };
+    const pose = orbitPose(s, R);
+    const p = orbitPosition(s);
+    expect(pose.position.x).toBeCloseTo(p.x, 12);
+    expect(pose.position.y).toBeCloseTo(p.y, 12);
+    expect(pose.position.z).toBeCloseTo(p.z, 12);
+    expect(pose.tilt).toBe(0);
+    // Screen up is north (the old camera.up = +Y projected).
+    const d = latLonToVec3(0.3, 0.4);
+    expect(pose.up.y).toBeGreaterThan(0);
+    expect(pose.up.x * d.x + pose.up.y * d.y + pose.up.z * d.z).toBeCloseTo(0, 12);
+    // Tilted: the camera is `range` from the target, at the tilt from the local up, behind it
+    // along the heading.
+    for (const heading of [0, 1, -2.5]) {
+      const t = orbitPose({ yaw: 0.4, pitch: 0.3, distance: 1.02, heading }, R, 0.01);
+      const tp = new THREE.Vector3(t.target.x, t.target.y, t.target.z);
+      const cp = new THREE.Vector3(t.position.x, t.position.y, t.position.z);
+      expect(tp.length()).toBeCloseTo(1.01, 12);
+      expect(cp.distanceTo(tp)).toBeCloseTo(0.02, 12);
+      const upT = tp.clone().normalize();
+      expect(angle(cp.clone().sub(tp), upT)).toBeCloseTo(t.tilt, 9);
+      expect(t.tilt).toBeCloseTo(autoTilt(0.02), 12);
+      // Screen up is orthogonal to the view direction and points away from the ground.
+      const v = tp.clone().sub(cp).normalize();
+      const u = new THREE.Vector3(t.up.x, t.up.y, t.up.z);
+      expect(u.dot(v)).toBeCloseTo(0, 12);
+      expect(u.dot(upT)).toBeGreaterThan(0);
+    }
+    // Heading 90 degrees looks east: the camera sits west of its target.
+    const east = orbitPose({ yaw: 0, pitch: 0, distance: 1.02, heading: Math.PI / 2 }, R);
+    expect(east.position.x).toBeLessThan(0);
+  });
+
+  it('keeps orbit views (>= 1.5R) exactly as before, with or without a ground surface', () => {
+    for (const s of [
+      { yaw: 0.4, pitch: 0.3, distance: 3 },
+      { yaw: -2, pitch: -1.2, distance: 1.5 },
+      { yaw: 1, pitch: 1.4, distance: 6 },
+    ]) {
+      const a = new THREE.PerspectiveCamera(50, 1.6, 0.1, 100);
+      const b = new THREE.PerspectiveCamera(50, 1.6, 0.1, 100);
+      new OrbitCamera(a, R, s);
+      const ob = new OrbitCamera(b, R, s);
+      ob.setSurface(() => 0.03);
+      ob.update(1 / 60);
+      expect(b.position.toArray()).toEqual(a.position.toArray());
+      expect(b.quaternion.toArray()).toEqual(a.quaternion.toArray());
+      expect([b.near, b.far]).toEqual([a.near, a.far]);
+    }
+  });
+
+  it('never clips into the ground or water, with clip planes for the ground view', () => {
+    // A bumpy synthetic surface (hills up to 0.03 R, lakes at 0.01 R) under a descent and a walk.
+    const surface = (x: number, y: number, z: number): number =>
+      Math.max(0.015 + 0.015 * Math.sin(40 * x) * Math.cos(37 * z + 3 * y), 0.01);
+    const cam = new THREE.PerspectiveCamera(50, 1.6, 0.1, 100);
+    const orbit = new OrbitCamera(cam, R, { yaw: 0.2, pitch: 0.1, distance: 3 });
+    orbit.setSurface(surface);
+    const clearance = GROUND_CLEARANCE_M / PLANET_RADIUS_M;
+    const check = (): void => {
+      const p = cam.position;
+      const r = p.length();
+      const ground = surface(p.x / r, p.y / r, p.z / r);
+      expect(r - R - ground).toBeGreaterThanOrEqual(clearance * 0.999);
+      expect(cam.near).toBeGreaterThan(0);
+      expect(cam.near).toBeLessThan(r - R - ground);
+      expect(cam.far / cam.near).toBeLessThan(5000);
+    };
+    for (let k = 0; k < 60; k++) {
+      orbit.zoom(0.85);
+      orbit.update(1 / 30);
+      check();
+    }
+    expect(orbit.state.distance).toBe(lim.minDistance);
+    for (let k = 0; k < 300; k++) {
+      orbit.rotate(0.0004, 0.0003);
+      orbit.turn(0.01);
+      orbit.update(1 / 30);
+      check();
+    }
+    // Over the ground the far plane reaches the horizon of the highest terrain, not the far side.
+    expect(cam.far).toBeLessThan(0.6);
+  });
+
+  it('descends smoothly from orbit to the ground view (no jumps in position or direction)', () => {
+    const cam = new THREE.PerspectiveCamera(50, 1.6, 0.1, 100);
+    const orbit = new OrbitCamera(cam, R, { yaw: 0.2, pitch: 0.1, distance: 3, heading: 0.5 });
+    orbit.setSurface(() => 0.004);
+    orbit.update(0);
+    const dir = new THREE.Vector3();
+    const prevDir = new THREE.Vector3();
+    cam.getWorldDirection(prevDir);
+    let prevPos = cam.position.clone();
+    for (let k = 0; k < 400; k++) {
+      orbit.zoom(0.985);
+      orbit.update(1 / 60);
+      cam.updateMatrixWorld();
+      cam.getWorldDirection(dir);
+      expect(angle(dir, prevDir)).toBeLessThan(0.02);
+      expect(cam.position.distanceTo(prevPos)).toBeLessThan(0.04 * (prevPos.length() - 1) + 0.002);
+      prevDir.copy(dir);
+      prevPos = cam.position.clone();
+    }
+    // At the bottom: looking toward the horizon (just below it), not at the centre.
+    const up = cam.position.clone().normalize();
+    expect(-dir.dot(up)).toBeLessThan(Math.cos(MAX_TILT) + 0.05);
+  });
+
+  it('turns about the camera and zooms continuously across the knee', () => {
+    const cam = new THREE.PerspectiveCamera(50, 1.6, 0.1, 100);
+    const orbit = new OrbitCamera(cam, R, { yaw: 0.2, pitch: 0.1, distance: 1.012 });
+    const before = cam.position.clone();
+    orbit.turn(1.2);
+    expect(orbit.state.heading).toBeCloseTo(1.2, 9);
+    // (to ~10 cm: the heading is not parallel-transported between the camera and its target)
+    expect(cam.position.distanceTo(before) * PLANET_RADIUS_M).toBeLessThan(0.1);
+    const s = turnAboutCamera({ yaw: 0, pitch: 0, distance: 2 }, { x: 0, y: 0, z: 1 }, 0.3, lim);
+    expect(s.yaw).toBe(0);
+    expect(s.heading).toBeCloseTo(0.3, 12);
+    // Zoom: proportional above the knee, continuous at it, reaching the minimum.
+    const knee = ZOOM_KNEE_FACTOR;
+    const above = zoomOrbit({ yaw: 0, pitch: 0, distance: knee * 1.0001 }, 0.999, lim).distance;
+    const below = zoomOrbit({ yaw: 0, pitch: 0, distance: knee * 0.9999 }, 0.999, lim).distance;
+    expect(above / (knee * 1.0001)).toBeCloseTo(0.999, 6);
+    expect(below / (knee * 0.9999)).toBeCloseTo(0.999, 4);
+    expect(zoomOrbit({ yaw: 0, pitch: 0, distance: 1.5 }, 1e-3, lim).distance).toBe(
+      lim.minDistance,
+    );
+    // Below the knee the range scales by a power of the factor.
+    const r1 = zoomOrbit({ yaw: 0, pitch: 0, distance: 1.1 }, 0.5, lim).distance - 1;
+    expect(r1).toBeCloseTo(0.1 * 0.5 ** (knee / (knee - 1)), 9);
+    // Recentering takes the heading back to north.
+    const r = approachOrbit({ yaw: 0, pitch: 0, distance: 2, heading: 2 }, orbit.home, 10, 0.1);
+    expect(r.done).toBe(true);
+    expect(r.state.heading).toBeUndefined();
+  });
+
+  it('parses heading and tilt from ?view and clamps them', () => {
+    const v = parseViewParam('?view=10,20,1.01,90,60', 1);
+    expect(v?.heading).toBeCloseTo(Math.PI / 2, 12);
+    expect(v?.tilt).toBeCloseTo(Math.PI / 3, 12);
+    const c = clampOrbitState({ yaw: 0, pitch: 0, distance: 2, heading: 7, tilt: 3 }, lim);
+    expect(c.heading).toBeCloseTo(7 - 2 * Math.PI, 12);
+    expect(c.tilt).toBe(MAX_TILT);
+    expect(clampOrbitState({ yaw: 0, pitch: 0, distance: 2 }, lim)).toEqual({
+      yaw: 0,
+      pitch: 0,
+      distance: 2,
+    });
+  });
+
+  it('clip planes for any view direction stay in front of the ground and behind the horizon', () => {
+    const { near, far } = clipPlanesForView(1.003, 1, 0.04, 0.002);
+    expect(near).toBeCloseTo(0.0008, 12);
+    expect(far).toBeGreaterThan(Math.sqrt(1.003 ** 2 - 1) + Math.sqrt(1.04 ** 2 - 1));
+    expect(far).toBeLessThan(0.5);
+    // Without a ground sample, the orbit rule (above the highest terrain) applies.
+    const o = clipPlanesForView(1.5, 1, 0.04, Infinity);
+    expect(o.near).toBeCloseTo(0.8 * 0.46, 12);
+    expect(o.far).toBeLessThanOrEqual(2.5);
   });
 });

@@ -147,9 +147,17 @@ if (perfFlag) {
     get orbit() {
       return scene.debug.orbitState;
     },
-    set orbit(s: { yaw: number; pitch: number; distance: number }) {
+    // M3-06: also `heading` and `tilt` (radians; tilt absent = automatic), and the pose.
+    set orbit(s: {
+      yaw: number;
+      pitch: number;
+      distance: number;
+      heading?: number;
+      tilt?: number;
+    }) {
       scene.debug.orbitState = s;
     },
+    camera: () => scene.debug.camera(),
     chunks: () => ({
       stats: scene.perf.chunks,
       drawn: scene.debug.drawnChunkKeys(),
