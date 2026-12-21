@@ -53,13 +53,13 @@ describe('generatePlanet', () => {
 
   it('matches the snapshot hash (bump PLANET_GEN_VERSION and this hash together)', () => {
     const data = generatePlanet('deity', { gridN: SMALL_N });
-    expect(PLANET_GEN_VERSION).toBe(9);
+    expect(PLANET_GEN_VERSION).toBe(10);
     const hashes = Object.fromEntries(
       PLANET_FIELD_NAMES.map((name) => [name, hashPlanetField(data.fields[name])]),
     );
     expect(hashes).toEqual({
-      elevation: 2335668348,
-      elevationBase: 2297270515,
+      elevation: 3880433044,
+      elevationBase: 4193334019,
       plateId: 3446769765,
       crust: 37790627,
       boundary: 4283844390,
@@ -69,29 +69,29 @@ describe('generatePlanet', () => {
       uplift: 1639363093,
       lakeId: 3074890997,
       lakeLevel: 61877037,
-      flowTo: 3836568759,
-      discharge: 3905203738,
-      river: 305110029,
-      temperatureSpring: 622731345,
-      temperatureSummer: 2941726158,
-      temperatureAutumn: 3850587932,
-      temperatureWinter: 2340669404,
-      temperatureMean: 4055823735,
+      flowTo: 3913574903,
+      discharge: 1369350231,
+      river: 1713519667,
+      temperatureSpring: 1913477711,
+      temperatureSummer: 1857526644,
+      temperatureAutumn: 1167666366,
+      temperatureWinter: 1627851986,
+      temperatureMean: 4226826784,
       windEast: 3599923637,
       windNorth: 593963754,
-      precipitationSpring: 2240336607,
-      precipitationSummer: 1969919935,
-      precipitationAutumn: 914922452,
-      precipitationWinter: 3480386107,
-      precipitationAnnual: 366181331,
+      precipitationSpring: 2932837410,
+      precipitationSummer: 73041835,
+      precipitationAutumn: 1369758825,
+      precipitationWinter: 1853699573,
+      precipitationAnnual: 2200975256,
       biome: 992355435,
       coast: 2122122423,
       coastExposure: 3356996555,
       currentEast: 186516946,
       currentNorth: 2793289180,
       sstAnomaly: 3639185865,
-      vegetationCover: 979608608,
-      treeCover: 4109754444,
+      vegetationCover: 675421972,
+      treeCover: 1472094552,
       vegetationType: 1438183329,
     });
   });

@@ -13,6 +13,13 @@
 import { chunkKey, type ChunkId } from '../shared/chunk';
 import { FACES, faceUvToSphere } from '../shared/cubeSphere';
 
+/**
+ * Deepest lod the drawn planet's chunks reach (lod 6: ~1.4 degrees per chunk; the renderer's
+ * `LOD_MAX_LEVEL`). Lives here so world code can band-limit terrain detail against the finest
+ * vertex spacing (M3-13, `terrain.ts` `FINEST_VERTEX_SPACING`) without importing the renderer.
+ */
+export const DRAWN_MAX_LOD = 6;
+
 /** Camera input to {@link LodSelector.select}. Plain numbers so it can cross a worker boundary. */
 export interface LodView {
   /** Camera position, world units, planet-centered. */

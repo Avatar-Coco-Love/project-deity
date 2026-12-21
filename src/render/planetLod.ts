@@ -8,15 +8,21 @@ import * as THREE from 'three';
 import { chunkKey, type ChunkId } from '../shared/chunk';
 import { createSyncChunkBuilder, type ChunkBuilder } from '../world/chunkBuilder';
 import { ChunkLod, type ChunkLodStats } from '../world/chunkLod';
-import { buildChunkMesh, chunkTriangleCount, type ColorFn, type HeightFn } from '../world/faceMesh';
-import { LodSelector, type LodOptions, type LodView } from '../world/quadtree';
+import {
+  DEFAULT_CHUNK_RESOLUTION,
+  buildChunkMesh,
+  chunkTriangleCount,
+  type ColorFn,
+  type HeightFn,
+} from '../world/faceMesh';
+import { DRAWN_MAX_LOD, LodSelector, type LodOptions, type LodView } from '../world/quadtree';
 import { skirtDepthForLod } from '../world/terrainChunk';
 import { chunkMeshToGeometry } from './planetMesh';
 
 /** Vertices per chunk side. */
-export const LOD_CHUNK_RESOLUTION = 33;
+export const LOD_CHUNK_RESOLUTION = DEFAULT_CHUNK_RESOLUTION;
 /** Deepest chunk lod (lod 6: ~1.4 degrees per chunk, ~0.044 degrees between vertices). */
-export const LOD_MAX_LEVEL = 6;
+export const LOD_MAX_LEVEL = DRAWN_MAX_LOD;
 /** Split a chunk when one of its grid cells projects larger than this many CSS pixels. */
 export const LOD_SPLIT_ERROR_PX = 10;
 /** Merge back only below this error (hysteresis band 10 -> 7 px). */

@@ -161,10 +161,11 @@ Design: decisions log entry 2026-12-20 ("Breathtaking world milestone"). Each ta
   Acceptance: `waveExposure` (`coasts/computeCoasts.ts`) builds the local north vector with the right signs (M3-12 found `nx = -cy * ez; nz = cy * ex`, which scales the wind's north part by cos(2 lat) / cos(lat): zero at 45 degrees, reversed poleward), shared with the climate's `createUpwindGeometry` basis or tested the same way; coast-class shares before / after for deity, atlas and 7; `PLANET_GEN_VERSION` and snapshot hashes bumped together.
   Notes: left out of M3-12 to keep that PR to seams.
 
-- [ ] **M3-13 - Band-limited ridged noise**
+- [x] **M3-13 - Band-limited ridged noise**
   Goal: mountain crests stay clean up close instead of zigzagging.
   Acceptance: the ridged-noise detail (M1-04 noise on top of tectonics) is band-limited so creases narrower than a lod-6 vertex spacing do not alias into zigzags (e.g. a smooth-abs ridge with a sharpness that falls with octave frequency, or octave fade-out against the finest vertex spacing); mountains keep their sharp look from orbit and mid zoom (before/after screenshots at three zoom levels on two seeds); no change to seams, picking, hydrology or the M3-02 coast classes beyond what the new heights imply; `PLANET_GEN_VERSION` and snapshot hashes bumped together; generation and chunk times within budget.
   Notes: left over from M3-10 (PR #26).
+  Done (2026-12-20): each ridge octave's `|n|` is `sqrt(n^2 + w^2) - w` with `w = creaseWidth x f x |grad n|` (analytic simplex gradient), i.e. every crease rounded over ~2 lod-6 vertex spacings either side (`FINEST_VERTEX_SPACING` from `DRAWN_MAX_LOD` and the chunk resolution); one function for planet cells, chunk vertices and picking; slope change per lod-6 vertex along lines p90 22 -> 10 (crease-free floor ~9); `ridgeMean` 0.3 -> 0.335 keeps the mean mountain lift; PLANET_GEN_VERSION 10; chunks +0.1-0.3 ms, planet generation unchanged within noise. Left over: some remaining stair-steps up close are not ridged noise (they stay with 10x wider rounding): e.g. atlas `?view=18.5,64,1.08` along the foot of a mountain belt (likely the bilinear correction / uplift interpolation, see M3-17); the octave weight `min(1, 2r)` keeps a small kink (measured negligible).
 
 - [ ] **M3-14 - Start-up and chunk cost follow-up**
   Goal: win back the time the M3 stages added, before vegetation and wildlife add more.

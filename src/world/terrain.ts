@@ -8,7 +8,8 @@
  *    coastlines and breaks up the blobby look of plain fbm.
  * 2. Continents: low-frequency fbm at the warped point, minus `seaLevel` (higher = less land).
  *    Land rises gently (`landSlope`), ocean floors fall faster (`oceanSlope`).
- * 3. Mountains: ridged multifractal, masked to land away from the coast, added on top.
+ * 3. Mountains: ridged multifractal, masked to land away from the coast, added on top. Its creases
+ *    are band-limited against the finest drawn vertex spacing (M3-13, {@link RIDGE_CREASE_WIDTH}).
  * 4. Detail: small high-frequency fbm for texture.
  *
  * Rendering offset ({@link Terrain.heightAt}): land is displaced by `elevation * landRelief`
@@ -35,7 +36,38 @@ import {
   classifyBiome,
   temperatureFor,
 } from './biomes';
-import { createFbm, createRidged, createSimplex3 } from './noise';
+import { DEFAULT_CHUNK_RESOLUTION } from './faceMesh';
+import { createBandLimitedRidged, createFbm, createSimplex3, createSimplex3Grad } from './noise';
+import { DRAWN_MAX_LOD } from './quadtree';
+
+/**
+ * Mean angle (radians, = unit-sphere distance) between neighbouring vertices of the finest drawn
+ * chunks: a face spans pi/2, split into 2^DRAWN_MAX_LOD chunks of (resolution - 1) cells
+ * (~7.7e-4, ~0.044 degrees, ~4.9 km; the spherified-cube spacing ranges ~0.69e-3 at face centres
+ * to ~0.98e-3 at face edges).
+ */
+export const FINEST_VERTEX_SPACING =
+  Math.PI / 2 / (2 ** DRAWN_MAX_LOD * (DEFAULT_CHUNK_RESOLUTION - 1));
+
+/**
+ * Median stretch of the M1-04 domain warp (warped-point distance per unit-sphere distance;
+ * measured: p10 ~0.66, p50 ~1.28, p90 ~1.93). The ridges are evaluated at the warped point.
+ */
+const WARP_STRETCH = 1.28;
+
+/**
+ * Crease rounding of the ridged mountains, in finest vertex spacings on the sphere (M3-13): the
+ * `w` of `sqrt(n^2 + w^2) - w` corresponds to this distance from the crest.
+ */
+export const RIDGE_CREASE_SPACINGS = 2;
+
+/**
+ * `creaseWidth` of the mountains' `createBandLimitedRidged` (warped-point units): every octave's
+ * crease is rounded over ~`RIDGE_CREASE_SPACINGS` finest vertex spacings either side, so it
+ * cannot alias into zigzags at lod 6, while coarser lods (>= 4x the spacing) still see a sharp
+ * crest.
+ */
+export const RIDGE_CREASE_WIDTH = RIDGE_CREASE_SPACINGS * FINEST_VERTEX_SPACING * WARP_STRETCH;
 
 /** Tunable terrain parameters. All frequencies are per unit of planet radius. */
 export interface TerrainParams {
@@ -238,11 +270,11 @@ export function createTerrainNoise(
     octaves: params.continentOctaves,
     frequency: params.continentFrequency,
   });
-  const mountains = createRidged(noiseFor('mountains'), {
-    octaves: params.mountainOctaves,
-    frequency: params.mountainFrequency,
-    gain: 0.5,
-  });
+  const mountains = createBandLimitedRidged(
+    createSimplex3Grad(root.fork('mountains').seed),
+    { octaves: params.mountainOctaves, frequency: params.mountainFrequency, gain: 0.5 },
+    RIDGE_CREASE_WIDTH,
+  );
   const detail = createFbm(noiseFor('detail'), {
     octaves: params.detailOctaves,
     frequency: params.detailFrequency,

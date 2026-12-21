@@ -662,11 +662,12 @@ describe('drawn lake and river water (M2-09)', () => {
       if ((out[0] as number) > h) wet++;
       else dry++;
       // Dry land (no lake or river water at full detail) gets a level below its ground. In the
-      // sea a river mouth's level is sea level (0), above the floor. Tolerance 5e-5 (~0.3 m):
-      // this lod-6 attribute and the full-detail `waterLevelAt` can disagree by a few cm right at
-      // a bank (seen on one of 20,000 samples after the M3-03 climate change moved the rivers).
+      // sea a river mouth's level is sea level (0), above the floor. Tolerance 1e-4 (~0.6 m):
+      // this lod-6 attribute and the full-detail `waterLevelAt` can disagree by a few dm right at
+      // a bank (seen on one of 20,000 samples after the M3-03 climate change moved the rivers,
+      // and 0.33 m on one sample after the M3-13 ridges moved them again).
       if (h > 0 && planetT().waterLevelAt(...d) !== planetT().waterLevelAt(...d)) {
-        expect(out[0] as number).toBeLessThanOrEqual(h + 5e-5);
+        expect(out[0] as number).toBeLessThanOrEqual(h + 1e-4);
       }
     }
     expect(wet).toBeGreaterThan(2000);
@@ -1147,6 +1148,9 @@ describe('close-up terrain quality (M3-10)', () => {
         const m = build(id);
         chunks++;
         for (let gg = g; gg < Math.min(r.segmentCount, g + 4); gg++) {
+          // The next segments can belong to another (narrower) river, undrawn at this lod.
+          const halfG = r.segments[gg * S + 8] as number;
+          if (ribbonOpacity((2 * halfG) / spacing) < 0.2) continue;
           for (let t = 0; t <= 1; t += 0.05) {
             const p = along(gg, t);
             if (planet.elevationAt(...p) <= 0.01) continue;

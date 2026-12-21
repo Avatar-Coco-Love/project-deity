@@ -38,14 +38,15 @@ function landFraction(seed: number | string, dirs = DIRS): number {
 
 describe('createTerrain determinism', () => {
   it('matches golden elevations for seed 1337 (fails if generation changes)', () => {
+    // Updated in M3-13 (band-limited ridges); the sea points are unchanged.
     const t = createTerrain(1337);
     const golden: [number, number, number, number][] = [
-      [1, 0, 0, 0.21944051033135104],
-      [0, 1, 0, 0.1887946765743185],
+      [1, 0, 0, 0.23307572647440417],
+      [0, 1, 0, 0.1953139917423151],
       [0, 0, -1, -0.16846307212130004],
       [0.6, 0.8, 0, -0.057935106120851725],
-      [-0.48, 0.6, 0.64, 0.35317909616722726],
-      [0.2, -0.3, Math.sqrt(1 - 0.13), 0.029011416735624837],
+      [-0.48, 0.6, 0.64, 0.3688251543250557],
+      [0.2, -0.3, Math.sqrt(1 - 0.13), 0.03045581772369925],
     ];
     for (const [x, y, z, e] of golden) expect(t.elevationAt(x, y, z)).toBeCloseTo(e, 12);
   });
