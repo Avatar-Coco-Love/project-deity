@@ -215,6 +215,12 @@ Design: decisions log entry 2026-12-20 ("Breathtaking world milestone"). Each ta
   Acceptance: instanced low-poly animals with simple vertex animation near the camera, flocks of birds and dots/trails from orbit; a herd in the inspector shows species and size; budgets met.
   Depends on: M3-07.
 
+- [ ] **M3-16 - Ambient life (close-up detail)**
+  Goal: the close-up view feels alive: insects over meadows and water, small fish in clear shallows, birds crossing the sky, falling leaves in autumn forests.
+  Acceptance: render-only "ambient tier" (see DESIGN.md): effects spawned deterministically from seed + cell + time out of the `World` queries (vegetation, coast, climate, season, time of day, weather), only within a short distance of the camera, with no sim state; a small data registry of ambient kinds (biome, season, time-of-day and weather conditions, density); pooled instancing with a fixed draw-call and triangle cost (measured numbers in ARCHITECTURE.md); fades in with altitude so orbit views pay nothing; tests for determinism and condition rules (no insects in snow or rain, fish only in shallow, clear water, no birds at night).
+  Notes: owner direction 2026-12-20 (DESIGN.md: "bugs, fish"). Distinct from M3-07/08 wildlife (simulated populations). Schedule after M3-08 so the two share instancing and animation code.
+  Depends on: M3-05, M3-08.
+
 - [ ] **M3-09 - Milestone review**
   Goal: check the world is worth exploring and decide on M4.
   Acceptance: visual and performance pass on a real phone (with M1-10 and M2-12 if not done yet); screenshots of several seeds in the README; generation time and frame budgets updated with measurements; M4 tasks re-checked against the new world queries.
@@ -268,7 +274,9 @@ Design: "Fog of war" and "Save system" in ARCHITECTURE.md; followers do not exis
 - Optional offline simulation setting
 
 ## Later layers (designed for, not scheduled)
+Direction and structural decisions for these are in `docs/DESIGN.md` (societies from nomadic bands to civilizations, a data-driven building catalog, simulation LOD).
 - Rival gods
+- Eras and buildings beyond v1 (e.g. solar panels), from a data-driven catalog
 - Technology, logistics, and automation
 - Space: rockets, other planets, asteroid mining, colonies
 

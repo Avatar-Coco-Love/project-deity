@@ -7,6 +7,8 @@ Read these before any work, in order:
 2. `docs/ARCHITECTURE.md` - how the code is structured
 3. `docs/ROADMAP.md` - the task queue; your task comes from here
 
+When planning a milestone or designing a new system, also read `docs/DESIGN.md` (long-term direction, structural decisions, open questions).
+
 ## Stack
 - TypeScript (strict), Vite, Three.js
 - Vitest for tests, ESLint + Prettier
