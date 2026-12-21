@@ -222,7 +222,12 @@ describe('continental shelf (M3-02)', () => {
   it('gives a shallow shelf deepening offshore, keeps land and deep ocean, never makes land', () => {
     const before = continent();
     const e = before.slice();
-    shapeShelf(grid, e, new Int32Array(N).fill(-1), null);
+    // The profile itself, without the coastline constraint (tested below): the test coast is a
+    // 150 m cliff, whose first ring the constraint keeps deep.
+    shapeShelf(grid, e, new Int32Array(N).fill(-1), null, {
+      ...DEFAULT_COAST_PARAMS,
+      shelfCoastShift: 1,
+    });
     for (let c = 0; c < N; c++) {
       if ((before[c] as number) >= 0) expect(e[c]).toBe(before[c]);
       else expect(e[c] as number).toBeLessThanOrEqual(-metresToElevation(0.5) + 1e-7);
@@ -244,6 +249,44 @@ describe('continental shelf (M3-02)', () => {
     );
     expect(far.length).toBeGreaterThan(0);
     for (const q of far) expect(q.depthM).toBeCloseTo(0.6 * 254.84, 3);
+  });
+
+  it('moves the drawn coastline at most shelfCoastShift of a cell seaward (M3-12)', () => {
+    // A coast whose land height varies along it: the zero crossing of the bilinear elevation
+    // between each land cell and its ocean neighbour must keep that variation (a constant shallow
+    // first ring would pin every crossing to just off the ocean cell centre: a ruler coast).
+    const before = continent();
+    for (let c = 0; c < N; c++) {
+      const lo = lon[c] as number;
+      if ((before[c] as number) > 0 && lo >= 40)
+        before[c] = 0.05 + (0.5 * ((lat[c] as number) + 30)) / 60;
+    }
+    const e = before.slice();
+    shapeShelf(grid, e, new Int32Array(N).fill(-1), null);
+    const shift = DEFAULT_COAST_PARAMS.shelfCoastShift;
+    let pairs = 0;
+    let minT = 1;
+    let maxT = 0;
+    for (let c = 0; c < N; c++) {
+      if ((before[c] as number) <= 0) continue;
+      for (let k = 0; k < 8; k += 2) {
+        const m = grid.neighbours[c * 8 + k] as number;
+        if (m < 0 || (before[m] as number) >= 0) continue;
+        const a = before[c] as number;
+        const t0 = a / (a - (before[m] as number));
+        const t1 = a / (a - (e[m] as number));
+        expect(t1).toBeGreaterThanOrEqual(t0 - 1e-6);
+        expect(t1).toBeLessThanOrEqual(t0 + shift + 1e-6);
+        pairs++;
+        if ((lon[c] as number) > 50) {
+          minT = Math.min(minT, t1);
+          maxT = Math.max(maxT, t1);
+        }
+      }
+    }
+    expect(pairs).toBeGreaterThan(50);
+    // Along the east coast the crossing still varies with the land height.
+    expect(maxT - minT).toBeGreaterThan(0.2);
   });
 
   it('is narrower on an active margin (convergent boundary offshore)', () => {

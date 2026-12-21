@@ -24,5 +24,11 @@ export {
   type DistanceOptions,
 } from './graph';
 export { DEFAULT_TECTONICS_PARAMS, type TectonicsParams } from './params';
-export { createPlates, partitionPlates, plateVelocity, type Plate } from './plates';
+export {
+  boundaryOffsets,
+  createPlates,
+  partitionPlates,
+  plateVelocity,
+  type Plate,
+} from './plates';
 export { NOISE_DETAIL, createNoiseDetail, noiseDetail, type NoiseDetailFn } from './detail';

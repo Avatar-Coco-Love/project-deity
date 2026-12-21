@@ -12,8 +12,13 @@ import { computeContinentality, distanceToOcean } from './continentality';
 import { DEFAULT_CLIMATE_PARAMS, type ClimateParams } from './params';
 import { computeSeasonPrecipitation, createPrecipScratch, smoothField } from './precipitation';
 import { SEASON_COUNT, climateAltitudeKm, computeTemperatures } from './temperature';
-import { createTransportScratch } from './transport';
-import { computeWind, seasonBandShift, upwindPointers } from './wind';
+import {
+  createTransportScratch,
+  createUpwindGeometry,
+  createUpwindStencil,
+  upwindStencil,
+} from './transport';
+import { computeWind, seasonBandShift } from './wind';
 
 /** Output of {@link computeClimate}; every array has one value per grid cell. */
 export interface ClimateResult {
@@ -99,13 +104,13 @@ export function computeClimate(
   report(0.1);
 
   // Continentality from the annual wind.
-  const up = new Int32Array(n);
-  const stepM = new Float64Array(n);
+  const geometry = createUpwindGeometry(grid);
+  const stencil = createUpwindStencil(n);
   const transport = createTransportScratch(n);
-  upwindPointers(grid, windEast, windNorth, PLANET_RADIUS_M, up, stepM);
+  upwindStencil(geometry, windEast, windNorth, PLANET_RADIUS_M, stencil);
   // Beyond ~8 e-folding lengths the coastal term is < 4e-4: no need to search further.
   const dist = distanceToOcean(grid, isOcean, PLANET_RADIUS_M, 8 * params.coastInfluenceKm);
-  const continentality = computeContinentality(isOcean, dist, up, stepM, params, transport);
+  const continentality = computeContinentality(isOcean, dist, stencil, params, transport);
   report(0.3);
 
   // Ocean-current anomaly of the air (M3-03) and its rain-out factor.
@@ -146,13 +151,12 @@ export function computeClimate(
   const scratch = createPrecipScratch(n, transport);
   const smoothScratch = new Float32Array(n);
   for (let s = 0; s < SEASON_COUNT; s++) {
-    upwindPointers(
-      grid,
+    upwindStencil(
+      geometry,
       seasonEast[s] as Float32Array,
       seasonNorth[s] as Float32Array,
       PLANET_RADIUS_M,
-      up,
-      stepM,
+      stencil,
     );
     const p = precipitation[s] as Float32Array;
     computeSeasonPrecipitation(
@@ -161,8 +165,7 @@ export function computeClimate(
         isOcean,
         altitudeKm,
         temperature: temperature[s] as Float32Array,
-        up,
-        stepM,
+        stencil,
         shiftRad: shifts[s] as number,
         rainFactor,
       },

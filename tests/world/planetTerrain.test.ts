@@ -145,7 +145,9 @@ describe('planet elevation = noise detail + interpolated correction', () => {
       n++;
     }
     expect(n).toBeGreaterThan(100);
-    expect(corr / n).toBeGreaterThan(0.4);
+    // 0.41 before M3-12; distances now start at the true (sub-cell) plate boundary instead of
+    // counting the boundary row of both plates as d = 0, so belts are ~half a cell narrower.
+    expect(corr / n).toBeGreaterThan(0.36);
   });
 
   it('reproduces the eroded elevation at cell centres away from rivers and lakes', () => {
@@ -1160,6 +1162,48 @@ describe('close-up terrain quality (M3-10)', () => {
       expect(chunks, `lod ${lod}`).toBeGreaterThan(0);
       expect(samples, `lod ${lod}`).toBeGreaterThan(10);
     }
+  });
+
+  it('face-edge chunks match across all 12 cube edges at lod 4 (M3-12 seam scan)', () => {
+    // The chunks along every face border, built with the full planet detail (colour detail,
+    // seasonal temperatures, ribbons, shore): every vertex two chunks share, within a face or
+    // across a cube edge, must carry the same normal, colour, temperatures, ribbon and shore.
+    const res = 9;
+    const lod = 4;
+    const seasonTemperature = planetDetailDataFor(data)?.seasonTemperature ?? null;
+    const build = createTerrainChunkBuild({ ...config, resolution: res }, base, {
+      detail,
+      grid,
+      seasonTemperature,
+    });
+    const key3 = (a: Float32Array, i: number): string =>
+      `${a[3 * i]},${a[3 * i + 1]},${a[3 * i + 2]}`;
+    const byPos = new Map<string, { attrs: string; face: number }>();
+    let crossFace = 0;
+    const last = 2 ** lod - 1;
+    for (const face of FACES) {
+      for (let y = 0; y <= last; y++) {
+        for (let x = 0; x <= last; x++) {
+          if (x !== 0 && x !== last && y !== 0 && y !== last) continue;
+          const m = build({ face, lod, x, y });
+          for (let i = 0; i < res * res; i++) {
+            const k = key3(m.positions, i);
+            const t = m.temperatures as Int16Array;
+            const attrs =
+              `${key3(m.normals, i)}|${key3(m.colors as Float32Array, i)}|` +
+              `${t[4 * i]},${t[4 * i + 1]},${t[4 * i + 2]},${t[4 * i + 3]}|` +
+              `${m.ribbon?.[2 * i]},${m.ribbon?.[2 * i + 1]}|${m.shore?.[2 * i]},${m.shore?.[2 * i + 1]}`;
+            const prev = byPos.get(k);
+            if (prev !== undefined) {
+              expect(attrs, `face ${face} chunk ${x},${y} vertex ${i}`).toBe(prev.attrs);
+              if (prev.face !== face) crossFace++;
+            } else byPos.set(k, { attrs, face });
+          }
+        }
+      }
+    }
+    // 12 edges x 16 chunks x 8 shared vertices (+ corners).
+    expect(crossFace).toBeGreaterThanOrEqual(12 * 2 ** lod * (res - 1));
   });
 
   it('planet chunks stay seam-free with detail colours, ribbons, shore and grid normals (all faces)', () => {

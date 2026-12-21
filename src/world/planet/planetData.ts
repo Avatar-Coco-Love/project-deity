@@ -16,7 +16,7 @@ import { PLANT_TYPE_NAMES } from '../vegetation/palette';
  * (new or changed stage, field, parameter or terrain tweak), so caches and saves can tell stale
  * data from current data.
  */
-export const PLANET_GEN_VERSION = 8;
+export const PLANET_GEN_VERSION = 9;
 
 /** Typed arrays a field may use (all transferable). */
 export type PlanetFieldArray = Float32Array | Int32Array | Uint16Array | Uint8Array;

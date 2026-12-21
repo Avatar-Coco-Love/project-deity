@@ -24,7 +24,13 @@ import { NO_NEIGHBOUR, type PlanetGrid } from '../../planetGrid';
 import { BoundaryType, classifyBoundaries } from './boundaries';
 import { DistanceScratch, latticeField, nearestSourceDistance } from './graph';
 import { DEFAULT_TECTONICS_PARAMS, type TectonicsParams } from './params';
-import { type Plate, createPlates, partitionPlates, plateVelocity } from './plates';
+import {
+  type Plate,
+  boundaryOffsets,
+  createPlates,
+  partitionPlates,
+  plateVelocity,
+} from './plates';
 
 /** Boundary landform of a boundary cell (what its side of the boundary builds). */
 export const Landform = {
@@ -197,6 +203,15 @@ export function computeTectonics(
     region: plateId,
     maxDistance: params.oceanAge,
   });
+  // Distances from boundary cell centres plus the sub-cell offset of the true boundary (M3-12),
+  // so feature profiles follow the boundary curve between cell centres, not the grid lines.
+  const offB = boundaryOffsets(grid, plates, plateId, warp, params.plateWarp);
+  for (let c = 0; c < cellCount; c++) {
+    const s = srcB[c] as number;
+    if (s >= 0) dB[c] = (dB[c] as number) + (offB[s] as number);
+    const sd = srcDiv[c] as number;
+    if (sd >= 0) dDiv[c] = (dDiv[c] as number) + (offB[sd] as number);
+  }
   report(0.45);
 
   // 3. Crust: plate bias + noise, opened into ocean near fast divergent boundaries.

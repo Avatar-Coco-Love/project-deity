@@ -76,6 +76,14 @@ export interface CoastParams {
   readonly activeMarginReach: number;
   /** Shallowest allowed sea floor (m below sea level): shaping never makes new land. */
   readonly minDepthM: number;
+  /**
+   * Furthest (share of a cell) the shelf may move the coastline toward the sea (M3-12). The drawn
+   * coast is where the bilinear elevation between a land cell and an ocean neighbour crosses 0;
+   * raising that ocean cell to the shallow coast depth would pull the crossing to just off the
+   * ocean cell's centre everywhere, so a coast along a grid line became a ruler-straight line.
+   * First-ring ocean cells keep at least the depth that holds the crossing within this share.
+   */
+  readonly shelfCoastShift: number;
 }
 
 export const DEFAULT_COAST_PARAMS: CoastParams = {
@@ -105,4 +113,5 @@ export const DEFAULT_COAST_PARAMS: CoastParams = {
   shelfSlopeWidth: 4,
   activeMarginReach: 5,
   minDepthM: 0.5,
+  shelfCoastShift: 0.15,
 };
