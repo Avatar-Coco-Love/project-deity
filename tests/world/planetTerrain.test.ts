@@ -1,6 +1,6 @@
 import { beforeAll, describe, expect, it } from 'vitest';
 import { chunkKey, chunkUvBounds, type ChunkId } from '../../src/shared/chunk';
-import { FACES, sphereToFaceUv } from '../../src/shared/cubeSphere';
+import { FACES, faceUvToSphere, sphereToFaceUv } from '../../src/shared/cubeSphere';
 import { createRng } from '../../src/shared/rng';
 import { BIOME_COLORS_LINEAR, Biome } from '../../src/world/biomes';
 import {
@@ -30,6 +30,7 @@ import {
   smoothCellFields,
   chunkVertexSpacing,
   colorDetailWeights,
+  coastSupportMask,
   ribbonOpacity,
   riverDrawWeight,
   type PlanetDetail,
@@ -1397,4 +1398,163 @@ describe('coasts in the chunk terrain (M3-02)', () => {
     }
     expect(surf).toBeGreaterThan(100);
   });
+});
+
+/** The pre-M3-14 smoothing loop, kept as the reference for the unrolled one. */
+function smoothReference(neighbours: Int32Array, field: Float32Array, passes: number): void {
+  const n = field.length;
+  const tmp = new Float32Array(n);
+  for (let p = 0; p < passes; p++) {
+    for (let c = 0; c < n; c++) {
+      let sum = 4 * (field[c] as number);
+      let w = 4;
+      for (let k = 0; k < 8; k++) {
+        const cc = neighbours[c * 8 + k] as number;
+        if (cc === -1) continue;
+        const wk = (k & 1) === 0 ? 2 : 1;
+        sum += wk * (field[cc] as number);
+        w += wk;
+      }
+      tmp[c] = sum / w;
+    }
+    field.set(tmp);
+  }
+}
+
+/** Every typed array of a chunk mesh (plants included) must match byte for byte. */
+function expectSameMesh(a: ChunkMeshData, b: ChunkMeshData, what: string): void {
+  const arrays = (m: object, prefix: string, out: Map<string, ArrayBufferView>): void => {
+    for (const [k, v] of Object.entries(m)) {
+      if (ArrayBuffer.isView(v)) out.set(prefix + k, v);
+      else if (v && typeof v === 'object') arrays(v as object, `${prefix}${k}.`, out);
+    }
+  };
+  const ma = new Map<string, ArrayBufferView>();
+  const mb = new Map<string, ArrayBufferView>();
+  arrays(a, '', ma);
+  arrays(b, '', mb);
+  expect([...ma.keys()].sort(), what).toEqual([...mb.keys()].sort());
+  for (const [k, va] of ma) {
+    const vb = mb.get(k) as ArrayBufferView;
+    const ba = new Uint8Array(va.buffer, va.byteOffset, va.byteLength);
+    const bb = new Uint8Array(vb.buffer, vb.byteOffset, vb.byteLength);
+    let same = ba.length === bb.length;
+    for (let i = 0; same && i < ba.length; i++) same = ba[i] === bb[i];
+    if (!same) throw new Error(`${what}: ${k} differs`);
+  }
+}
+
+describe('start-up and chunk cost (M3-14)', () => {
+  it('the unrolled smoothing is bit-identical to the reference loop (cube corners too)', () => {
+    const rng = createRng('smooth-ref');
+    for (const passes of [1, 2, 3]) {
+      const fields = [0, 1].map(() => {
+        const f = new Float32Array(grid.cellCount);
+        for (let c = 0; c < f.length; c++) f[c] = rng.next() * 2 - 0.5;
+        return f;
+      });
+      const ref = fields.map((f) => f.slice());
+      smoothCellFields(grid.neighbours, fields, passes);
+      for (const r of ref) smoothReference(grid.neighbours, r, passes);
+      for (const [i, f] of fields.entries()) {
+        expect(new Uint32Array(f.buffer)).toEqual(new Uint32Array((ref[i] as Float32Array).buffer));
+      }
+    }
+  });
+
+  it('the coast support mask covers every nonzero coast weight', () => {
+    const mask = coastSupportMask(detail);
+    let near = 0;
+    for (let c = 0; c < grid.cellCount; c++) {
+      if (mask[c] === 1) near++;
+      else {
+        for (const f of [detail.coastSand, detail.coastCliff, detail.coastSurf, detail.coastReef]) {
+          expect(f[c]).toBe(0);
+        }
+      }
+    }
+    // A thin band along the coasts (shore cells + 2 rings), a small part of the planet.
+    expect(near).toBeGreaterThan(5000);
+    expect(near).toBeLessThan(grid.cellCount / 3);
+  });
+
+  /** Chunks touching a shore cell, inland / open-sea chunks, and chunks on face edges per lod. */
+  function chunkSample(d: PlanetData, g: PlanetGrid, lods: readonly number[]): ChunkId[] {
+    const ids: ChunkId[] = [];
+    for (const lod of lods) {
+      const side = 2 ** lod;
+      let coastal = 0;
+      let other = 0;
+      const rng = createRng(`chunks-${lod}-${g.n}`);
+      for (let tries = 0; tries < 4000 && (coastal < 6 || other < 2); tries++) {
+        const id: ChunkId = {
+          face: FACES[Math.floor(rng.next() * 6)] as ChunkId['face'],
+          lod,
+          x: Math.floor(rng.next() * side),
+          y: Math.floor(rng.next() * side),
+        };
+        const b = chunkUvBounds(id);
+        let shore = false;
+        for (let i = 0; i <= 6 && !shore; i++) {
+          for (let j = 0; j <= 6 && !shore; j++) {
+            const p = faceUvToSphere(
+              id.face,
+              b.uMin + ((b.uMax - b.uMin) * i) / 6,
+              b.vMin + ((b.vMax - b.vMin) * j) / 6,
+            );
+            shore = d.fields.coast[g.cellOf(p.x, p.y, p.z)] !== CoastType.None;
+          }
+        }
+        if (shore && coastal < 6) {
+          ids.push(id);
+          coastal++;
+        } else if (!shore && other < 2) {
+          ids.push(id);
+          other++;
+        }
+      }
+      // Face edges and corners (the stencil falls back to sampleField there).
+      ids.push({ face: FACES[lod % 6] as ChunkId['face'], lod, x: 0, y: side - 1 });
+      ids.push({ face: FACES[(lod + 3) % 6] as ChunkId['face'], lod, x: side - 1, y: 0 });
+    }
+    return ids;
+  }
+
+  it.each([
+    ['deity', 128],
+    ['atlas', 64],
+  ] as const)(
+    'chunks are identical with and without the shared stencils and coast gating (%s, n = %i)',
+    (seed, n) => {
+      const d = seed === SEED ? data : generatePlanet(seed, { gridN: n });
+      const g = seed === SEED ? grid : PlanetGrid.fromBuffers(d.grid);
+      const b = seed === SEED ? base : createTerrain(seed);
+      const dd = planetDetailDataFor(d);
+      if (!dd) throw new Error('no detail');
+      const det = planetDetailFromData(g, dd, seed);
+      const cfg = { seed, radius: 1, resolution: 33 };
+      const extras = {
+        detail: det,
+        grid: g,
+        fields: d.fields as never,
+        seasonTemperature: dd.seasonTemperature ?? null,
+      };
+      const fast = createTerrainChunkBuild(cfg, b, extras);
+      const ref = createTerrainChunkBuild(cfg, b, {
+        ...extras,
+        planetTerrain: { fastSampling: false },
+      });
+      const ids = chunkSample(d, g, [0, 1, 2, 4, 6]);
+      expect(ids.length).toBeGreaterThan(40);
+      let shoreVertices = 0;
+      for (const id of ids) {
+        const mf = fast(id);
+        expectSameMesh(mf, ref(id), `${seed} ${chunkKey(id)}`);
+        for (const v of mf.shore ?? []) if (v > 0) shoreVertices++;
+      }
+      // The sample really exercises the coast code.
+      expect(shoreVertices).toBeGreaterThan(1000);
+    },
+    30_000,
+  );
 });

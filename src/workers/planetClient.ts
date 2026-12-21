@@ -43,6 +43,8 @@ export interface PlanetResult {
   readonly totalMs: number;
   /** True when the worker loaded the planet from its cache (M2-13) instead of generating it. */
   readonly fromCache: boolean;
+  /** True when the terrain detail came from the cache too (M3-14) instead of being derived. */
+  readonly detailFromCache: boolean;
 }
 
 function defaultWorker(): PlanetWorkerLike {
@@ -95,6 +97,7 @@ export function requestPlanet(
             detailMs: msg.detailMs ?? 0,
             totalMs: performance.now() - t0,
             fromCache: msg.fromCache === true,
+            detailFromCache: msg.detailFromCache === true,
           });
         } catch (err) {
           reject(err instanceof Error ? err : new Error(String(err)));

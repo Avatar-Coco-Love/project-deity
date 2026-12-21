@@ -40,8 +40,13 @@ export interface PlanetDoneMessage {
    * handler has no detail step or it failed.
    */
   readonly detail?: PlanetDetailData;
-  /** Detail derivation time inside the worker (ms), included in `ms`. */
+  /**
+   * Detail time inside the worker (ms), included in `ms`: the derivation, or ~0 when the detail
+   * came from the cache (its read overlaps the planet's).
+   */
   readonly detailMs?: number;
+  /** True when `detail` came from the terrain-detail cache (M3-14) instead of being derived. */
+  readonly detailFromCache?: boolean;
   /** True when `data` came from the planet cache (M2-13) instead of being generated. */
   readonly fromCache?: boolean;
   /**

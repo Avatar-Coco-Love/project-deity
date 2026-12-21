@@ -268,22 +268,54 @@ export function smoothCellFields(
   if (passes <= 0 || fields.length === 0) return;
   const n = (fields[0] as Float32Array).length;
   const tmp = new Float32Array(n);
+  const nb = neighbours;
   for (const field of fields) {
+    // Ping-pong between the field and `tmp` (M3-14), copying back once after an odd count.
+    let src: Float32Array = field;
+    let dst: Float32Array = tmp;
     for (let p = 0; p < passes; p++) {
-      for (let c = 0; c < n; c++) {
-        let sum = 4 * (field[c] as number);
+      for (let c = 0, o = 0; c < n; c++, o += 8) {
+        const n0 = nb[o] as number;
+        const n1 = nb[o + 1] as number;
+        const n2 = nb[o + 2] as number;
+        const n3 = nb[o + 3] as number;
+        const n4 = nb[o + 4] as number;
+        const n5 = nb[o + 5] as number;
+        const n6 = nb[o + 6] as number;
+        const n7 = nb[o + 7] as number;
+        if ((n0 | n1 | n2 | n3 | n4 | n5 | n6 | n7) >= 0) {
+          // All 8 neighbours (every cell but the 24 cube-corner cells): unrolled, with the same
+          // summation order and weights as the general loop below, so bit-identical (M3-14:
+          // ~7x faster than the loop for every cell).
+          dst[c] =
+            (4 * (src[c] as number) +
+              2 * (src[n0] as number) +
+              (src[n1] as number) +
+              2 * (src[n2] as number) +
+              (src[n3] as number) +
+              2 * (src[n4] as number) +
+              (src[n5] as number) +
+              2 * (src[n6] as number) +
+              (src[n7] as number)) /
+            16;
+          continue;
+        }
+        let sum = 4 * (src[c] as number);
         let w = 4;
         for (let k = 0; k < 8; k++) {
-          const cc = neighbours[c * 8 + k] as number;
+          const cc = nb[o + k] as number;
           if (cc === NO_NEIGHBOUR) continue;
           const wk = (k & 1) === 0 ? 2 : 1;
-          sum += wk * (field[cc] as number);
+          sum += wk * (src[cc] as number);
           w += wk;
         }
-        tmp[c] = sum / w;
+        dst[c] = sum / w;
       }
-      field.set(tmp);
+      const t = src;
+      src = dst;
+      dst = t;
     }
+    if (src !== field) field.set(src);
   }
 }
 
@@ -515,6 +547,7 @@ export function planetDetailTransferables(data: PlanetDetailData): ArrayBuffer[]
     r.nodePos,
     r.nodeDischarge,
     r.nodeBed,
+    r.nodeSurface,
     r.segments,
     r.bucketStart,
     r.bucketSegs,
@@ -758,6 +791,47 @@ function smooth(edge0: number, edge1: number, x: number): number {
   return c * c * (3 - 2 * c);
 }
 
+/** Options of {@link createPlanetTerrain}. */
+export interface PlanetTerrainOptions {
+  /**
+   * Shared sampling stencils and coast gating (M3-14, default true): fields sampled at the same
+   * point share one `PlanetGrid.stencilOf`, and coast weights are only sampled where the stencil
+   * touches a cell with a nonzero coast weight ({@link coastSupportMask}). Output-identical to
+   * `false` (plain `sampleField` everywhere, every coast sample taken; tested), which only exists
+   * as the reference for that test.
+   */
+  readonly fastSampling?: boolean;
+}
+
+const coastMasks = new WeakMap<Float32Array, Uint8Array>();
+
+/**
+ * 1 on cells where any coast weight (`coastSand` ... `coastSurf`) is nonzero, else 0 (M3-14):
+ * a stencil whose four cells are all 0 here samples exactly 0 from every coast field. Memoized
+ * per detail (keyed by its `coastSurf` array).
+ */
+export function coastSupportMask(detail: CoastDetailFields): Uint8Array {
+  let mask = coastMasks.get(detail.coastSurf);
+  if (mask) return mask;
+  const { coastSand, coastCliff, coastRock, coastMarsh, coastReef, coastSurf } = detail;
+  const n = coastSurf.length;
+  mask = new Uint8Array(n);
+  for (let c = 0; c < n; c++) {
+    if (
+      coastSand[c] !== 0 ||
+      coastCliff[c] !== 0 ||
+      coastRock[c] !== 0 ||
+      coastMarsh[c] !== 0 ||
+      coastReef[c] !== 0 ||
+      coastSurf[c] !== 0
+    ) {
+      mask[c] = 1;
+    }
+  }
+  coastMasks.set(detail.coastSurf, mask);
+  return mask;
+}
+
 /**
  * The planet-aware terrain. `elevationAt` = clamp(noise detail (M3-01 `createNoiseDetail`, at the
  * sampled `uplift`) + sampled correction (the tectonic base and erosion), lake beds pushed
@@ -768,7 +842,11 @@ function smooth(edge0: number, edge1: number, x: number): number {
  * lake and river water (M2-09), the M1-09 sea floor; `biomeAt` the cell's climate biome.
  * Moisture/temperature stay M1-04's. The water surfaces themselves are `chunkSurface().waterAt`.
  */
-export function createPlanetTerrain(base: Terrain, detail: PlanetDetail): PlanetTerrain {
+export function createPlanetTerrain(
+  base: Terrain,
+  detail: PlanetDetail,
+  options: PlanetTerrainOptions = {},
+): PlanetTerrain {
   const { params } = base;
   const {
     grid,
@@ -809,6 +887,44 @@ export function createPlanetTerrain(base: Terrain, detail: PlanetDetail): Planet
   const bedFade = metresToElevation(BED_FADE_M, params.landRelief);
   const wetBand = metresToElevation(WET_BAND_M, params.landRelief);
   const carve = createRiverCarveInfo();
+  const fast = options.fastSampling !== false;
+  // Coast support mask: set by the first chunk surface (`chunkSurface(spacing > 0)`, chunk builds),
+  // so the main thread's terrain (picking, the inspector) never computes it (~3 ms cold); without
+  // it every coast sample is taken, with the same result.
+  let coastMask: Uint8Array | null = null;
+  const gridN = grid.n;
+
+  // Sampling stencils (M3-14): the vertex's (set by `evaluate`, used by every field sampled at
+  // the vertex) and the warped colour point's (set by `warpStencil`). Base -1: no stencil (near
+  // a face edge, or `fastSampling: false`), sample with `sampleField`.
+  const vStencil = new Float64Array(2);
+  let vBase = -1;
+  let vFs = 0;
+  let vFt = 0;
+  let vx = 0;
+  let vy = 0;
+  let vz = 0;
+  /** `field` at the current vertex (bit-identical to `grid.sampleField(field, vertex)`). */
+  function atVertex(field: Float32Array): number {
+    return vBase >= 0
+      ? grid.sampleStencil(field, vBase, vFs, vFt)
+      : grid.sampleField(field, vx, vy, vz);
+  }
+  const wStencil = new Float64Array(2);
+  let wBase = -1;
+  let wFs = 0;
+  let wFt = 0;
+  /** `field` at the warped colour point (`wx, wy, wz` after `warp` + `warpStencil`). */
+  function atWarped(field: Float32Array): number {
+    return wBase >= 0
+      ? grid.sampleStencil(field, wBase, wFs, wFt)
+      : grid.sampleField(field, wx, wy, wz);
+  }
+  function warpStencil(): void {
+    wBase = fast ? grid.stencilOf(wx, wy, wz, wStencil) : -1;
+    wFs = wStencil[0] as number;
+    wFt = wStencil[1] as number;
+  }
 
   // One-entry cache (mesh building asks for the height, then the colour, of a vertex).
   let cx = NaN;
@@ -830,27 +946,41 @@ export function createPlanetTerrain(base: Terrain, detail: PlanetDetail): Planet
 
   function evaluate(x: number, y: number, z: number): void {
     if (x === cx && y === cy && z === cz) return;
-    let e =
-      noiseDetail.at(x, y, z, grid.sampleField(uplift, x, y, z)) +
-      grid.sampleField(correction, x, y, z);
+    vx = x;
+    vy = y;
+    vz = z;
+    vBase = fast ? grid.stencilOf(x, y, z, vStencil) : -1;
+    vFs = vStencil[0] as number;
+    vFt = vStencil[1] as number;
+    let e = noiseDetail.at(x, y, z, atVertex(uplift)) + atVertex(correction);
     const e0 = e;
+    // Coast gating (M3-14): every coast weight is exactly 0 unless the stencil touches a cell of
+    // their support (near face edges, without a stencil, always sample).
+    const nearCoast =
+      vBase < 0 ||
+      coastMask === null ||
+      (coastMask[vBase] as number) +
+        (coastMask[vBase + 1] as number) +
+        (coastMask[vBase + gridN] as number) +
+        (coastMask[vBase + gridN + 1] as number) >
+        0;
     // Cliffs (M3-02): a steep face at the waterline where the coast is a cliff (before the lake
     // push and the channels, so lake beds stay under water and rivers cut gorges through).
-    if (e0 > -cliffP.topEnd && e0 < cliffP.topEnd) {
-      const cw = grid.sampleField(coastCliff, x, y, z);
+    if (nearCoast && e0 > -cliffP.topEnd && e0 < cliffP.topEnd) {
+      const cw = atVertex(coastCliff);
       if (cw > 0) e += cliffOffset(e0, cw, cliffP);
     }
-    const w = grid.sampleField(lakeWeight, x, y, z);
+    const w = atVertex(lakeWeight);
     let level = NaN;
     if (w > 0) {
-      level = grid.sampleField(lakeSurface, x, y, z);
+      level = atVertex(lakeSurface);
       // Round shorelines from the smoothed mask (faded in from the region's edge), and every lake
       // cell surely under water from the raw mask.
       let push =
         smooth(
           LAKE_SHAPE_START,
           LAKE_SHAPE_FULL,
-          grid.sampleField(lakeShape, x, y, z) + LAKE_SHORE_NOISE * shoreNoise(x, y, z),
+          atVertex(lakeShape) + LAKE_SHORE_NOISE * shoreNoise(x, y, z),
         ) * smooth(0, LAKE_SHAPE_EDGE, w);
       const core = smooth(LAKE_WEIGHT_FULL_START, LAKE_WEIGHT_SURE, w);
       if (core > push) push = core;
@@ -874,7 +1004,7 @@ export function createPlanetTerrain(base: Terrain, detail: PlanetDetail): Planet
     cy = y;
     cz = z;
     cE0 = e0;
-    cCoast = e0 >= cliffP.bandLow && e0 <= cliffP.bandHigh;
+    cCoast = nearCoast && e0 >= cliffP.bandLow && e0 <= cliffP.bandHigh;
     cE = e < -1 ? -1 : e > 1 ? 1 : e;
     cWet = wet;
     cLakeW = w;
@@ -956,17 +1086,20 @@ export function createPlanetTerrain(base: Terrain, detail: PlanetDetail): Planet
     return biome[grid.cellOf(wx, wy, wz)] as Biome;
   }
 
-  /** Samples the coast weights at the direction into `coastW` (M3-02); false when all are 0. */
-  function sampleCoast(x: number, y: number, z: number): boolean {
-    const sand = grid.sampleField(coastSand, x, y, z);
-    const cliff = grid.sampleField(coastCliff, x, y, z);
-    const rock = grid.sampleField(coastRock, x, y, z);
-    const marsh = grid.sampleField(coastMarsh, x, y, z);
+  /**
+   * Samples the coast weights at the cached vertex (after `evaluate`) into `coastW` (M3-02); false
+   * when all are 0.
+   */
+  function sampleCoast(): boolean {
+    const sand = atVertex(coastSand);
+    const cliff = atVertex(coastCliff);
+    const rock = atVertex(coastRock);
+    const marsh = atVertex(coastMarsh);
     coastW.sand = sand;
     coastW.cliff = cliff;
     coastW.rock = rock;
     coastW.marsh = marsh;
-    coastW.reef = sand > 0 ? grid.sampleField(coastReef, x, y, z) : 0;
+    coastW.reef = sand > 0 ? atVertex(coastReef) : 0;
     return sand > 0 || cliff > 0 || rock > 0 || marsh > 0;
   }
   /** Reef patches (M3-02): thresholded noise, band-limited to the vertex spacing. */
@@ -1046,17 +1179,18 @@ export function createPlanetTerrain(base: Terrain, detail: PlanetDetail): Planet
       r = out[offset] as number;
       g = out[offset + 1] as number;
       b = out[offset + 2] as number;
-      const coastal = cCoast && sampleCoast(x, y, z);
+      const coastal = cCoast && sampleCoast();
       let fadeIn = 1;
       if (-e < sandDepth) {
         // The shore: the land colour (with its detail) continues below the waterline and fades
         // to sand, so the colour is continuous where the drawn water meets the land (no
         // per-vertex sand teeth).
         warp(x, y, z);
+        warpStencil();
         const t = smooth(0, sandDepth, -e);
-        let lr = grid.sampleField(colorR, wx, wy, wz);
-        let lg = grid.sampleField(colorG, wx, wy, wz);
-        let lb = grid.sampleField(colorB, wx, wy, wz);
+        let lr = atWarped(colorR);
+        let lg = atWarped(colorG);
+        let lb = atWarped(colorB);
         if (coastal) {
           tint[0] = lr;
           tint[1] = lg;
@@ -1067,7 +1201,7 @@ export function createPlanetTerrain(base: Terrain, detail: PlanetDetail): Planet
           lb = tint[2] as number;
         }
         if (detailWeights) {
-          colorDetail(x, y, z, lr, lg, lb, grid.sampleField(rockable, wx, wy, wz), detailWeights);
+          colorDetail(x, y, z, lr, lg, lb, atWarped(rockable), detailWeights);
           lr = dR;
           lg = dG;
           lb = dB;
@@ -1095,17 +1229,18 @@ export function createPlanetTerrain(base: Terrain, detail: PlanetDetail): Planet
       }
     } else {
       warp(x, y, z);
-      r = grid.sampleField(colorR, wx, wy, wz);
-      g = grid.sampleField(colorG, wx, wy, wz);
-      b = grid.sampleField(colorB, wx, wy, wz);
-      const rockableHere = grid.sampleField(rockable, wx, wy, wz);
+      warpStencil();
+      r = atWarped(colorR);
+      g = atWarped(colorG);
+      b = atWarped(colorB);
+      const rockableHere = atWarped(rockable);
       const rock = rockableHere * smooth(ROCK_START, MOUNTAIN_ELEVATION, e);
       if (rock > 0) {
         r += (ROCK[0] - r) * rock;
         g += (ROCK[1] - g) * rock;
         b += (ROCK[2] - b) * rock;
       }
-      if (cCoast && sampleCoast(x, y, z)) {
+      if (cCoast && sampleCoast()) {
         // Shores (M3-02): beach sand, cliff faces, shore rock, marsh (bands of the height).
         tint[0] = r;
         tint[1] = g;
@@ -1312,6 +1447,8 @@ export function createPlanetTerrain(base: Terrain, detail: PlanetDetail): Planet
     const key = spacing > 0 ? spacing : 0;
     let s = surfaces.get(key);
     if (!s) {
+      // Chunk surfaces (spacing > 0) turn the coast gating on (M3-14).
+      if (fast && key > 0) coastMask ??= coastSupportMask(detail);
       // The terrain's own colorAt (spacing 0) is the base colour without detail (overlays,
       // tests); chunks get the detail band-limited to their spacing.
       const weights = key > 0 ? colorDetailWeights(key) : null;
@@ -1328,8 +1465,8 @@ export function createPlanetTerrain(base: Terrain, detail: PlanetDetail): Planet
         shoreAt: (x, y, z, out, offset) => {
           evaluate(x, y, z);
           if (cCoast) {
-            out[offset] = grid.sampleField(coastSurf, x, y, z);
-            out[offset + 1] = grid.sampleField(coastMarsh, x, y, z);
+            out[offset] = atVertex(coastSurf);
+            out[offset + 1] = atVertex(coastMarsh);
           } else {
             out[offset] = 0;
             out[offset + 1] = 0;

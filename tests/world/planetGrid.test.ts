@@ -289,6 +289,43 @@ describe('cellOf', () => {
   });
 });
 
+describe('stencilOf / sampleStencil (M3-14)', () => {
+  it.each([5, 8, 128])(
+    'equal sampleField bit for bit inside faces, -1 near edges (n = %i)',
+    (n) => {
+      const g = grid(n);
+      const fields = [noisyField(g), smoothField(g)];
+      const st = new Float64Array(2);
+      const rng = createRng(`stencil-${n}`);
+      const pts: V[] = [];
+      for (let s = 0; s < 4000; s++) {
+        pts.push(norm([rng.next() * 2 - 1, rng.next() * 2 - 1, rng.next() * 2 - 1]));
+      }
+      for (const e of edgeSamples(10)) pts.push(e.p);
+      for (let c = 0; c < g.cellCount; c += 7) pts.push(center(g, c));
+      let inside = 0;
+      let edge = 0;
+      for (const p of pts) {
+        const base = g.stencilOf(p[0], p[1], p[2], st);
+        if (base < 0) {
+          edge++;
+          continue;
+        }
+        inside++;
+        // The stencil's cells are on the point's face, around the cell containing it.
+        expect(g.faceOfCell(base)).toBe(g.faceOfCell(g.cellOf(p[0], p[1], p[2])));
+        for (const f of fields) {
+          expect(
+            Object.is(g.sampleStencil(f, base, st[0] as number, st[1] as number), sample(g, f, p)),
+          ).toBe(true);
+        }
+      }
+      expect(inside).toBeGreaterThan(pts.length / 4);
+      expect(edge).toBeGreaterThan(0);
+    },
+  );
+});
+
 describe('sampleField', () => {
   it('returns the constant for a constant field', () => {
     for (const n of [2, 5, 128]) {
