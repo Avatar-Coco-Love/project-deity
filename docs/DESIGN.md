@@ -22,10 +22,62 @@ The game combines **Black & White** (indirect god influence, miracles, effigies)
 4. **Simulation LOD keeps the sim affordable.** Individuals are promoted from aggregates where detail is visible or needed, and demoted back otherwise, without changing outcomes in a way the player could notice. Determinism (seeded RNG, fixed tick) holds at every tier. Budgets per tier get added to "Performance budgets" before each tier is built.
 5. **Every new system states its cost** (worker ms, main-thread ms, draw calls, memory, test time) in its roadmap entry and measures it in its PR, as M3 already does.
 
+## Settlements: control, planning and survival (owner direction 2026-12-21; design for M5)
+The owner's ideas, refined into one model. Nothing here is built yet. M5 tasks are written from this section.
+
+### Control
+- **Controlled settlements** (inside the god's reach, with enough devotion; the exact rule is M5's to set) have a per-settlement **planning toggle**:
+  - *Steward* (default): the player places buildings and assigns work.
+  - *Autonomous*: the villagers plan for themselves.
+- **The player can always override.** Under autonomy, the player can place, move or cancel anything. An override becomes a *directive* the planner respects and plans around. It is not undone at the next planning pass.
+- **Settlements outside control are always autonomous.** That includes neutral, rival and hostile ones (pillar 1: the world surprises the player). Autonomy is not a separate AI: it is the same planner the player can lean on.
+- **Resolves the open question.** Placement is direct where the player rules, and the people still act on their own needs everywhere else.
+
+### One planner, two users
+- **Placement is data-driven.** Every building type in the catalog (see "Content is data") declares:
+  - what it needs: a resource in a catchment radius, terrain (slope, flood risk, water access, soil), and distance to homes, storage and roads;
+  - what it avoids: hazards, and buildings it conflicts with;
+  - what it enables: jobs, storage, and adjacency bonuses.
+- **Site score.** The planner scores candidate sites on a settlement-local grid from these terms, using the `World` queries (vegetation wood, wildlife and fish density, fertility, water, later ore and stone). Ties break by seeded RNG, so results are deterministic.
+- **Autonomous settlements** build on the best-scoring site for their most urgent need.
+- **For the player, the same scores** draw placement hints: good spots glow while a building is being placed. A tap still places anywhere legal. This gives one system to test, tune and explain ("why did they build there?" becomes an inspector row listing the score terms).
+
+### Needs, stocks and urgency
+- **Stocks and flows.** Each settlement keeps stocks and flows per resource: food (by source), water, wood, stone, and later more.
+- **The key number is days of supply:** stock / net consumption. Urgency grows as days of supply fall and with how much of production was lost: a lost farm that was 80% of the food is an emergency, one that was 10% is a nuisance.
+- **Urgency levels** are comfortable, strained, shortage, emergency and famine. They drive:
+  - how fast workers are reassigned;
+  - what the planner builds or rebuilds first;
+  - risk taking: longer hunting trips, fishing in storms, raiding neighbours;
+  - migration as a last resort;
+  - prayer: urgent settlements ask their god for help, which is a natural faith hook (a miracle that ends a famine earns devotion).
+- **Food sources** are hunting, fishing, farming, herding and foraging.
+- **Other work** includes water collection, wood cutting, mining and quarrying, and harvesting (reeds, clay, fibres, ...).
+- **Each activity is a registry entry** with:
+  - the resource it reads and depletes at the region tier (wildlife, fish, vegetation, deposits);
+  - yield per worker, by season and weather;
+  - the tools or buildings it needs, and its regrowth rules.
+- Depletion and regrowth live at the region tier, so over-hunting and clear-cutting are real, slow consequences.
+
+### Catchments and relocation
+- **Catchment yield.** Every production building has a catchment (for example a woodcutter's camp: wood within radius r), and it tracks its catchment yield against its design yield.
+- **When to move.** When the yield stays below a threshold for N days, the planner compares the best new site's score, minus the move cost, against staying. The move cost is a new building less a salvage fraction of the old one. Hysteresis stops flip-flopping.
+- **Autonomous settlements** move by themselves: salvage, then rebuild near the resource.
+- **Steward settlements** raise a notice instead ("woodcutter's catchment is exhausted: move?"), with the suggested site highlighted.
+- **Nomads use the same mechanism.** Their camps are cheap and portable and their move threshold is high, so moving is their normal life rather than an exception. A band that settles is a group whose move threshold drops as it invests in buildings.
+
+### Cost and determinism
+- **Planning is coarse.** It runs about once per game day per settlement, at the region tier, and moves to a worker if large settlements need it.
+- **Individuals take jobs from it.** Simulated individuals near the camera take jobs from the plan; everywhere else, work is applied as aggregate flows (simulation LOD).
+- **Everything is a pure function** of the sim state and the seeded RNG, testable headless.
+
+### Data the world still needs
+Resource deposits (stone, clay, ores, salt) as a planet stage, and fish stocks per water body (M3-07 covers fish shoals). These should be added before M5 so settlement placement has something to read.
+
 ## Open decisions for the owner
 - **v1 scope.** PILLARS.md keeps factory automation and advanced tech out of v1. Solar panels and automation fit the "Technology, logistics and automation" layer. Should v1 end at an early era (stone to iron, water collectors, docks), with later eras added as layers?
-- **How direct is the player?** Black & White is indirect (followers choose what to build); Age of Empires is direct (the player places buildings). Recommendation: indirect by default (pillar 1, living world), with miracles and effigies as the levers, and perhaps a "suggest" gesture rather than direct placement.
-- **Wildlife ambition for M3.** M3-07/08 cover herds, birds and fish shoals. Insects and small fish fit the ambient tier and could be a separate M3 task after M3-08.
+- **Wildlife ambition for M3.** M3-07/08 cover herds, birds and fish shoals. Insects and small fish fit the ambient tier (M3-16).
+- **Control rule.** What makes a settlement "controlled": devotion over a threshold, an effigy in it, or both? Can control be lost? (Decide when M5 is planned.)
 
 ## Working efficiently
 - Keep docs as memory, but keep them lean: each session reads PILLARS, ARCHITECTURE and ROADMAP in full. Put long measurement tables and history in PR descriptions; the docs keep the latest numbers and the decisions.
