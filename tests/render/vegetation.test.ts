@@ -19,6 +19,7 @@ import {
   VEGETATION_FADE_FAR_M,
   VEGETATION_TRIANGLE_RESERVE,
   createVegetationLayer,
+  plantDistanceBound,
 } from '../../src/render/vegetation';
 import { chunkUvBounds, type ChunkId } from '../../src/shared/chunk';
 import { faceUvToSphere } from '../../src/shared/cubeSphere';
@@ -253,6 +254,69 @@ describe('vegetation layer', () => {
     }
     // Plants are drawn near the ground (the dense synthetic forest fills the budget there).
     expect(lowest).toBeGreaterThan(1000);
+  });
+
+  it('bounds the distance to the plants of a chunk by the camera height above them', () => {
+    // The bounding sphere of a big chunk reaches toward the camera; the height term does not.
+    expect(plantDistanceBound(0.05, 1.2, 1.0)).toBeCloseTo(0.2, 12);
+    expect(plantDistanceBound(0.3, 1.2, 1.0)).toBe(0.3);
+    // Plants on high ground are nearer.
+    expect(plantDistanceBound(0, 1.2, 1.01)).toBeCloseTo(0.19, 12);
+    // A camera below the plants' sphere: only the sphere distance.
+    expect(plantDistanceBound(0.01, 0.99, 1.0)).toBe(0.01);
+  });
+
+  it('packs nothing for a pool whose fade distance is below the camera height (M3-22)', () => {
+    const camera = makeCamera(1.6);
+    const orbit = new OrbitCamera(camera, 1);
+    const uniforms = createPlanetUniforms(1, { x: 0, y: 0, z: 1 });
+    const layer = createVegetationLayer({ radius: 1, uniforms });
+    const plantMaterial = new THREE.MeshBasicMaterial();
+    const planet = createPlanetLod({
+      radius: 1,
+      maxHeight: 0.04,
+      minHeight: -0.04,
+      builder: createSyncChunkBuilder(buildWithPlants, { maxPerPoll: 64, budgetMs: 1e9 }),
+      material: new THREE.MeshBasicMaterial(),
+      plantMaterial,
+      onChunk: {
+        created: (key, data, mesh) => layer.chunkCreated(key, data, mesh),
+        disposed: (key, mesh) => layer.chunkDisposed(key, mesh),
+      },
+    });
+    const plantChunks = (): number =>
+      planet.object.children.filter((m) => (m as THREE.Mesh).material === plantMaterial).length;
+    let t = 0;
+    // The synthetic plants stand on the unit sphere: the camera height above them is d - 1.
+    for (const distance of [1.25, 1.2, 1.15, 1.12, 1.07, 1.2, 1.07]) {
+      orbit.state = { yaw: 0.7, pitch: 0.35, distance };
+      const d = settle(planet, layer, camera, t);
+      t += 10;
+      const s = layer.stats;
+      const heightM = (distance - 1) * PLANET_RADIUS_M;
+      if (distance >= 1.12) {
+        // The budget pulled the tree fade distance below the camera height (the M3-05 left
+        // over): every plant would be drawn at size 0, so nothing is packed or drawn.
+        expect(s.cut).toBe(true);
+        expect(s.fadeFarM[0]).toBeLessThan(heightM);
+        expect(s.instances).toEqual([0, 0, 0]);
+        expect(s.triangles).toBe(0);
+        expect(d.plants).toBe(0);
+        for (const m of layer.object.children) expect(m.visible).toBe(false);
+        // No tree chunks: the terrain's canopy tint shows everywhere.
+        expect(layer.treeChunks.size).toBe(0);
+        expect(plantChunks()).toBe(0);
+      } else {
+        // Near the ground the trees within their fade distance are still drawn.
+        expect(s.fadeFarM[0]).toBeGreaterThan(heightM);
+        expect(s.instances[0]).toBeGreaterThan(1000);
+        expect(layer.treeChunks.size).toBeGreaterThan(0);
+        expect(plantChunks()).toBe(layer.treeChunks.size);
+        expect(d.plants).toBe(s.triangles);
+      }
+    }
+    layer.dispose();
+    planet.dispose();
   });
 
   it('draws plants only within their fade distance and lets go of disposed chunks', () => {
