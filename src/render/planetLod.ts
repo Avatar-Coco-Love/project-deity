@@ -11,6 +11,8 @@ import { ChunkLod, type ChunkLodStats } from '../world/chunkLod';
 import {
   DEFAULT_CHUNK_RESOLUTION,
   buildChunkMesh,
+  chunkPartIndexRange,
+  chunkPartMaxDepth,
   chunkTriangleCount,
   type ColorFn,
   type HeightFn,
@@ -35,9 +37,16 @@ export const TERRAIN_DRAW_CALL_BUDGET = 150;
 export const LOD_TRIANGLES_PER_CHUNK = chunkTriangleCount(LOD_CHUNK_RESOLUTION, true);
 /**
  * Leaf cap: 64 chunks = 147,456 triangles and 64 draw calls (the most that fits the 150k triangle
- * budget is 65; one chunk of headroom). The drawn set never exceeds the selection.
+ * budget is 65; one chunk of headroom). Chunks and fallback parts drawn never exceed it (M3-19).
  */
 export const LOD_MAX_LEAVES = 64;
+/**
+ * Build-ahead (M3-19): a second selection with the horizon limit and view cone widened by this
+ * factor; its leaves just outside the view are built (after every visible chunk) but not drawn.
+ */
+export const LOD_PREFETCH_CULL_SCALE = 1.2;
+/** Leaf cap of the build-ahead selection (1.5x the drawn cap, for the wider area). */
+export const LOD_PREFETCH_MAX_LEAVES = 96;
 /** LRU capacity (chunks); ~45 KB of buffers each, so ~9 MB. */
 export const LOD_CACHE_CAPACITY = 192;
 // Moved to `world/terrainChunk.ts` (M1-07: shared with the chunk workers); re-exported here.
@@ -60,6 +69,8 @@ export interface PlanetLodOptions {
    */
   readonly builder?: ChunkBuilder;
   readonly cacheCapacity?: number;
+  /** Build-ahead of chunks just outside the view (M3-19). Default true. */
+  readonly prefetch?: boolean;
   /**
    * Material shared by every chunk (M1-09: the terrain shader of `render/planetMaterials.ts`).
    * Default: a `MeshStandardMaterial` (vertex colours when `colorFn` is set). Disposed with the LOD.
@@ -74,6 +85,10 @@ export interface PlanetLod {
   /** Runs LOD selection, chunk building (budgeted) and visibility for the camera. */
   update(camera: THREE.PerspectiveCamera, viewportHeightCss: number): ChunkLodStats;
   readonly stats: ChunkLodStats;
+  /** Keys of the chunks drawn whole after the last `update` (debug and automation, M3-19). */
+  readonly drawnKeys: ReadonlySet<string>;
+  /** Keys of the chunks drawn in parts (fallbacks for missing leaves, M3-19). */
+  readonly partialKeys: Iterable<string>;
   /** Rebuilds every chunk (builder inputs changed); old meshes stay drawn until replaced. */
   invalidate(): void;
   dispose(): void;
@@ -134,11 +149,23 @@ export function createPlanetLod(options: PlanetLodOptions): PlanetLod {
       ...(colorFn ? { colorFn } : {}),
     });
   const builder = options.builder ?? createSyncChunkBuilder(build);
+  // A chunk drawn in parts (M3-19 fallback for missing descendants) uses geometry groups, which
+  // three.js draws only with a material array (one draw call per group).
+  const partMaterials = [material];
 
   const lod = new ChunkLod<THREE.Mesh>({
     selector: new LodSelector(lodOptions),
     builder,
     cacheCapacity: options.cacheCapacity ?? LOD_CACHE_CAPACITY,
+    partDepth: chunkPartMaxDepth(resolution),
+    ...(options.prefetch === false
+      ? {}
+      : {
+          prefetch: {
+            selector: new LodSelector({ ...lodOptions, maxLeaves: LOD_PREFETCH_MAX_LEAVES }),
+            cullScale: LOD_PREFETCH_CULL_SCALE,
+          },
+        }),
     hooks: {
       create(data) {
         const mesh = new THREE.Mesh(chunkMeshToGeometry(data), material);
@@ -149,6 +176,31 @@ export function createPlanetLod(options: PlanetLodOptions): PlanetLod {
       },
       setVisible(mesh, visible) {
         mesh.visible = visible;
+      },
+      setParts(mesh, parts) {
+        const g = mesh.geometry;
+        g.clearGroups();
+        if (!parts) {
+          mesh.material = material;
+          return;
+        }
+        // Morton-ordered cells: each part is one index range; merge ranges that touch.
+        const ranges: { start: number; count: number }[] = [];
+        for (const p of parts) {
+          const r = chunkPartIndexRange(resolution, p);
+          if (r) ranges.push({ start: r.start, count: r.count });
+        }
+        ranges.sort((a, b) => a.start - b.start);
+        let open: { start: number; count: number } | undefined;
+        for (const r of ranges) {
+          if (open && open.start + open.count === r.start) open.count += r.count;
+          else {
+            if (open) g.addGroup(open.start, open.count, 0);
+            open = r;
+          }
+        }
+        if (open) g.addGroup(open.start, open.count, 0);
+        mesh.material = partMaterials;
       },
       dispose(mesh) {
         group.remove(mesh);
@@ -165,6 +217,12 @@ export function createPlanetLod(options: PlanetLodOptions): PlanetLod {
     },
     get stats() {
       return lod.stats;
+    },
+    get drawnKeys() {
+      return lod.drawnKeys;
+    },
+    get partialKeys() {
+      return lod.partialChunks.keys();
     },
     invalidate() {
       lod.invalidate();

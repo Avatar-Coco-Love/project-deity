@@ -39,6 +39,12 @@ export interface LodView {
   readonly aspect: number;
   /** Viewport height in CSS pixels (screen-space error is measured in CSS px). */
   readonly viewportHeight: number;
+  /**
+   * Widens culling (M3-19 build-ahead): the horizon limit and the view-cone half-angle are
+   * multiplied by this (default 1). Screen-space errors are unchanged, so chunks just outside the
+   * view get the lod they will have once they come into view.
+   */
+  readonly cullScale?: number;
 }
 
 /** Tuning for {@link LodSelector}. */
@@ -147,12 +153,13 @@ export function aboveHorizon(
   camDist: number,
   radius: number,
   maxHeight: number,
+  scale = 1,
 ): boolean {
   if (camDist <= radius) return true;
   const cosToCam = b.cx * dx + b.cy * dy + b.cz * dz;
   const toCam = Math.acos(Math.max(-1, Math.min(1, cosToCam)));
   // A point at radius r is visible up to acos(R / D) + acos(R / r) away from the camera direction.
-  const limit = Math.acos(radius / camDist) + Math.acos(radius / (radius + maxHeight));
+  const limit = (Math.acos(radius / camDist) + Math.acos(radius / (radius + maxHeight))) * scale;
   return toCam - b.angle <= limit;
 }
 
@@ -233,7 +240,8 @@ export class LodSelector {
     const hasDir = view.dirX !== undefined && view.dirY !== undefined && view.dirZ !== undefined;
     // Half-angle of the cone around the view direction that contains the whole frustum.
     const tanHalfY = Math.tan(view.fovY / 2);
-    const coneHalf = Math.atan(tanHalfY * Math.hypot(1, view.aspect));
+    const cullScale = view.cullScale ?? 1;
+    const coneHalf = Math.atan(tanHalfY * Math.hypot(1, view.aspect)) * cullScale;
 
     // The camera looks at the planet center (the orbit camera always does): exact cone test.
     const nadir =
@@ -242,7 +250,7 @@ export class LodSelector {
         NADIR_COS;
 
     const visible = (b: NodeBounds): boolean => {
-      if (!aboveHorizon(b, dx, dy, dz, camDist, o.radius, o.maxHeight)) return false;
+      if (!aboveHorizon(b, dx, dy, dz, camDist, o.radius, o.maxHeight, cullScale)) return false;
       if (!hasDir) return true;
       if (nadir) {
         // Seen from the camera, a point at planet angle phi and radius r is at atan(r sin(phi) /

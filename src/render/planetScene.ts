@@ -1,5 +1,5 @@
 import * as THREE from 'three';
-import { OrbitCamera, parseViewParam } from './orbitCamera';
+import { OrbitCamera, parseViewParam, type OrbitState } from './orbitCamera';
 import { attachOrbitInput } from './orbitInput';
 import { LOD_CHUNK_RESOLUTION, createPlanetLod } from './planetLod';
 import { DEFAULT_WORLD_SEED } from '../shared/seed';
@@ -158,6 +158,16 @@ export interface PlanetScene {
   readonly viewCenter: { readonly lat: number; readonly lon: number };
   /** Counters for the perf HUD (a fresh object per read; read a few times a second). */
   readonly perf: PlanetScenePerf;
+  /**
+   * Debug and automation hooks (M3-19, headless rotation scripts; `main.ts` exposes them only with
+   * `?perf`): the orbit camera state (settable) and the keys of the chunks drawn last frame,
+   * whole and in parts.
+   */
+  readonly debug: {
+    orbitState: OrbitState;
+    drawnChunkKeys(): string[];
+    partialChunkKeys(): string[];
+  };
   dispose(): void;
 }
 
@@ -491,6 +501,16 @@ export function createPlanetScene(
     get viewCenter() {
       const { pitch, yaw } = orbit.state;
       return { lat: pitch, lon: yaw };
+    },
+    debug: {
+      get orbitState() {
+        return orbit.state;
+      },
+      set orbitState(next: OrbitState) {
+        orbit.state = next;
+      },
+      drawnChunkKeys: () => [...planet.drawnKeys],
+      partialChunkKeys: () => [...planet.partialKeys],
     },
     get perf(): PlanetScenePerf {
       const { triangles, calls } = renderer.info.render;

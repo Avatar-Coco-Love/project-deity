@@ -285,6 +285,24 @@ describe('LodSelector', () => {
     expect(maxLeaves).toBeLessThanOrEqual(OPTIONS.maxLeaves);
   });
 
+  it('cullScale widens culling only: a superset of the leaves (M3-19 build-ahead)', () => {
+    for (const [pitch, dist] of [
+      [0.35, 1.5],
+      [0.17, 1.08],
+      [1.47, 1.3],
+    ] as const) {
+      const v = orbitView(pitch, 0.4, dist);
+      const narrow = new LodSelector({ ...OPTIONS, maxLeaves: 1000 }).select(v);
+      const wide = new LodSelector({ ...OPTIONS, maxLeaves: 1000 }).select({
+        ...v,
+        cullScale: 1.2,
+      });
+      // Without the cap, errors are unchanged: every narrow leaf is a wide leaf, and there is more.
+      for (const k of narrow.leafKeys) expect(wide.leafKeys.has(k)).toBe(true);
+      expect(wide.leaves.length).toBeGreaterThan(narrow.leaves.length);
+    }
+  });
+
   it('is deterministic', () => {
     const a = new LodSelector(OPTIONS).select(orbitView(0.3, -1, 1.5));
     const b = new LodSelector(OPTIONS).select(orbitView(0.3, -1, 1.5));

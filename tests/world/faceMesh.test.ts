@@ -15,6 +15,8 @@ import {
   DEFAULT_CHUNK_RESOLUTION,
   buildChunkMesh,
   chunkIndexCount,
+  chunkPartIndexRange,
+  chunkPartMaxDepth,
   chunkTriangleCount,
   skirtIndexCount,
   skirtVertexCount,
@@ -68,6 +70,59 @@ describe('buildChunkMesh', () => {
     expect(m.indices.length).toBe(32 * 32 * 6);
     expect(m.indices).toBeInstanceOf(Uint16Array);
     expect(Math.max(...m.indices)).toBe(res * res - 1);
+  });
+
+  it('orders cells so that every chunk part is one contiguous index range (M3-19)', () => {
+    expect(chunkPartMaxDepth(33)).toBe(5);
+    expect(chunkPartMaxDepth(9)).toBe(3);
+    expect(chunkPartMaxDepth(2)).toBe(0);
+    expect(chunkPartMaxDepth(6)).toBe(0);
+    for (const res of [9, 33]) {
+      const m = buildChunkMesh(
+        { face: Face.PY, lod: 2, x: 1, y: 2 },
+        { resolution: res, skirtDepth: 0.01 },
+      );
+      const cells = res - 1;
+      const grid = chunkIndexCount(res);
+      // Same triangles as row order: every cell's two triangles appear exactly once.
+      const seen = new Set<string>();
+      for (let t = 0; t < grid; t += 3) {
+        seen.add([m.indices[t], m.indices[t + 1], m.indices[t + 2]].join(','));
+      }
+      expect(seen.size).toBe(cells * cells * 2);
+      for (let depth = 1; depth <= chunkPartMaxDepth(res); depth++) {
+        const n = 2 ** depth;
+        const side = cells / n;
+        let total = 0;
+        for (let y = 0; y < n; y++) {
+          for (let x = 0; x < n; x++) {
+            const r = chunkPartIndexRange(res, { depth, x, y });
+            expect(r).not.toBeNull();
+            if (!r) continue;
+            expect(r.count).toBe(side * side * 6);
+            expect(r.start + r.count).toBeLessThanOrEqual(grid); // never the skirt
+            total += r.count;
+            // Every vertex of the range lies inside the part's block of the grid.
+            for (let k = r.start; k < r.start + r.count; k++) {
+              const v = m.indices[k] as number;
+              const i = v % res;
+              const j = (v - i) / res;
+              expect(i).toBeGreaterThanOrEqual(x * side);
+              expect(i).toBeLessThanOrEqual((x + 1) * side);
+              expect(j).toBeGreaterThanOrEqual(y * side);
+              expect(j).toBeLessThanOrEqual((y + 1) * side);
+            }
+          }
+        }
+        expect(total).toBe(grid); // the parts of one depth partition the grid
+      }
+    }
+    expect(chunkPartIndexRange(33, { depth: 6, x: 0, y: 0 })).toBeNull();
+    expect(chunkPartIndexRange(33, { depth: 1, x: 2, y: 0 })).toBeNull();
+    expect(chunkPartIndexRange(6, { depth: 1, x: 0, y: 0 })).toBeNull();
+    // Other resolutions keep the row order.
+    const row = buildChunkMesh(lod0(Face.PX), { resolution: 6 });
+    expect([...row.indices.slice(0, 12)]).toEqual([0, 1, 7, 0, 7, 6, 1, 2, 8, 1, 8, 7]);
   });
 
   it('uses 32-bit indices when the vertex count exceeds 16 bits', () => {

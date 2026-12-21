@@ -11,7 +11,10 @@ import {
   createPlanetLod,
   skirtDepthForLod,
 } from '../../src/render/planetLod';
+import { chunkKey, type ChunkId } from '../../src/shared/chunk';
 import { createRng } from '../../src/shared/rng';
+import type { ChunkBuilder } from '../../src/world/chunkBuilder';
+import { buildChunkMesh, chunkPartIndexRange } from '../../src/world/faceMesh';
 
 const BASE_FOV = 50;
 
@@ -26,14 +29,25 @@ function makeCamera(aspect: number): THREE.PerspectiveCamera {
   return new THREE.PerspectiveCamera(fov, aspect, 0.1, 100);
 }
 
-/** Visible meshes, triangles and draw calls the renderer would see (before its frustum culling). */
+/**
+ * Draw calls (`meshes`: one per whole mesh, one per geometry group of a mesh drawn in parts) and
+ * triangles the renderer would see (before its frustum culling).
+ */
 function drawStats(group: THREE.Group): { meshes: number; triangles: number } {
   let meshes = 0;
   let triangles = 0;
   for (const child of group.children) {
     if (!(child instanceof THREE.Mesh) || !child.visible) continue;
-    meshes++;
-    triangles += (child.geometry.index?.count ?? 0) / 3;
+    const geometry = child.geometry as THREE.BufferGeometry;
+    if (Array.isArray(child.material)) {
+      for (const g of geometry.groups) {
+        meshes++;
+        triangles += g.count / 3;
+      }
+    } else {
+      meshes++;
+      triangles += (geometry.index?.count ?? 0) / 3;
+    }
   }
   return { meshes, triangles };
 }
@@ -86,6 +100,68 @@ describe('createPlanetLod', () => {
     }
   });
 
+  it('draws a missing leaf from its ancestor matching index range only (M3-19)', () => {
+    const camera = makeCamera(0.5);
+    const orbit = new OrbitCamera(camera, 1);
+    orbit.state = { yaw: 0.5, pitch: 0.35, distance: 1.5 };
+    camera.updateMatrixWorld();
+    let wanted: ChunkId[] = [];
+    let ready: ChunkId[] = [];
+    const build = (id: ChunkId) =>
+      buildChunkMesh(id, {
+        resolution: LOD_CHUNK_RESOLUTION,
+        skirtDepth: skirtDepthForLod(id.lod, LOD_CHUNK_RESOLUTION, 1),
+      });
+    const builder: ChunkBuilder = {
+      setWanted: (ids) => (wanted = [...ids]),
+      poll: () => {
+        const out = ready.map(build);
+        ready = [];
+        return out;
+      },
+      dispose: () => {},
+    };
+    const material = new THREE.MeshBasicMaterial();
+    const planet = createPlanetLod({
+      radius: 1,
+      maxHeight: 0.04,
+      builder,
+      material,
+      prefetch: false,
+    });
+    planet.update(camera, 800);
+    const leaf = wanted.find((id) => id.lod >= 2 && id.lod <= 5) as ChunkId;
+    expect(leaf).toBeDefined();
+    ready = wanted.filter((id) => chunkKey(id) !== chunkKey(leaf));
+    planet.update(camera, 800);
+    let stats = planet.update(camera, 800);
+    expect(stats.parts).toBe(1);
+    const root = planet.object.getObjectByName(
+      `chunk-${chunkKey({ face: leaf.face, lod: 0, x: 0, y: 0 })}`,
+    ) as THREE.Mesh;
+    expect(root.visible).toBe(true);
+    expect(root.material).toEqual([material]);
+    const range = chunkPartIndexRange(LOD_CHUNK_RESOLUTION, {
+      depth: leaf.lod,
+      x: leaf.x,
+      y: leaf.y,
+    });
+    expect(root.geometry.groups).toEqual([
+      { start: range?.start, count: range?.count, materialIndex: 0 },
+    ]);
+    const draw = drawStats(planet.object);
+    expect(draw.meshes).toBe(stats.drawn + 1);
+    expect(draw.triangles).toBe(stats.drawn * LOD_TRIANGLES_PER_CHUNK + (range?.count ?? 0) / 3);
+    // Once the leaf is built, the root is hidden and back to a whole mesh.
+    ready = [leaf];
+    stats = planet.update(camera, 800);
+    expect(stats.parts).toBe(0);
+    expect(root.visible).toBe(false);
+    expect(root.material).toBe(material);
+    expect(root.geometry.groups).toEqual([]);
+    planet.dispose();
+  });
+
   it('disposes evicted geometry, bounds live geometry, and frees the material only on dispose', () => {
     const camera = makeCamera(0.5);
     const orbit = new OrbitCamera(camera, 1);
@@ -127,7 +203,12 @@ describe('createPlanetLod', () => {
       track();
       expect(live).toBe(planet.object.children.length);
       expect(live).toBeLessThanOrEqual(48 + LOD_MAX_LEAVES + 6);
-      expect(drawStats(planet.object).triangles).toBeLessThanOrEqual(150_000);
+      const draw = drawStats(planet.object);
+      expect(draw.triangles).toBeLessThanOrEqual(150_000);
+      expect(draw.meshes).toBeLessThanOrEqual(LOD_MAX_LEAVES);
+      // Touching parts of one chunk share a group, so there can be fewer draw calls than parts.
+      expect(draw.meshes).toBeLessThanOrEqual(planet.stats.drawn + planet.stats.parts);
+      expect(draw.meshes).toBeGreaterThanOrEqual(planet.stats.drawn);
     }
     expect(created).toBeGreaterThan(48 * 2);
     expect(materialDisposed).toBe(false);

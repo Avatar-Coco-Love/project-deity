@@ -142,6 +142,20 @@ if (perfFlag) {
   // Debug hook for automated perf reads (headless measurement); read-only, only with `?perf`.
   const hud = perfHud;
   (window as unknown as { __deityPerf?: () => unknown }).__deityPerf = () => hud.snapshot();
+  // Camera and drawn-chunk hook for headless rotation scripts (M3-19); only with `?perf`.
+  (window as unknown as { __deityDebug?: unknown }).__deityDebug = {
+    get orbit() {
+      return scene.debug.orbitState;
+    },
+    set orbit(s: { yaw: number; pitch: number; distance: number }) {
+      scene.debug.orbitState = s;
+    },
+    chunks: () => ({
+      stats: scene.perf.chunks,
+      drawn: scene.debug.drawnChunkKeys(),
+      partial: scene.debug.partialChunkKeys(),
+    }),
+  };
 }
 
 const overlayControl = createOverlayControl({ onChange: (o) => scene.setOverlay(o) });
