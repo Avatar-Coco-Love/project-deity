@@ -11,6 +11,7 @@ import {
   waveExposure,
 } from '../../../../src/world/planet';
 import { oceanMask, type CoastFieldInputs } from '../../../../src/world/planet/coasts';
+import { prevailingWind } from '../../../../src/world/planet/climate';
 import { NO_NEIGHBOUR, createPlanetGrid, type PlanetGrid } from '../../../../src/world/planetGrid';
 
 const DEG = 180 / Math.PI;
@@ -200,6 +201,73 @@ describe('coasts on a synthetic continent (M3-02)', () => {
     expect(a.coast).toEqual(b.coast);
     expect(a.coastExposure).toEqual(b.coastExposure);
   });
+});
+
+describe('wave exposure at mid and high latitudes (M3-18)', () => {
+  /**
+   * Land block lat [L - 12, L + 12], lon [0, 50] in a deep ocean. Shore cells by side: south /
+   * north (within 4 degrees of that edge, away from the lon edges), west / east (likewise).
+   */
+  function block(L: number): {
+    ocean: Uint8Array;
+    side: Record<'south' | 'north' | 'west' | 'east', number[]>;
+  } {
+    const e = new Float32Array(N);
+    for (let c = 0; c < N; c++) {
+      const la = lat[c] as number;
+      const lo = lon[c] as number;
+      e[c] = Math.abs(la - L) <= 12 && lo >= 0 && lo <= 50 ? 0.1 : -0.6;
+    }
+    const ocean = oceanMask(e, new Int32Array(N).fill(-1));
+    const side = {
+      south: [] as number[],
+      north: [] as number[],
+      west: [] as number[],
+      east: [] as number[],
+    };
+    for (let c = 0; c < N; c++) {
+      if (ocean[c] === 1) continue;
+      let sea = false;
+      for (let k = 0; k < 8; k++) {
+        const d = grid.neighbours[c * 8 + k] as number;
+        if (d !== NO_NEIGHBOUR && ocean[d] === 1) sea = true;
+      }
+      if (!sea) continue;
+      const la = lat[c] as number;
+      const lo = lon[c] as number;
+      const midLon = lo > 8 && lo < 42;
+      const midLat = Math.abs(la - L) < 7;
+      if (midLon && la < L - 8) side.south.push(c);
+      if (midLon && la > L + 8) side.north.push(c);
+      if (midLat && lo < 8) side.west.push(c);
+      if (midLat && lo > 42) side.east.push(c);
+    }
+    return { ocean, side };
+  }
+
+  const mean = (ocean: Uint8Array, cells: number[], we: number, wn: number): number =>
+    cells.reduce((s, c) => s + waveExposure(grid, ocean, c, we, wn), 0) / cells.length;
+
+  for (const L of [50, 60, -50, -60]) {
+    it(`exposes the windward coast more than the lee at ${L} degrees`, () => {
+      const { ocean, side } = block(L);
+      for (const cells of Object.values(side)) expect(cells.length).toBeGreaterThan(3);
+      // Meridional winds (the north basis: until M3-18 these were reversed poleward of 45).
+      expect(mean(ocean, side.south, 0, 8)).toBeGreaterThan(mean(ocean, side.north, 0, 8) + 0.3);
+      expect(mean(ocean, side.north, 0, -8)).toBeGreaterThan(mean(ocean, side.south, 0, -8) + 0.3);
+      // The prevailing wind there (westerlies with a poleward or equatorward part).
+      const w = new Float64Array(2);
+      prevailingWind(L, w);
+      const we = w[0] as number;
+      const wn = w[1] as number;
+      const [up, lee] = we > 0 ? [side.west, side.east] : [side.east, side.west];
+      expect(mean(ocean, up, we, wn)).toBeGreaterThan(mean(ocean, lee, we, wn) + 0.2);
+      // A wind from the south-west (toward the north-east) favours the south and west coasts.
+      const sw = mean(ocean, [...side.south, ...side.west], 6, 6);
+      const ne = mean(ocean, [...side.north, ...side.east], 6, 6);
+      expect(sw).toBeGreaterThan(ne + 0.3);
+    });
+  }
 });
 
 describe('continental shelf (M3-02)', () => {

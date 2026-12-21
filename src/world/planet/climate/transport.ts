@@ -20,6 +20,7 @@
  * See docs/ARCHITECTURE.md, "Climate".
  */
 
+import { localEastNorth } from '../../../shared/cubeSphere';
 import { NO_NEIGHBOUR, type PlanetGrid } from '../../planetGrid';
 
 /** Upper limit on Gauss-Seidel sweeps (each sweep carries a value once around a loop). */
@@ -104,27 +105,21 @@ export function createUpwindGeometry(grid: PlanetGrid): UpwindGeometry {
   const offN = new Float32Array(8 * cellCount);
   const invLen = new Float32Array(8 * cellCount);
   const lon = new Float32Array(cellCount);
+  const basis = new Float64Array(6);
   for (let c = 0; c < cellCount; c++) {
     const x = centers[3 * c] as number;
     const y = centers[3 * c + 1] as number;
     const z = centers[3 * c + 2] as number;
-    const rxz = Math.sqrt(x * x + z * z);
-    let ex: number;
-    let ez: number;
-    if (rxz < 1e-12) {
-      ex = 1;
-      ez = 0;
-    } else {
-      ex = z / rxz;
-      ez = -x / rxz;
-    }
-    // North = up x east = (-y x, rxz^2, -y z) / rxz. (Until M3-12 the x and z components had
-    // the wrong sign, so the north component of a neighbour offset was scaled by
-    // cos(2 lat) / cos(lat): zero at 45 degrees and reversed poleward of it.)
-    const nx = y * ez;
-    const ny = z * ex - x * ez;
-    const nz = -y * ex;
-    lon[c] = rxz < 1e-12 ? 0 : x >= 0 ? 1 - z / rxz : z / rxz - 1;
+    // Local east / north (shared with coast wave exposure; until M3-12 north's X / Z had the
+    // wrong sign, scaling the north component of a neighbour offset by cos(2 lat) / cos(lat)).
+    localEastNorth(x, y, z, basis);
+    const ex = basis[0] as number;
+    const ez = basis[2] as number;
+    const nx = basis[3] as number;
+    const ny = basis[4] as number;
+    const nz = basis[5] as number;
+    // ex = z / |(x, z)| (1 at the poles, where this gives 0).
+    lon[c] = x >= 0 ? 1 - ex : ex - 1;
     for (let k = 0; k < 8; k++) {
       const m = neighbours[c * 8 + k] as number;
       if (m === NO_NEIGHBOUR) continue;
