@@ -8,7 +8,21 @@ import {
   mergeChunkShared,
   type ChunkWorkerResponse,
 } from '../../src/world/chunkWorkerProtocol';
-import { TEMPERATURE_SCALE, buildChunkMesh, type ChunkMeshData } from '../../src/world/faceMesh';
+import {
+  TEMPERATURE_SCALE,
+  buildChunkMesh,
+  drawnLocalWaterAt,
+  vertexWaterDepth,
+  type ChunkMeshData,
+} from '../../src/world/faceMesh';
+import {
+  forEachGridTriangle,
+  interiorBarycentrics,
+  isDryVertex,
+  scanDryTriangles,
+  sphereLakeTestAt,
+  vertexRadius,
+} from './drawnWaterHelpers';
 import { generatePlanet, type PlanetData } from '../../src/world/planet';
 import { PlanetGrid } from '../../src/world/planetGrid';
 import { fieldSlopes, sampleSmooth } from '../../src/world/planetGridSmooth';
@@ -775,6 +789,117 @@ describe('drawn lake and river water (M2-09)', () => {
       sb.waterAt(...p, b, 0);
       expect([b[0], b[1]]).toEqual(first[i]);
     }
+  });
+});
+
+describe('dry land is never drawn as lake water (M3-20)', () => {
+  // Production chunks (33 x 33 + skirt) at the lods drawn from ~3.3R to 6R, and lod-6 chunks over
+  // the largest lake (up close).
+  const res = 33;
+  const toM = (e: number): number => e * base.params.landRelief * 6371;
+  let coarse: ChunkMeshData[] = [];
+  let lake: ChunkMeshData[] = [];
+  beforeAll(() => {
+    const seasonTemperature = planetDetailDataFor(data)?.seasonTemperature ?? null;
+    const build = createTerrainChunkBuild({ seed: SEED, radius: 1, resolution: res }, base, {
+      detail,
+      grid,
+      seasonTemperature,
+    });
+    coarse = [];
+    for (const face of FACES) {
+      coarse.push(build({ face, lod: 0, x: 0, y: 0 } as ChunkId));
+      for (let k = 0; k < 4; k++)
+        coarse.push(build({ face, lod: 1, x: k & 1, y: k >> 1 } as ChunkId));
+    }
+    // The 2 x 2 lod-6 chunks around the centre of the largest lake.
+    const ids = data.fields.lakeId;
+    const count = new Map<number, number>();
+    for (let c = 0; c < data.cellCount; c++) {
+      const l = ids[c] as number;
+      if (l >= 0) count.set(l, (count.get(l) ?? 0) + 1);
+    }
+    const big = [...count].sort((a, b) => b[1] - a[1])[0]?.[0] as number;
+    const m: [number, number, number] = [0, 0, 0];
+    for (let c = 0; c < data.cellCount; c++) {
+      if (ids[c] !== big) continue;
+      const p = center(c);
+      m[0] += p[0];
+      m[1] += p[1];
+      m[2] += p[2];
+    }
+    const ml = Math.hypot(...m);
+    const fu = sphereToFaceUv({ x: m[0] / ml, y: m[1] / ml, z: m[2] / ml });
+    const s = 1 << 6;
+    const cx = Math.min(s - 2, Math.floor(((fu.u + 1) / 2) * s));
+    const cy = Math.min(s - 2, Math.floor(((fu.v + 1) / 2) * s));
+    lake = [0, 1, 2, 3].map((k) =>
+      build({ face: fu.face, lod: 6, x: cx + (k & 1), y: cy + (k >> 1) } as ChunkId),
+    );
+  }, 30_000);
+
+  it('keeps every interior point of an all-dry lod-0/1 triangle dry (the shader test)', () => {
+    const scan = scanDryTriangles(coarse);
+    expect(scan.dryTriangles).toBeGreaterThan(10_000);
+    expect(scan.drawnWet).toBe(0);
+    // The pre-M3-20 test (fragment radius below the sphere R + level) flooded them: the flat
+    // triangles sag up to ~2 m below that sphere at lod 0, the dry margin is 1 m.
+    expect(scan.sphereWet / scan.points).toBeGreaterThan(0.05);
+  });
+
+  it('still draws real lake water: lake vertices and lake triangle interiors are under water', () => {
+    let wetVertices = 0;
+    for (const mesh of [...coarse, ...lake]) {
+      for (let v = 0; v < res * res; v++) {
+        const p = mesh.positions;
+        const r = vertexRadius(mesh, v);
+        const d: [number, number, number] = [
+          (p[3 * v] as number) / r,
+          (p[3 * v + 1] as number) / r,
+          (p[3 * v + 2] as number) / r,
+        ];
+        if ((data.fields.lakeId[grid.cellOf(...d)] as number) < 0) continue;
+        const level = planetT().waterLevelAt(...d);
+        // Lake water at least 0.5 m deep at full detail: drawn at every lod (lakes do not depend
+        // on the vertex spacing, unlike narrow rivers).
+        if (!(toM(level - planet.elevationAt(...d)) > 0.5)) continue;
+        wetVertices++;
+        expect(isDryVertex(mesh, v)).toBe(false);
+        expect(vertexWaterDepth(mesh, v) * 6371).toBeGreaterThan(0.4);
+      }
+    }
+    expect(wetVertices).toBeGreaterThan(500);
+    // Up close (lod 6) the interpolated depth matches the old per-pixel sphere depth to well
+    // under a millimetre (no visible change), and all-wet triangles are water throughout.
+    const bary = interiorBarycentrics();
+    let wetTriangles = 0;
+    for (const mesh of lake) {
+      forEachGridTriangle(mesh, (a, b, c) => {
+        if (isDryVertex(mesh, a) || isDryVertex(mesh, b) || isDryVertex(mesh, c)) return;
+        wetTriangles++;
+        for (const w of bary) {
+          expect(drawnLocalWaterAt(mesh, a, b, c, w[0], w[1], w[2])).toBe(true);
+          expect(sphereLakeTestAt(mesh, a, b, c, w)).toBe(true);
+          const water = mesh.water as Float32Array;
+          const p = mesh.positions;
+          const at = (k: number): number =>
+            w[0] * (p[3 * a + k] as number) +
+            w[1] * (p[3 * b + k] as number) +
+            w[2] * (p[3 * c + k] as number);
+          const level =
+            w[0] * (water[2 * a] as number) +
+            w[1] * (water[2 * b] as number) +
+            w[2] * (water[2 * c] as number);
+          const sphereDepth = 1 + level - Math.hypot(at(0), at(1), at(2));
+          const linear =
+            w[0] * vertexWaterDepth(mesh, a) +
+            w[1] * vertexWaterDepth(mesh, b) +
+            w[2] * vertexWaterDepth(mesh, c);
+          expect(Math.abs(sphereDepth - linear) * 6371).toBeLessThan(1e-3);
+        }
+      });
+    }
+    expect(wetTriangles).toBeGreaterThan(1000);
   });
 });
 

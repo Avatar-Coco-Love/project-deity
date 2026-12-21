@@ -105,6 +105,20 @@ describe('planet materials', () => {
     expect(m.fragmentShader).toContain('freshIceCover(vClimate.x, vFlow)');
   });
 
+  it('tests lake water by the interpolated signed depth, as world/faceMesh vertexWaterDepth (M3-20)', () => {
+    const m = createTerrainMaterial(createPlanetUniforms(1, { x: 0, y: 0, z: 1 }));
+    // Per vertex: R + level - |p| (the mirror), linear across the triangle.
+    expect(m.vertexShader).toContain('vWaterDepth = uPlanetRadius + vWaterLevel - r;');
+    expect(m.vertexShader).toMatch(/float r = length\(wp\.xyz\);[^]*vWaterDepth =/);
+    // Per fragment: its sign, never the radius against the sphere R + level (coarse triangles
+    // sag below it and flooded dry land with a cell grid).
+    expect(m.fragmentShader).toContain(
+      'bool local = vWaterLevel > 0.0 && !dryTop && vWaterDepth > 0.0;',
+    );
+    expect(m.fragmentShader).toContain('highp float localR = fragR + vWaterDepth;');
+    expect(m.fragmentShader).not.toContain('uPlanetRadius + vWaterLevel');
+  });
+
   it('every chunk geometry carries the ribbon (M3-10) and a skirt flag on the skirt vertices', () => {
     const id = { face: 0, lod: 0, x: 0, y: 0 } as const;
     const plain = chunkMeshToGeometry(buildChunkMesh(id, { resolution: 3, skirtDepth: 0.01 }));

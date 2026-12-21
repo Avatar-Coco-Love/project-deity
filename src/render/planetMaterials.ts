@@ -132,6 +132,8 @@ uniform float uRiverRise;
 // Lake / river water (M2-09): surface height above the radius (world units) and flow.
 attribute vec2 water;
 varying highp float vWaterLevel;
+// Signed water depth at the vertex (M3-20, world units): R + level - |p|, > 0 under water.
+varying highp float vWaterDepth;
 varying mediump float vFlow;
 // River ribbon (M3-10): weight (falls with the distance from the centreline) and opacity.
 attribute vec2 ribbon;
@@ -169,6 +171,9 @@ void main() {
   vWorldPos = wp.xyz;
   vRel = wp.xyz - cameraPosition;
   vWaterLevel = water.x + uRiverRise * water.y;
+  // Mirrored by world/faceMesh vertexWaterDepth; linear across the flat triangle, so its sign
+  // never floods a triangle whose vertices are all dry (M3-20).
+  vWaterDepth = uPlanetRadius + vWaterLevel - r;
   vFlow = water.y;
   vRibbon = ribbon;
   vSkirt = skirt;
@@ -195,6 +200,7 @@ varying mediump vec3 vNormal;
 varying mediump vec3 vColor;
 varying mediump vec3 vClimate;
 varying highp float vWaterLevel;
+varying highp float vWaterDepth;
 varying mediump float vFlow;
 varying mediump vec2 vRibbon;
 varying mediump float vSkirt;
@@ -238,19 +244,21 @@ void main() {
   } else {
     mediump vec3 sun = sunlightColor(cosSun);
     mediump vec3 ambient = ambientColor(cosSun);
-    // Lakes and rivers (M2-09): the fragment is under local water when it lies below the
-    // interpolated water level (a sphere of radius R + level, flat over a lake); the shoreline is
-    // where the terrain crosses it, per pixel, as for the sea. Otherwise the sea sphere applies.
+    // Lakes and rivers (M2-09): the fragment is under local water when the interpolated signed
+    // depth R + level - |p| of its vertices is positive (M3-20: linear across the flat triangle,
+    // so dry vertices, 1 m above their level, keep the whole triangle dry; the per-pixel sphere
+    // test |p| < R + level flooded the interior of coarse triangles, which sag 2-4 m below it at
+    // lod 0). The water surface is that depth above the fragment; the shoreline is where the
+    // interpolated depth crosses 0. Otherwise the sea sphere applies.
     highp float fragR = length(vWorldPos);
-    highp float localR = uPlanetRadius + vWaterLevel;
+    highp float localR = fragR + vWaterDepth;
     // Skirts (seen through cracks between lods) hang below their top edge: where that edge is on
     // land (its level is above the sea), shade them as dry land, not as water or sea (M3-10;
     // they used to show as dark dotted lines along chunk borders).
     bool dryTop = vSkirt > 0.0 && vWaterLevel > 0.0;
-    if (dryTop) fragR = max(fragR, localR * 1.000001);
-    bool local = vWaterLevel > 0.0 && fragR < localR;
+    bool local = vWaterLevel > 0.0 && !dryTop && vWaterDepth > 0.0;
     // Seasons (M2-08): autumn / winter vegetation and snow above sea level (not under water).
-    mediump float land = local ? 0.0 : step(uPlanetRadius, fragR);
+    mediump float land = local ? 0.0 : dryTop ? 1.0 : step(uPlanetRadius, fragR);
     // Relief accent (M3-01a): bare rock on steep land (true slope), then the seasons; lit with a
     // lighting normal tilted more from orbit so mountain belts read (shading only).
     mediump float nUp = dot(n, up);
