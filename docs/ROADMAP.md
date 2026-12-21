@@ -264,7 +264,12 @@ Design: "Fog of war" and "Save system" in ARCHITECTURE.md; followers do not exis
   Acceptance: play the M4 loop on a real phone (place effigies, reveal, spend faith, raise land, close and resume); notes and measured costs (fog texture upload, effigy system per tick, save size and save/load time) in ARCHITECTURE.md; M5 tasks refined into concrete tasks.
 
 ## Milestone 5: Followers and settlements (outline)
+Design: "Settlements: control, planning and survival" in `docs/DESIGN.md` (steward / autonomous toggle with player overrides, one data-driven site planner, stocks and urgency, catchments and relocation, nomads on the same model).
+- Before M5: resource deposits (stone, clay, ores) as a planet stage, and fish stocks per water body
 - Follower entities with needs and simple behavior, reading climate, water and fertility from the `World` queries
+- Gathering activities as a registry (hunt, fish, farm, herd, forage, collect water, cut wood, mine, harvest), with depletion and regrowth at the region tier
+- Settlement stocks, days of supply and urgency driving labour, building priority, risk and prayer
+- Building catalog and site planner (autonomous placement and player placement hints); catchment-driven relocation
 - Settlements that build effigies
 - Faith generation and belief model
 - Weather and seasons affect followers (crops, shelter, floods)
