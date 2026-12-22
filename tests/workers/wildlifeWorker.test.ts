@@ -82,6 +82,17 @@ describe('wildlife worker handler (in-process)', () => {
     }
   });
 
+  it('never goes back to an earlier target', () => {
+    const out: WildlifeWorkerResponse[] = [];
+    const { handle, drain } = fakeWorker(1, (m) => out.push(m));
+    handle({ type: 'fields', fields });
+    handle({ type: 'init', seed: 'deity', startTick: START, gridN, params: TEST_PARAMS });
+    handle({ type: 'advance', tick: START + 2_000 });
+    handle({ type: 'advance', tick: START + 500 });
+    drain();
+    expect(updates(out).pop()?.tick).toBe(START + 2_000);
+  });
+
   it('reports missing fields as an error message', () => {
     const out: WildlifeWorkerResponse[] = [];
     fakeWorker(1, (m) => out.push(m)).handle({ type: 'init', seed: 1, startTick: 0, gridN });

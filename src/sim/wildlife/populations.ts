@@ -24,39 +24,94 @@ export function growLogistic(n: number, k: number, growth: number, survival: num
 
 const DIAGONAL = 0.5;
 
+/** Largest share exchanged at once in {@link migrate}: total outflow (4 + 4 x 0.5 slots) < 1. */
+export const MAX_MOBILITY = 0.15;
+
 /**
- * Migration: neighbouring regions exchange animals so that numbers settle in proportion to
- * `attraction` (flux `m (n_i w_j - n_j w_i) / (w_i + w_j)`). Conserves the total exactly up to
- * rounding and never makes a region negative while `mobility <= MAX_MOBILITY`.
+ * Exchanges per population step, and the share of each, for animals that roam `roamM` metres (rms)
+ * in a quarter year. `k` exchanges of share `m` between regions of side `L` spread them by
+ * `4 k m L^2`, so `k m = roamM^2 dtYears / L^2` whatever the grid and the step length.
+ */
+export function exchangesFor(
+  roamM: number,
+  dtYears: number,
+  regionM: number,
+): { rounds: number; mobility: number } {
+  const total = (roamM / regionM) ** 2 * dtYears;
+  const rounds = Math.max(1, Math.ceil(total / MAX_MOBILITY));
+  return { rounds, mobility: total / rounds };
+}
+
+/** Scratch arrays of {@link migrate} for habitats of up to `count` regions. */
+export interface MigrationWork {
+  /** Animals per attraction, equal everywhere once settled. */
+  readonly crowding: Float64Array;
+  readonly change: Float64Array;
+  /** Neighbour pairs by first region (`rows[i]` to `rows[i + 1]`): second region, exchange. */
+  readonly rows: Int32Array;
+  readonly other: Int32Array;
+  readonly rate: Float64Array;
+}
+
+export function createMigrationWork(count: number): MigrationWork {
+  return {
+    crowding: new Float64Array(count),
+    change: new Float64Array(count),
+    rows: new Int32Array(count + 1),
+    other: new Int32Array(4 * count + 4),
+    rate: new Float64Array(4 * count + 4),
+  };
+}
+
+/**
+ * Migration: `rounds` times, neighbouring regions exchange animals so that numbers settle in
+ * proportion to `attraction` (flux `m (n_i w_j - n_j w_i) / (w_i + w_j)`). Conserves the total
+ * exactly up to rounding and never makes a region negative while `mobility <= MAX_MOBILITY`.
  */
 export function migrate(
   h: SpeciesHabitat,
   n: Float64Array,
   attraction: Float64Array,
   mobility: number,
-  scratch: Float64Array,
+  rounds: number,
+  work: MigrationWork,
 ): void {
   const { count, neighbours } = h;
-  for (let i = 0; i < count; i++) scratch[i] = 0;
+  const { crowding, change, rows, other, rate } = work;
+  // The flux is `rate (n_i / w_i - n_j / w_j)` with `rate = m w_i w_j / (w_i + w_j)`.
+  let pairs = 0;
   for (let i = 0; i < count; i++) {
-    const ni = n[i] as number;
     const wi = attraction[i] as number;
+    crowding[i] = (n[i] as number) / wi;
+    rows[i] = pairs;
     for (let k = 0; k < 8; k++) {
       const j = neighbours[8 * i + k] as number;
       if (j <= i) continue; // each pair once
-      const nj = n[j] as number;
-      if (ni === 0 && nj === 0) continue;
       const wj = attraction[j] as number;
-      const f = ((k & 1) === 0 ? mobility : mobility * DIAGONAL) / (wi + wj);
-      const flux = f * (ni * wj - nj * wi);
-      scratch[i] = (scratch[i] as number) - flux;
-      scratch[j] = (scratch[j] as number) + flux;
+      other[pairs] = j;
+      rate[pairs++] = (((k & 1) === 0 ? mobility : mobility * DIAGONAL) * wi * wj) / (wi + wj);
     }
   }
-  for (let i = 0; i < count; i++) {
-    const v = (n[i] as number) + (scratch[i] as number);
-    n[i] = v > 0 ? v : 0;
+  rows[count] = pairs;
+  for (let round = 0; round < rounds; round++) {
+    change.fill(0, 0, count);
+    for (let i = 0; i < count; i++) {
+      const ci = crowding[i] as number;
+      let out = 0;
+      for (let p = rows[i] as number, end = rows[i + 1] as number; p < end; p++) {
+        const j = other[p] as number;
+        const flux = (rate[p] as number) * (ci - (crowding[j] as number));
+        out += flux;
+        change[j] = (change[j] as number) + flux;
+      }
+      change[i] = (change[i] as number) - out;
+    }
+    for (let i = 0; i < count; i++) {
+      const v = (crowding[i] as number) + (change[i] as number) / (attraction[i] as number);
+      crowding[i] = v > 0 ? v : 0;
+    }
   }
+  for (let i = 0; i < count; i++) n[i] = (crowding[i] as number) * (attraction[i] as number);
 }
 
 /** The populations of every species, and the step that advances them. */
@@ -81,8 +136,8 @@ function blend(fields: SeasonArrays, out: Float64Array): void {
 }
 
 /**
- * Populations at carrying capacity for `yearFraction`, times `vary(species, region)` (around 1);
- * predators start at what that prey supports. `dtYears` = the step length.
+ * Populations near their yearly balance (`SpeciesInfo.startShare`), spread like the capacity at
+ * `yearFraction`, times `vary(species, region)` (around 1). `dtYears` = the step length.
  */
 export function createPopulations(
   habitat: WildlifeHabitat,
@@ -95,8 +150,9 @@ export function createPopulations(
   const counts = bySpecies.map((h) => new Float64Array(h.count));
   const capacity = bySpecies.map((h) => new Float64Array(h.count));
   const attraction = bySpecies.map((h) => new Float64Array(h.count));
-  const scratch = new Float64Array(bySpecies.reduce((m, h) => Math.max(m, h.count), 0));
+  const work = createMigrationWork(bySpecies.reduce((m, h) => Math.max(m, h.count), 0));
   const survival = Math.exp(-params.starvationPerYear * dtYears);
+  const moves = species.map((s) => exchangesFor(s.roamM, dtYears, habitat.regionM));
   const growth = species.map((s) => Math.exp(s.growthPerYear * dtYears));
   // Plant and plankton eaters first, then the hunters that depend on them.
   const eaters = species.flatMap((s, id) => (s.food === 'prey' ? [] : [id]));
@@ -138,19 +194,28 @@ export function createPopulations(
   };
 
   seasonBlendWeights(yearFraction, W);
-  const start = (id: number): void => {
+  const start = (id: number, share: number): void => {
     const n = counts[id] as Float64Array;
     const k = capacity[id] as Float64Array;
     const { regions } = bySpecies[id] as SpeciesHabitat;
-    for (let i = 0; i < n.length; i++) n[i] = (k[i] as number) * vary(id, regions[i] as number);
+    for (let i = 0; i < n.length; i++)
+      n[i] = share * (k[i] as number) * vary(id, regions[i] as number);
   };
   for (const id of eaters) {
     blend((bySpecies[id] as SpeciesHabitat).capacity, capacity[id] as Float64Array);
-    start(id);
+    // The share is of the yearly mean; more than the season feeds would only starve.
+    let now = 0;
+    let mean = 0;
+    for (const v of capacity[id] as Float64Array) now += v;
+    for (const season of (bySpecies[id] as SpeciesHabitat).capacity) {
+      for (const v of season) mean += 0.25 * v;
+    }
+    const share = (species[id] as SpeciesInfo).startShare;
+    start(id, now > 0 ? Math.min(1, (share * mean) / now) : 0);
   }
   for (const hunter of hunters) {
     surveyPrey(hunter);
-    start(hunter.id);
+    start(hunter.id, (species[hunter.id] as SpeciesInfo).startShare);
   }
 
   const grow = (id: number): void => {
@@ -163,6 +228,13 @@ export function createPopulations(
     }
   };
 
+  const roam = (id: number): void => {
+    const { rounds, mobility } = moves[id] as (typeof moves)[number];
+    const n = counts[id] as Float64Array;
+    const w = attraction[id] as Float64Array;
+    migrate(bySpecies[id] as SpeciesHabitat, n, w, mobility, rounds, work);
+  };
+
   return {
     counts,
     capacity,
@@ -173,13 +245,7 @@ export function createPopulations(
         blend(h.capacity, capacity[id] as Float64Array);
         blend(h.attraction, attraction[id] as Float64Array);
         grow(id);
-        migrate(
-          h,
-          counts[id] as Float64Array,
-          attraction[id] as Float64Array,
-          (species[id] as SpeciesInfo).mobility,
-          scratch,
-        );
+        roam(id);
       }
       for (const hunter of hunters) {
         const { id, food, prey, preyKg } = hunter;
@@ -198,13 +264,7 @@ export function createPopulations(
           }
         }
         grow(id);
-        migrate(
-          bySpecies[id] as SpeciesHabitat,
-          n,
-          attraction[id] as Float64Array,
-          (species[id] as SpeciesInfo).mobility,
-          scratch,
-        );
+        roam(id);
       }
     },
   };

@@ -3,14 +3,17 @@ import {
   Guild,
   LAKE_OPEN_C,
   MAX_HERDS,
+  MAX_MOBILITY,
   SEA_OPEN_C,
   SPECIES,
   WILDLIFE_PLANET_FIELDS,
   buildHabitat,
   createInProcessWildlife,
+  createMigrationWork,
   createPopulations,
   createWildlifeModel,
   populationStepYears,
+  exchangesFor,
   growLogistic,
   herdPoses,
   herdSnapshotOf,
@@ -28,7 +31,7 @@ import {
 } from '../../../src/sim/wildlife';
 import { createSim } from '../../../src/sim';
 import { Biome } from '../../../src/world/biomes';
-import { createPlanetGrid } from '../../../src/world/planetGrid';
+import { NEIGHBOUR_DI, NEIGHBOUR_DJ, createPlanetGrid } from '../../../src/world/planetGrid';
 import {
   STEPS_PER_YEAR,
   TEST_PARAMS,
@@ -59,7 +62,10 @@ describe('species registry', () => {
     const wolf = SPECIES[id('wolf')] as SpeciesInfo;
     expect(() => buildHabitat(synthetic, grid, [wolf])).toThrow(/prey 'deer'/);
     const deer = SPECIES[id('deer')] as SpeciesInfo;
-    expect(() => buildHabitat(synthetic, grid, [{ ...deer, mobility: 0.3 }])).toThrow(/mobility/);
+    for (const roamM of [0, 9000, 2000]) {
+      // 2 km in a season is more than a deer walks at 0.8 m/s.
+      expect(() => buildHabitat(synthetic, grid, [{ ...deer, roamM }])).toThrow(/roamM/);
+    }
   });
 
   it('takes a new species as one more entry', () => {
@@ -100,12 +106,98 @@ describe('population rules', () => {
     nbr[8 + 4] = 0;
     nbr[16 + 4] = 1;
     const row = { count: 3, neighbours: nbr } as unknown as SpeciesHabitat;
-    const n = Float64Array.of(70, 0, 0);
-    for (let k = 0; k < 2000; k++) {
-      migrate(row, n, Float64Array.of(1, 2, 4), 0.15, new Float64Array(3));
-      expect(Math.min(...n)).toBeGreaterThanOrEqual(0);
+    for (const rounds of [1, 20]) {
+      const n = Float64Array.of(70, 0, 0);
+      for (let k = 0; k < 2000 / rounds; k++) {
+        migrate(row, n, Float64Array.of(1, 2, 4), 0.15, rounds, createMigrationWork(3));
+        expect(Math.min(...n)).toBeGreaterThanOrEqual(0);
+        expect(n.reduce((a, b) => a + b, 0)).toBeCloseTo(70, 9);
+      }
+      expect([...n].map((v) => Math.round(v * 1e6) / 1e6)).toEqual([10, 20, 40]);
     }
-    expect([...n].map((v) => Math.round(v * 1e6) / 1e6)).toEqual([10, 20, 40]);
+  });
+
+  it('animals roam the same distance on any region grid and step length', () => {
+    for (const [regionM, dt] of [
+      [288, 1 / 128],
+      [577, 1 / 128],
+      [288, 1 / 32],
+    ] as const) {
+      const { rounds, mobility } = exchangesFor(4000, dt, regionM);
+      expect(mobility).toBeLessThanOrEqual(MAX_MOBILITY);
+      // On an open square lattice: start in one region, spread for a quarter year.
+      const side = 81;
+      const nbr = new Int32Array(8 * side * side).fill(-1);
+      for (let c = 0; c < side * side; c++) {
+        for (let k = 0; k < 8; k++) {
+          const i = (c % side) + (NEIGHBOUR_DI[k] as number);
+          const j = Math.floor(c / side) + (NEIGHBOUR_DJ[k] as number);
+          if (i >= 0 && i < side && j >= 0 && j < side) nbr[8 * c + k] = j * side + i;
+        }
+      }
+      const open = { count: side * side, neighbours: nbr } as unknown as SpeciesHabitat;
+      const n = new Float64Array(side * side);
+      n[(side * side - 1) / 2] = 1;
+      const level = new Float64Array(n.length).fill(1);
+      migrate(open, n, level, mobility, Math.round(rounds / dt / 4), createMigrationWork(n.length));
+      let square = 0;
+      n.forEach((v, c) => {
+        const x = (c % side) - (side - 1) / 2;
+        const y = Math.floor(c / side) - (side - 1) / 2;
+        square += v * (x * x + y * y) * regionM * regionM;
+      });
+      expect(Math.sqrt(square) / 4000).toBeCloseTo(1, 1);
+    }
+  });
+
+  it('hunting takes prey', () => {
+    const grid = createPlanetGrid(8);
+    const dt = populationStepYears(TEST_PARAMS);
+    const deer = SPECIES[id('deer')] as SpeciesInfo;
+    const wolf = { ...(SPECIES[id('wolf')] as SpeciesInfo), prey: ['deer'] };
+    const habitat = buildHabitat(deity, grid, [deer, wolf]);
+    const deerAfter = (predationPerYear: number): number => {
+      const p = createPopulations(habitat, { ...TEST_PARAMS, predationPerYear }, dt, 0, () => 1);
+      for (let k = 1; k <= 1 / dt; k++) p.step(k * dt);
+      return (p.counts[0] as Float64Array).reduce((a, b) => a + b, 0);
+    };
+    // About a third of the deer a year at most, partly made up for by growth.
+    const share = deerAfter(0.35) / deerAfter(0);
+    expect(share).toBeLessThan(0.95);
+    expect(share).toBeGreaterThan(0.6);
+  });
+
+  it('dry land feeds fewer of the species that need water', () => {
+    const grid = createPlanetGrid(8);
+    const none = new Float32Array(synthetic.elevation.length);
+    const precipitation = [none, none, none, none] as const;
+    const dry = { ...synthetic, precipitation, lakeId: new Int32Array(none.length).fill(-1) };
+    const tapir = SPECIES[id('tapir')] as SpeciesInfo; // eats canopy: rain only waters it
+    const planet = { ...dry, treeCover: none.slice().fill(0.5) };
+    const capacity = (waterNeed: number): number =>
+      (
+        buildHabitat(planet, grid, [{ ...tapir, waterNeed }]).bySpecies[0] as SpeciesHabitat
+      ).capacity[1].reduce((a, b) => a + b, 0);
+    expect(capacity(0)).toBeGreaterThan(1);
+    expect(capacity(0.6) / capacity(0)).toBeCloseTo(0.4, 5);
+    expect(capacity(1)).toBe(0);
+  });
+
+  it('species of one guild share the food where they overlap', () => {
+    const grid = createPlanetGrid(8);
+    const deer = SPECIES[id('deer')] as SpeciesInfo;
+    const capacity = (...species: SpeciesInfo[]): number =>
+      (buildHabitat(synthetic, grid, species).bySpecies[0] as SpeciesHabitat).capacity[1].reduce(
+        (a, b) => a + b,
+        0,
+      );
+    const grazer = { ...deer, biomes: { [Biome.Grassland]: 1 } };
+    const alone = capacity(grazer);
+    expect(alone).toBeGreaterThan(1);
+    expect(capacity(grazer, { ...grazer, key: 'twin' }) / alone).toBeCloseTo(0.5, 5);
+    // Another food, or another guild, does not compete.
+    expect(capacity(grazer, { ...grazer, key: 'browser', food: 'canopy' })).toBe(alone);
+    expect(capacity(grazer, { ...grazer, key: 'bird', guild: Guild.Bird })).toBe(alone);
   });
 });
 
@@ -236,8 +328,9 @@ describe('herds', () => {
 });
 
 describe('migration', () => {
-  it('populations and herds follow the seasonal forage north in summer and south in winter', () => {
-    const m = modelOf(synthetic, 'deity', 0);
+  it.each([16, 32])('follows the seasonal forage on a region grid of n = %i', (regionN) => {
+    const params = { ...TEST_PARAMS, regionN };
+    const m = createWildlifeModel({ seed: 'deity', planet: synthetic, startStep: 0, params });
     run(m, STEPS_PER_YEAR); // settle for a year
     const migrants = ['bison', 'reindeer', 'goose'];
     const latitudes = () =>
@@ -304,7 +397,7 @@ describe('long-run stability', () => {
   });
 
   it('recovers after a crash, and over-hunted regions refill from their neighbours', () => {
-    const m = modelOf(deity);
+    const m = createWildlifeModel({ seed: 'deity', planet: deity, startStep: STEPS_PER_YEAR / 4 });
     run(m, STEPS_PER_YEAR / 8);
     const deer = id('deer');
     const before = total(m, deer);
@@ -312,9 +405,11 @@ describe('long-run stability', () => {
     expect(total(m, deer)).toBeCloseTo(0.05 * before, 6);
     run(m, STEPS_PER_YEAR);
     expect(total(m, deer)).toBeGreaterThan(2 * 0.05 * before);
-    let best = 0;
-    for (let r = 0; r < m.grid.cellCount; r++) {
-      if (m.population(deer, r) > m.population(deer, best)) best = r;
+    // The best-populated region with a herd in it.
+    let best = -1;
+    for (const h of m.herds()) {
+      const r = m.grid.cellOf(h.x, h.y, h.z);
+      if (h.species === deer && !(m.population(deer, r) <= m.population(deer, best))) best = r;
     }
     const sum = () => m.herds().reduce((a, h) => a + (h.species === deer ? h.size : 0), 0);
     const herdsBefore = sum();

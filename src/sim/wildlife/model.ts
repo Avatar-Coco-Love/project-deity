@@ -17,13 +17,10 @@ import { DEFAULT_WILDLIFE_PARAMS, type WildlifeParams, populationStepYears } fro
 import { createPopulations } from './populations';
 import { SPECIES, type SpeciesInfo } from './species';
 
-/** Starting populations as a share of the season's capacity: close to the yearly balance. */
-const START_SHARE = 0.65;
-
 export interface WildlifeModelOptions {
   readonly seed: number | string;
   readonly planet: WildlifePlanetInputs;
-  /** First step: populations start at the capacity of that time of year. */
+  /** First step: populations start near their yearly balance, placed for that time of year. */
   readonly startStep: number;
   readonly params?: WildlifeParams;
   readonly species?: readonly SpeciesInfo[];
@@ -82,7 +79,7 @@ export function createWildlifeModel(options: WildlifeModelOptions): WildlifeMode
     params,
     populationStepYears(params),
     fraction(),
-    (s, region) => START_SHARE * (0.75 + 0.5 * hashToUnit(seed, s, region)),
+    (s, region) => 0.75 + 0.5 * hashToUnit(seed, s, region),
   );
   const keepers = species.map((info, id): HerdKeeper => {
     const keeper = createHerdKeeper({

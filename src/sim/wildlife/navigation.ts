@@ -4,10 +4,11 @@
  * lookups, no randomness.
  */
 
-import { type Face, faceUvToSphere, sphereToFaceUvInto } from '../../shared/cubeSphere';
+import { type Face, faceUvToSphere } from '../../shared/cubeSphere';
 import { metresToElevation } from '../../shared/scale';
 import { seasonBlendWeights } from '../../shared/solar';
 import { Biome } from '../../world/biomes';
+import { createPlanetGrid } from '../../world/planetGrid';
 import { parentCell } from '../weather/climate';
 import type { SeasonArrays, WildlifePlanetInputs } from './habitat';
 import type { Medium } from './species';
@@ -30,7 +31,7 @@ export interface Navigation {
   anchor(medium: Medium, region: number, out: Float64Array): boolean;
 }
 
-const UV = new Float64Array(2);
+const FRACTION = new Float64Array(2);
 
 export function createNavigation(
   inputs: WildlifePlanetInputs,
@@ -61,24 +62,19 @@ export function createNavigation(
   const frozen = (medium: Medium, c: number): boolean =>
     medium !== 'land' && temperature(c) <= (medium === 'lake' ? LAKE_OPEN_C : SEA_OPEN_C);
 
-  /** Cell of the point, with the bilinear elevation there in `heightAt` (clamped to the face). */
+  // Heights as drawn (`PlanetGrid.sampleField`), so the shoreline has no steps at face edges.
+  const grid = createPlanetGrid(n);
   let heightAt = 0;
+  /** Cell of the point, with the interpolated elevation there in `heightAt`. */
   const locate = (x: number, y: number, z: number): number => {
-    const face = sphereToFaceUvInto(x, y, z, UV);
-    const s = ((UV[0] as number) + 1) * 0.5 * n - 0.5;
-    const t = ((UV[1] as number) + 1) * 0.5 * n - 0.5;
-    const base = face * nn;
-    const i0 = Math.min(n - 2, Math.max(0, Math.floor(s)));
-    const j0 = Math.min(n - 2, Math.max(0, Math.floor(t)));
-    const fs = Math.min(1, Math.max(0, s - i0));
-    const ft = Math.min(1, Math.max(0, t - j0));
-    const at = base + j0 * n + i0;
-    const lo = (elevation[at] as number) * (1 - fs) + (elevation[at + 1] as number) * fs;
-    const hi = (elevation[at + n] as number) * (1 - fs) + (elevation[at + n + 1] as number) * fs;
-    heightAt = lo * (1 - ft) + hi * ft;
-    const i = Math.min(n - 1, Math.max(0, Math.round(s)));
-    const j = Math.min(n - 1, Math.max(0, Math.round(t)));
-    return base + j * n + i;
+    const base = grid.stencilOf(x, y, z, FRACTION);
+    if (base < 0) {
+      heightAt = grid.sampleField(elevation, x, y, z);
+      return grid.cellOf(x, y, z);
+    }
+    const [fs, ft] = FRACTION as unknown as [number, number];
+    heightAt = grid.sampleStencil(elevation, base, fs, ft);
+    return base + (fs >= 0.5 ? 1 : 0) + (ft >= 0.5 ? n : 0);
   };
 
   const canStand = (medium: Medium, x: number, y: number, z: number): boolean => {

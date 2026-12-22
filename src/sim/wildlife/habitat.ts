@@ -5,9 +5,10 @@
  * See docs/ARCHITECTURE.md, "Wildlife".
  */
 
+import { SIM_TICKS_PER_SECOND } from '../../shared/constants';
 import { clamp, smoothstep } from '../../shared/math';
 import { PLANET_RADIUS_M, elevationToMetres } from '../../shared/scale';
-import { BIOME_COUNT, type Biome } from '../../world/biomes';
+import { BIOME_COUNT, Biome } from '../../world/biomes';
 import {
   SEASONAL_PRECIPITATION_FIELDS,
   SEASONAL_TEMPERATURE_FIELDS,
@@ -17,8 +18,9 @@ import {
 import { NO_NEIGHBOUR, type PlanetGrid } from '../../world/planetGrid';
 import { smoothVegetated } from '../../world/vegetation/cover';
 import { forageIndex, paletteFor } from '../../world/vegetation/palette';
+import { TICKS_PER_YEAR } from '../clock';
 import { parentCells } from '../weather/climate';
-import { MAX_MOBILITY, type SpeciesInfo } from './species';
+import { MAX_ROAM_M, type SpeciesInfo } from './species';
 
 /** Four season-centre fields in `Season` order. */
 export type SeasonArrays = readonly [Float32Array, Float32Array, Float32Array, Float32Array];
@@ -137,11 +139,16 @@ export interface SpeciesHabitat {
    * region, 0..1).
    */
   readonly capacity: SeasonArrays;
-  /** Season-centre attraction (> 0): animals settle in proportion to it (unused for `prey`). */
+  /**
+   * Season-centre attraction (> 0): animals settle in proportion to it. The same all year for
+   * residents (`SpeciesInfo.migratory`); unused for `prey`.
+   */
   readonly attraction: SeasonArrays;
 }
 
 export interface WildlifeHabitat {
+  /** Mean region side, m. */
+  readonly regionM: number;
   readonly species: readonly SpeciesInfo[];
   readonly bySpecies: readonly SpeciesHabitat[];
 }
@@ -149,11 +156,20 @@ export interface WildlifeHabitat {
 /** Attraction floor, so animals in barren regions still drift out instead of freezing in place. */
 const ATTRACTION_FLOOR = 0.01;
 
+/** Mean side (m) of a region on a grid of `n` per cube face. */
+export function regionSizeM(n: number): number {
+  return PLANET_RADIUS_M * Math.sqrt((4 * Math.PI) / (6 * n * n));
+}
+
 function checkSpecies(s: SpeciesInfo, all: readonly SpeciesInfo[]): void {
   const bad = (why: string): never => {
     throw new RangeError(`wildlife species '${s.key}': ${why}`);
   };
-  if (!(s.mobility > 0 && s.mobility <= MAX_MOBILITY)) bad(`mobility not in (0, ${MAX_MOBILITY}]`);
+  if (!(s.roamM > 0 && s.roamM <= MAX_ROAM_M)) bad(`roamM not in (0, ${MAX_ROAM_M}]`);
+  if (!(s.roamM <= (s.speedMps * TICKS_PER_YEAR) / 4 / SIM_TICKS_PER_SECOND)) {
+    bad('roamM is farther than its speed allows in a season');
+  }
+  if (!(s.startShare > 0 && s.startShare <= 1)) bad('startShare not in (0, 1]');
   if (!(s.group[0] > 0 && s.group[1] >= 2 * s.group[0])) bad('group max must be >= 2 x min');
   if (s.food === 'prey') {
     if (!s.prey?.length || !(s.preyKg !== undefined && s.preyKg > 0)) bad('needs prey and preyKg');
@@ -180,6 +196,16 @@ export function buildHabitat(
   for (let c = 0; c < parents.length; c++) {
     if (inputs.river[c] === 1 || (inputs.lakeId[c] as number) >= 0) own[parents[c] as number] = 1;
   }
+  // Regions at least half dry land off the ice caps.
+  const dryCells = new Uint16Array(cells);
+  for (let c = 0; c < parents.length; c++) {
+    const dry =
+      (inputs.elevation[c] as number) > 0 &&
+      (inputs.lakeId[c] as number) < 0 &&
+      inputs.biome[c] !== Biome.Snow;
+    if (dry) dryCells[parents[c] as number] = (dryCells[parents[c] as number] as number) + 1;
+  }
+  const dry = Uint8Array.from(dryCells, (k) => (2 * k >= perRegion ? 1 : 0));
   const access = new Float32Array(cells);
   for (let r = 0; r < cells; r++) {
     let a: number = own[r] as number;
@@ -278,10 +304,13 @@ export function buildHabitat(
     const quality = sums[id] as Float32Array[];
     const usable = new Uint8Array(cells);
     for (let r = 0; r < cells; r++) if (quality.some((q) => (q[r] as number) > 1e-4)) usable[r] = 1;
-    // Animals sense better habitat a few regions away; only fliers across unusable regions.
+    // Animals sense better habitat a few regions away. Fliers cross unusable regions to reach it,
+    // and land migrants cross any dry land.
     const sensed = quality.map((q) => q.slice());
-    const mask = s.medium === 'air' ? new Uint8Array(cells).fill(1) : usable;
-    smoothVegetated(neighbours, sensed, s.perception, mask);
+    const crosses = s.medium === 'air' || (s.medium === 'land' && s.migratory);
+    const mask = s.medium === 'air' ? new Uint8Array(cells).fill(1) : usable.slice();
+    if (crosses) for (let r = 0; r < cells; r++) if (dry[r] === 1) mask[r] = 1;
+    smoothVegetated(neighbours, sensed, Math.round((s.senseM / regionSizeM(grid.n)) ** 2), mask);
     const regions: number[] = [];
     const indexOf = new Int32Array(cells).fill(-1);
     let top = 0;
@@ -289,7 +318,7 @@ export function buildHabitat(
       let m = 0;
       for (const q of sensed) m = Math.max(m, q[r] as number);
       top = Math.max(top, m);
-      if (usable[r] === 1 || (s.medium === 'air' && m > 1e-3)) {
+      if (usable[r] === 1 || (crosses && m > 1e-3)) {
         indexOf[r] = regions.length;
         regions.push(r);
       }
@@ -302,6 +331,9 @@ export function buildHabitat(
         if (m !== NO_NEIGHBOUR) nbr[8 * i + k] = indexOf[m] as number;
       }
     });
+    const draw = (r: number, season: number): number =>
+      (((sensed[season] as Float32Array)[r] as number) / (top || 1) + ATTRACTION_FLOOR) **
+      s.gathering;
     const compact = (f: (r: number, season: number) => number): SeasonArrays =>
       [0, 1, 2, 3].map((season) =>
         Float32Array.from(regions, (r) => f(r, season)),
@@ -316,13 +348,11 @@ export function buildHabitat(
         return s.food === 'prey' ? q : q * s.densityPerKm2 * (grid.areas[r] as number) * km2;
       }),
       attraction: compact(
-        (r, season) =>
-          (((sensed[season] as Float32Array)[r] as number) / (top || 1) + ATTRACTION_FLOOR) **
-          s.gathering,
+        s.migratory ? draw : (r) => 0.25 * (draw(r, 0) + draw(r, 1) + draw(r, 2) + draw(r, 3)),
       ),
     };
   });
-  return { species, bySpecies };
+  return { regionM: regionSizeM(grid.n), species, bySpecies };
 }
 
 /** The planet fields wildlife reads. */

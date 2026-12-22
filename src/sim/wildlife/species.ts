@@ -54,14 +54,26 @@ export interface SpeciesInfo {
   /** Maximum growth rate per game year (logistic). */
   readonly growthPerYear: number;
   /**
-   * Share of a region's animals that may leave toward one better neighbouring region per
-   * population step, at most {@link MAX_MOBILITY}.
+   * Starting numbers as a share of the yearly mean capacity (`prey` species: of the capacity the
+   * starting prey gives). Set to the balance measured over long runs, so worlds start settled.
    */
-  readonly mobility: number;
+  readonly startShare: number;
+  /**
+   * `true`: moves with the seasons, toward the habitat that is good now. `false`: resident, spread
+   * over the habitat that is good on average over the year. `prey` species follow the living prey
+   * either way.
+   */
+  readonly migratory: boolean;
+  /**
+   * How far (m, root mean square) an animal roams in a season when nothing draws it anywhere; sets
+   * how fast the species spreads and follows its habitat, on any region grid and step length. At
+   * most {@link MAX_ROAM_M}.
+   */
+  readonly roamM: number;
   /** Season-following strength: exponent on habitat quality (1 = spread out, 3 = gather). */
   readonly gathering: number;
-  /** How far better habitat is sensed: smoothing passes on the region grid (~1 region each). */
-  readonly perception: number;
+  /** How far (m) better habitat is sensed; under half a region = only next door. */
+  readonly senseM: number;
   /** Typical group (herd, pack, flock, shoal) size [min, max]. */
   readonly group: readonly [number, number];
   /** At most this many groups exist; the largest then exceed the range. */
@@ -75,8 +87,8 @@ export interface SpeciesInfo {
   readonly preyKg?: number;
 }
 
-/** Upper bound of {@link SpeciesInfo.mobility}: total outflow (4 + 4 x 0.5 slots) stays < 1. */
-export const MAX_MOBILITY = 0.15;
+/** Upper bound of {@link SpeciesInfo.roamM}: bounds the exchanges per population step. */
+export const MAX_ROAM_M = 6000;
 
 /** Species indexed by id. Ids are stable: append new entries at the end. */
 export const SPECIES: readonly SpeciesInfo[] = [
@@ -93,9 +105,11 @@ export const SPECIES: readonly SpeciesInfo[] = [
     densityPerKm2: 60,
     bodyKg: 80,
     growthPerYear: 1.2,
-    mobility: 0.06,
+    startShare: 0.63,
+    migratory: false,
+    roamM: 800,
     gathering: 1.5,
-    perception: 1,
+    senseM: 300,
     group: [4, 14],
     maxGroups: 40,
     groupName: 'herd',
@@ -111,16 +125,18 @@ export const SPECIES: readonly SpeciesInfo[] = [
     biomes: { [Biome.Grassland]: 1, [Biome.Tundra]: 0.1 },
     comfortC: [-25, -5, 24, 34],
     waterNeed: 0.6,
-    densityPerKm2: 120,
+    densityPerKm2: 210,
     bodyKg: 500,
     growthPerYear: 0.7,
-    mobility: 0.12,
-    gathering: 2.5,
-    perception: 4,
+    startShare: 0.18,
+    migratory: true,
+    roamM: 3800,
+    gathering: 1.8,
+    senseM: 600,
     group: [15, 60],
     maxGroups: 32,
     groupName: 'herd',
-    speedMps: 1.2,
+    speedMps: 2,
   },
   {
     key: 'antelope',
@@ -132,16 +148,18 @@ export const SPECIES: readonly SpeciesInfo[] = [
     biomes: { [Biome.Savanna]: 1, [Biome.Desert]: 0.6, [Biome.Grassland]: 0.2 },
     comfortC: [2, 12, 36, 46],
     waterNeed: 0.7,
-    densityPerKm2: 100,
+    densityPerKm2: 115,
     bodyKg: 50,
     growthPerYear: 1.3,
-    mobility: 0.13,
-    gathering: 2.5,
-    perception: 4,
+    startShare: 0.49,
+    migratory: true,
+    roamM: 4200,
+    gathering: 1.8,
+    senseM: 600,
     group: [12, 50],
     maxGroups: 40,
     groupName: 'herd',
-    speedMps: 1.4,
+    speedMps: 2.2,
   },
   {
     key: 'reindeer',
@@ -153,16 +171,18 @@ export const SPECIES: readonly SpeciesInfo[] = [
     biomes: { [Biome.Tundra]: 1, [Biome.Taiga]: 0.6 },
     comfortC: [-45, -25, 10, 20],
     waterNeed: 0.3,
-    densityPerKm2: 300,
+    densityPerKm2: 360,
     bodyKg: 120,
     growthPerYear: 0.9,
-    mobility: 0.14,
-    gathering: 2.5,
-    perception: 4,
+    startShare: 0.28,
+    migratory: true,
+    roamM: 4200,
+    gathering: 1.8,
+    senseM: 600,
     group: [15, 70],
     maxGroups: 32,
     groupName: 'herd',
-    speedMps: 1.4,
+    speedMps: 2.2,
   },
   {
     key: 'goat',
@@ -177,9 +197,11 @@ export const SPECIES: readonly SpeciesInfo[] = [
     densityPerKm2: 250,
     bodyKg: 60,
     growthPerYear: 0.9,
-    mobility: 0.05,
+    startShare: 0.47,
+    migratory: false,
+    roamM: 730,
     gathering: 1.5,
-    perception: 1,
+    senseM: 300,
     group: [5, 16],
     maxGroups: 24,
     groupName: 'herd',
@@ -198,9 +220,11 @@ export const SPECIES: readonly SpeciesInfo[] = [
     densityPerKm2: 45,
     bodyKg: 200,
     growthPerYear: 0.6,
-    mobility: 0.05,
+    startShare: 0.55,
+    migratory: false,
+    roamM: 730,
     gathering: 1.5,
-    perception: 1,
+    senseM: 300,
     group: [2, 7],
     maxGroups: 24,
     groupName: 'herd',
@@ -225,9 +249,11 @@ export const SPECIES: readonly SpeciesInfo[] = [
     densityPerKm2: 0,
     bodyKg: 40,
     growthPerYear: 0.6,
-    mobility: 0.12,
+    startShare: 0.95,
+    migratory: false,
+    roamM: 1130,
     gathering: 1,
-    perception: 0,
+    senseM: 0,
     group: [4, 10],
     maxGroups: 24,
     groupName: 'pack',
@@ -248,9 +274,11 @@ export const SPECIES: readonly SpeciesInfo[] = [
     densityPerKm2: 0,
     bodyKg: 150,
     growthPerYear: 0.5,
-    mobility: 0.12,
+    startShare: 0.92,
+    migratory: false,
+    roamM: 1130,
     gathering: 1,
-    perception: 0,
+    senseM: 0,
     group: [4, 12],
     maxGroups: 20,
     groupName: 'pride',
@@ -271,9 +299,11 @@ export const SPECIES: readonly SpeciesInfo[] = [
     densityPerKm2: 0,
     bodyKg: 80,
     growthPerYear: 0.5,
-    mobility: 0.08,
+    startShare: 0.98,
+    migratory: false,
+    roamM: 920,
     gathering: 1,
-    perception: 0,
+    senseM: 0,
     group: [1, 3],
     maxGroups: 16,
     groupName: 'group',
@@ -300,9 +330,11 @@ export const SPECIES: readonly SpeciesInfo[] = [
     densityPerKm2: 120,
     bodyKg: 4,
     growthPerYear: 1.5,
-    mobility: 0.15,
-    gathering: 3,
-    perception: 5,
+    startShare: 0.57,
+    migratory: true,
+    roamM: 5000,
+    gathering: 2,
+    senseM: 650,
     group: [15, 60],
     maxGroups: 32,
     groupName: 'flock',
@@ -322,9 +354,11 @@ export const SPECIES: readonly SpeciesInfo[] = [
     densityPerKm2: 100,
     bodyKg: 1,
     growthPerYear: 1.5,
-    mobility: 0.1,
+    startShare: 0.66,
+    migratory: false,
+    roamM: 1030,
     gathering: 1.5,
-    perception: 1,
+    senseM: 300,
     group: [12, 40],
     maxGroups: 40,
     groupName: 'flock',
@@ -343,9 +377,11 @@ export const SPECIES: readonly SpeciesInfo[] = [
     densityPerKm2: 120,
     bodyKg: 1,
     growthPerYear: 1.2,
-    mobility: 0.06,
+    startShare: 0.75,
+    migratory: false,
+    roamM: 800,
     gathering: 1.5,
-    perception: 1,
+    senseM: 300,
     group: [10, 35],
     maxGroups: 24,
     groupName: 'flock',
@@ -364,9 +400,11 @@ export const SPECIES: readonly SpeciesInfo[] = [
     densityPerKm2: 200,
     bodyKg: 0.1,
     growthPerYear: 2,
-    mobility: 0.12,
+    startShare: 0.74,
+    migratory: false,
+    roamM: 1130,
     gathering: 2,
-    perception: 3,
+    senseM: 500,
     group: [40, 150],
     maxGroups: 32,
     groupName: 'flock',
@@ -386,9 +424,11 @@ export const SPECIES: readonly SpeciesInfo[] = [
     densityPerKm2: 700,
     bodyKg: 0.3,
     growthPerYear: 2,
-    mobility: 0.12,
+    startShare: 0.77,
+    migratory: true,
+    roamM: 2300,
     gathering: 2.5,
-    perception: 3,
+    senseM: 500,
     group: [100, 400],
     maxGroups: 40,
     groupName: 'shoal',
@@ -408,9 +448,11 @@ export const SPECIES: readonly SpeciesInfo[] = [
     densityPerKm2: 60,
     bodyKg: 60,
     growthPerYear: 0.9,
-    mobility: 0.14,
+    startShare: 0.81,
+    migratory: true,
+    roamM: 4500,
     gathering: 2,
-    perception: 4,
+    senseM: 600,
     group: [10, 40],
     maxGroups: 32,
     groupName: 'shoal',
@@ -430,9 +472,11 @@ export const SPECIES: readonly SpeciesInfo[] = [
     densityPerKm2: 600,
     bodyKg: 0.5,
     growthPerYear: 1.8,
-    mobility: 0.04,
+    startShare: 0.87,
+    migratory: false,
+    roamM: 650,
     gathering: 1.5,
-    perception: 1,
+    senseM: 300,
     group: [60, 250],
     maxGroups: 32,
     groupName: 'shoal',
@@ -451,9 +495,11 @@ export const SPECIES: readonly SpeciesInfo[] = [
     densityPerKm2: 600,
     bodyKg: 1,
     growthPerYear: 1.5,
-    mobility: 0.05,
+    startShare: 0.79,
+    migratory: false,
+    roamM: 730,
     gathering: 1.5,
-    perception: 1,
+    senseM: 300,
     group: [20, 80],
     maxGroups: 24,
     groupName: 'shoal',
