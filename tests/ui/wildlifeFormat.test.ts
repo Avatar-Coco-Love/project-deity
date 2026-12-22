@@ -1,6 +1,6 @@
 import { describe, expect, it } from 'vitest';
 import { SPECIES, speciesId, type WildlifeView } from '../../src/sim/wildlife';
-import { wildlifeRows } from '../../src/ui/wildlifeFormat';
+import { herdRow, wildlifeRows } from '../../src/ui/wildlifeFormat';
 import { createPlanetGrid } from '../../src/world/planetGrid';
 
 const grid = createPlanetGrid(4);
@@ -42,5 +42,15 @@ describe('wildlifeRows', () => {
       expect.objectContaining({ label: 'Animals per km²', value: 'none' }),
     ]);
     expect(wildlifeRows(view, 0, 0.1, 0.995, 100)[1]?.value).toBe('Pack of 1 wolf, 640 m away');
+  });
+
+  it('describes a tapped group by species and size, instead of the nearest one', () => {
+    const view = viewOf({ bison: 30 }, 'bison', 23.4);
+    expect(herdRow(view, 1)).toMatchObject({ label: 'Herd', value: '23 bison' });
+    expect(wildlifeRows(view, 0, 0, 1, 100, 1).map((r) => r.label)).toEqual(['Animals per km²']);
+    // A group that is gone: as if the ground had been tapped.
+    expect(herdRow(view, 77)).toBeNull();
+    expect(herdRow(view, null)).toBeNull();
+    expect(wildlifeRows(view, 0, 0, 1, 100, 77)).toEqual(wildlifeRows(view, 0, 0, 1, 100));
   });
 });
