@@ -9,6 +9,7 @@ import {
   faceUvToCube,
   faceUvToSphere,
   latLonToVec3,
+  localEastNorth,
   sphereToFaceUv,
   vec3ToLatLon,
 } from '../../src/shared/cubeSphere';
@@ -209,5 +210,58 @@ describe('lat/lon', () => {
     const b = vec3ToLatLon(vec3(10, 20, 30));
     expect(a.lat).toBeCloseTo(b.lat, 14);
     expect(a.lon).toBeCloseTo(b.lon, 14);
+  });
+});
+
+describe('localEastNorth (M3-18)', () => {
+  const b = new Float64Array(6);
+  const e = (): Vec3 => vec3(b[0] as number, b[1] as number, b[2] as number);
+  const n = (): Vec3 => vec3(b[3] as number, b[4] as number, b[5] as number);
+
+  it('is orthonormal, tangent, east toward +lon and north toward +lat in both hemispheres', () => {
+    const h = 1e-6;
+    for (const latDeg of [-89.9, -75, -60, -50, -45, -20, 0, 20, 45, 50, 60, 75, 89.9]) {
+      for (const lonDeg of [-170, -90, -30, 0, 45, 120, 180]) {
+        const lat = (latDeg * Math.PI) / 180;
+        const lon = (lonDeg * Math.PI) / 180;
+        const p = latLonToVec3(lat, lon);
+        localEastNorth(p.x, p.y, p.z, b);
+        expect(length(e())).toBeCloseTo(1, 12);
+        expect(length(n())).toBeCloseTo(1, 12);
+        expect(dot(e(), n())).toBeCloseTo(0, 12);
+        expect(dot(e(), p)).toBeCloseTo(0, 12);
+        expect(dot(n(), p)).toBeCloseTo(0, 12);
+        // Right-handed: east x north = up (the outward normal).
+        expect(distance(cross(e(), n()), p)).toBeLessThan(1e-12);
+        // Finite differences of the lat / lon parametrisation.
+        const dLat = normalize(
+          vec3(
+            latLonToVec3(lat + h, lon).x - p.x,
+            latLonToVec3(lat + h, lon).y - p.y,
+            latLonToVec3(lat + h, lon).z - p.z,
+          ),
+        );
+        const dLon = normalize(
+          vec3(
+            latLonToVec3(lat, lon + h).x - p.x,
+            latLonToVec3(lat, lon + h).y - p.y,
+            latLonToVec3(lat, lon + h).z - p.z,
+          ),
+        );
+        expect(dot(n(), dLat)).toBeGreaterThan(1 - 1e-6);
+        expect(dot(e(), dLon)).toBeGreaterThan(1 - 1e-6);
+      }
+    }
+  });
+
+  it('gives a finite orthonormal tangent basis at the poles', () => {
+    for (const y of [1, -1]) {
+      localEastNorth(0, y, 0, b);
+      expect(length(e())).toBeCloseTo(1, 15);
+      expect(length(n())).toBeCloseTo(1, 15);
+      expect(dot(e(), n())).toBe(0);
+      expect(b[4]).toBe(0);
+      expect(b[1]).toBe(0);
+    }
   });
 });

@@ -198,3 +198,35 @@ export function vec3ToLatLon(p: Vec3): { lat: number; lon: number } {
   const lon = p.x === 0 && p.z === 0 ? 0 : Math.atan2(p.x, p.z);
   return { lat, lon };
 }
+
+/**
+ * Local tangent basis at the unit-sphere point (x, y, z): writes east (`out[0..2]`, toward
+ * increasing longitude, no Y component) and north (`out[3..5]`, toward increasing latitude,
+ * north = p x east = (-y x, x^2 + z^2, -y z) / sqrt(x^2 + z^2)). Orthonormal and tangent for a
+ * unit `p`. At a pole (x = z = 0) east is +X and north = p x +X. Shared by the climate transport
+ * stencil and coast wave exposure (M3-18: both once had north's X / Z signs flipped, which scaled
+ * a wind's north part by cos(2 lat) / cos(lat)). Allocation-free.
+ */
+export function localEastNorth(
+  x: number,
+  y: number,
+  z: number,
+  out: Float64Array | number[],
+): void {
+  const rxz = Math.sqrt(x * x + z * z);
+  let ex: number;
+  let ez: number;
+  if (rxz < 1e-12) {
+    ex = 1;
+    ez = 0;
+  } else {
+    ex = z / rxz;
+    ez = -x / rxz;
+  }
+  out[0] = ex;
+  out[1] = 0;
+  out[2] = ez;
+  out[3] = y * ez;
+  out[4] = z * ex - x * ez;
+  out[5] = -y * ex;
+}

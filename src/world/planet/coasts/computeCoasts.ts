@@ -4,6 +4,7 @@
  * See docs/ARCHITECTURE.md, "Coasts".
  */
 
+import { localEastNorth } from '../../../shared/cubeSphere';
 import { PLANET_RADIUS_M, elevationToMetres, metresToElevation } from '../../../shared/scale';
 import { NO_NEIGHBOUR, type PlanetGrid } from '../../planetGrid';
 import { DistanceScratch, nearestSourceDistance } from '../tectonics/graph';
@@ -129,6 +130,9 @@ export function shapeShelf(
   }
 }
 
+/** Scratch for the {@link waveExposure} tangent basis (single-threaded use per worker). */
+const BASIS = new Float64Array(6);
+
 /** Inputs of {@link computeCoasts} (planet fields). */
 export interface CoastFieldInputs {
   readonly elevation: Float32Array;
@@ -152,8 +156,9 @@ export interface CoastResult {
 }
 
 /**
- * Wave exposure of the cell `c` at the direction (px, py, pz) in [0, 1]: open fetch along the
- * prevailing wind (three rays upwind, the centre one weighted 1/2, each the share of
+ * Wave exposure of the cell `c` in [0, 1] for the surface wind (`windEast`, `windNorth`, m/s,
+ * tangent components at the cell; any wind field: the caller picks it): open fetch along the
+ * wind (three rays upwind, the centre one weighted 1/2, each the share of
  * `fetchSteps` one-cell steps over open sea before land), scaled by the wind speed (`0.3 + 0.7
  * min(1, speed / fullWindMs)`), mixed with the openness (share of 8 points `opennessRadius` cells
  * away that are sea) by `opennessShare`. A lee coast (wind blowing offshore) has no fetch.
@@ -169,13 +174,15 @@ export function waveExposure(
   const cx = grid.centers[3 * c] as number;
   const cy = grid.centers[3 * c + 1] as number;
   const cz = grid.centers[3 * c + 2] as number;
-  // Tangent basis: east, north (the climate convention: north = up x east).
-  const rxz = Math.sqrt(cx * cx + cz * cz);
-  const ex = rxz < 1e-12 ? 1 : cz / rxz;
-  const ez = rxz < 1e-12 ? 0 : -cx / rxz;
-  const nx = -cy * ez;
-  const ny = cz * ex - cx * ez;
-  const nz = cy * ex;
+  // Tangent basis: east, north (shared with the climate's upwind stencil). Until M3-18 north's
+  // X / Z components had the wrong sign, which scaled the wind's north part by
+  // cos(2 lat) / cos(lat) (zero at 45 degrees, reversed poleward) and tilted the openness ring.
+  localEastNorth(cx, cy, cz, BASIS);
+  const ex = BASIS[0] as number;
+  const ez = BASIS[2] as number;
+  const nx = BASIS[3] as number;
+  const ny = BASIS[4] as number;
+  const nz = BASIS[5] as number;
   const step = Math.PI / 2 / grid.n;
   let wind = 0;
   const speed = Math.hypot(windEast, windNorth);

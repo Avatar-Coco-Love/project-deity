@@ -53,7 +53,7 @@ describe('generatePlanet', () => {
 
   it('matches the snapshot hash (bump PLANET_GEN_VERSION and this hash together)', () => {
     const data = generatePlanet('deity', { gridN: SMALL_N });
-    expect(PLANET_GEN_VERSION).toBe(10);
+    expect(PLANET_GEN_VERSION).toBe(11);
     const hashes = Object.fromEntries(
       PLANET_FIELD_NAMES.map((name) => [name, hashPlanetField(data.fields[name])]),
     );
@@ -85,8 +85,8 @@ describe('generatePlanet', () => {
       precipitationWinter: 1853699573,
       precipitationAnnual: 2200975256,
       biome: 992355435,
-      coast: 2122122423,
-      coastExposure: 3356996555,
+      coast: 3660131797,
+      coastExposure: 1010109429,
       currentEast: 186516946,
       currentNorth: 2793289180,
       sstAnomaly: 3639185865,
