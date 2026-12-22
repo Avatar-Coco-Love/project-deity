@@ -36,4 +36,14 @@ describe('pickNearest', () => {
     expect(pickNearest(p, view, 200, 400, 24, 40)).toBeNull();
     expect(pickNearest(p, view, 200, 400, 24, 60)).toBe(0);
   });
+
+  it('passes over refused groups (under the fog of war) to the next one', () => {
+    const p = createPickPoints();
+    const at = new THREE.Vector3(1, 2, -20).project(camera);
+    const [sx, sy] = [200 + 200 * at.x, 400 - 400 * at.y];
+    addPickPoint(p, 1, 2, -20, 0, 5);
+    addPickPoint(p, 1.4, 2, -20, 0, 6);
+    expect(pickNearest(p, view, sx, sy, 24, Infinity, (id) => id !== 5)).toBe(6);
+    expect(pickNearest(p, view, sx, sy, 24, Infinity, () => false)).toBeNull();
+  });
 });

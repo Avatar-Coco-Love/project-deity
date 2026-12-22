@@ -19,6 +19,8 @@ import { createRng } from '../../src/shared/rng';
 import type { ChunkBuilder } from '../../src/world/chunkBuilder';
 import { buildChunkMesh, chunkPartIndexRange } from '../../src/world/faceMesh';
 import { nodeBounds } from '../../src/world/quadtree';
+import { createPlanetUniforms, createTerrainMaterial } from '../../src/render/planetMaterials';
+import { evalGlsl } from './glslEval';
 
 const BASE_FOV = 50;
 
@@ -336,5 +338,77 @@ describe('createPlanetLod', () => {
     expect(planet.object.children).toHaveLength(0);
     expect(materialDisposed).toBe(true);
     expect(LOD_CACHE_CAPACITY).toBeGreaterThanOrEqual(LOD_MAX_LEAVES);
+  });
+});
+
+describe('culling bounds under the fog of war (M4-01)', () => {
+  const camera = new THREE.PerspectiveCamera(50, 1, 0.01, 100);
+  camera.position.set(0, 0, 1.6);
+  camera.lookAt(0, 0, 0);
+  // High ground and deep sea floor, so that flattening moves chunks by much of their size.
+  const make = () =>
+    createPlanetLod({
+      radius: 1,
+      maxHeight: 0.1,
+      minHeight: -0.1,
+      heightFn: (x, y) => 0.1 * Math.sin(3 * x + 1) * Math.cos(4 * y),
+    });
+  const build = (planet: ReturnType<typeof make>): THREE.BufferGeometry[] => {
+    for (let i = 0; i < 400; i++) {
+      planet.update(camera, 800);
+      if (planet.stats.pending === 0) break;
+    }
+    return planet.object.children.map((c) => (c as THREE.Mesh).geometry);
+  };
+  // The vertex shader's own line for how far a vertex moves.
+  const lift = /vFogLift = (\(uPlanetRadius.*);/.exec(
+    createTerrainMaterial(createPlanetUniforms(1, { x: 0, y: 0, z: 1 })).vertexShader,
+  )?.[1] as string;
+  /** Farthest any vertex drawn with `sink` reaches out of the bounds (world units). */
+  const outside = (g: THREE.BufferGeometry, sink: number): number => {
+    const sphere = g.boundingSphere as THREE.Sphere;
+    const position = g.getAttribute('position');
+    const skirts = g.getAttribute('skirt');
+    const p = new THREE.Vector3();
+    let most = -Infinity;
+    for (let i = 0; i < position.count; i += 3) {
+      const at = p.fromBufferAttribute(position, i).length();
+      const moved = evalGlsl(lift, { uPlanetRadius: 1, skirt: skirts.getX(i), at, sink });
+      p.multiplyScalar(1 + (moved as number) / at);
+      most = Math.max(most, sphere.distanceToPoint(p));
+    }
+    return most;
+  };
+
+  it('hold every chunk as true, half sunk and flat, whenever it was built', () => {
+    const early = make();
+    build(early);
+    early.setFogged(true);
+    const late = make();
+    late.setFogged(true);
+    for (const planet of [early, late]) {
+      const chunks = build(planet);
+      expect(chunks.length).toBeGreaterThan(6);
+      for (const g of chunks) {
+        for (const sink of [0, 0.5, 1]) expect(outside(g, sink)).toBeLessThan(1e-6);
+      }
+      planet.dispose();
+    }
+  });
+
+  it('are those of the true relief without a fog, which flat ground would leave', () => {
+    const planet = make();
+    const chunks = build(planet);
+    const before = chunks.map((g) => (g.boundingSphere as THREE.Sphere).clone());
+    planet.setFogged(true);
+    planet.setFogged(false);
+    chunks.forEach((g, i) => {
+      const now = g.boundingSphere as THREE.Sphere;
+      expect(now.center.distanceTo((before[i] as THREE.Sphere).center)).toBeLessThan(1e-3);
+      expect(now.radius).toBeCloseTo((before[i] as THREE.Sphere).radius, 3);
+      expect(outside(g, 0)).toBeLessThan(1e-3);
+    });
+    expect(Math.max(...chunks.map((g) => outside(g, 1)))).toBeGreaterThan(0.01);
+    planet.dispose();
   });
 });

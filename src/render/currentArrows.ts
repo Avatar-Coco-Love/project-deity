@@ -12,6 +12,8 @@
 
 import * as THREE from 'three';
 import type { PlanetGrid } from '../world/planetGrid';
+import { FOG_GLSL } from './fog';
+import type { PlanetUniforms } from './planetMaterials';
 
 /** Arrow layout options. */
 export interface VectorArrowOptions {
@@ -257,13 +259,35 @@ interface ArrowLevel {
   geometry: THREE.BufferGeometry | null;
 }
 
-/** Creates an empty arrow layer; `now` is the clock (ms) of the per-frame build budget. */
-export function createVectorArrows(now: () => number = () => performance.now()): VectorArrows {
+/**
+ * Creates an empty arrow layer; `now` is the clock (ms) of the per-frame build budget. With the
+ * planet's `uniforms` the arrows end at the fog of war (M4-01).
+ */
+export function createVectorArrows(
+  now: () => number = () => performance.now(),
+  uniforms: PlanetUniforms | null = null,
+): VectorArrows {
   const material = new THREE.LineBasicMaterial({
     color: VECTOR_ARROW_COLOR,
     transparent: true,
     opacity: 0.8,
   });
+  if (uniforms) {
+    const { uFogMap, uFogOn } = uniforms.values;
+    material.onBeforeCompile = (shader) => {
+      Object.assign(shader.uniforms, { uFogMap, uFogOn });
+      // The vertices are in planet coordinates.
+      shader.vertexShader = shader.vertexShader.replace(
+        'void main() {',
+        'varying highp vec3 vFogPos;\nvoid main() {\n  vFogPos = position;',
+      );
+      shader.fragmentShader = shader.fragmentShader.replace(
+        'void main() {',
+        `varying highp vec3 vFogPos;\n${FOG_GLSL}\nvoid main() {
+  if (fogLife(fogValue(normalize(vFogPos))) < 0.5) discard;`,
+      );
+    };
+  }
   const empty = new THREE.BufferGeometry();
   empty.setAttribute('position', new THREE.BufferAttribute(new Float32Array(0), 3));
   const object = new THREE.LineSegments(empty, material);

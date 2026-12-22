@@ -10,6 +10,7 @@
 import { type Command, type TimeSpeed, isTimeSpeed } from '../shared/commands';
 import type { EventHandler, GameEvent, GameEventType } from '../shared/events';
 import { DEFAULT_WORLD_SEED } from '../shared/seed';
+import type { FogGrid, FogView } from './fog';
 import type { WeatherSystem } from './weather/system';
 import type { WildlifeSystem } from './wildlife/system';
 import type { WildlifeView } from './wildlife/view';
@@ -49,6 +50,8 @@ export interface SimOptions {
   readonly weather?: WeatherSystem | null;
   /** Wildlife (M3-07): advanced to the current tick by every `tick()`, read by the view. */
   readonly wildlife?: WildlifeSystem | null;
+  /** Fog of war (M4-01), read by the view. Default: none, the whole planet is revealed. */
+  readonly fog?: FogGrid | null;
 }
 
 /** Immutable snapshot of the sim state for render and UI (a new object whenever it changes). */
@@ -65,6 +68,8 @@ export interface SimView {
    * wildlife exists. From a worker it may be some steps behind {@link tick}.
    */
   readonly wildlife: WildlifeView | null;
+  /** Revealed parts of the planet (M4-01), or null without a fog: everything is revealed. */
+  readonly fog: FogView | null;
 }
 
 /** The simulation. Commands go in, events and views come out (data flows sim -> render). */
@@ -99,6 +104,7 @@ export function createSim(options: SimOptions = {}): Sim {
   const handlers = new Map<GameEventType, Set<(event: GameEvent) => void>>();
   const weather = options.weather ?? null;
   const wildlife = options.wildlife ?? null;
+  const fog = options.fog ?? null;
 
   function apply(command: Command): void {
     switch (command.type) {
@@ -177,7 +183,8 @@ export function createSim(options: SimOptions = {}): Sim {
     },
     getView() {
       const animals = wildlife?.getView() ?? null;
-      if (!view || view.wildlife !== animals) {
+      const revealed = fog?.view ?? null;
+      if (!view || view.wildlife !== animals || view.fog !== revealed) {
         view = Object.freeze({
           seed,
           tick,
@@ -185,6 +192,7 @@ export function createSim(options: SimOptions = {}): Sim {
           paused: speed === 0,
           clock: Object.freeze(worldClock(tick)),
           wildlife: animals,
+          fog: revealed,
         });
       }
       return view;

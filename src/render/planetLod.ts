@@ -36,7 +36,7 @@ import {
   type MorphAttribute,
 } from '../world/lodEdgeMorph';
 import { skirtDepthForLod } from '../world/terrainChunk';
-import { chunkMeshToGeometry } from './planetMesh';
+import { chunkMeshToGeometry, fogBoundingSphere } from './planetMesh';
 import type { ChunkMeshData } from '../world/faceMesh';
 
 /** Vertices per chunk side. */
@@ -162,6 +162,11 @@ export interface PlanetLod {
    */
   setPlantChunks(keys: ReadonlySet<string>): void;
   /**
+   * Whether the material may flatten chunks to sea level under the fog of war (M4-01): their
+   * culling bounds then cover the flattened ground too. Default false: the true relief only.
+   */
+  setFogged(on: boolean): void;
+  /**
    * Triangles of the drawn chunks and parts inside `camera`'s frustum: what three.js draws for the
    * terrain (it frustum-culls each mesh by its bounding sphere, as here). The camera's matrices
    * must be current.
@@ -263,6 +268,12 @@ export function createPlanetLod(options: PlanetLodOptions): PlanetLod {
   const wholeMaterial = (mesh: THREE.Mesh): THREE.Material =>
     plantMaterial && plantKeys.has(mesh.userData.key as string) ? plantMaterial : material;
 
+  let fogged = false;
+  const updateBounds = (g: THREE.BufferGeometry): void => {
+    if (fogged) g.boundingSphere = fogBoundingSphere(g, radius);
+    else g.computeBoundingSphere();
+  };
+
   // LOD edge morph (M3-21): set when the drawn cover changed during an update.
   let coverChanged = false;
   const morpher = new EdgeMorpher(resolution, lodOptions.maxLod);
@@ -334,7 +345,9 @@ export function createPlanetLod(options: PlanetLodOptions): PlanetLod {
     hooks: {
       create(data) {
         const key = chunkKey(data.id);
-        const mesh = new THREE.Mesh(chunkMeshToGeometry(data), material);
+        const geometry = chunkMeshToGeometry(data);
+        if (fogged) updateBounds(geometry);
+        const mesh = new THREE.Mesh(geometry, material);
         mesh.name = `chunk-${key}`;
         mesh.userData.key = key;
         mesh.userData.id = data.id;
@@ -456,6 +469,11 @@ export function createPlanetLod(options: PlanetLodOptions): PlanetLod {
         const m = meshes.get(key);
         if (m && m.material === material) m.material = plantMaterial;
       }
+    },
+    setFogged(on) {
+      if (on === fogged) return;
+      fogged = on;
+      for (const child of group.children) updateBounds((child as THREE.Mesh).geometry);
     },
     visibleTriangles(camera) {
       PROJ.multiplyMatrices(camera.projectionMatrix, camera.matrixWorldInverse);

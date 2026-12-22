@@ -1,7 +1,7 @@
 import { createPlanetScene } from './render/planetScene';
 import { parseWorldSeed } from './shared/seed';
 import { createCreatingWorldOverlay } from './ui/creatingWorldOverlay';
-import { inspectionRows } from './ui/inspectorFormat';
+import { inspectionRows, unexploredRows } from './ui/inspectorFormat';
 import { createInspectorPanel } from './ui/inspectorPanel';
 import { createOverlayControl } from './ui/overlayControl';
 import { createPerfHud, type PerfHud } from './ui/perfHud';
@@ -9,11 +9,15 @@ import { FrameStats, parsePerfFlag } from './ui/perfStats';
 import { createTimeControl } from './ui/timeControl';
 import {
   DEFAULT_START_TICK,
+  createFogGrid,
   createSim,
   createSimDriver,
+  isRevealedIn,
   parseStartTick,
   parseTimeSpeed,
 } from './sim';
+import { latLonToVec3, vec3ToLatLon } from './shared/cubeSphere';
+import { radToDeg } from './shared/math';
 import { riverFlowAt, sampleWeather } from './sim/weather/view';
 import { wildlifeOverlayChoices, wildlifeOverlayField } from './sim/wildlife/overlay';
 import { weatherRows } from './ui/weatherFormat';
@@ -50,6 +54,13 @@ const refreshInspector = (): void => {
   if (!inspected) return;
   lastInspectorRefresh = performance.now();
   const { dirX, dirY, dirZ } = inspected;
+  // The fog of war (M4-01) hides everything about a place.
+  const { fog: revealed, wildlife: animals } = sim.getView();
+  if (!isRevealedIn(revealed, dirX, dirY, dirZ)) {
+    const { lat, lon } = vec3ToLatLon({ x: dirX, y: dirY, z: dirZ });
+    panel.show(unexploredRows(radToDeg(lat), radToDeg(lon)));
+    return;
+  }
   const point = inspectPoint(dirX, dirY, dirZ, scene.terrain, planetView);
   const rows = inspectionRows(point);
   // Weather at the point (M2-10), lapse-corrected to its elevation, and its river's flow.
@@ -62,11 +73,12 @@ const refreshInspector = (): void => {
       ...weatherRows(w, isRiver && point.cell !== null ? riverFlowAt(wv, point.cell) : null),
     );
   }
-  const animals = sim.getView().wildlife;
   if (animals) {
-    rows.push(...wildlifeRows(animals, dirX, dirY, dirZ, driver.renderTick, inspectedHerd));
+    rows.push(
+      ...wildlifeRows(animals, dirX, dirY, dirZ, driver.renderTick, inspectedHerd, revealed),
+    );
     // The tapped group is what the player asked about: on top.
-    const herd = herdRow(animals, inspectedHerd);
+    const herd = herdRow(animals, inspectedHerd, driver.renderTick, revealed);
     if (herd) rows.unshift(herd);
   }
   panel.show(rows);
@@ -106,11 +118,14 @@ const wildlife = createWildlifeClient({
     refreshInspector();
   },
 });
+// Fog of war (M4-01), owned by the sim. `?fog=0` leaves it out: the whole planet is visible.
+const fog = new URLSearchParams(window.location.search).get('fog') === '0' ? null : createFogGrid();
 const sim = createSim({
   seed,
   startTick,
   weather,
   wildlife,
+  fog,
   ...(startSpeed !== null ? { timeSpeed: startSpeed } : {}),
 });
 for (const type of [
@@ -143,6 +158,7 @@ const scene = createPlanetScene(canvas, {
     scene.setTime(driver.renderTick);
     const view = sim.getView();
     scene.setWildlife(view.wildlife);
+    scene.setFog(view.fog);
     const { lat, lon } = scene.viewCenter;
     timeControl.update(driver.renderTick, view.timeSpeed, lat, lon, t0);
     simStats.record(t0, performance.now() - t0);
@@ -163,6 +179,11 @@ const scene = createPlanetScene(canvas, {
     else panel.hide();
   },
 });
+
+// DEBUG (M4-01): reveal the ground under the start-up camera (`?view=` included), so there is
+// something to see. M4-02 replaces this one call with the first effigy.
+const START_REVEAL_RAD = 0.2;
+fog?.reveal(latLonToVec3(scene.viewCenter.lat, scene.viewCenter.lon), START_REVEAL_RAD);
 
 const perfFlag = parsePerfFlag(window.location.search);
 perfHud = createPerfHud({
@@ -211,6 +232,10 @@ if (perfFlag) {
     herds: () => scene.debug.herds(),
     // M3-16: insects, fish, leaves and passing birds near the camera.
     ambient: () => scene.debug.ambient(),
+    // M4-01: reveal more of the fog (degrees, radians) and count its texture uploads.
+    reveal: (lat: number, lon: number, radius: number) =>
+      fog?.reveal(latLonToVec3((lat * Math.PI) / 180, (lon * Math.PI) / 180), radius) ?? 0,
+    fogUploads: () => scene.debug.fogUploads(),
   };
 }
 

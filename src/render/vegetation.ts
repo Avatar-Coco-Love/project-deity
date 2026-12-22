@@ -27,6 +27,7 @@ import {
   type InstanceAttributeSpec,
   type InstanceSource,
 } from './instancing';
+import { FOG_GLSL } from './fog';
 import type { PlanetUniforms } from './planetMaterials';
 import {
   AUTUMN_COLD_C,
@@ -258,6 +259,7 @@ varying mediump vec3 vAlbedo;
 varying mediump float vSnow;
 varying highp vec3 vWorld;
 ${INSTANCE_GLSL}
+${FOG_GLSL}
 void main() {
   int t = int(iAttr.x + 0.5);
   vec4 A = uShapeA[t];
@@ -275,7 +277,7 @@ void main() {
   // Grass and low shrubs sink under snow.
   if (blade) H *= 1.0 - 0.85 * snow;
   float fade = distanceFade(length(iPos - cameraPosition), uFade) *
-    smoothstep(0.0, ${f(VEGETATION_GROW_S)}, uTime - iBorn);
+    smoothstep(0.0, ${f(VEGETATION_GROW_S)}, uTime - iBorn) * fogLife(fogValue(up));
   float crown = mix(uBark[t].w, 1.0, fol);
   vec3 lp;
   if (role < 0.5) lp = vec3(0.0, A.x, 0.0);
@@ -527,6 +529,8 @@ export function createVegetationLayer(options: VegetationLayerOptions): Vegetati
         uSunDir: shared.uSunDir,
         uGround: shared.uGround,
         uPlanetRadius: shared.uPlanetRadius,
+        uFogMap: shared.uFogMap,
+        uFogOn: shared.uFogOn,
         uSeasonW: shared.uSeasonW,
         uSeasonTrendW: shared.uSeasonTrendW,
         ...tables,

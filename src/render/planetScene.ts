@@ -34,6 +34,7 @@ import {
   updateReveal,
 } from './reveal';
 import { SPACE_COLOR, aerialWeight } from './atmosphere';
+import { createFogMap, fogLife, fogSink } from './fog';
 import {
   createPlanetUniforms,
   createSkyMesh,
@@ -58,6 +59,7 @@ import {
   precipitationVisibility,
 } from './precipitation';
 import { DEFAULT_START_TICK } from '../sim/sim';
+import { type FogView, isRevealedIn } from '../sim/fog';
 import type { WildlifeView } from '../sim/wildlife/view';
 import {
   FRAME_TRIANGLE_BUDGET,
@@ -192,6 +194,12 @@ export interface PlanetScene {
    */
   setWildlife(view: WildlifeView | null): void;
   /**
+   * Shows the fog of war (M4-01): hidden ground lies under dark cloud and nothing on, over or
+   * under it is drawn or picked. Null: no fog. Uploads one small texture when the version changed
+   * (no chunk rebuilds), else does nothing: call it every frame.
+   */
+  setFog(view: FogView | null): void;
+  /**
    * Raises (> 0) or lowers drawn river water by `metres` (M2-09 hook for M2-10 weather: floods and
    * droughts; global, a few uniform writes, no chunk rebuilds).
    */
@@ -218,6 +226,8 @@ export interface PlanetScene {
     herds(): ShownHerd[];
     /** Counters of the ambient life (M3-16), null while it is off. */
     ambient(): AmbientStats | null;
+    /** Fog of war texture uploads (M4-01). */
+    fogUploads(): number;
     /**
      * The camera after the last frame (M3-06): position, tilt and ground blend, height above the
      * ground under it (metres), clip planes and the terrain leaf cap.
@@ -308,8 +318,21 @@ export function createPlanetScene(
     return level === level ? Math.max(h, PLANET_RADIUS * level * terrain.params.landRelief) : h;
   };
 
+  const startTick = options.startTick ?? DEFAULT_START_TICK;
+  // Lighting, ocean and atmosphere (M1-09): one uniform set shared by the terrain and sky.
+  const uniforms = createPlanetUniforms(PLANET_RADIUS, sunDirection(startTick));
+  uniforms.setYearFraction(yearFraction(startTick));
+  // Fog of war (M4-01): camera, picking and marker follow the ground as drawn, flat where hidden,
+  // so neither gives away the relief under the fog.
+  const fog = createFogMap(uniforms);
+  let fogView: FogView | null = null;
+  const drawnSurfaceFn = (x: number, y: number, z: number): number => {
+    const sink = fogSink(fog.valueAt(x, y, z));
+    return sink < 1 ? surfaceFn(x, y, z) * (1 - sink) : 0;
+  };
+
   // Ground view (M3-06): the camera keeps above the ground and water, and its target rides on it.
-  orbit.setSurface(surfaceFn);
+  orbit.setSurface(drawnSurfaceFn);
 
   const raycaster = new THREE.Raycaster();
   const ndc = new THREE.Vector2();
@@ -326,7 +349,7 @@ export function createPlanetScene(
     return raycastSurface(o.x, o.y, o.z, d.x, d.y, d.z, {
       radius: PLANET_RADIUS,
       maxHeight,
-      heightFn: surfaceFn,
+      heightFn: drawnSurfaceFn,
     });
   };
 
@@ -334,10 +357,12 @@ export function createPlanetScene(
   const tap = (clientX: number, clientY: number): void => {
     let hit = pick(clientX, clientY);
     const rect = canvas.getBoundingClientRect();
-    const herd = wildlife.pick(clientX - rect.left, clientY - rect.top, hit?.t);
+    const herd = wildlife.pick(clientX - rect.left, clientY - rect.top, hit?.t, (x, y, z) =>
+      isRevealedIn(fogView, x, y, z),
+    );
     const at = herd !== null && !hit ? wildlife.positionOf(herd) : null;
     if (at) {
-      const r = PLANET_RADIUS + surfaceFn(at.x, at.y, at.z);
+      const r = PLANET_RADIUS + drawnSurfaceFn(at.x, at.y, at.z);
       const [x, y, z] = [at.x * r, at.y * r, at.z * r];
       const t = Math.hypot(x - camera.position.x, y - camera.position.y, z - camera.position.z);
       hit = { t, x, y, z, dirX: at.x, dirY: at.y, dirZ: at.z };
@@ -367,10 +392,6 @@ export function createPlanetScene(
       ...(workers !== undefined ? { workers } : {}),
     },
   );
-  // Lighting, ocean and atmosphere (M1-09): one uniform set shared by the terrain and sky.
-  const startTick = options.startTick ?? DEFAULT_START_TICK;
-  const uniforms = createPlanetUniforms(PLANET_RADIUS, sunDirection(startTick));
-  uniforms.setYearFraction(yearFraction(startTick));
   // Vegetation (M3-05): plant instances of the chunks drawn whole near the camera.
   const vegetation = createVegetationLayer({ radius: PLANET_RADIUS, uniforms });
   const planet = createPlanetLod({
@@ -515,7 +536,9 @@ export function createPlanetScene(
       const { pitch, yaw } = orbit.state;
       const d = latLonToVec3(pitch, yaw);
       const w = sampleWeather(view, d.x, d.y, d.z, renderTick, terrain.elevationAt(d.x, d.y, d.z));
-      intensity = precipitationIntensity(w.precipitation) * vis;
+      // The rain falls at the camera: none of it over hidden ground (M4-01).
+      intensity =
+        precipitationIntensity(w.precipitation) * vis * fogLife(fog.valueAt(d.x, d.y, d.z));
       snow = w.snow;
       // Wind at the view centre sways the plants (M3-05): east / north to world space.
       const cl = Math.cos(pitch);
@@ -573,7 +596,7 @@ export function createPlanetScene(
   // Vector overlay arrows (M3-03), one draw call; built over frames in the frame loop (M3-23).
   // Left visible and empty until `setPlanet` hides it: three.js then prepares its line shader while
   // the planet loads, not in the frame that first shows an overlay with arrows.
-  const arrows = createVectorArrows();
+  const arrows = createVectorArrows(undefined, uniforms);
   scene.add(arrows.object);
   /** What the arrows show (field pair and options), null = nothing yet. */
   let arrowsKey: string | null = null;
@@ -714,7 +737,7 @@ export function createPlanetScene(
     },
     pick,
     snapToSurface(hit) {
-      const r = PLANET_RADIUS + surfaceFn(hit.dirX, hit.dirY, hit.dirZ);
+      const r = PLANET_RADIUS + drawnSurfaceFn(hit.dirX, hit.dirY, hit.dirZ);
       return { ...hit, x: hit.dirX * r, y: hit.dirY * r, z: hit.dirZ * r };
     },
     setMarker: (hit) => marker.set(hit),
@@ -773,6 +796,11 @@ export function createPlanetScene(
     setWildlife(view) {
       wildlifeView = view;
     },
+    setFog(view) {
+      fogView = view;
+      fog.setView(view);
+      planet.setFogged(view !== null);
+    },
     setRiverRise: (metres) => uniforms.setRiverRise(metres),
     setTime(tick) {
       renderTick = tick;
@@ -802,6 +830,7 @@ export function createPlanetScene(
       wildlife: () => wildlife.stats,
       herds: () => wildlife.shown(),
       ambient: () => ambient?.stats ?? null,
+      fogUploads: () => fog.uploads,
       camera: () => ({
         position: [camera.position.x, camera.position.y, camera.position.z],
         tilt: orbit.pose.tilt,
@@ -840,6 +869,7 @@ export function createPlanetScene(
       arrows.dispose();
       clouds.dispose();
       precipitation.dispose();
+      fog.dispose();
       renderer.dispose();
     },
   };

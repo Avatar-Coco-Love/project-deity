@@ -189,9 +189,15 @@ export interface WildlifeLayer {
   readonly reservedTriangles: number;
   /**
    * The group drawn at a CSS pixel of the last frame, or null. `maxDistance`: distance (world
-   * units) of the ground under the pixel; groups well behind it are not picked.
+   * units) of the ground under the pixel; groups well behind it are not picked. `visible`: whether
+   * a unit direction is out of the fog of war (M4-01); groups under it are not picked.
    */
-  pick(x: number, y: number, maxDistance?: number): number | null;
+  pick(
+    x: number,
+    y: number,
+    maxDistance?: number,
+    visible?: (x: number, y: number, z: number) => boolean,
+  ): number | null;
   /** Displayed position of a group (unit direction), or null if it is not shown. */
   positionOf(id: number): { readonly x: number; readonly y: number; readonly z: number } | null;
   shown(): ShownHerd[];
@@ -1022,9 +1028,12 @@ export function createWildlifeLayer(options: WildlifeLayerOptions): WildlifeLaye
     update,
     warmUp,
     stopWarmUp,
-    pick(x, y, maxDistance) {
+    pick(x, y, maxDistance, visible) {
       const far = maxDistance === undefined ? Infinity : (maxDistance / radius) * M * 1.05 + 60;
-      return pickNearest(picks, pickView as PickView, x, y, PICK_TOLERANCE_PX, far);
+      return pickNearest(picks, pickView as PickView, x, y, PICK_TOLERANCE_PX, far, (id) => {
+        const t = tracks.get(id);
+        return !visible || (t !== undefined && visible(t.x, t.y, t.z));
+      });
     },
     positionOf(id) {
       const t = warming() ? undefined : tracks.get(id);
