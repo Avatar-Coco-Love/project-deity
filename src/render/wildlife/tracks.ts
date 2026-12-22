@@ -23,8 +23,16 @@ const TURN_TAU_S = 0.8;
 const LOST_M = 2500;
 /** Sim seconds of the way behind a group that its trail covers. */
 export const TRAIL_SIM_S = 140;
+/**
+ * New groups taken over per update: the first snapshot brings hundreds, spread over some frames
+ * (they fade in, so nobody sees the order).
+ */
+export const NEW_TRACKS_PER_UPDATE = 24;
 /** Fastest animation, in times real time: at 10x and 100x animals do not move their legs faster. */
 export const MAX_ANIMATION_RATE = 2;
+
+/** The snapshots a display needs. */
+export type HerdsView = Pick<WildlifeView, 'previous' | 'current'>;
 
 /** One group on screen. Written by {@link HerdTracks}; unit vectors and radii as in the sim. */
 export interface HerdTrack {
@@ -80,6 +88,8 @@ export class HerdTracks {
   readonly #before = new Map<number, number>();
   #snapshot: WildlifeSnapshot | null = null;
   #syncs = 0;
+  /** Groups of the snapshot are still to be taken over. */
+  #pending = false;
   #tick = Number.NaN;
   /** Animation clock (s): real time while the sim runs, stopped while it is paused. */
   animation = 0;
@@ -93,7 +103,7 @@ export class HerdTracks {
   }
 
   /** Follows `view` (null: everything fades out) to `renderTick`, `dt` real seconds later. */
-  update(view: WildlifeView | null, renderTick: Tick, dt: number): void {
+  update(view: HerdsView | null, renderTick: Tick, dt: number): void {
     const ticks = Number.isFinite(this.#tick) ? Math.max(0, renderTick - this.#tick) : 0;
     this.#tick = renderTick;
     if (dt > 0) {
@@ -103,9 +113,10 @@ export class HerdTracks {
       if (this.rate < 1e-3) this.rate = 0;
       this.animation += this.rate * dt;
     }
-    if (view && view.current !== this.#snapshot) this.#sync(view);
+    if (view && (this.#pending || view.current !== this.#snapshot)) this.#sync(view);
     if (!view && this.#snapshot) {
       this.#snapshot = null;
+      this.#pending = false;
       for (const t of this.list) t.gone = true;
     }
     const w = view ? wildlifeBlend(view, renderTick) : 1;
@@ -126,9 +137,11 @@ export class HerdTracks {
   }
 
   /** Takes over a new snapshot. */
-  #sync(view: WildlifeView): void {
+  #sync(view: HerdsView): void {
     this.#snapshot = view.current;
     this.#syncs++;
+    this.#pending = false;
+    let room = NEW_TRACKS_PER_UPDATE;
     const before = view.previous.herds;
     const now = view.current.herds;
     this.#before.clear();
@@ -144,6 +157,10 @@ export class HerdTracks {
       const size = now.sizes[j] as number;
       let t = this.#byId.get(id);
       if (!t || t.gone) {
+        if (room-- <= 0) {
+          this.#pending = true;
+          continue;
+        }
         const fx = now.headings[3 * j] as number;
         const fy = now.headings[3 * j + 1] as number;
         const fz = now.headings[3 * j + 2] as number;

@@ -34,7 +34,7 @@ attribute vec4 iFacing;
 attribute vec4 iAnim;
 attribute vec4 iTint;
 attribute vec4 iTilt;
-varying mediump vec3 vOffset;
+varying highp vec3 vOffset;
 varying mediump vec3 vUp;
 varying mediump vec3 vAlbedo;
 varying mediump float vFade;
@@ -108,7 +108,7 @@ void main() {
 
 const FRAGMENT = /* glsl */ `
 uniform float uPlanetRadius;
-varying mediump vec3 vOffset;
+varying highp vec3 vOffset;
 varying mediump vec3 vUp;
 varying mediump vec3 vAlbedo;
 varying mediump float vFade;
@@ -120,10 +120,11 @@ void main() {
   // Fades are a fine dither, so animals stay opaque (depth, one draw call).
   highp float grain = fract(52.9829189 * fract(dot(floor(gl_FragCoord.xy), vec2(0.06711056, 0.00583715))));
   if (vFade < 0.995 && vFade <= grain) discard;
-  mediump vec3 n = cross(dFdx(vOffset), dFdy(vOffset));
-  mediump float nl = length(n);
+  // highp: close up a pixel spans millimetres, and the product of two such steps is 0 in 16 bits.
+  highp vec3 facet = cross(dFdx(vOffset), dFdy(vOffset));
+  highp float area = length(facet);
   mediump vec3 up = normalize(vUp);
-  n = nl > 0.0 ? n / nl : up;
+  mediump vec3 n = area > 0.0 ? facet / area : up;
   mediump vec3 V = normalize(cameraPosition - vWorld);
   if (dot(n, V) < 0.0) n = -n;
   mediump float nUp = dot(n, up);

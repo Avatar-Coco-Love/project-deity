@@ -23,7 +23,16 @@ type Ground = (east: number, north: number) => Partial<SurfaceSample> & { height
 interface Harness {
   readonly layer: WildlifeLayer;
   readonly camera: THREE.PerspectiveCamera;
-  run(view: WildlifeView | null, seconds: number, over?: Partial<WildlifeFrame>): void;
+  /** `dt` seconds per frame, `rate` times real time (0 paused). */
+  run(
+    view: WildlifeView | null,
+    seconds: number,
+    over?: Partial<WildlifeFrame>,
+    dt?: number,
+    rate?: number,
+  ): void;
+  /** Puts the camera `range` metres from the origin. */
+  look(range: number): void;
   /** Drawn animals of a pool (0 quadrupeds, 1 birds, 2 fish): metres east, north, up. */
   animals(pool: number): { east: number; north: number; up: number; fade: number }[];
 }
@@ -52,19 +61,22 @@ function harness(ground: Ground, range = 60): Harness {
   });
   const camera = new THREE.PerspectiveCamera(50, 0.6, 1e-5, 10);
   camera.up.set(0, 0, 1);
-  camera.position.set(0, (-0.8 * range) / M, 1 + (0.6 * range) / M);
-  camera.lookAt(0, 0, 1);
-  camera.updateMatrixWorld();
+  const look = (from: number): void => {
+    camera.position.set(0, (-0.8 * from) / M, 1 + (0.6 * from) / M);
+    camera.lookAt(0, 0, 1);
+    camera.updateMatrixWorld();
+  };
+  look(range);
   let now = 0;
   let tick = 100;
   return {
     layer,
     camera,
-    run(view, seconds, over = {}) {
-      const dt = 1 / 30;
+    look,
+    run(view, seconds, over = {}, dt = 1 / 30, rate = 1) {
       for (let s = 0; s < seconds; s += dt) {
         now += dt;
-        tick += 10 * dt;
+        tick += 10 * dt * rate;
         layer.update({
           camera,
           width: 480,
@@ -186,6 +198,58 @@ describe('wildlife layer: near', () => {
     expect(h.animals(1).length).toBeGreaterThan(20);
   });
 
+  it('only scales a formation when the camera zooms, however long the session', () => {
+    const cases = [
+      ['deer', 0, 5],
+      ['starling', 1, 5],
+      ['gull', 1, 5],
+      ['goose', 1, 5],
+      ['herring', 2, -30],
+    ] as const;
+    for (const [species, pool, heightM] of cases) {
+      let scaled = 0;
+      for (const range of [40, 80, 160, 320]) {
+        const h = harness(() => ({ heightM }), range);
+        const view = viewOf([herd(species, 30)]);
+        h.run(view, 1200, {}, 0.25);
+        h.run(view, 2, {}, 0.25, 0);
+        const before = h.animals(pool);
+        h.look(1.03 * range);
+        h.run(view, 1 / 30, {}, 1 / 30, 0);
+        const after = h.animals(pool);
+        expect(after).toHaveLength(before.length);
+        before.forEach((p, i) => {
+          const q = after[i] as typeof p;
+          const moved = Math.hypot(q.east - p.east, q.north - p.north);
+          // sqrt(1.03) = 1.5 % farther from the centre at most; positions are exact to ~2 cm.
+          expect(moved).toBeLessThan(0.017 * Math.hypot(p.east, p.north) + 0.05);
+          if (moved > 0.06) scaled++;
+        });
+      }
+      expect(scaled).toBeGreaterThan(0);
+    }
+  });
+
+  it('fades animals in when the camera turns to a group that is near already', () => {
+    const h = harness(() => ({}), 200);
+    const view = viewOf([herd('deer', 24)]);
+    h.camera.lookAt(0, -1, 1);
+    h.camera.updateMatrixWorld();
+    h.run(view, 3);
+    expect(h.animals(0)).toHaveLength(0);
+    h.look(200);
+    let most = 0;
+    for (let i = 0; i < 30; i++) {
+      h.run(view, 1 / 30);
+      const fades = h.animals(0).map((a) => a.fade);
+      const sum = fades.reduce((a, b) => a + b, 0);
+      // 10 members a frame at 2.5 / s each: never a block of animals at once.
+      expect(sum - most).toBeLessThan(2.1);
+      most = sum;
+    }
+    expect(most).toBe(24);
+  });
+
   it('judges places by medium', () => {
     const s = (over: Partial<SurfaceSample>): SurfaceSample => ({
       ...createSurfaceSample(),
@@ -253,6 +317,39 @@ describe('wildlife layer: far and between', () => {
     expect(h.layer.pick(240, 400, 1000 / M)).toBeNull();
     expect(h.layer.positionOf(9)?.z).toBeCloseTo(1, 6);
     expect(h.layer.positionOf(10)).toBeNull();
+  });
+});
+
+describe('wildlife warm-up', () => {
+  it('uses every program once, in slices, and leaves nothing behind', () => {
+    const h = harness(() => ({}));
+    const drawn = new Set<string>();
+    let done = false;
+    for (let i = 0; i < 1000 && !done; i++) {
+      done = h.layer.warmUp(new THREE.Vector3(0, 0, 2), (object) => {
+        for (const m of object.children) if (m.visible) drawn.add(m.name);
+      });
+    }
+    expect(done).toBe(true);
+    expect([...drawn].sort()).toEqual([
+      'wildlife-bird',
+      'wildlife-fish',
+      'wildlife-markers',
+      'wildlife-quadruped',
+    ]);
+    expect(h.layer.object.visible).toBe(false);
+    expect(h.layer.shown()).toEqual([]);
+    // Real ground again: no land animals on open water.
+    const sea = harness(() => ({ heightM: -10 }));
+    while (!sea.layer.warmUp(new THREE.Vector3(0, 0, 2), () => {}));
+    sea.run(viewOf([herd('deer', 12)]), 2);
+    expect(sea.animals(0)).toHaveLength(0);
+    // And the same picture as without a warm-up.
+    const cold = harness(() => ({}));
+    const view = viewOf([herd('deer', 12)]);
+    h.run(view, 2);
+    cold.run(view, 2);
+    expect(h.animals(0)).toEqual(cold.animals(0));
   });
 });
 

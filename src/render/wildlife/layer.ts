@@ -12,7 +12,6 @@ import { hashToUnit } from '../../shared/rng';
 import { PLANET_RADIUS_M } from '../../shared/scale';
 import type { Tick } from '../../shared/types';
 import { SPECIES, type SpeciesInfo } from '../../sim/wildlife/species';
-import type { WildlifeView } from '../../sim/wildlife/view';
 import { hexToLinearRgb } from '../../world/biomes';
 import {
   type SeasonWeights,
@@ -35,7 +34,7 @@ import {
 } from './materials';
 import { type MeshTable, buildMeshTable, meshExtent } from './meshes';
 import { type PickView, addPickPoint, createPickPoints, pickNearest } from './pick';
-import { type HerdTrack, HerdTracks } from './tracks';
+import { type HerdTrack, HerdTracks, type HerdsView } from './tracks';
 
 /** Most triangles the animals may draw (docs/ARCHITECTURE.md, "Performance budgets"). */
 export const WILDLIFE_TRIANGLE_CAP = 14_000;
@@ -70,6 +69,10 @@ const GROUND_LOOKUPS = 12;
 const RECHECK = 8;
 /** Members placed for the first time per frame (each may try several places), so none is slow. */
 const NEW_MEMBERS = 10;
+/** Updates per medium in the warm-up. */
+const WARM_UP_FRAMES = 20;
+/** Main-thread time (ms) the warm-up takes per frame before it leaves the rest for the next. */
+export const WARM_UP_SLICE_MS = 3;
 /** How far toward the group's centre a member moves when its place is in water. */
 const PULLS = [1, 0.7, 0.4, 0.15] as const;
 const FLOOR_PROBES = 9;
@@ -148,9 +151,13 @@ export interface WildlifeFrame {
   /** Viewport in CSS pixels. */
   readonly width: number;
   readonly height: number;
-  readonly view: WildlifeView | null;
+  readonly view: HerdsView | null;
   readonly renderTick: Tick;
-  /** Render clock and frame time, seconds of real time. */
+  /**
+   * Render clock and frame time, seconds of real time. Idle motion (heads, nibbling, tails, wing
+   * beats, fins) follows it also while the world is paused, like the wind in the plants; where the
+   * animals are does not.
+   */
   readonly nowS: number;
   readonly dt: number;
   /** Triangles left for animals ({@link wildlifeBudget}). */
@@ -188,6 +195,13 @@ export interface WildlifeLayer {
   /** Displayed position of a group (unit direction), or null if it is not shown. */
   positionOf(id: number): { readonly x: number; readonly y: number; readonly z: number } | null;
   shown(): ShownHerd[];
+  /**
+   * While the planet loads: runs the layer on made-up groups of every kind and has `draw` put each
+   * of its programs to use once (the picture is thrown away), then forgets them, so the first real
+   * animals do not cost a slow frame. Works for ~{@link WARM_UP_SLICE_MS} per call; call it every
+   * frame, instead of `update`, until it returns true. `at`: direction with terrain to do it at.
+   */
+  warmUp(at: THREE.Vector3, draw: (object: THREE.Object3D, camera: THREE.Camera) => void): boolean;
   dispose(): void;
 }
 
@@ -284,7 +298,7 @@ export function createWildlifeLayer(options: WildlifeLayerOptions): WildlifeLaye
     group.add(p.mesh);
   }
 
-  const tracks = new HerdTracks();
+  let tracks = new HerdTracks();
   const stages: Stage[] = [];
   const stageOf = new Map<number, Stage>();
   const near: Stage[] = [];
@@ -308,6 +322,22 @@ export function createWildlifeLayer(options: WildlifeLayerOptions): WildlifeLaye
   let cursor = 0;
   let season: SeasonWeights = uniforms.values.uSeasonW.value;
   let rise = 0;
+
+  /** Set while warming up: flat ground fit for this medium replaces the drawn one. */
+  let pretend: SpeciesInfo['medium'] | null = null;
+  const sampleAt = (x: number, y: number, z: number): boolean => {
+    const drawn = surfaceAt(x, y, z, season, rise, sample);
+    if (pretend === null) return drawn;
+    sample.r = radius;
+    sample.nx = x;
+    sample.ny = y;
+    sample.nz = z;
+    sample.seaDepthM = pretend === 'sea' ? 10 : -10;
+    sample.localDepthM = pretend === 'lake' ? 5 : 0;
+    sample.ribbon = 0;
+    sample.tempC = Number.NaN;
+    return true;
+  };
 
   const createStage = (track: HerdTrack): Stage => {
     const look = looks[track.species] as AnimalLook;
@@ -388,7 +418,7 @@ export function createWildlifeLayer(options: WildlifeLayerOptions): WildlifeLaye
     bz = ax * t.y - ay * t.x;
   };
   const qualityAt = (medium: SpeciesInfo['medium']): number =>
-    surfaceAt(dx, dy, dz, season, rise, sample) ? placeQuality(medium, sample) : -1;
+    sampleAt(dx, dy, dz) ? placeQuality(medium, sample) : -1;
 
   /** Finds dry ground (or water, for fish) near a centre that has none. */
   const recentre = (s: Stage, medium: SpeciesInfo['medium']): void => {
@@ -460,7 +490,10 @@ export function createWildlifeLayer(options: WildlifeLayerOptions): WildlifeLaye
       Math.max(1, MIN_ANIMAL_PX / ((extents[t.species] as number) * px)),
     );
     const size = look.lengthM * boost;
-    const spacing = look.spacing * look.lengthM * Math.sqrt(boost);
+    // Larger animals stand farther apart. The places are scaled as a whole: in `memberPlace` the
+    // spacing sets angular speeds, so changing it would send members round their circles.
+    const spacing = look.spacing * look.lengthM;
+    const spread = Math.sqrt(boost);
     // Herd velocity along the axes, m/s of real time.
     const va = (t.vx * ax + t.vy * ay + t.vz * az) * M;
     const vb = (t.vx * bx + t.vy * by + t.vz * bz) * M;
@@ -492,13 +525,16 @@ export function createWildlifeLayer(options: WildlifeLayerOptions): WildlifeLaye
         memberLuck(t.id, k, members, m + M_LUCK);
         members[m + M_PULL] = 1;
         members[m + M_PULL + 1] = 1;
-        members[m + M_VISIBLE] = 1;
+        members[m + M_VISIBLE] = 0;
       }
       memberPlace(look.formation, k, spacing, members, m, tracks.animation, place);
       memberPlace(look.formation, k, spacing, members, m, tracks.animation + 0.1, later);
       // Own movement, m/s of animation time.
-      const oa = (later.a - place.a) * 10;
-      const ob = (later.b - place.b) * 10;
+      const oa = (later.a - place.a) * 10 * spread;
+      const ob = (later.b - place.b) * 10 * spread;
+      place.a *= spread;
+      place.b *= spread;
+      if (bird) place.up *= spread;
 
       // The place, and whether it can be stood on (or swum in).
       let quality = 1;
@@ -522,7 +558,7 @@ export function createWildlifeLayer(options: WildlifeLayerOptions): WildlifeLaye
         0.7,
       ));
       locate(t, s.shiftA + place.a * pull, s.shiftB + place.b * pull);
-      const onScreen = surfaceAt(dx, dy, dz, season, rise, sample);
+      const onScreen = sampleAt(dx, dy, dz);
       if (!onScreen && !bird) continue;
       if (onScreen) quality = placeQuality(medium, sample);
 
@@ -564,9 +600,10 @@ export function createWildlifeLayer(options: WildlifeLayerOptions): WildlifeLaye
       const fa = members[m + M_FACE] as number;
       const fb = members[m + M_FACE + 1] as number;
 
-      // Fades out as it comes too near the water (or, a fish, the shore) and is gone at once where
+      // Fades in when first drawn (its group may be near already, just turned to), and out as it
+      // comes too near the water (or, a fish, the shore) and is gone at once where
       // it may not be; never left half faded.
-      const change = fresh ? 1 : 2.5 * dt;
+      const change = 2.5 * dt;
       const before = members[m + M_VISIBLE] as number;
       const visible =
         quality === 0 ? 0 : Math.min(1, Math.max(0, before + (quality > 0.4 ? change : -change)));
@@ -733,6 +770,228 @@ export function createWildlifeLayer(options: WildlifeLayerOptions): WildlifeLaye
 
   const byDistance = (a: Stage, b: Stage): number => a.distance - b.distance;
 
+  const update = (f: WildlifeFrame): WildlifeLayerStats => {
+    const t0 = performance.now();
+    frame++;
+    time.value = f.nowS % 3600;
+    tracks.update(f.view, f.renderTick, f.dt);
+    const known = stages.length;
+    syncStages();
+    group.visible = f.show !== 'none' && stages.length > 0;
+    picks.count = 0;
+    if (!group.visible) {
+      reserved = 0;
+      stats = { ...NO_STATS, groups: stages.length, updateMs: performance.now() - t0 };
+      return stats;
+    }
+    const { camera, dt } = f;
+    season = uniforms.values.uSeasonW.value;
+    rise = uniforms.values.uRiverRise.value;
+    camX = camera.position.x / radius;
+    camY = camera.position.y / radius;
+    camZ = camera.position.z / radius;
+    const projection = camera.projectionMatrix.elements;
+    const focal = 0.5 * f.height * (projection[5] as number);
+    halfViewport.value.set(0.5 * f.width, 0.5 * f.height);
+    pickView.view = camera.matrixWorldInverse.elements;
+    pickView.scaleX = projection[0] as number;
+    pickView.scaleY = projection[5] as number;
+    pickView.width = f.width;
+    pickView.height = f.height;
+    matrix.multiplyMatrices(camera.projectionMatrix, camera.matrixWorldInverse);
+    frustum.setFromProjectionMatrix(matrix);
+    // Not in a frame that takes over new groups: they still fade in.
+    if (stages.length <= known || frame % 2 === 0) lookUpGround();
+
+    near.length = 0;
+    for (const s of stages) {
+      const t = s.track;
+      const r = s.ground > 0 ? s.ground : 1;
+      const x = t.x * r - camX;
+      const y = t.y * r - camY;
+      const z = t.z * r - camZ;
+      s.distance = Math.sqrt(x * x + y * y + z * z) * M;
+      const reach = Math.min(
+        ANIMAL_RANGE_M[1],
+        Math.max(
+          ANIMAL_RANGE_M[0],
+          ((extents[t.species] as number) * MAX_BOOST * focal) / HANDOVER_PX,
+        ),
+      );
+      const close = f.show === 'all' && s.distance < reach * (s.near > 0 ? 1 : 0.92);
+      s.allowed = close ? 1 : 0;
+      if (s.near !== s.near) s.near = close ? 1 : 0;
+      if (close || s.near > 0) near.push(s);
+    }
+    near.sort(byDistance);
+
+    for (const p of pools) p.begin();
+    dots.begin();
+    let left = f.show === 'all' ? f.budget : 0;
+    newLeft = NEW_MEMBERS;
+    let animalGroups = 0;
+    const spacingRoom = Math.sqrt(MAX_BOOST);
+    for (const s of near) {
+      const t = s.track;
+      const { look } = s;
+      const tris = (pools[s.pool] as InstancePool).trianglesPerInstance;
+      const reach =
+        formationRadius(look.formation, look.maxDrawn, look.spacing * look.lengthM) * spacingRoom +
+        look.altitudeM +
+        200 * Number(s.shiftA !== 0 || s.shiftB !== 0);
+      const r = s.ground > 0 ? s.ground : 1;
+      sphere.center.set(t.x * r * radius, t.y * r * radius, t.z * r * radius);
+      sphere.radius = ((reach + 10) / M) * radius;
+      const inView = frustum.intersectsSphere(sphere);
+      const want = Math.round(drawnCount(t.size, look.maxDrawn));
+      const room = Math.floor(left / tris);
+      // Out of view a group costs nothing and stays as it is.
+      const fits = !inView || room >= MIN_SHARE * want;
+      const to = s.allowed === 1 && fits ? 1 : 0;
+      const step = dt / HANDOVER_S;
+      s.near = to === 1 ? Math.min(1, s.near + step) : Math.max(0, s.near - step);
+      // A group just seen for the first time waits a moment: taking over a snapshot and placing
+      // its animals then fall into different frames.
+      if (!t.gone && t.fade < 0.1) continue;
+      if (!inView || s.near === 0) {
+        if (s.near === 0 && s.ready) s.ready.fill(0);
+        continue;
+      }
+      const members = Math.min(want, Math.max(1, room));
+      s.count = approach(s.count, members, dt, 0.5);
+      // Whole animals once it has settled.
+      if (Math.abs(s.count - members) < 0.03) s.count = members;
+      const n = pack(s, f, room, focal);
+      left -= n * tris;
+      if (n > 0) animalGroups++;
+    }
+    for (const p of pools) p.end();
+
+    let shownDots = 0;
+    const dotsLeft = 1 - smooth(0.55, 0.95, f.ground);
+    if (dotsLeft > 0) {
+      for (const s of stages) {
+        if (packDot(s, s.track.fade * (1 - smooth(0, 1, s.near)) * dotsLeft * 0.9)) shownDots++;
+      }
+    }
+    dots.end();
+
+    animals = pools.reduce((sum, p) => sum + p.triangles, 0);
+    reserved = Math.ceil(animals / WILDLIFE_BUDGET_STEP) * WILDLIFE_BUDGET_STEP;
+    stats = {
+      groups: stages.length,
+      animalGroups,
+      dots: shownDots,
+      animals: [pools[0]?.count ?? 0, pools[1]?.count ?? 0, pools[2]?.count ?? 0],
+      triangles: animals,
+      dotTriangles: dots.triangles,
+      drawCalls: [...pools, dots].filter((p) => p.mesh.visible).length,
+      budget: f.budget,
+      updateMs: performance.now() - t0,
+    };
+    return stats;
+  };
+
+  /** Forgets every group. */
+  const reset = (): void => {
+    tracks = new HerdTracks();
+    stages.length = 0;
+    stageOf.clear();
+    near.length = 0;
+    picks.count = 0;
+    for (const p of [...pools, dots]) {
+      p.begin();
+      p.end();
+    }
+    group.visible = false;
+    stats = NO_STATS;
+    reserved = frame = cursor = 0;
+  };
+
+  function* warmUpSteps(
+    at: THREE.Vector3,
+    draw: (object: THREE.Object3D, camera: THREE.Camera) => void,
+  ): Generator<void, void> {
+    const up = at.clone().normalize();
+    const camera = new THREE.PerspectiveCamera(50, 0.5, 1e-6, 10);
+    const side = new THREE.Vector3(up.z, up.x, up.y).cross(up).normalize();
+    camera.up.copy(up);
+    camera.position
+      .copy(up)
+      .multiplyScalar(radius * (1 + 60 / M))
+      .addScaledVector(side, (radius * 80) / M);
+    camera.lookAt(up.clone().multiplyScalar(radius));
+    camera.updateMatrixWorld();
+    const count = 24;
+    for (const medium of ['land', 'air', 'sea', 'lake'] as const) {
+      const kinds = species.flatMap((s, i) => (s.medium === medium ? [i] : []));
+      if (kinds.length === 0) continue;
+      pretend = medium;
+      const herds = {
+        count,
+        ids: Int32Array.from({ length: count }, (_, i) => i + 1),
+        species: Uint8Array.from({ length: count }, (_, i) => kinds[i % kinds.length] as number),
+        sizes: new Float32Array(count).fill(20),
+        positions: new Float32Array(3 * count),
+        headings: new Float32Array(3 * count),
+      };
+      for (let i = 0; i < count; i++) {
+        up.clone()
+          .addScaledVector(side, (i * 5) / M)
+          .normalize()
+          .toArray(herds.positions, 3 * i);
+        side.toArray(herds.headings, 3 * i);
+      }
+      const snapshot = { step: 0, tick: 0, populations: new Float32Array(0), herds };
+      const view = { previous: snapshot, current: snapshot };
+      const dt = 1 / 30;
+      for (let i = 0; i < WARM_UP_FRAMES; i++) {
+        update({
+          camera,
+          width: 400,
+          height: 800,
+          view,
+          renderTick: 10 * dt * i,
+          nowS: dt * i,
+          dt,
+          budget: WILDLIFE_TRIANGLE_CAP,
+          ground: 0,
+          show: 'all',
+        });
+        // Halfway into the crossfade there are dots as well.
+        if (i === WARM_UP_FRAMES - 1) for (const s of stages) s.near = 0.4;
+        yield;
+      }
+      update({
+        camera,
+        width: 400,
+        height: 800,
+        view,
+        renderTick: 0,
+        nowS: 0,
+        dt,
+        budget: WILDLIFE_TRIANGLE_CAP,
+        ground: 0,
+        show: 'all',
+      });
+      yield;
+      draw(group, camera);
+      reset();
+      yield;
+    }
+    pretend = null;
+  }
+  let steps: Generator<void, void> | null = null;
+  let warm = false;
+  const warmUp: WildlifeLayer['warmUp'] = (at, draw) => {
+    if (warm) return true;
+    steps ??= warmUpSteps(at, draw);
+    const start = performance.now();
+    do warm = steps.next().done === true;
+    while (!warm && performance.now() - start < WARM_UP_SLICE_MS);
+    return warm;
+  };
+
   return {
     object: group,
     get stats() {
@@ -741,129 +1000,8 @@ export function createWildlifeLayer(options: WildlifeLayerOptions): WildlifeLaye
     get reservedTriangles() {
       return reserved;
     },
-    update(f) {
-      const t0 = performance.now();
-      frame++;
-      time.value = f.nowS % 3600;
-      tracks.update(f.view, f.renderTick, f.dt);
-      syncStages();
-      group.visible = f.show !== 'none' && stages.length > 0;
-      picks.count = 0;
-      if (!group.visible) {
-        reserved = 0;
-        stats = { ...NO_STATS, groups: stages.length, updateMs: performance.now() - t0 };
-        return stats;
-      }
-      const { camera, dt } = f;
-      season = uniforms.values.uSeasonW.value;
-      rise = uniforms.values.uRiverRise.value;
-      camX = camera.position.x / radius;
-      camY = camera.position.y / radius;
-      camZ = camera.position.z / radius;
-      const projection = camera.projectionMatrix.elements;
-      const focal = 0.5 * f.height * (projection[5] as number);
-      halfViewport.value.set(0.5 * f.width, 0.5 * f.height);
-      pickView.view = camera.matrixWorldInverse.elements;
-      pickView.scaleX = projection[0] as number;
-      pickView.scaleY = projection[5] as number;
-      pickView.width = f.width;
-      pickView.height = f.height;
-      matrix.multiplyMatrices(camera.projectionMatrix, camera.matrixWorldInverse);
-      frustum.setFromProjectionMatrix(matrix);
-      lookUpGround();
-
-      near.length = 0;
-      for (const s of stages) {
-        const t = s.track;
-        const r = s.ground > 0 ? s.ground : 1;
-        const x = t.x * r - camX;
-        const y = t.y * r - camY;
-        const z = t.z * r - camZ;
-        s.distance = Math.sqrt(x * x + y * y + z * z) * M;
-        const reach = Math.min(
-          ANIMAL_RANGE_M[1],
-          Math.max(
-            ANIMAL_RANGE_M[0],
-            ((extents[t.species] as number) * MAX_BOOST * focal) / HANDOVER_PX,
-          ),
-        );
-        const close = f.show === 'all' && s.distance < reach * (s.near > 0 ? 1 : 0.92);
-        s.allowed = close ? 1 : 0;
-        if (s.near !== s.near) s.near = close ? 1 : 0;
-        if (close || s.near > 0) near.push(s);
-      }
-      near.sort(byDistance);
-
-      for (const p of pools) p.begin();
-      dots.begin();
-      let left = f.show === 'all' ? f.budget : 0;
-      newLeft = NEW_MEMBERS;
-      let animalGroups = 0;
-      const spacingRoom = Math.sqrt(MAX_BOOST);
-      for (const s of near) {
-        const t = s.track;
-        const { look } = s;
-        const tris = (pools[s.pool] as InstancePool).trianglesPerInstance;
-        const reach =
-          formationRadius(
-            look.formation,
-            look.maxDrawn,
-            look.spacing * look.lengthM * spacingRoom,
-          ) +
-          look.altitudeM +
-          200 * Number(s.shiftA !== 0 || s.shiftB !== 0);
-        const r = s.ground > 0 ? s.ground : 1;
-        sphere.center.set(t.x * r * radius, t.y * r * radius, t.z * r * radius);
-        sphere.radius = ((reach + 10) / M) * radius;
-        const inView = frustum.intersectsSphere(sphere);
-        const want = Math.round(drawnCount(t.size, look.maxDrawn));
-        const room = Math.floor(left / tris);
-        // Out of view a group costs nothing and stays as it is.
-        const fits = !inView || room >= MIN_SHARE * want;
-        const to = s.allowed === 1 && fits ? 1 : 0;
-        const step = dt / HANDOVER_S;
-        s.near = to === 1 ? Math.min(1, s.near + step) : Math.max(0, s.near - step);
-        // A group just seen for the first time waits a moment: taking over a snapshot and placing
-        // its animals then fall into different frames.
-        if (!t.gone && t.fade < 0.1) continue;
-        if (!inView || s.near === 0) {
-          if (s.near === 0 && s.ready) s.ready.fill(0);
-          continue;
-        }
-        const members = Math.min(want, Math.max(1, room));
-        s.count = approach(s.count, members, dt, 0.5);
-        // Whole animals once it has settled.
-        if (Math.abs(s.count - members) < 0.03) s.count = members;
-        const n = pack(s, f, room, focal);
-        left -= n * tris;
-        if (n > 0) animalGroups++;
-      }
-      for (const p of pools) p.end();
-
-      let shownDots = 0;
-      const dotsLeft = 1 - smooth(0.55, 0.95, f.ground);
-      if (dotsLeft > 0) {
-        for (const s of stages) {
-          if (packDot(s, s.track.fade * (1 - smooth(0, 1, s.near)) * dotsLeft * 0.9)) shownDots++;
-        }
-      }
-      dots.end();
-
-      animals = pools.reduce((sum, p) => sum + p.triangles, 0);
-      reserved = Math.ceil(animals / WILDLIFE_BUDGET_STEP) * WILDLIFE_BUDGET_STEP;
-      stats = {
-        groups: stages.length,
-        animalGroups,
-        dots: shownDots,
-        animals: [pools[0]?.count ?? 0, pools[1]?.count ?? 0, pools[2]?.count ?? 0],
-        triangles: animals,
-        dotTriangles: dots.triangles,
-        drawCalls: [...pools, dots].filter((p) => p.mesh.visible).length,
-        budget: f.budget,
-        updateMs: performance.now() - t0,
-      };
-      return stats;
-    },
+    update,
+    warmUp,
     pick(x, y, maxDistance) {
       const far = maxDistance === undefined ? Infinity : (maxDistance / radius) * M * 1.05 + 60;
       return pickNearest(picks, pickView as PickView, x, y, PICK_TOLERANCE_PX, far);

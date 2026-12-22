@@ -384,10 +384,18 @@ export function createPlanetScene(
     surfaceHeight: surfaceFn,
   });
   scene.add(wildlife.object);
-  // Compiled behind the loading overlay, so the first herd in sight does not cost a slow frame.
+  // Compiled at the start; the rest of the warm-up runs in slices while the chunks load.
   renderer.compile(wildlife.object, camera, scene);
+  let wildlifeWarm = false;
   let wildlifeView: WildlifeView | null = null;
   const updateWildlife = (dt: number, now: number, terrainTriangles: number): void => {
+    if (!wildlifeWarm) {
+      // The frame's own picture is drawn over the warm-up's.
+      const draw = (object: THREE.Object3D, from: THREE.Camera): void =>
+        renderer.render(object, from);
+      if (revealWantsChunks(reveal)) wildlifeWarm = wildlife.warmUp(camera.position, draw);
+      return;
+    }
     const on = planet.object.visible && uniforms.values.uReveal.value >= 1;
     wildlife.update({
       camera,

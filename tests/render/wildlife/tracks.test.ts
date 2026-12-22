@@ -3,6 +3,7 @@ import {
   GROUP_FADE_S,
   HerdTracks,
   MAX_ANIMATION_RATE,
+  NEW_TRACKS_PER_UPDATE,
   type HerdTrack,
 } from '../../../src/render/wildlife/tracks';
 import { PLANET_RADIUS_M } from '../../../src/shared/scale';
@@ -53,6 +54,19 @@ describe('HerdTracks', () => {
     expect(tracks.list).toHaveLength(1);
     run(tracks, null, 200, GROUP_FADE_S + 0.1);
     expect(tracks.list).toHaveLength(0);
+  });
+
+  it('takes a large snapshot over in parts, and all of it', () => {
+    const tracks = new HerdTracks();
+    const n = 3 * NEW_TRACKS_PER_UPDATE + 5;
+    const all = viewOf(Array.from({ length: n }, (_, i) => deer({ id: i + 1, east: 9 * i })));
+    const counts = Array.from({ length: 5 }, () => {
+      tracks.update(all, 100, DT);
+      return tracks.list.length;
+    });
+    const c = NEW_TRACKS_PER_UPDATE;
+    expect(counts).toEqual([c, 2 * c, 3 * c, n, n]);
+    expect(tracks.list.some((t) => t.gone)).toBe(false);
   });
 
   it('eases a size that changes in a step', () => {
