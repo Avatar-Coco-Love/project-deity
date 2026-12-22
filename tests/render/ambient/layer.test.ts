@@ -225,7 +225,7 @@ describe('ambient layer', () => {
       expect(h.layer.object.visible).toBe(false);
       expect(h.layer.reservedTriangles).toBe(0);
     }
-    expect(calls).toBeLessThanOrEqual(36);
+    expect(calls).toBeLessThanOrEqual(12);
     expect(draw).toHaveBeenCalledTimes(1);
     expect(h.layer.object.visible).toBe(false);
     expect(h.layer.stats.instances).toBe(0);
@@ -233,5 +233,32 @@ describe('ambient layer', () => {
     h.run(2);
     cold.run(2);
     expect(h.positions()).toEqual(cold.positions());
+  });
+
+  it('can give up its warm-up, without a draw, and starts clean', () => {
+    const [h, cold] = [harness(), harness()];
+    const draw = vi.fn();
+    let now = 0;
+    const slow = vi.spyOn(performance, 'now').mockImplementation(() => (now += 5));
+    expect(h.layer.warmUp(new THREE.Vector3(0, 0, 1.01), () => draw())).toBe(false);
+    slow.mockRestore();
+    h.layer.stopWarmUp();
+    expect(h.layer.object.visible).toBe(false);
+    expect(h.layer.stats.instances).toBe(0);
+    expect(h.layer.warmUp(new THREE.Vector3(0, 0, 1.01), () => draw())).toBe(true);
+    expect(draw).not.toHaveBeenCalled();
+    h.run(2);
+    cold.run(2);
+    expect(h.positions()).toEqual(cold.positions());
+  });
+
+  it('shows only what the new weather allows after a jump', () => {
+    const h = harness();
+    h.run(3);
+    h.run(1 / 30, { moment: { ...NOON, precipitationMm: 9 } }, 5000);
+    expect(h.layer.stats.activity.butterfly).toBe(0);
+    expect(h.layer.stats.counts.butterfly).toBe(0);
+    h.run(1 / 30, {}, 10_000);
+    expect(h.layer.stats.activity.butterfly).toBe(1);
   });
 });

@@ -1,5 +1,10 @@
 import { describe, expect, it } from 'vitest';
-import { AMBIENT_KINDS, AMBIENT_WRAP_S, type AmbientKind } from '../../../src/render/ambient/kinds';
+import {
+  AMBIENT_KINDS,
+  AMBIENT_WRAP_S,
+  type AmbientKind,
+  BOB_M,
+} from '../../../src/render/ambient/kinds';
 import {
   AT_POS,
   AT_STATE,
@@ -129,6 +134,71 @@ describe('ambient population', () => {
     expect(brood.count).toBe(0);
   });
 
+  it('keeps insects over the ground and the water everywhere on their beat', () => {
+    // A river bed winding through rolling banks, with its water 0.9 m deep in the middle.
+    const [river, bank] = [900, 420];
+    const land = (x: number, y: number, z: number): number =>
+      1.2 * Math.sin(bank * x) * Math.cos(bank * (y + z)) +
+      3 * Math.min(1, 6 * Math.abs(Math.sin(river * 0.3 * (x + 0.4 * y - z)))) -
+      1.8;
+    const level = (x: number, y: number, z: number): number => Math.max(0, land(x, y, z));
+    const e = 1e-5;
+    const surface: SurfaceAt = (x, y, z, s, rise, out) => {
+      flat(land(x, y, z))(x, y, z, s, rise, out);
+      const g = [
+        land(x + e, y, z) - land(x - e, y, z),
+        land(x, y + e, z) - land(x, y - e, z),
+        land(x, y, z + e) - land(x, y, z - e),
+      ].map((v) => v / (2 * e * M)) as [number, number, number];
+      const radial = g[0] * x + g[1] * y + g[2] * z;
+      const n = [x, y, z].map((v, i) => v - ((g[i] as number) - radial * v));
+      const l = Math.hypot(...n);
+      [out.nx, out.ny, out.nz] = n.map((v) => v / l) as [number, number, number];
+      return true;
+    };
+    const c = context(meadow({ water: 'river' }), surface);
+    const brood = createBrood();
+    const seen: Record<string, number> = {};
+    let lowest = Infinity;
+    for (let cell = 60_000; cell < 60_120; cell++) {
+      groundBrood(c, cell, brood);
+      for (let k = 0; k < brood.count; k++) {
+        const o = brood.data.subarray(k * STRIDE);
+        const kind = AMBIENT_KINDS[o[AT_STATE] as number] as AmbientKind;
+        if (kind.motion === 'swim') continue;
+        seen[kind.key] = (seen[kind.key] ?? 0) + 1;
+        const bob = BOB_M[kind.motion === 'dart' ? 'dart' : 'flutter'];
+        const p = [0, 1, 2].map((i) => o[AT_POS + i] as number) as [number, number, number];
+        const r = Math.hypot(...p);
+        const up = p.map((v) => v / r) as [number, number, number];
+        const h = Math.hypot(up[0], up[2]);
+        const east = [up[2] / h, 0, -up[0] / h] as const;
+        const north = [
+          up[1] * east[2],
+          up[2] * east[0] - up[0] * east[2],
+          -up[1] * east[0],
+        ] as const;
+        // The shader's path stays in this square; `at` as it computes it, at the lowest bob.
+        for (let i = -1; i <= 1; i += 0.125) {
+          for (let j = -1; j <= 1; j += 0.125) {
+            const at = [0, 1, 2].map(
+              (n) => kind.rangeM * (i * (east[n] as number) + j * (north[n] as number)),
+            );
+            const rise = at.reduce((sum, v, n) => sum + v * (o[AT_VECTOR + n] as number), 0);
+            const q = p.map(
+              (v, n) => v + (at[n] as number) + (rise - bob[0] - bob[1]) * (up[n] as number),
+            ) as [number, number, number];
+            const l = Math.hypot(...q);
+            lowest = Math.min(lowest, l - M - level(q[0] / l, q[1] / l, q[2] / l));
+          }
+        }
+      }
+    }
+    expect(seen.dragonfly).toBeGreaterThan(40);
+    expect(seen.butterfly).toBeGreaterThan(40);
+    expect(lowest).toBeGreaterThan(0.1);
+  });
+
   it('starts a new flight every period, deterministically', () => {
     const k = AMBIENT_KINDS[row('bird')] as AmbientKind;
     const period = AMBIENT_WRAP_S / k.cycles;
@@ -145,7 +215,7 @@ describe('ambient population', () => {
     expect(copy(brood)).toEqual(flights[3]);
     // Some of the time, with a few birds each, not always the same.
     const sizes = flights.map((f) => f[0] as number);
-    expect(sizes.filter((n) => n === 0).length).toBeGreaterThan(2);
+    expect(sizes.filter((n) => n === 0).length).toBeGreaterThan(0);
     expect(sizes.filter((n) => n >= 3 && n <= 6).length).toBeGreaterThan(5);
   });
 

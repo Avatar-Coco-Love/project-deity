@@ -111,7 +111,7 @@ export interface PlanetSceneOptions {
   /**
    * Called once when the terrain starts to fade in over the bare ocean globe (M3-01a): the
    * planet-aware chunks under the camera are built (or the wait timed out), or `showTerrain`; and
-   * the wildlife layer is warmed up, which waits at most {@link WARM_UP_WAIT_MS} longer (M3-08).
+   * the wildlife and ambient layers are warmed up, which waits at most {@link WARM_UP_WAIT_MS} longer (M3-08).
    */
   readonly onReveal?: () => void;
   /** False: no animals will be shown, so nothing is prepared for them. Default true. */
@@ -265,7 +265,7 @@ function seasonRainFor(view: PlanetView): Uint8Array | null {
 
 /** Vertical field of view (degrees) on landscape screens. */
 const BASE_FOV = 50;
-/** Longest `onReveal` waits (ms) for the wildlife warm-up; what is left of it is dropped. */
+/** Longest `onReveal` waits (ms) for the warm-ups (wildlife, ambient life); what is left is dropped. */
 const WARM_UP_WAIT_MS = 3000;
 
 /** The terrain planet with an orbit camera. */
@@ -420,7 +420,7 @@ export function createPlanetScene(
           surfaceHeight: surfaceFn,
         });
   let ambientWarm = false;
-  /** Sun and weather at the view centre, as of the last frame (`updateWeather`). */
+  /** Sun and weather at the view centre, written by `updateWeather`. */
   const moment = { sun: 1, precipitationMm: 0, snow: 0, windMps: 3, airC: 15 };
   const wind = new THREE.Vector3();
   let ambientTick = -1;
@@ -678,11 +678,12 @@ export function createPlanetScene(
       planet.object.visible = r.amount > 0;
       uniforms.setReveal(r.amount);
       if (r.started) revealStarted = now;
-      // `onReveal` takes the loading box away: not before the wildlife is warmed up, but a slow
+      // `onReveal` takes the loading box away: not before the animals and insects are warmed up, but a slow
       // phone does not wait longer than this for it.
-      if (revealStarted !== null && !wildlifeWarm && now - revealStarted > WARM_UP_WAIT_MS) {
-        wildlife.stopWarmUp();
-        wildlifeWarm = true;
+      if (revealStarted !== null && !revealTold && now - revealStarted > WARM_UP_WAIT_MS) {
+        if (!wildlifeWarm) wildlife.stopWarmUp();
+        if (!ambientWarm) ambient?.stopWarmUp();
+        wildlifeWarm = ambientWarm = true;
       }
     }
     marker.update(camera);
@@ -693,12 +694,13 @@ export function createPlanetScene(
       revealTold = true;
       options.onReveal?.();
     }
+    updateWeather((now - frameStart) / 1000, now);
+    // Reads the moment `updateWeather` took.
     updateAmbient((now - frameStart) / 1000);
     const used = terrainTriangles + (ambient?.reservedTriangles ?? 0);
     updateWildlife((now - frameStart) / 1000, now, used);
     updateVegetation(now, used + wildlife.reservedTriangles);
     updateSkyCamera(uniforms, camera);
-    updateWeather((now - frameStart) / 1000, now);
     if (arrows.object.visible) {
       arrows.setView(camera.position.length() / PLANET_RADIUS, camera.fov, canvas.clientHeight);
     }

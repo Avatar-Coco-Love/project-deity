@@ -170,8 +170,9 @@ const SHAPES: Readonly<Record<AmbientShape, readonly Face[]>> = {
     {
       at: [
         [0.3, 0, 0],
-        [-0.1, 0.02, 0.06],
-        [-0.1, 0.02, -0.06],
+        // Upright, so that a bird has a body seen from the side too; the tail is flat.
+        [-0.12, 0.08, 0],
+        [-0.12, -0.07, 0],
       ],
     },
     {

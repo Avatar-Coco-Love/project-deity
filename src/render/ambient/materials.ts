@@ -11,7 +11,7 @@ import { ATMOSPHERE_GLSL, glslFloat as f } from '../atmosphere';
 import type { InstanceAttributeSpec } from '../instancing';
 import type { PlanetUniforms } from '../planetMaterials';
 import { WATER_GLSL } from '../water';
-import { AMBIENT_MOTIONS, AMBIENT_WRAP_S, type AmbientKind } from './kinds';
+import { AMBIENT_MOTIONS, AMBIENT_WRAP_S, type AmbientKind, BOB_M } from './kinds';
 import { AMBIENT_PART, AMBIENT_VERTICES_EACH, shapeTexels } from './shapes';
 
 /** The floats of `population.ts` (`STRIDE`), in order. */
@@ -114,7 +114,7 @@ void main() {
     vec2 w1 = wander(t + 0.25 / ${f(AMBIENT_WRAP_S)}, range, cycles) - w;
     float bob = turn(1.1 * ${f(AMBIENT_WRAP_S)} * (0.8 + 0.4 * own), t, own);
     at = east * w.x + north * w.y;
-    at += up * (dot(at, iVector.xyz) + 0.16 * sin(bob) + 0.3 * sin(turn(cycles * 3.0, t, iSeed.z)));
+    at += up * (dot(at, iVector.xyz) + ${f(BOB_M.flutter[0])} * sin(bob) + ${f(BOB_M.flutter[1])} * sin(turn(cycles * 3.0, t, iSeed.z)));
     ahead = normalize(east * w1.x + north * w1.y + 0.0001 * east);
     roll = 0.25 * sin(bob + 1.0);
     // Wings up and down, now and then a glide.
@@ -130,7 +130,8 @@ void main() {
     float g = smoothstep(0.0, 0.42, fract(s));
     vec3 w = mix(w0, w1, g);
     at = (east * w.x + north * w.z) * range;
-    at += up * (max(dot(at, iVector.xyz), -0.5) + w.y * 0.8 + 0.04 * sin(turn(400.0, t, own)));
+    // Level: its home is as high as the highest ground or water of its beat asks for.
+    at += up * (w.y * ${f(2 * BOB_M.dart[0])} + ${f(BOB_M.dart[1])} * sin(turn(400.0, t, own)));
     vec2 d1 = normalize((w1 - w0).xz + 0.0001);
     vec2 d2 = normalize((w2 - w1).xz + 0.0001);
     vec2 d = mix(d1, d2, smoothstep(0.75, 1.0, fract(s)));
@@ -176,7 +177,7 @@ void main() {
     fade = smoothstep(0.0, 0.07, s) * (1.0 - smoothstep(0.93, 1.0, s));
     // Beats in bursts, glides between them.
     float beat = smoothstep(-0.3, 0.3, sin(turn(45.0 + 15.0 * iSeed.z, t, iSeed.z + 0.08 * own)));
-    spread = 0.1 + 0.62 * beat * sin(flap);
+    spread = 0.22 + 0.72 * beat * sin(flap);
   }
 
   vec3 center = iPos.xyz + uAnchor + at;

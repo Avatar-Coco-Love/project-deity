@@ -62,7 +62,7 @@ const GROUND_REACH: readonly [number, number] = [75, 95];
 const SKY_REACH: readonly [number, number] = [330, 420];
 /** How far ahead of the camera those points are when it looks along the ground, m. */
 const GROUND_AHEAD: readonly [number, number] = [55, 110];
-const SKY_AHEAD = 170;
+const SKY_AHEAD = 130;
 /** Spacing (m) of the points looked up to find the cells: under the narrowest cell / sqrt(2). */
 const GROUND_STEP = 9;
 const SKY_STEP = 150;
@@ -136,11 +136,13 @@ export interface AmbientLayer {
    * frame. Call it every frame, instead of `update`, until it returns true.
    */
   warmUp(at: THREE.Vector3, draw: (object: THREE.Object3D, camera: THREE.Camera) => void): boolean;
+  /** Gives up a warm-up that takes too long; `update` may follow. */
+  stopWarmUp(): void;
   dispose(): void;
 }
 
 /** Updates of the warm-up, and the main-thread time (ms) per call after which it takes a break. */
-const WARM_UP_UPDATES = 36;
+const WARM_UP_UPDATES = 12;
 const WARM_UP_SLICE_MS = 3;
 
 /** A place with a bit of everything, for the warm-up. */
@@ -401,13 +403,28 @@ export function createAmbientLayer(options: AmbientLayerOptions): AmbientLayer {
     flights.clear();
     lookedG.setScalar(Number.NaN);
     lookedS.setScalar(Number.NaN);
+    // The moment is another one there: no easing from the old one.
+    out.fill(Number.NaN);
     dirty = true;
   };
   const sleep = (): void => {
     if (active) forget();
     active = false;
     pool.mesh.visible = false;
-    out.fill(Number.NaN);
+  };
+  /** Forgets the made-up place of the warm-up. */
+  const endWarmUp = (): void => {
+    warmth = WARM_UP_UPDATES;
+    if (!warming) return;
+    warming = false;
+    context = null;
+    clock = live = 0;
+    rate = 1;
+    lastSeason = Number.NaN;
+    sleep();
+    pack();
+    dirty = false;
+    pool.mesh.visible = false;
   };
 
   /** The unit direction `metres` ahead of the camera (less when it looks down) into `spot`. */
@@ -545,6 +562,17 @@ export function createAmbientLayer(options: AmbientLayerOptions): AmbientLayer {
       (live % AMBIENT_WRAP_S) / AMBIENT_WRAP_S,
     );
 
+    const { camera } = f;
+    eye.copy(camera.position).divideScalar(radius);
+    up.copy(eye).normalize();
+    camera.getWorldDirection(facing);
+    // Along the ground, as long as the camera is tilted.
+    facing.addScaledVector(up, -facing.dot(up));
+
+    const inFront = Math.min(GROUND_AHEAD[1], Math.max(GROUND_AHEAD[0], 0.95 * f.rangeM));
+    ahead(SKY_AHEAD);
+    if (metresBetween(spot, lookedS) > TELEPORT_M) forget();
+
     // Who is out: eased in real time, so nothing flickers when days pass in seconds.
     const nearGround = fall(GROUND_RANGE_M, f.rangeM);
     const nearSky = fall(SKY_RANGE_M, f.rangeM);
@@ -558,13 +586,6 @@ export function createAmbientLayer(options: AmbientLayerOptions): AmbientLayer {
     }
 
     updateAwake();
-
-    const { camera } = f;
-    eye.copy(camera.position).divideScalar(radius);
-    up.copy(eye).normalize();
-    camera.getWorldDirection(facing);
-    // Along the ground, as long as the camera is tilted.
-    facing.addScaledVector(up, -facing.dot(up));
 
     if (seasonChanged(f.yearFraction)) {
       seasonBlendWeights(f.yearFraction, blend);
@@ -586,8 +607,6 @@ export function createAmbientLayer(options: AmbientLayerOptions): AmbientLayer {
       anchor,
     });
 
-    ahead(Math.min(GROUND_AHEAD[1], Math.max(GROUND_AHEAD[0], 0.95 * f.rangeM)));
-    if (metresBetween(spot, lookedG) > TELEPORT_M) forget();
     if (ground.count + sky.count === 0) {
       anchor.x = eye.x;
       anchor.y = eye.y;
@@ -602,6 +621,7 @@ export function createAmbientLayer(options: AmbientLayerOptions): AmbientLayer {
     }
 
     if (nearGround > 0) {
+      ahead(inFront);
       const moved = !(metresBetween(spot, lookedG) < 4);
       if (moved) {
         lookedG.copy(spot);
@@ -712,20 +732,13 @@ export function createAmbientLayer(options: AmbientLayerOptions): AmbientLayer {
       if (done) {
         pool.mesh.visible = true;
         draw(pool.mesh, camera);
-        warming = false;
-        context = null;
-        clock = live = 0;
-        rate = 1;
-        lastSeason = Number.NaN;
-        sleep();
-        forget();
-        pack();
-        dirty = false;
+        endWarmUp();
       }
       pool.mesh.visible = false;
       world = real;
       return done;
     },
+    stopWarmUp: endWarmUp,
     dispose() {
       pool.dispose();
       geometry.dispose();

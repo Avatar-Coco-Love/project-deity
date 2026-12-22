@@ -97,6 +97,12 @@ export interface AmbientKind {
 /** The animation clocks wrap after this many seconds; every motion repeats a whole number of times. */
 export const AMBIENT_WRAP_S = 240;
 
+/**
+ * How far (m, plus and minus) an insect bobs about the height it was given; the shader is built
+ * from these. A kind's lowest `heightM` must leave room for it over the ground or water.
+ */
+export const BOB_M = { flutter: [0.16, 0.3], dart: [0.25, 0.04] } as const;
+
 /** Insects: by day (or night), warm, dry and not in a strong wind. */
 const INSECT_WEATHER: Rules<AmbientMoment> = {
   precipitationMm: [1, 0.2],
@@ -121,11 +127,11 @@ export const AMBIENT_KINDS: readonly AmbientKind[] = [
     key: 'butterfly',
     shape: 'butterfly',
     motion: 'flutter',
-    sizeM: 0.6,
-    minPx: 8,
+    sizeM: 0.9,
+    minPx: 14,
     maxBoost: 2,
     colors: [0xffffff, 0xffd23c, 0xff8a1e, 0x5fa8ff, 0xffe98a, 0xf26d8f],
-    perCell: 1.8,
+    perCell: 2,
     members: [1, 1],
     heightM: [0.8, 2.6],
     rangeM: 5,
@@ -140,18 +146,19 @@ export const AMBIENT_KINDS: readonly AmbientKind[] = [
     key: 'dragonfly',
     shape: 'dragonfly',
     motion: 'dart',
-    sizeM: 0.75,
-    minPx: 9,
+    sizeM: 1.15,
+    minPx: 17,
     maxBoost: 2,
     colors: [0x1fb6d6, 0x3f6bff, 0x35c46a, 0xe0452c],
     perCell: 1.6,
     members: [1, 1],
-    heightM: [0.6, 1.9],
+    heightM: [0.8, 1.9],
     rangeM: 5,
     cycles: 110,
     beatHz: 9,
     site: { freshWater: [0, 1], temperatureC: [9, 15] },
-    spot: { slope: [0.9, 0.5] },
+    // It flies level, over the highest ground of its beat: not on steep banks.
+    spot: { slope: [0.6, 0.25] },
     moment: { ...INSECT_WEATHER, sun: DAY },
   },
   {
@@ -164,7 +171,7 @@ export const AMBIENT_KINDS: readonly AmbientKind[] = [
     colors: [0xd4ff5a, 0xb8ff4a, 0xffe75a],
     perCell: 3,
     members: [1, 1],
-    heightM: [0.5, 3],
+    heightM: [0.8, 3],
     rangeM: 3.5,
     cycles: 9,
     beatHz: 0.3,
@@ -227,11 +234,11 @@ export const AMBIENT_KINDS: readonly AmbientKind[] = [
     key: 'bird',
     shape: 'bird',
     motion: 'fly',
-    sizeM: 2,
-    minPx: 19,
-    maxBoost: 2.5,
+    sizeM: 2.4,
+    minPx: 24,
+    maxBoost: 3,
     colors: [0x2b2a2e, 0x4a3a2c, 0x39414d],
-    perCell: 0.55,
+    perCell: 0.7,
     members: [3, 6],
     heightM: [24, 42],
     rangeM: 390,
@@ -255,11 +262,11 @@ export const AMBIENT_KINDS: readonly AmbientKind[] = [
     key: 'gull',
     shape: 'bird',
     motion: 'fly',
-    sizeM: 2.2,
-    minPx: 19,
-    maxBoost: 2.5,
+    sizeM: 2.6,
+    minPx: 24,
+    maxBoost: 3,
     colors: [0xf4f6f8, 0xe4e8ec],
-    perCell: 0.75,
+    perCell: 0.7,
     members: [2, 5],
     heightM: [14, 28],
     rangeM: 270,

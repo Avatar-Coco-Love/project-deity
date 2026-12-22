@@ -29,9 +29,9 @@ import {
 
 const M = PLANET_RADIUS_M;
 
-/** Cells per cube-face side: ~20 m for what lives on the ground, ~310 m for flights. */
+/** Cells per cube-face side: ~20 m for what lives on the ground, ~210 m for flights. */
 export const GROUND_CELLS = 512;
-export const SKY_CELLS = 32;
+export const SKY_CELLS = 48;
 
 /** The planet queries the ambient life reads. */
 export type AmbientWorld = Pick<
@@ -233,6 +233,48 @@ function waterAround(c: BroodContext, kind: AmbientKind, d: Vec3, reach: number)
   return true;
 }
 
+/**
+ * How much higher (m) an insect with its home at `d`, `r` (planet radii), has to fly to clear the
+ * ground and water anywhere on its beat (a square of `reach` metres to each side), when it follows
+ * the gradient (gx, gy, gz) there.
+ */
+function liftOver(
+  c: BroodContext,
+  d: Vec3,
+  r: number,
+  reach: number,
+  gx: number,
+  gy: number,
+  gz: number,
+): number {
+  const l = Math.hypot(d.x, d.z) || 1;
+  const ex = d.z / l;
+  const ez = -d.x / l;
+  let lift = 0;
+  for (let i = -2; i <= 2; i++) {
+    for (let j = -2; j <= 2; j++) {
+      const a = (0.5 * i * reach) / M;
+      const b = (0.5 * j * reach) / M;
+      PROBE.x = d.x + a * ex + b * d.y * ez;
+      PROBE.y = d.y + b * (d.z * ex - d.x * ez);
+      PROBE.z = d.z + a * ez - b * d.y * ex;
+      const rise = (PROBE.x - d.x) * gx + (PROBE.y - d.y) * gy + (PROBE.z - d.z) * gz;
+      const pl = Math.hypot(PROBE.x, PROBE.y, PROBE.z);
+      PROBE.x /= pl;
+      PROBE.y /= pl;
+      PROBE.z /= pl;
+      if (!sampleSpot(c, PROBE)) continue;
+      lift = Math.max(lift, (surfaceRadius(c) - r - rise) * M);
+    }
+  }
+  return lift;
+}
+const PROBE = { x: 0, y: 0, z: 0 };
+
+/** Radius (planet radii) of the ground or water last sampled. */
+const surfaceRadius = (c: BroodContext): number =>
+  SAMPLE.r / c.radius + Math.max(0, SAMPLE.localDepthM, SAMPLE.seaDepthM) / M;
+
 function push(out: Brood, id: number): number {
   if (out.count === MAX_PER_CELL) return -1;
   out.ids[out.count] = id;
@@ -295,13 +337,16 @@ export function groundBrood(c: BroodContext, cell: number, out: Brood): boolean 
       const d = home;
       sampleSpot(c, d);
       const water = Math.max(0, SAMPLE.localDepthM, SAMPLE.seaDepthM);
-      const r = SAMPLE.r / c.radius + water / M;
+      let r = surfaceRadius(c);
       // Ground gradient: metres up per metre along each axis; none over water.
       const up = Math.max(0.3, SAMPLE.nx * d.x + SAMPLE.ny * d.y + SAMPLE.nz * d.z);
-      const k = water > 0 ? 0 : 1;
+      const k = water > 0 || kind.motion === 'dart' ? 0 : 1;
       const gx = k * (d.x - SAMPLE.nx / up);
       const gy = k * (d.y - SAMPLE.ny / up);
       const gz = k * (d.z - SAMPLE.nz / up);
+      if (kind.motion === 'dart' || kind.motion === 'flutter' || kind.motion === 'glow') {
+        r += liftOver(c, d, r, kind.rangeM, gx, gy, gz) / M;
+      }
       const shared = [luck(4), luck(5), luck(6)] as const;
       const members = Math.floor(mix([kind.members[0], kind.members[1] + 1], luck(7)));
       for (let m = 0; m < members; m++) {
