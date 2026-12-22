@@ -183,6 +183,17 @@ describe('population rules', () => {
     expect(capacity(1)).toBe(0);
   });
 
+  it('only migratory species are drawn to the habitat of the season', () => {
+    const bison = SPECIES[id('bison')] as SpeciesInfo;
+    const draw = (migratory: boolean) =>
+      (
+        buildHabitat(synthetic, createPlanetGrid(16), [{ ...bison, migratory }])
+          .bySpecies[0] as SpeciesHabitat
+      ).attraction;
+    expect(draw(true)[1]).not.toEqual(draw(true)[3]);
+    expect(draw(false)[1]).toEqual(draw(false)[3]);
+  });
+
   it('species of one guild share the food where they overlap', () => {
     const grid = createPlanetGrid(8);
     const deer = SPECIES[id('deer')] as SpeciesInfo;
