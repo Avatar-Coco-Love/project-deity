@@ -5,6 +5,7 @@ import {
   LOD_CACHE_CAPACITY,
   LOD_CHUNK_RESOLUTION,
   LOD_MAX_LEAVES,
+  LOD_MORPH_MAX_PER_FRAME,
   LOD_TRIANGLES_PER_CHUNK,
   TERRAIN_DRAW_CALL_BUDGET,
   TERRAIN_TRIANGLE_BUDGET,
@@ -15,6 +16,7 @@ import { chunkKey, type ChunkId } from '../../src/shared/chunk';
 import { createRng } from '../../src/shared/rng';
 import type { ChunkBuilder } from '../../src/world/chunkBuilder';
 import { buildChunkMesh, chunkPartIndexRange } from '../../src/world/faceMesh';
+import { nodeBounds } from '../../src/world/quadtree';
 
 const BASE_FOV = 50;
 
@@ -159,6 +161,88 @@ describe('createPlanetLod', () => {
     expect(root.visible).toBe(false);
     expect(root.material).toBe(material);
     expect(root.geometry.groups).toEqual([]);
+    planet.dispose();
+  });
+
+  it('snaps edges onto coarser neighbours (M3-21) without changing triangles or draw calls', () => {
+    const camera = makeCamera(1.6);
+    const orbit = new OrbitCamera(camera, 1);
+    const heightFn = (x: number, y: number, z: number): number =>
+      0.01 * Math.sin(40 * x + 3 * y) * Math.cos(37 * z - 2 * x);
+    const planet = createPlanetLod({ radius: 1, maxHeight: 0.04, minHeight: -0.04, heightFn });
+    const res = LOD_CHUNK_RESOLUTION;
+    const last = res - 1;
+    /** Boundary vertex indices of a 33 x 33 grid, and its boundary segments. */
+    const ring: number[] = [];
+    for (let k = 0; k < last; k++)
+      ring.push(k, k * res + last, last * res + last - k, (last - k) * res);
+    const segs: [number, number][] = ring.map((v, n) => {
+      const side = n % 4;
+      const k = (n - side) / 4;
+      const next = [k + 1, (k + 1) * res + last, last * res + last - k - 1, (last - k - 1) * res][
+        side
+      ];
+      return [v, next as number];
+    });
+    const at = (a: ArrayLike<number>, v: number): THREE.Vector3 =>
+      new THREE.Vector3(a[3 * v] as number, a[3 * v + 1] as number, a[3 * v + 2] as number);
+    const settle = (distance: number, pitch: number): number => {
+      orbit.state = { yaw: 0.6, pitch, distance };
+      let stats = planet.update(camera, 800);
+      for (let i = 0; i < 200 && stats.pending > 0; i++) stats = planet.update(camera, 800);
+      // Morphs are applied a few chunks per frame (LOD_MORPH_MAX_PER_FRAME).
+      for (let i = 0; i < Math.ceil(LOD_MAX_LEAVES / LOD_MORPH_MAX_PER_FRAME); i++) {
+        stats = planet.update(camera, 800);
+      }
+      const draw = drawStats(planet.object);
+      expect(draw.meshes).toBe(stats.drawn);
+      expect(draw.triangles).toBe(stats.drawn * LOD_TRIANGLES_PER_CHUNK);
+      // Fine boundary vertices on a coarser drawn neighbour's border lie on its edge segments.
+      const drawn = planet.object.children.filter((c) => c.visible) as THREE.Mesh[];
+      let checked = 0;
+      const seg = new THREE.Line3();
+      const closest = new THREE.Vector3();
+      for (const fine of drawn) {
+        const fid = fine.userData.id as ChunkId;
+        const fb = nodeBounds(fid);
+        const fp = fine.geometry.getAttribute('position').array;
+        for (const coarse of drawn) {
+          const cid = coarse.userData.id as ChunkId;
+          if (cid.lod >= fid.lod) continue;
+          const cb = nodeBounds(cid);
+          const cos = fb.cx * cb.cx + fb.cy * cb.cy + fb.cz * cb.cz;
+          if (Math.acos(Math.min(1, cos)) > fb.angle + cb.angle) continue;
+          const cp = coarse.geometry.getAttribute('position').array;
+          const cell = Math.PI / 2 / 2 ** fid.lod / last;
+          for (const v of ring) {
+            const p = at(fp, v);
+            const dir = p.clone().normalize();
+            let bestDir = Infinity;
+            let gap = 0;
+            for (const [a, b] of segs) {
+              const pa = at(cp, a);
+              const pb = at(cp, b);
+              seg
+                .set(pa.clone().normalize(), pb.clone().normalize())
+                .closestPointToPoint(dir, true, closest);
+              const d = closest.distanceTo(dir);
+              if (d < bestDir) {
+                bestDir = d;
+                seg.set(pa, pb).closestPointToPoint(p, true, closest);
+                gap = closest.distanceTo(p);
+              }
+            }
+            if (bestDir > 0.25 * cell) continue;
+            checked++;
+            expect(gap).toBeLessThan(1e-6);
+          }
+        }
+      }
+      return checked;
+    };
+    // Mixed lods at 1.6R; then all near the surface (different neighbours: morphs replaced).
+    expect(settle(1.6, 0.35)).toBeGreaterThan(100);
+    expect(settle(1.1, 0.3)).toBeGreaterThan(100);
     planet.dispose();
   });
 
