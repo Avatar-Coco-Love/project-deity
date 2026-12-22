@@ -482,6 +482,61 @@ describe('vegetation layer', () => {
     planet.dispose();
   });
 
+  it('keeps clearings free of plants, also when one appears under plants already drawn (M4-02)', () => {
+    const camera = makeCamera(1.6);
+    const orbit = new OrbitCamera(camera, 1);
+    orbit.state = { yaw: 0.3, pitch: 0.2, distance: 1.05, tilt: 0 };
+    const layer = createVegetationLayer({
+      radius: 1,
+      uniforms: createPlanetUniforms(1, { x: 0, y: 0, z: 1 }),
+    });
+    const planet = createPlanetLod({
+      radius: 1,
+      maxHeight: 0.04,
+      builder: createSyncChunkBuilder(buildWithPlants, { maxPerPoll: 64, budgetMs: 1e9 }),
+      material: new THREE.MeshBasicMaterial(),
+      onChunk: {
+        created: (key, data, mesh) => layer.chunkCreated(key, data, mesh),
+        disposed: (key, mesh) => layer.chunkDisposed(key, mesh),
+      },
+    });
+    const place = lookedAt(camera).normalize();
+    const radiusM = 60;
+    /** Drawn plants whose `iBorn` never comes: [in the clearing, elsewhere], and the rest inside. */
+    const count = (): [number, number, number] => {
+      const out: [number, number, number] = [0, 0, 0];
+      for (const mesh of layer.object.children) {
+        const g = (mesh as THREE.Mesh).geometry as THREE.InstancedBufferGeometry;
+        const pos = g.getAttribute('iPos').array;
+        const born = g.getAttribute('iBorn').array;
+        for (let k = 0; k < g.instanceCount; k++) {
+          const p = new THREE.Vector3().fromArray(pos, 3 * k).normalize();
+          const inside = p.distanceTo(place) * PLANET_RADIUS_M < radiusM;
+          const never = (born[k] as number) > 1e8;
+          if (never) out[inside ? 0 : 1]++;
+          else if (inside) out[2]++;
+        }
+      }
+      return out;
+    };
+    settle(planet, layer, camera, 0);
+    const [none, , there] = count();
+    expect(none).toBe(0);
+    expect(there).toBeGreaterThan(3);
+    const places = [place];
+    layer.setClearings(places, radiusM);
+    layer.update(camera, planet.drawnKeys, 0, 20);
+    expect(layer.stats.repacked).toBe(true);
+    const [cleared, elsewhere, left] = count();
+    expect(cleared).toBeGreaterThanOrEqual(there);
+    expect([elsewhere, left]).toEqual([0, 0]);
+    layer.setClearings(places, radiusM);
+    layer.update(camera, planet.drawnKeys, 0, 20);
+    expect(layer.stats.repacked).toBe(false);
+    layer.dispose();
+    planet.dispose();
+  });
+
   it('draws plants only within their fade distance and lets go of disposed chunks', () => {
     const camera = makeCamera(1.6);
     const orbit = new OrbitCamera(camera, 1);

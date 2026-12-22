@@ -74,6 +74,8 @@ export const DEFAULT_MAX_PITCH = degToRad(85);
 export const HOME_PITCH = degToRad(20);
 /** Home (initial and recenter) camera distance as a multiple of the planet radius. */
 export const HOME_DISTANCE_FACTOR = 3;
+/** Camera distance of the opening view over the start site (M4-02), planet radii. */
+export const START_DISTANCE_FACTOR = 1.3;
 
 /** Default highest terrain above the radius, as a multiple of it (terrain `landRelief`). */
 export const DEFAULT_MAX_SURFACE_HEIGHT_FACTOR = 0.04;

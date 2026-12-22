@@ -113,6 +113,8 @@ export class GestureTracker {
   #midY = 0;
   // Per-gesture (first down to last up) bookkeeping for tap / hold.
   #gestureStart = 0;
+  /** When the press was received: holds count from here (see {@link pointerDown}). */
+  #holdStart = 0;
   #maxPointers = 0;
   #moved = false;
   #holdFired = false;
@@ -128,10 +130,16 @@ export class GestureTracker {
     return this.#pointers.size;
   }
 
-  pointerDown(id: number, x: number, y: number, t: number): void {
+  /**
+   * `t`: time of the event; `receivedAt`: when the page got it. On a slow frame that can be much
+   * later, with the move or lift that ends the press still in the queue: a hold counted from `t`
+   * would fire before they arrive.
+   */
+  pointerDown(id: number, x: number, y: number, t: number, receivedAt = t): void {
     if (this.#pointers.has(id) || this.#pointers.size >= 2) return;
     if (this.#pointers.size === 0) {
       this.#gestureStart = t;
+      this.#holdStart = Math.max(t, receivedAt);
       this.#maxPointers = 0;
       this.#moved = false;
       this.#holdFired = false;
@@ -233,18 +241,29 @@ export class GestureTracker {
 
   /** Call regularly (e.g. every frame) with the current time; fires holds. */
   update(now: number): void {
-    if (
-      this.#pointers.size === 1 &&
-      this.#maxPointers === 1 &&
-      !this.#moved &&
-      !this.#holdFired &&
-      now - this.#gestureStart >= HOLD_MS
-    ) {
+    if (this.#canHold() && now - this.#holdStart >= HOLD_MS) {
       this.#holdFired = true;
       this.#lastTap = null;
       const p = this.#pointers.values().next().value as TrackedPointer;
-      this.#emit({ type: 'hold', x: p.startX, y: p.startY });
+      // Where the finger is now: the ground followed its small moves (up to the slop).
+      this.#emit({ type: 'hold', x: p.x, y: p.y });
     }
+  }
+
+  /**
+   * The press that is becoming a hold (M4-02 feedback): its position and how far it has come,
+   * 0..1; null when nothing is pressed or the press can no longer be a hold (moved, second finger,
+   * already fired).
+   */
+  press(now: number): { readonly x: number; readonly y: number; readonly progress: number } | null {
+    if (!this.#canHold()) return null;
+    const p = this.#pointers.values().next().value as TrackedPointer;
+    const progress = Math.min(1, Math.max(0, (now - this.#holdStart) / HOLD_MS));
+    return { x: p.x, y: p.y, progress };
+  }
+
+  #canHold(): boolean {
+    return this.#pointers.size === 1 && this.#maxPointers === 1 && !this.#moved && !this.#holdFired;
   }
 
   /** Drops all pointers silently (e.g. on detach or window blur). */

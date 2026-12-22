@@ -6,12 +6,11 @@ Task format: `ID - Title` / Goal / Acceptance criteria / Notes.
 
 ## Next up
 The order for "Continue, go ahead with N PRs" (see CLAUDE.md). Remove a task here when it merges and keep at least six listed.
-1. M4-02 - Effigy placement command and reveal radius
-2. M4-03 - Faith resource and HUD
-3. M4-04 - First god power: raise/lower land
-4. M4-05 - Save/load
-5. M4-06 - Milestone review
-6. H-02 - Health check / audit (its trigger is the milestone review before it)
+1. M4-03 - Faith resource and HUD
+2. M4-04 - First god power: raise/lower land
+3. M4-05 - Save/load
+4. M4-06 - Milestone review
+5. H-02 - Health check / audit (its trigger is the milestone review before it)
 
 Needs the owner and a real phone, so it does not block the list: M1-10, M2-12, and the phone parts of M3-09 and M4-06.
 
@@ -300,7 +299,7 @@ Design: "Fog of war" and "Save system" in ARCHITECTURE.md; followers do not exis
   Notes: no effigies yet: a debug reveal at the start-up point is enough to see it. The `FogRevealed` event already exists in `shared/events.ts`.
   For M4-02: the start-up reveal is one marked call in `main.ts` (`START_REVEAL_RAD`) to replace; the default start view looks at open sea with an island on the left, so the first effigy may want another start point.
 
-- [ ] **M4-02 - Effigy placement command and reveal radius**
+- [x] **M4-02 - Effigy placement command and reveal radius**
   Goal: placing an effigy lifts the fog around it.
   Acceptance: the existing `PlaceEffigy { position }` command is handled by a pure `sim/effigies/` system stepped from `Sim.tick()`: it validates the point through the `World` queries (rejects ocean and lake points, slopes above a documented limit, and points outside the revealed area except for the first effigy), creates an effigy (`EntityId`, position, level 1, tick), emits `EffigyBuilt` and then `FogRevealed { center, radius }` with `radius = effigyRevealRadius(level)` (documented constant, e.g. 0.12 rad at level 1) and reveals the fog grid; rejected placements emit a `CommandRejected { command, reason }` event (new, documented). `SimView` exposes the effigies (read-only) and the `FogView`. Render draws a simple low-poly effigy marker at each effigy (instanced, 1-2 draw calls total); UI: a long-press (hold) on revealed land places an effigy, with a short confirmation. Tests: valid placement emits both events and reveals exactly the cells in the radius, invalid placements are rejected with the right reason and change nothing, effigies and fog are deterministic for the same command sequence, first-effigy rule. Budgets met.
   Depends on: M4-01, M2-11.

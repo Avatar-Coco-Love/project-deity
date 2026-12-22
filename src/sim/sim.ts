@@ -1,15 +1,21 @@
 /**
  * The simulation (M2-08): the documented `Sim` interface (`enqueue`, `tick`, `on`, `getView`).
  * Pure TypeScript: no three.js, no DOM, no wall-clock time, no `Math.random()`, so it runs
- * headless in tests with a fixed seed and a fixed number of ticks. For now it owns only the world
- * time (tick and time speed), emits calendar events and advances the weather (M2-10, a
+ * headless in tests with a fixed seed and a fixed number of ticks. It owns the world time (tick
+ * and time speed) and the effigies (M4-02), emits calendar events and advances the weather (M2-10, a
  * `WeatherSystem`) and the wildlife (M3-07, a `WildlifeSystem`), both worker-backed in the app; later systems (followers M5) become sim systems
  * stepped from {@link Sim.tick}, and heavy ones move to a worker behind the same interface. See docs/ARCHITECTURE.md, "Simulation loop" and "Day/night and seasons".
  */
 
 import { type Command, type TimeSpeed, isTimeSpeed } from '../shared/commands';
-import type { EventHandler, GameEvent, GameEventType } from '../shared/events';
+import type {
+  CommandRejectionReason,
+  EventHandler,
+  GameEvent,
+  GameEventType,
+} from '../shared/events';
 import { DEFAULT_WORLD_SEED } from '../shared/seed';
+import { type Effigy, type EffigyWorld, createEffigySystem, effigyRevealRadius } from './effigies';
 import type { FogGrid, FogView } from './fog';
 import type { WeatherSystem } from './weather/system';
 import type { WildlifeSystem } from './wildlife/system';
@@ -50,7 +56,7 @@ export interface SimOptions {
   readonly weather?: WeatherSystem | null;
   /** Wildlife (M3-07): advanced to the current tick by every `tick()`, read by the view. */
   readonly wildlife?: WildlifeSystem | null;
-  /** Fog of war (M4-01), read by the view. Default: none, the whole planet is revealed. */
+  /** Fog of war (M4-01), lifted by effigies and read by the view. Default: none, the whole planet is revealed. */
   readonly fog?: FogGrid | null;
 }
 
@@ -70,12 +76,24 @@ export interface SimView {
   readonly wildlife: WildlifeView | null;
   /** Revealed parts of the planet (M4-01), or null without a fog: everything is revealed. */
   readonly fog: FogView | null;
+  /** The god's effigies in the order they were raised (M4-02). */
+  readonly effigies: readonly Effigy[];
 }
 
 /** The simulation. Commands go in, events and views come out (data flows sim -> render). */
 export interface Sim {
   /** Queues a command; it is applied at the start of the next {@link tick}. */
   enqueue(command: Command): void;
+  /**
+   * Why `command` would be refused if it were applied now, or null (M4-02). Changes nothing: the
+   * UI asks before it offers an action; the sim decides again when the command is applied.
+   */
+  check(command: Command): CommandRejectionReason | null;
+  /**
+   * Gives the sim the generated planet (M4-02). Commands that need it are refused with `notReady`
+   * until then, not kept: they never act on ground the player has not seen.
+   */
+  setWorld(world: EffigyWorld | null): void;
   /**
    * One fixed step: applies the queued commands (in order), then advances the tick by one and
    * emits the step's events, unless the time speed is 0 (paused: commands are still applied, the
@@ -105,6 +123,7 @@ export function createSim(options: SimOptions = {}): Sim {
   const weather = options.weather ?? null;
   const wildlife = options.wildlife ?? null;
   const fog = options.fog ?? null;
+  const effigies = createEffigySystem(fog);
 
   function apply(command: Command): void {
     switch (command.type) {
@@ -116,9 +135,24 @@ export function createSim(options: SimOptions = {}): Sim {
         view = null;
         return;
       }
-      case 'PlaceEffigy':
+      case 'PlaceEffigy': {
+        const placed = effigies.place(command.position, tick);
+        if (typeof placed === 'string') {
+          pending.push({ type: 'CommandRejected', command, reason: placed, tick });
+          return;
+        }
+        const { id, position, level } = placed;
+        pending.push({ type: 'EffigyBuilt', effigyId: id, position, tick });
+        view = null;
+        if (fog) {
+          const radius = effigyRevealRadius(level);
+          fog.reveal(position, radius);
+          pending.push({ type: 'FogRevealed', center: position, radius, tick });
+        }
+        return;
+      }
       case 'CastMiracle':
-        // No system handles these yet (M4/M6); accepted and ignored.
+        // No system handles these yet (M4-04); accepted and ignored.
         return;
       default:
         assertNever(command);
@@ -159,6 +193,9 @@ export function createSim(options: SimOptions = {}): Sim {
     enqueue(command) {
       queue.push(command);
     },
+    check: (command) =>
+      command.type === 'PlaceEffigy' ? effigies.refusal(command.position) : null,
+    setWorld: (world) => effigies.setWorld(world),
     tick() {
       if (queue.length > 0) {
         const commands = queue.splice(0, queue.length);
@@ -193,6 +230,7 @@ export function createSim(options: SimOptions = {}): Sim {
           clock: Object.freeze(worldClock(tick)),
           wildlife: animals,
           fog: revealed,
+          effigies: effigies.effigies,
         });
       }
       return view;

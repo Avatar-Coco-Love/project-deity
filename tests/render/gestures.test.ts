@@ -158,6 +158,71 @@ describe('GestureTracker', () => {
     expect(ofType(out, 'tap')).toHaveLength(0);
   });
 
+  describe('hold (M4-02)', () => {
+    const held = (out: readonly GestureIntent[]): number => ofType(out, 'hold').length;
+
+    it('does not fire once the press moved, even if the finger comes back', () => {
+      const { g, out } = setup();
+      g.pointerDown(1, 10, 10, 0);
+      g.pointerMove(1, 10 + TAP_SLOP_PX + 1, 10, 100);
+      g.pointerMove(1, 10, 10, 200);
+      g.update(HOLD_MS + 500);
+      expect(held(out)).toBe(0);
+      expect(g.press(300)).toBeNull();
+    });
+
+    it('tolerates a trembling finger and reports where it is', () => {
+      const { g, out } = setup();
+      g.pointerDown(1, 10, 10, 0);
+      g.pointerMove(1, 14, 7, 100);
+      g.update(HOLD_MS);
+      expect(ofType(out, 'hold')).toEqual([{ type: 'hold', x: 14, y: 7 }]);
+    });
+
+    it('does not fire after a second finger, also when it is lifted again', () => {
+      const { g, out } = setup();
+      g.pointerDown(1, 10, 10, 0);
+      g.pointerDown(2, 90, 90, 100);
+      g.update(HOLD_MS + 100);
+      g.pointerUp(2, 90, 90, HOLD_MS + 200);
+      g.update(2 * HOLD_MS + 300);
+      expect(held(out)).toBe(0);
+    });
+
+    it('does not fire after a cancel or an early lift', () => {
+      const { g, out } = setup();
+      g.pointerDown(1, 10, 10, 0);
+      g.pointerCancel(1, 100);
+      g.update(HOLD_MS + 100);
+      g.pointerDown(1, 10, 10, 2000);
+      g.pointerUp(1, 10, 10, 2100);
+      g.update(2000 + 2 * HOLD_MS);
+      expect(held(out)).toBe(0);
+    });
+
+    it('counts from when the page received the press, so a late lift is still a tap', () => {
+      const { g, out } = setup();
+      // A 700 ms frame: the press arrives late, the lift is still in the queue.
+      g.pointerDown(1, 10, 10, 0, 700);
+      g.update(710);
+      g.pointerUp(1, 10, 10, 60);
+      expect(held(out)).toBe(0);
+      expect(ofType(out, 'tap')).toHaveLength(1);
+      g.pointerDown(1, 10, 10, 2000, 2700);
+      g.update(2700 + HOLD_MS);
+      expect(held(out)).toBe(1);
+    });
+
+    it('press() follows the way to a hold, and ends with it', () => {
+      const { g } = setup();
+      expect(g.press(0)).toBeNull();
+      g.pointerDown(1, 10, 20, 0);
+      expect(g.press(HOLD_MS / 2)).toEqual({ x: 10, y: 20, progress: 0.5 });
+      g.update(HOLD_MS);
+      expect(g.press(HOLD_MS)).toBeNull();
+    });
+  });
+
   it('detects a double-tap; slow or distant second taps are single taps', () => {
     const fast = setup();
     fast.g.pointerDown(1, 100, 100, 0);

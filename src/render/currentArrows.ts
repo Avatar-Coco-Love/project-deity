@@ -273,9 +273,9 @@ export function createVectorArrows(
     opacity: 0.8,
   });
   if (uniforms) {
-    const { uFogMap, uFogOn } = uniforms.values;
+    const { uFogMap, uFogOn, uFogMix } = uniforms.values;
     material.onBeforeCompile = (shader) => {
-      Object.assign(shader.uniforms, { uFogMap, uFogOn });
+      Object.assign(shader.uniforms, { uFogMap, uFogOn, uFogMix });
       // The vertices are in planet coordinates.
       shader.vertexShader = shader.vertexShader.replace(
         'void main() {',

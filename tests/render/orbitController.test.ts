@@ -220,6 +220,19 @@ describe('OrbitController', () => {
     expect(orbit.state.distance).toBeLessThan(3);
   });
 
+  it('a press that catches a spinning planet stops it before it can become a hold', () => {
+    const { ctl, intents } = makeController({ yaw: 0, pitch: 0, distance: 3 });
+    ctl.inertia.start(900, 0);
+    ctl.update(1 / 60, 0);
+    expect(ctl.inertia.active).toBe(true);
+    ctl.pointerDown(1, 5, 6, 100);
+    expect(ctl.inertia.active).toBe(false);
+    ctl.update(1 / 60, 300);
+    ctl.pointerUp(1, 5, 6, 310);
+    ctl.update(1 / 60, 900);
+    expect(intents.map((i) => i.type)).not.toContain('hold');
+  });
+
   it('forwards tap and hold intents', () => {
     const { ctl, intents } = makeController();
     ctl.pointerDown(1, 5, 6, 0);

@@ -43,7 +43,7 @@ export function attachOrbitInput(
   const onPointerDown = (e: PointerEvent): void => {
     if (e.pointerType === 'mouse' && e.button !== 0) return;
     e.preventDefault();
-    controller.pointerDown(e.pointerId, e.clientX, e.clientY, e.timeStamp);
+    controller.pointerDown(e.pointerId, e.clientX, e.clientY, e.timeStamp, performance.now());
     if (controller.tracker.pointerCount > 0) {
       try {
         element.setPointerCapture(e.pointerId);

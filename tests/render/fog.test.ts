@@ -8,6 +8,7 @@ import {
   FOG_CLEAR,
   FOG_GLSL,
   FOG_LIFE_NONE,
+  FOG_LIFT_MS,
   FOG_SINK_FULL,
   FOG_SINK_START,
   FOG_SOLID,
@@ -206,10 +207,61 @@ describe('fog texture', () => {
     // The same texture, uploaded again.
     expect(u.values.uFogMap.value).toBe(texture);
     expect(texture.version).toBe(2);
+    map.update(1000);
+    map.update(1000 + FOG_LIFT_MS);
+    expect(texture.version).toBe(2);
     expect(map.valueAt(0, 1, 0)).toBe(1);
     map.setView(null);
     expect(u.values.uFogOn.value).toBe(0);
     expect(map.valueAt(1, 0, 0)).toBe(1);
+  });
+});
+
+describe('lifting fog (M4-02)', () => {
+  it('goes from the old fog to the new one in both channels of one upload', () => {
+    const u = uniforms();
+    const map = createFogMap(u);
+    const fog = createFogGrid(N);
+    fog.reveal({ x: 1, y: 0, z: 0 }, 0.2);
+    map.setView(fog.view);
+    // The first fog is there at once.
+    expect(u.values.uFogMix.value).toBe(1);
+    expect(map.valueAt(1, 0, 0)).toBe(1);
+    fog.reveal({ x: 0, y: 1, z: 0 }, 0.2);
+    map.setView(fog.view);
+    expect(map.uploads).toBe(2);
+    let last = map.valueAt(0, 1, 0);
+    expect(last).toBe(0);
+    for (let t = 0; t <= FOG_LIFT_MS; t += FOG_LIFT_MS / 20) {
+      map.update(5000 + t);
+      const v = map.valueAt(0, 1, 0);
+      expect(v).toBeGreaterThanOrEqual(last);
+      expect(map.valueAt(1, 0, 0)).toBe(1);
+      last = v;
+    }
+    expect(last).toBe(1);
+    expect(map.uploads).toBe(2);
+    // The texture: after in red, before in green (centre of the +Y face).
+    const texture = u.values.uFogMap.value as THREE.CubeTexture;
+    expect(texture.format).toBe(THREE.RGFormat);
+    const top = (texture.images as { image: { data: Uint8Array } }[])[2]?.image.data as Uint8Array;
+    const at = 2 * (32 * N + 32);
+    expect([top[at], top[at + 1]]).toEqual([255, 0]);
+  });
+
+  it('a reveal during another goes on from what is on screen', () => {
+    const map = createFogMap(uniforms());
+    const fog = createFogGrid(N);
+    map.setView(fog.view);
+    fog.reveal({ x: 0, y: 1, z: 0 }, 0.2);
+    map.setView(fog.view);
+    map.update(0);
+    map.update(FOG_LIFT_MS / 2);
+    expect(map.valueAt(0, 1, 0)).toBeCloseTo(0.5, 6);
+    fog.reveal({ x: 1, y: 0, z: 0 }, 0.2);
+    map.setView(fog.view);
+    expect(map.valueAt(0, 1, 0)).toBeCloseTo(0.5, 6);
+    expect(map.valueAt(1, 0, 0)).toBe(0);
   });
 });
 
@@ -236,7 +288,7 @@ describe('what the fog hides', () => {
 
   it('every layer looks the fog up in the one shared texture', () => {
     const u = uniforms();
-    const { uFogMap, uFogOn } = u.values;
+    const { uFogMap, uFogOn, uFogMix } = u.values;
     const materials: THREE.ShaderMaterial[] = [
       createTerrainMaterial(u),
       createTerrainMaterial(u, true),
@@ -260,6 +312,7 @@ describe('what the fog hides', () => {
     for (const m of materials) {
       expect(m.uniforms.uFogMap).toBe(uFogMap);
       expect(m.uniforms.uFogOn).toBe(uFogOn);
+      expect(m.uniforms.uFogMix).toBe(uFogMix);
       expect(m.vertexShader + m.fragmentShader).toMatch(/fog(Value|Hidden)\(\w/);
     }
     // The arrows use a three.js material, patched when it is compiled.
@@ -271,6 +324,7 @@ describe('what the fog hides', () => {
     };
     arrows.onBeforeCompile(shader as never, null as never);
     expect(shader.uniforms.uFogMap).toBe(uFogMap);
+    expect(shader.uniforms.uFogMix).toBe(uFogMix);
     expect(shader.vertexShader).toContain('vFogPos = position;');
     expect(shader.fragmentShader).toContain('discard;');
   });

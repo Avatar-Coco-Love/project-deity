@@ -15,6 +15,7 @@ import { distanceToOcean } from './planet/climate/continentality';
 import { SEASONAL_PRECIPITATION_FIELDS, SEASONAL_TEMPERATURE_FIELDS } from './planet/planetData';
 import type { PlanetView } from './planet/planetView';
 import type { PlanetGrid } from './planetGrid';
+import { isPlanetTerrain } from './planetTerrain';
 import type { Terrain } from './terrain';
 import { PlantType, forageIndex, paletteFor } from './vegetation/palette';
 
@@ -176,7 +177,13 @@ export interface World {
   cellAt(x: number, y: number, z: number): number;
   /** Ground elevation in metres (terrain detail when created with a terrain, else the planet field). */
   elevationM(x: number, y: number, z: number): number;
+  /** Water of the containing cell: a lake or river cell (~80 m) also has dry ground in it. */
   waterAt(x: number, y: number, z: number): WaterKind;
+  /**
+   * Water over the ground at exactly this point, as drawn and picked (M4-02): the banks of a lake
+   * or river are `none`. Needs a planet-aware {@link WorldOptions.terrain}, else {@link waterAt}.
+   */
+  standingWaterAt(x: number, y: number, z: number): WaterKind;
   isOcean(x: number, y: number, z: number): boolean;
   /** River discharge (km^2-equivalent), 0 on the ocean. */
   dischargeAt(x: number, y: number, z: number): number;
@@ -296,6 +303,21 @@ export function createWorld(view: PlanetView, options: WorldOptions = {}): World
     if ((f.lakeId[c] as number) >= 0) return 'lake';
     if (elevationN(x, y, z) < 0) return 'ocean';
     return f.river[c] === 1 ? 'river' : 'none';
+  };
+
+  const wet = terrain && isPlanetTerrain(terrain) ? terrain : null;
+  const standingWaterAt = (x: number, y: number, z: number): WaterKind => {
+    if (!wet) return waterAt(x, y, z);
+    const inland = Number.isFinite(wet.waterLevelAt(x, y, z));
+    if (
+      inland &&
+      ((f.lakeId[grid.cellOf(x, y, z)] as number) >= 0 || wet.lakeShoreDistanceAt(x, y, z) > 0)
+    ) {
+      return 'lake';
+    }
+    // A river's channel goes on under the sea at its mouth.
+    if (elevationN(x, y, z) < 0) return 'ocean';
+    return inland ? 'river' : 'none';
   };
 
   const freshWaterDistanceM = (x: number, y: number, z: number): number => {
@@ -489,6 +511,7 @@ export function createWorld(view: PlanetView, options: WorldOptions = {}): World
     cellAt: (x, y, z) => grid.cellOf(x, y, z),
     elevationM,
     waterAt,
+    standingWaterAt,
     isOcean: (x, y, z) => waterAt(x, y, z) === 'ocean',
     dischargeAt: (x, y, z) =>
       waterAt(x, y, z) === 'ocean' ? 0 : Math.max(0, grid.sampleField(f.discharge, x, y, z)),

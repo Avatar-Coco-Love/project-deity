@@ -11,7 +11,7 @@ import type { SurfacePoint } from './types';
 /** Kinds of miracle a god can cast. Placeholder set. */
 export type MiracleKind = 'rain' | 'raiseLand';
 
-/** Ask followers to raise an effigy at a surface point. */
+/** Raise an effigy at a surface point (M4-02; any non-zero length). */
 export interface PlaceEffigyCommand {
   readonly type: 'PlaceEffigy';
   readonly position: SurfacePoint;

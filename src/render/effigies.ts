@@ -1,0 +1,478 @@
+/**
+ * The god's effigies (M4-02): a low-poly statue holding up a flame, and a beacon at the flame that
+ * keeps a readable size on screen from any height, so an effigy is found from orbit. One draw call
+ * for all statues, one for all beacons; the second also draws the mark at a place the player holds
+ * on. See docs/ARCHITECTURE.md, "Effigies".
+ *
+ * Culling (frustum, horizon) runs per effigy on the main thread: there are few. The horizon test is
+ * needed besides the depth test because the far side of the planet may have no chunks to hide them.
+ */
+
+import * as THREE from 'three';
+import type { Vec3 } from '../shared/math';
+import { PLANET_RADIUS_M } from '../shared/scale';
+import type { Effigy } from '../sim/effigies';
+import { ATMOSPHERE_GLSL, glslFloat as f } from './atmosphere';
+import { InstancePool } from './instancing';
+import type { PlanetUniforms } from './planetMaterials';
+
+/** Height of the flame above the ground (metres); trees reach 25 m, rainforest 40 m. */
+export const EFFIGY_FLAME_M = 40;
+/** Plants are kept this far (metres) from the middle of an effigy. */
+export const EFFIGY_CLEARING_M = 22;
+/** Statues are drawn nearer than this (metres); farther only the beacon is. */
+export const EFFIGY_STATUE_RANGE_M = 1200;
+/** Most statues (the nearest) and beacons drawn at once. */
+export const EFFIGY_MAX_STATUES = 16;
+export const EFFIGY_MAX_BEACONS = 256;
+/** Beacon radius: this many CSS px, or this many metres (the glow of the flame) if larger. */
+const BEACON_PX = 13;
+const BEACON_M = 6;
+/** Radius (CSS px) of the mark at a held place: wider than the finger on it. */
+const MARK_PX = 30;
+/** Time a new statue takes to rise (s). */
+const RISE_S = 1.2;
+/**
+ * Beacons are drawn as if this much (m) plus three times their radius nearer, so neither uneven
+ * ground nor the curve of the planet cuts into them.
+ */
+const LIFT_M = 90;
+
+/** What {@link EffigyLayer.update} needs of the frame. */
+export interface EffigyFrame {
+  readonly camera: THREE.PerspectiveCamera;
+  /** Canvas size, CSS px. */
+  readonly width: number;
+  readonly height: number;
+  /** Render clock (s): runs on while the world is paused. */
+  readonly nowS: number;
+  /** Triangles left for statues; the nearest are drawn while they fit. */
+  readonly budget: number;
+  /** False until the terrain is shown. */
+  readonly show: boolean;
+}
+
+/** The place the player is choosing. */
+export interface EffigyMark {
+  readonly dirX: number;
+  readonly dirY: number;
+  readonly dirZ: number;
+  readonly refused: boolean;
+}
+
+export interface EffigyLayer {
+  readonly object: THREE.Group;
+  setEffigies(effigies: readonly Effigy[]): void;
+  /** Marks a place on the ground, or none. */
+  setMark(mark: EffigyMark | null): void;
+  /** The ground moved (new terrain): heights are looked up again. */
+  groundChanged(): void;
+  update(frame: EffigyFrame): void;
+  /** Triangles of the statues drawn; the beacons (2 each) are in the general reserve. */
+  readonly triangles: number;
+  readonly stats: { readonly statues: number; readonly beacons: number };
+  dispose(): void;
+}
+
+const STONE = [0.36, 0.34, 0.31] as const;
+const DARK = [0.2, 0.19, 0.18] as const;
+const ROBE = [0.55, 0.5, 0.42] as const;
+const GOLD = [1, 0.62, 0.2] as const;
+
+/**
+ * The statue in metres, y up, arms along x: a stepped plinth reaching 12 m into the ground (slopes,
+ * coarse terrain), a robed figure and the flame in its raised hands. Non-indexed; `tint` is the
+ * linear colour and how much of it glows by itself.
+ */
+export function effigyGeometry(): THREE.BufferGeometry {
+  const parts: [THREE.BufferGeometry, readonly [number, number, number], number][] = [];
+  const add = (
+    g: THREE.BufferGeometry,
+    color: readonly [number, number, number],
+    y: number,
+    glow = 0,
+  ): void => {
+    parts.push([g.translate(0, y, 0), color, glow]);
+  };
+  const turned = (g: THREE.BufferGeometry): THREE.BufferGeometry => g.rotateY(Math.PI / 4);
+  add(turned(new THREE.CylinderGeometry(11, 12, 15, 4)), DARK, -4.5);
+  add(turned(new THREE.CylinderGeometry(8, 8, 3, 4)), STONE, 4.5);
+  add(new THREE.CylinderGeometry(2.3, 4.6, 15, 6, 1, true), ROBE, 13.5);
+  add(new THREE.CylinderGeometry(3.6, 2.3, 6, 6), ROBE, 24);
+  add(new THREE.IcosahedronGeometry(2.1, 0), ROBE, 29.3);
+  for (const side of [-1, 1]) {
+    const arm = new THREE.CylinderGeometry(0.7, 1.1, 13.5, 4, 1, true);
+    arm.rotateZ(side * 0.12).translate(side * 3.6, 0, 0);
+    add(arm, ROBE, 32);
+  }
+  add(new THREE.CylinderGeometry(4, 2.2, 1.6, 6), DARK, 38);
+  const flame = new THREE.OctahedronGeometry(2.6, 0).scale(1, 1.8, 1);
+  add(flame, GOLD, EFFIGY_FLAME_M + 2, 1);
+
+  const position: number[] = [];
+  const tint: number[] = [];
+  for (const [g, color, glow] of parts) {
+    const flat = g.index ? g.toNonIndexed() : g;
+    const p = flat.getAttribute('position');
+    for (let i = 0; i < p.count; i++) {
+      position.push(p.getX(i), p.getY(i), p.getZ(i));
+      tint.push(...color, glow);
+    }
+    flat.dispose();
+    g.dispose();
+  }
+  const out = new THREE.BufferGeometry();
+  out.setAttribute('position', new THREE.BufferAttribute(new Float32Array(position), 3));
+  out.setAttribute('tint', new THREE.BufferAttribute(new Float32Array(tint), 4));
+  return out;
+}
+
+const STATUE_VERTEX = /* glsl */ `
+uniform float uPlanetRadius;
+uniform float uFlicker;
+attribute vec4 tint;
+attribute vec4 iPos;
+varying highp vec3 vOffset;
+varying mediump vec3 vUp;
+varying mediump vec4 vTint;
+varying mediump float vHeight;
+varying highp vec3 vWorld;
+void main() {
+  float toWorld = uPlanetRadius / ${f(PLANET_RADIUS_M)};
+  vec3 up = normalize(cameraPosition + iPos.xyz * toWorld);
+  vec3 ref = abs(up.y) < 0.99 ? vec3(0.0, 1.0, 0.0) : vec3(1.0, 0.0, 0.0);
+  vec3 x = normalize(cross(ref, up));
+  vec3 p = position;
+  // The flame flickers; a new statue rises out of its plinth.
+  if (tint.a > 0.5) p.y += (p.y - ${f(EFFIGY_FLAME_M)}) * uFlicker;
+  if (p.y > 0.0) p.y *= iPos.w;
+  vec3 off = x * p.x + up * p.y + cross(x, up) * p.z;
+  vOffset = off;
+  vUp = up;
+  vTint = tint;
+  vHeight = position.y / ${f(EFFIGY_FLAME_M)};
+  vWorld = cameraPosition + (iPos.xyz + off) * toWorld;
+  // Camera-relative: no float jitter however close.
+  gl_Position = projectionMatrix * vec4(mat3(viewMatrix) * (iPos.xyz + off) * toWorld, 1.0);
+}
+`;
+
+const STATUE_FRAGMENT = /* glsl */ `
+uniform float uPlanetRadius;
+varying highp vec3 vOffset;
+varying mediump vec3 vUp;
+varying mediump vec4 vTint;
+varying mediump float vHeight;
+varying highp vec3 vWorld;
+${ATMOSPHERE_GLSL}
+void main() {
+  highp vec3 facet = cross(dFdx(vOffset), dFdy(vOffset));
+  highp float area = length(facet);
+  mediump vec3 up = normalize(vUp);
+  mediump vec3 n = area > 0.0 ? facet / area : up;
+  mediump vec3 V = normalize(cameraPosition - vWorld);
+  if (dot(n, V) < 0.0) n = -n;
+  mediump float cosSun = dot(up, uSunDir);
+  mediump vec3 col = vTint.rgb * (sunlightColor(cosSun) * max(dot(n, uSunDir), 0.0) +
+    ambientColor(cosSun) * (0.75 + 0.25 * dot(n, up)));
+  // Firelight from above, seen at night and in the shade.
+  mediump float near = clamp(vHeight, 0.0, 1.0);
+  col += vTint.rgb * vec3(0.55, 0.28, 0.08) * near * near * (0.4 + 0.6 * max(dot(n, up), 0.0));
+  col = mix(col, vTint.rgb * 1.6, vTint.a);
+  col = applyHaze(col, vWorld, uPlanetRadius, ${f(PLANET_RADIUS_M)} / uPlanetRadius, skyColor(cosSun),
+    hazeAmount(dot(up, V)));
+  gl_FragColor = vec4(col, 1.0);
+  #include <tonemapping_fragment>
+  #include <colorspace_fragment>
+}
+`;
+
+const BEACON_VERTEX = /* glsl */ `
+uniform float uPlanetRadius;
+uniform vec2 uHalfViewport;
+attribute vec4 iPos;
+// 0 effigy, 1 mark, 2 refused mark; share of the far sign; depth as a fraction of the distance.
+attribute vec3 iKind;
+varying mediump vec2 vAt;
+varying mediump float vPx;
+varying mediump vec2 vKind;
+void main() {
+  float toWorld = uPlanetRadius / ${f(PLANET_RADIUS_M)};
+  mat3 V = mat3(viewMatrix);
+  vec4 c = projectionMatrix * vec4(V * iPos.xyz * toWorld, 1.0);
+  if (c.w <= 0.0) {
+    gl_Position = vec4(2.0, 2.0, 2.0, 1.0);
+    return;
+  }
+  // Room for the halo around the disc.
+  float r = iPos.w * 2.0;
+  vAt = position.xy * 2.0;
+  vPx = iPos.w;
+  vKind = iKind.xy;
+  vec4 lifted = projectionMatrix *
+    vec4(V * iPos.xyz * toWorld * iKind.z, 1.0);
+  gl_Position = vec4(c.xy / c.w + position.xy * r / uHalfViewport, lifted.z / lifted.w, 1.0);
+}
+`;
+
+const BEACON_FRAGMENT = /* glsl */ `
+uniform float uPulse;
+varying mediump vec2 vAt;
+varying mediump float vPx;
+varying mediump vec2 vKind;
+void main() {
+  mediump float d = length(vAt);
+  // Edge width: one pixel in units of the radius.
+  mediump float e = 1.2 / vPx;
+  mediump vec3 col;
+  mediump float a;
+  if (vKind.x < 0.5) {
+    // Effigy: a halo, and (vKind.y: seen from afar) a bright diamond in a ring with a dark rim.
+    mediump float halo = max(0.0, 1.0 - d * 0.5);
+    halo *= halo * 0.5;
+    mediump float q = abs(vAt.x) + abs(vAt.y);
+    mediump float gem = 1.0 - smoothstep(0.52 - e, 0.52 + e, q);
+    mediump float ring = 1.0 - smoothstep(0.07, 0.07 + e, abs(d - 0.88));
+    mediump float dark = (1.0 - smoothstep(1.0, 1.0 + 2.0 * e, d)) * 0.5;
+    mediump float shape = max(gem, ring) * vKind.y;
+    a = max(max(halo, dark * vKind.y), shape);
+    col = mix(vec3(1.0, 0.55, 0.15) * (halo / max(a, 0.001)),
+      mix(vec3(1.0, 0.6, 0.15), vec3(1.0, 0.93, 0.7), gem), shape);
+  } else {
+    // A held place: a pulsing ring, gold, or red with a bar across it when refused.
+    bool no = vKind.x > 1.5;
+    mediump float r = 0.88 + (no ? 0.0 : 0.08 * uPulse);
+    mediump float mark = 1.0 - smoothstep(0.06, 0.06 + e, abs(d - r));
+    if (no) {
+      mediump float bar = abs(vAt.x + vAt.y) * 0.7071;
+      mark = max(mark, (1.0 - smoothstep(0.06, 0.06 + e, bar)) * step(d, r));
+    } else {
+      mark = max(mark, 1.0 - smoothstep(0.1, 0.1 + e, d));
+    }
+    mediump float rim = 1.0 - smoothstep(0.12, 0.12 + 2.0 * e, abs(d - r));
+    a = max(mark, rim * 0.45);
+    col = (no ? vec3(1.0, 0.12, 0.08) : vec3(1.0, 0.68, 0.2)) * (mark / max(a, 0.001));
+  }
+  if (a <= 0.004) discard;
+  gl_FragColor = vec4(col, a);
+  #include <tonemapping_fragment>
+  #include <colorspace_fragment>
+}
+`;
+
+/**
+ * True if the planet (a sphere of `radius`) is not between the camera at `c` and the point `p`,
+ * both outside it.
+ */
+export function overHorizon(c: Vec3, p: Vec3, radius: number): boolean {
+  const d = { x: p.x - c.x, y: p.y - c.y, z: p.z - c.z };
+  const dd = d.x * d.x + d.y * d.y + d.z * d.z;
+  const t = -(c.x * d.x + c.y * d.y + c.z * d.z) / dd;
+  if (!(t > 0) || t >= 1) return true;
+  return Math.hypot(c.x + d.x * t, c.y + d.y * t, c.z + d.z * t) >= radius;
+}
+
+/** Placed effigy with its foot in world units (double precision). */
+interface Placed {
+  readonly effigy: Effigy;
+  /** Ground height above the radius (world units), looked up when needed. */
+  height: number | null;
+  /** Render clock when it started to rise; -Infinity = it stood there before. */
+  readonly since: number;
+}
+
+export interface EffigyLayerOptions {
+  readonly radius: number;
+  readonly uniforms: PlanetUniforms;
+  /** Height of the ground above the radius (world units) at a unit direction. */
+  readonly surfaceHeight: (x: number, y: number, z: number) => number;
+  /** Share of that height drawn now, 0..1: the ground is flat under the fog and rises as it lifts. */
+  readonly groundShare: (x: number, y: number, z: number) => number;
+}
+
+export function createEffigyLayer(options: EffigyLayerOptions): EffigyLayer {
+  const { radius, uniforms, surfaceHeight, groundShare } = options;
+  const toM = PLANET_RADIUS_M / radius;
+  const shared = uniforms.values;
+  const flicker = { value: 0 };
+  const pulse = { value: 0 };
+  const halfViewport = { value: new THREE.Vector2(1, 1) };
+  const statueGeometry = effigyGeometry();
+  const statues = new InstancePool({
+    name: 'effigies',
+    geometry: statueGeometry,
+    material: new THREE.ShaderMaterial({
+      name: 'effigies',
+      uniforms: {
+        uSunDir: shared.uSunDir,
+        uGround: shared.uGround,
+        uPlanetRadius: shared.uPlanetRadius,
+        uFlicker: flicker,
+      },
+      vertexShader: STATUE_VERTEX,
+      fragmentShader: STATUE_FRAGMENT,
+      side: THREE.DoubleSide,
+    }),
+    attributes: [{ name: 'iPos', itemSize: 4, type: 'float32' }],
+    capacity: EFFIGY_MAX_STATUES,
+  });
+  const quad = new THREE.BufferGeometry();
+  quad.setAttribute(
+    'position',
+    new THREE.BufferAttribute(new Float32Array([-1, -1, 0, 1, -1, 0, 1, 1, 0, -1, 1, 0]), 3),
+  );
+  quad.setIndex([0, 1, 2, 0, 2, 3]);
+  const beacons = new InstancePool({
+    name: 'effigy-beacons',
+    geometry: quad,
+    material: new THREE.ShaderMaterial({
+      name: 'effigy-beacons',
+      uniforms: {
+        uPlanetRadius: shared.uPlanetRadius,
+        uHalfViewport: halfViewport,
+        uPulse: pulse,
+      },
+      vertexShader: BEACON_VERTEX,
+      fragmentShader: BEACON_FRAGMENT,
+      transparent: true,
+      depthWrite: false,
+    }),
+    attributes: [
+      { name: 'iPos', itemSize: 4, type: 'float32' },
+      { name: 'iKind', itemSize: 3, type: 'float32' },
+    ],
+    capacity: 16,
+  });
+  // Over the clouds: from orbit an effigy is found in any weather.
+  beacons.mesh.renderOrder = 20;
+  const object = new THREE.Group();
+  object.name = 'effigies';
+  object.add(statues.mesh, beacons.mesh);
+  statues.mesh.visible = beacons.mesh.visible = false;
+
+  let placed: Placed[] = [];
+  let source: readonly Effigy[] = [];
+  let mark: EffigyMark | null = null;
+  let shown = false;
+  let clock = 0;
+  const frustum = new THREE.Frustum();
+  const matrix = new THREE.Matrix4();
+  const sphere = new THREE.Sphere();
+
+  return {
+    object,
+    setEffigies(effigies) {
+      if (effigies === source) return;
+      source = effigies;
+      const old = new Map(placed.map((p) => [p.effigy.id, p]));
+      placed = effigies.map(
+        (effigy) =>
+          old.get(effigy.id) ?? { effigy, height: null, since: shown ? clock : -Infinity },
+      );
+    },
+    setMark(next) {
+      mark = next;
+    },
+    groundChanged() {
+      for (const p of placed) p.height = null;
+    },
+    update({ camera, width, height, nowS, budget, show }) {
+      clock = nowS;
+      shown = show;
+      if (!show || (placed.length === 0 && !mark)) {
+        statues.mesh.visible = beacons.mesh.visible = false;
+        statues.begin();
+        statues.end();
+        return;
+      }
+      flicker.value = 0.12 * Math.sin(nowS * 9) + 0.08 * Math.sin(nowS * 23);
+      pulse.value = Math.sin(nowS * 5);
+      halfViewport.value.set(width / 2, height / 2);
+      matrix.multiplyMatrices(camera.projectionMatrix, camera.matrixWorldInverse);
+      frustum.setFromProjectionMatrix(matrix);
+      const cam = camera.position;
+      // CSS px per metre at 1 m.
+      const pxM = height / 2 / Math.tan(THREE.MathUtils.degToRad(camera.fov) / 2);
+      /** Camera-relative (metres) point `up` metres over the ground, or null if out of sight. */
+      const place = (
+        d: Vec3,
+        ground: number,
+        up: number,
+        reachM: number,
+      ): [number, number, number] | null => {
+        const r = radius + ground * groundShare(d.x, d.y, d.z) + up / toM;
+        const p = { x: d.x * r, y: d.y * r, z: d.z * r };
+        sphere.center.set(p.x, p.y, p.z);
+        // The statue, or the beacon where that is larger.
+        const dist = Math.hypot(p.x - cam.x, p.y - cam.y, p.z - cam.z);
+        sphere.radius = Math.max(reachM / toM, (2 * MARK_PX * dist) / pxM);
+        if (!frustum.intersectsSphere(sphere) || !overHorizon(cam, p, radius)) return null;
+        return [(p.x - cam.x) * toM, (p.y - cam.y) * toM, (p.z - cam.z) * toM];
+      };
+      const seen: { at: [number, number, number]; dist: number; rise: number; d: Vec3 }[] = [];
+      for (const p of placed) {
+        const d = p.effigy.position;
+        p.height ??= surfaceHeight(d.x, d.y, d.z);
+        const at = place(d, p.height, EFFIGY_FLAME_M, 1.5 * EFFIGY_FLAME_M);
+        if (!at) continue;
+        const t = Math.min(1, Math.max(0, (nowS - p.since) / RISE_S));
+        seen.push({ at, dist: Math.hypot(...at), rise: t * (2 - t), d });
+      }
+      seen.sort((a, b) => a.dist - b.dist);
+
+      const most = Math.min(
+        EFFIGY_MAX_STATUES,
+        Math.max(0, Math.floor(budget / statues.trianglesPerInstance)),
+      );
+      statues.begin();
+      for (const s of seen.slice(0, most)) {
+        if (s.dist > EFFIGY_STATUE_RANGE_M) break;
+        const i = statues.reserve(1);
+        const { d, at } = s;
+        const h = EFFIGY_FLAME_M;
+        statues
+          .array('iPos')
+          .set([at[0] - d.x * h, at[1] - d.y * h, at[2] - d.z * h, s.rise], 4 * i);
+      }
+      statues.end();
+
+      beacons.begin();
+      const beacon = (at: readonly number[], px: number, kind: number, far: number): void => {
+        const i = beacons.reserve(1);
+        beacons.array('iPos').set([...at, px], 4 * i);
+        const dist = Math.hypot(...at);
+        const lift = LIFT_M + (3 * px * dist) / pxM;
+        beacons.array('iKind').set([kind, far, Math.max(0.5, 1 - lift / dist)], 3 * i);
+      };
+      for (const s of seen.slice(0, EFFIGY_MAX_BEACONS - 1)) {
+        const glow = (BEACON_M * pxM) / s.dist;
+        // The sign gives way to the statue as that becomes readable.
+        const far = Math.min(1, Math.max(0, 2 - (2 * glow) / BEACON_PX));
+        beacon(s.at, Math.max(BEACON_PX, glow) * s.rise, 0, far);
+      }
+      if (mark) {
+        const d = { x: mark.dirX, y: mark.dirY, z: mark.dirZ };
+        const at = place(d, surfaceHeight(d.x, d.y, d.z), 0, EFFIGY_FLAME_M);
+        if (at) beacon(at, MARK_PX, mark.refused ? 2 : 1, 1);
+      }
+      beacons.end();
+    },
+    get triangles() {
+      return statues.mesh.visible ? statues.triangles : 0;
+    },
+    get stats() {
+      return {
+        statues: statues.mesh.visible ? statues.count : 0,
+        beacons: beacons.mesh.visible ? beacons.count : 0,
+      };
+    },
+    dispose() {
+      for (const pool of [statues, beacons]) {
+        pool.dispose();
+        (pool.mesh.material as THREE.Material).dispose();
+      }
+      statueGeometry.dispose();
+      quad.dispose();
+    },
+  };
+}

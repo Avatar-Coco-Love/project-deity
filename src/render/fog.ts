@@ -11,6 +11,9 @@
  * The looked-up value v goes 0 (hidden) .. 1 (revealed), about 0.5 on the rim of a revealed disc.
  * Going out over the rim, plants and animals are gone (0.45) before the ground sinks (0.4) from
  * under them, and it is flat (0.08) soon after the cloud is solid (0.15 whatever the wisps).
+ *
+ * A reveal lifts over {@link FOG_LIFT_MS} (M4-02): the texture holds the fog after (red) and before
+ * (green) the last change, blended by a uniform, so it is still one upload and one fetch.
  */
 
 import * as THREE from 'three';
@@ -31,6 +34,8 @@ export const FOG_SINK_FULL = 0.08;
 /** Value at which plants, animals, weather and arrows are gone / fully there. */
 export const FOG_LIFE_NONE = 0.45;
 export const FOG_LIFE_FULL = 0.8;
+/** Time (ms, real time) the fog takes to lift after a reveal. */
+export const FOG_LIFT_MS = 1400;
 
 const smoothstep = (e0: number, e1: number, x: number): number => {
   const t = Math.min(1, Math.max(0, (x - e0) / (e1 - e0)));
@@ -72,20 +77,34 @@ function blur(cells: Uint8Array, neighbours: Int32Array): Uint8Array {
 }
 
 /**
- * Copies a face of a cell field into cube-texture order. The faces and u match those of WebGL;
- * its rows run against v.
+ * Copies a face of a cell field into channel `channel` of `channels` interleaved ones, in
+ * cube-texture order. The faces and u match those of WebGL; its rows run against v.
  */
-export function writeFogFace(field: Uint8Array, n: number, face: number, out: Uint8Array): void {
+export function writeFogFace(
+  field: Uint8Array,
+  n: number,
+  face: number,
+  out: Uint8Array,
+  channel = 0,
+  channels = 1,
+): void {
   for (let row = 0; row < n; row++) {
     const from = face * n * n + (n - 1 - row) * n;
-    out.set(field.subarray(from, from + n), row * n);
+    for (let i = 0; i < n; i++) {
+      out[channels * (row * n + i) + channel] = field[from + i] as number;
+    }
   }
 }
 
 /** The fog on the GPU, and the same field for the few lookups on the main thread. */
 export interface FogMap {
-  /** Shows a fog (null = none, everything visible). Uploads only when the version changed. */
+  /**
+   * Shows a fog (null = none, everything visible). Uploads only when the version changed; the
+   * first fog is there at once, later changes lift as {@link update} advances.
+   */
   setView(view: FogView | null): void;
+  /** Advances the lifting to `nowMs` (a render clock); call every frame. */
+  update(nowMs: number): void;
   /** The value the shaders see at a unit direction, 0 hidden .. 1 revealed. */
   valueAt(x: number, y: number, z: number): number;
   /** Texture uploads so far. */
@@ -94,26 +113,28 @@ export interface FogMap {
 }
 
 export function createFogMap(uniforms: PlanetUniforms): FogMap {
-  const { uFogMap, uFogOn } = uniforms.values;
+  const { uFogMap, uFogOn, uFogMix } = uniforms.values;
   let shown: FogView | null = null;
   let texture: THREE.CubeTexture | null = null;
   let faces: Uint8Array[] = [];
-  /** Blurred cells as fractions (for `PlanetGrid.sampleField`). */
-  let field = new Float32Array(0);
+  /** Blurred cells after and before the last change, 0..1 (for `PlanetGrid.sampleField`). */
+  let after = new Float32Array(0);
+  let before = new Float32Array(0);
+  /** Start of the lifting (ms), NaN = at the next `update`, null = done. */
+  let liftStart: number | null = null;
   let uploads = 0;
 
   const allocate = (n: number): THREE.CubeTexture => {
     texture?.dispose();
-    faces = Array.from({ length: 6 }, () => new Uint8Array(n * n));
-    const images = faces.map((data) => new THREE.DataTexture(data, n, n, THREE.RedFormat));
+    faces = Array.from({ length: 6 }, () => new Uint8Array(2 * n * n));
+    const images = faces.map((data) => new THREE.DataTexture(data, n, n, THREE.RGFormat));
     const t = new THREE.CubeTexture(images);
-    t.format = THREE.RedFormat;
+    t.format = THREE.RGFormat;
     t.type = THREE.UnsignedByteType;
     t.magFilter = THREE.LinearFilter;
     t.minFilter = THREE.LinearFilter;
     t.generateMipmaps = false;
     t.unpackAlignment = 1;
-    field = new Float32Array(6 * n * n);
     return t;
   };
 
@@ -127,13 +148,36 @@ export function createFogMap(uniforms: PlanetUniforms): FogMap {
       if (!view) return;
       if (!texture || !same) texture = allocate(view.n);
       const smooth = smoothFog(view);
-      faces.forEach((data, face) => writeFogFace(smooth, view.n, face, data));
-      for (let c = 0; c < smooth.length; c++) field[c] = (smooth[c] as number) / 255;
+      // What is on screen now, so a reveal during another's lifting goes on from there.
+      const m = uFogMix.value;
+      before = after.map((v, c) => (before[c] as number) * (1 - m) + v * m);
+      after = Float32Array.from(smooth, (v) => v / 255);
+      if (!same) before = after;
+      const old = same ? Uint8Array.from(before, (v) => Math.round(255 * v)) : smooth;
+      uFogMix.value = same ? 0 : 1;
+      liftStart = same ? NaN : null;
+      faces.forEach((data, face) => {
+        writeFogFace(smooth, view.n, face, data, 0, 2);
+        writeFogFace(old, view.n, face, data, 1, 2);
+      });
       texture.needsUpdate = true;
       uFogMap.value = texture;
       uploads++;
     },
-    valueAt: (x, y, z) => (shown ? fogGeometry(shown.n).sampleField(field, x, y, z) : 1),
+    update(nowMs) {
+      if (liftStart === null) return;
+      if (Number.isNaN(liftStart)) liftStart = nowMs;
+      const t = (nowMs - liftStart) / FOG_LIFT_MS;
+      uFogMix.value = smoothstep(0, 1, t);
+      if (t >= 1) liftStart = null;
+    },
+    valueAt(x, y, z) {
+      if (!shown) return 1;
+      const grid = fogGeometry(shown.n);
+      const m = uFogMix.value;
+      const a = grid.sampleField(after, x, y, z);
+      return m < 1 ? grid.sampleField(before, x, y, z) * (1 - m) + a * m : a;
+    },
     get uploads() {
       return uploads;
     },
@@ -148,12 +192,13 @@ export function createFogMap(uniforms: PlanetUniforms): FogMap {
 }
 
 /**
- * Lookup for any planet shader, vertex or fragment (needs the uniforms `uFogMap` and `uFogOn`):
+ * Lookup for any planet shader, vertex or fragment (needs the uniforms `uFogMap`, `uFogOn` and `uFogMix`):
  * `fogValue(dir)` (1 without fog; `dir` a unit direction), `fogSink`, `fogLife`.
  */
 export const FOG_GLSL = /* glsl */ `
 uniform mediump samplerCube uFogMap;
 uniform float uFogOn;
+uniform float uFogMix;
 // The point of the cube that the spherified mapping sends to p (shared/cubeSphere.ts).
 highp vec3 fogCubeDir(highp vec3 p) {
   highp vec3 a = abs(p);
@@ -169,7 +214,8 @@ highp vec3 fogCubeDir(highp vec3 p) {
 }
 mediump float fogValue(highp vec3 dir) {
   if (uFogOn < 0.5) return 1.0;
-  return textureLod(uFogMap, fogCubeDir(dir), 0.0).r;
+  mediump vec2 v = textureLod(uFogMap, fogCubeDir(dir), 0.0).rg;
+  return mix(v.g, v.r, uFogMix);
 }
 mediump float fogSink(mediump float v) {
   return 1.0 - smoothstep(${f(FOG_SINK_FULL)}, ${f(FOG_SINK_START)}, v);

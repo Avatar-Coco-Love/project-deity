@@ -12,6 +12,7 @@
 
 import * as THREE from 'three';
 import { parseChunkKey } from '../shared/chunk';
+import type { Vec3 } from '../shared/math';
 import { PLANET_RADIUS_M } from '../shared/scale';
 import { hexToLinearRgb } from '../world/biomes';
 import { TEMPERATURE_SCALE, type ChunkMeshData } from '../world/faceMesh';
@@ -492,6 +493,11 @@ export interface VegetationLayer {
   readonly treeChunks: ReadonlySet<string>;
   /** Tree fade (near, far) in world units, for the terrain's canopy tint. */
   readonly treeFade: THREE.Vector2;
+  /**
+   * Places kept free of plants (M4-02, the feet of the effigies): unit directions and a radius
+   * (metres). Refills the pools when `places` is another array than before.
+   */
+  setClearings(places: readonly Vec3[], radiusM: number): void;
   /** Wind at the view (world-space vector, m/s). */
   setWind(x: number, y: number, z: number): void;
   /**
@@ -531,6 +537,7 @@ export function createVegetationLayer(options: VegetationLayerOptions): Vegetati
         uPlanetRadius: shared.uPlanetRadius,
         uFogMap: shared.uFogMap,
         uFogOn: shared.uFogOn,
+        uFogMix: shared.uFogMix,
         uSeasonW: shared.uSeasonW,
         uSeasonTrendW: shared.uSeasonTrendW,
         ...tables,
@@ -561,6 +568,25 @@ export function createVegetationLayer(options: VegetationLayerOptions): Vegetati
   let clockStart = NaN;
   const treeChunks = new Set<string>();
   const treeFade = new THREE.Vector2();
+  let clearings: readonly Vec3[] = [];
+  let clearingRadius = 0;
+  /** Plants of `src` standing in a clearing never grow in. */
+  const clear = (c: ChunkPlants, src: PoolArrays, born: Float32Array, first: number): void => {
+    for (const p of clearings) {
+      // On the plants' sphere: they stand near the chunk's highest base, not at sea level.
+      const r = c.baseRadius;
+      const [px, py, pz] = [p.x * r, p.y * r, p.z * r];
+      if (Math.hypot(px - c.cx, py - c.cy, pz - c.cz) > 2 * c.radius) continue;
+      for (let k = 0; 3 * k < src.iPos.length; k++) {
+        const x = src.iPos[3 * k] as number;
+        const y = src.iPos[3 * k + 1] as number;
+        const z = src.iPos[3 * k + 2] as number;
+        const l = Math.hypot(x, y, z);
+        const d = Math.hypot(x / l - p.x, y / l - p.y, z / l - p.z) * radius;
+        if (d < clearingRadius) born[first + k] = 1e9;
+      }
+    }
+  };
   const zero: [number, number, number] = [0, 0, 0];
   let stats: VegetationStats = {
     instances: zero,
@@ -585,6 +611,12 @@ export function createVegetationLayer(options: VegetationLayerOptions): Vegetati
     treeChunks,
     treeFade,
     setWind,
+    setClearings(places, radiusM) {
+      if (places === clearings) return;
+      clearings = places;
+      clearingRadius = radiusM * toWorld;
+      drawnOrder = [];
+    },
     setGround(ground) {
       const g = Math.min(1, Math.max(0, Number.isFinite(ground) ? ground : 0));
       for (let k = 0; k < 3; k++) {
@@ -697,7 +729,9 @@ export function createVegetationLayer(options: VegetationLayerOptions): Vegetati
             (pool.array('iAttr') as Uint8Array).set(src.iAttr, 4 * first);
             (pool.array('iClimate') as Int16Array).set(src.iClimate, 4 * first);
             (pool.array('iFoliage') as Uint8Array).set(src.iFoliage, 4 * first);
-            (pool.array('iBorn') as Float32Array).fill(c.born[p] as number, first, first + n);
+            const born = pool.array('iBorn') as Float32Array;
+            born.fill(c.born[p] as number, first, first + n);
+            clear(c, src, born, first);
             if (p === PlantKind.Tree) treeChunks.add(c.key);
             included.add(c);
           }
