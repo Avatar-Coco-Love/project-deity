@@ -51,7 +51,7 @@ export function addPickPoint(
 /**
  * Id of the group with a point nearest to the pixel (`px`, `py`), or null if none is within
  * `tolerancePx` of it (plus the point's own size on screen). Points farther from the camera than
- * `maxDistance` are behind the ground and not picked.
+ * `maxDistance` are behind the ground and not picked, nor are groups that `accept` refuses.
  */
 export function pickNearest(
   points: PickPoints,
@@ -60,6 +60,7 @@ export function pickNearest(
   py: number,
   tolerancePx: number,
   maxDistance = Infinity,
+  accept: (id: number) => boolean = () => true,
 ): number | null {
   const m = v.view;
   const fx = 0.5 * v.width * v.scaleX;
@@ -79,7 +80,7 @@ export function pickNearest(
       0.5 * v.height -
       ((m[1] as number) * x + (m[5] as number) * y + (m[9] as number) * z) * (fy / depth);
     const d = Math.hypot(sx - px, sy - py) - (points.data[4 * i + 3] as number) * (fx / depth);
-    if (d < bestD) {
+    if (d < bestD && accept(points.ids[i] as number)) {
       bestD = d;
       best = points.ids[i] as number;
     }

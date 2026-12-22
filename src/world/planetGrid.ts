@@ -76,15 +76,15 @@ export class PlanetGrid {
   readonly cellCount: number;
   /** Unit cell-center directions, xyz interleaved (length 3 * cellCount). */
   readonly centers: Float64Array;
-  /** Cell areas as solid angle in steradians (sum 4 * pi). */
-  readonly areas: Float64Array;
+  /** Cell areas, computed on first use (M4-01: they are most of the build time). */
+  private cellAreas: Float64Array | null = null;
   /** Neighbour cell indices, 8 slots per cell (see file header); `NO_NEIGHBOUR` where none. */
   readonly neighbours: Int32Array;
   /** Along-edge coordinate of each cross-edge pair midpoint, `(face * 4 + edge) * n + k`. */
   private readonly edgeTau: Float64Array;
 
   /**
-   * Builds the grid geometry (~45-100 ms at n = 128), or adopts previously built `buffers`
+   * Builds the grid geometry (~45-100 ms at n = 128, most of it the areas, left until first use), or adopts previously built `buffers`
    * (no copy, no recomputation; lengths are validated).
    */
   constructor(n: number, buffers?: PlanetGridBuffers) {
@@ -105,19 +105,22 @@ export class PlanetGrid {
         throw new RangeError(`PlanetGrid buffers do not match n = ${n}`);
       }
       this.centers = buffers.centers;
-      this.areas = buffers.areas;
+      this.cellAreas = buffers.areas;
       this.neighbours = buffers.neighbours;
       this.edgeTau = buffers.edgeTau;
       return;
     }
     this.centers = new Float64Array(3 * this.cellCount);
-    this.areas = new Float64Array(this.cellCount);
     this.neighbours = new Int32Array(8 * this.cellCount);
     this.edgeTau = new Float64Array(24 * n);
     this.buildCenters();
-    this.buildAreas();
     this.buildNeighbours();
     this.buildEdgeTau();
+  }
+
+  /** Cell areas as solid angle in steradians (sum 4 * pi). */
+  get areas(): Float64Array {
+    return (this.cellAreas ??= this.buildAreas());
   }
 
   /** Rebuilds a grid from {@link toBuffers} output without recomputing anything. */
@@ -407,8 +410,9 @@ export class PlanetGrid {
    * Strackee). The triangles tile the sphere, so areas sum to 4*pi to rounding; per-cell error is
    * the geodesic-vs-curved-edge difference, O((cell size / k)^2) relative.
    */
-  private buildAreas(): void {
-    const { n, areas } = this;
+  private buildAreas(): Float64Array {
+    const { n } = this;
+    const areas = new Float64Array(this.cellCount);
     const k = Math.max(2, Math.ceil(AREA_SUBDIVISION_TARGET / n));
     const m = n * k; // sub-squares per face side
     const side = m + 1;
@@ -446,6 +450,7 @@ export class PlanetGrid {
         }
       }
     }
+    return areas;
   }
 
   private buildNeighbours(): void {

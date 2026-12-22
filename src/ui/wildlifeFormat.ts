@@ -3,6 +3,7 @@
  * group (M3-08), or else the nearest one. Pure (no DOM); names come from the species registry.
  */
 
+import { type FogView, isRevealedIn } from '../sim/fog';
 import { SPECIES, type SpeciesInfo } from '../sim/wildlife/species';
 import { type WildlifeView, nearestHerd, wildlifeAt } from '../sim/wildlife/view';
 import type { InspectorRow } from './inspectorFormat';
@@ -35,7 +36,10 @@ export function herdRow(view: WildlifeView, id: number | null): InspectorRow | n
   };
 }
 
-/** `tapped`: id of the tapped group; {@link herdRow} shows it, so the nearest one is left out. */
+/**
+ * `tapped`: id of the tapped group; {@link herdRow} shows it, so the nearest one is left out. Groups
+ * under the `fog` (M4-01) are not mentioned.
+ */
 export function wildlifeRows(
   view: WildlifeView,
   x: number,
@@ -43,6 +47,7 @@ export function wildlifeRows(
   z: number,
   renderTick: number,
   tapped: number | null = null,
+  fog: FogView | null = null,
 ): InspectorRow[] {
   const here = wildlifeAt(view, x, y, z);
   const texts = here.map(
@@ -57,7 +62,9 @@ export function wildlifeRows(
     },
   ];
   if (herdRow(view, tapped)) return rows;
-  const near = nearestHerd(view, x, y, z, renderTick, NEAREST_HERD_M);
+  const near = nearestHerd(view, x, y, z, renderTick, NEAREST_HERD_M, (h) =>
+    isRevealedIn(fog, h.x, h.y, h.z),
+  );
   if (near) {
     const s = SPECIES[near.herd.species] as SpeciesInfo;
     rows.push({

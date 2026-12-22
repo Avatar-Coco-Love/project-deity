@@ -37,6 +37,7 @@ import {
   RIVER_WATER_LINEAR,
 } from '../world/planetTerrain';
 import { CANOPY_SHADE, CANOPY_TINT } from './canopy';
+import { FOG_GLSL, FOG_SURFACE_GLSL } from './fog';
 
 /** Uniform values shared by the terrain and sky materials. */
 export interface PlanetUniforms {
@@ -86,6 +87,9 @@ export interface PlanetUniforms {
      * whose trees are drawn the canopy tint fades out over it as the trees fade in.
      */
     readonly uPlantFade: THREE.IUniform<THREE.Vector2>;
+    /** Fog of war (M4-01): the revealed parts, and 1 while there is a fog. Set by `createFogMap`. */
+    readonly uFogMap: THREE.IUniform<THREE.CubeTexture | null>;
+    readonly uFogOn: THREE.IUniform<number>;
   };
   /** Points the sun along the (normalized) direction. */
   setSunDirection(dir: Vec3): void;
@@ -123,6 +127,8 @@ export function createPlanetUniforms(radius: number, sun: Vec3): PlanetUniforms 
     uReveal: { value: 1 },
     uWaveTime: { value: 0 },
     uPlantFade: { value: new THREE.Vector2(0, 0) },
+    uFogMap: { value: null as THREE.CubeTexture | null },
+    uFogOn: { value: 0 },
   };
   return {
     values,
@@ -193,6 +199,9 @@ varying mediump vec3 vNormal;
 varying mediump vec3 vColor;
 // Temperature now (C), its change over the quarter year around now, seasonal amplitude.
 varying mediump vec3 vClimate;
+// How far the fog moved the vertex outward (world units, negative = down) to sea level (M4-01).
+varying highp float vFogLift;
+${FOG_GLSL}
 void main() {
   float tMax = max(max(seasonT.x, seasonT.y), max(seasonT.z, seasonT.w));
   float tMin = min(min(seasonT.x, seasonT.y), min(seasonT.z, seasonT.w));
@@ -206,6 +215,17 @@ void main() {
   if (uOverlay > 0.5 && r < uPlanetRadius) {
     wp.xyz *= uPlanetRadius / r;
     nrm = wp.xyz / uPlanetRadius;
+  }
+  // Hidden relief (M4-01) is flattened to sea level (skirts still hang below it), so no silhouette
+  // or parallax shows through; everything else keeps describing the true ground.
+  vFogLift = 0.0;
+  if (uFogOn > 0.5) {
+    highp float at = length(wp.xyz);
+    float sink = fogSink(fogValue(wp.xyz / at));
+    if (sink > 0.0) {
+      vFogLift = (uPlanetRadius - skirt - at) * sink;
+      wp.xyz *= 1.0 + vFogLift / at;
+    }
   }
   vWorldPos = wp.xyz;
   vRel = wp.xyz - cameraPosition;
@@ -257,12 +277,15 @@ varying highp float vWaterDepth;
 varying mediump float vFlow;
 varying mediump vec2 vRibbon;
 varying highp float vSkirt;
+varying highp float vFogLift;
 ${ATMOSPHERE_GLSL}
 ${WATER_GLSL}
 ${SEASONS_GLSL}
 ${RELIEF_GLSL}
 ${SHORE_GLSL}
 ${RIBBON_GLSL}
+${FOG_GLSL}
+${FOG_SURFACE_GLSL}
 void main() {
   // Skirts (M3-10) are shaded as the chunk edge above them (M3-11: lake depth; M3-21: everything):
   // the point the drop lifts the fragment to. With multisampling a pixel only partly covered by a
@@ -272,6 +295,9 @@ void main() {
   // where the neighbour's surface wins the depth test). Grid fragments have vSkirt = 0 exactly.
   bool onSkirt = vSkirt != 0.0;
   highp vec3 worldPos = onSkirt ? vWorldPos * (1.0 + vSkirt / length(vWorldPos)) : vWorldPos;
+  // Ground moved by the fog (M4-01) is shaded where it really is, the cloud where it is drawn.
+  highp vec3 drawnPos = worldPos;
+  if (vFogLift != 0.0) worldPos *= 1.0 - vFogLift / length(worldPos);
   highp vec3 toFrag = worldPos - cameraPosition;
   highp float tFrag = length(toFrag);
   highp vec3 rd = toFrag / tFrag;
@@ -290,6 +316,20 @@ void main() {
   mediump float facet = facetAmount(camDist) * (1.0 - uOverlay) * (onSkirt ? 0.0 : 1.0);
   // Ground footprint of a pixel in metres (M3-06 ground detail), in uniform control flow.
   highp float pxM = length(fwidth(vRel)) * (PLANET_RADIUS_M / uPlanetRadius);
+  // Fog of war (M4-01): hidden ground is only cloud, and costs no more than that.
+  mediump float hidden = 0.0;
+  mediump vec3 fogCol = vec3(0.0);
+  if (uFogOn > 0.5) {
+    highp vec3 fp = fogPoint(drawnPos, uPlanetRadius);
+    hidden = fogHidden(normalize(fp));
+    if (hidden > 0.0) fogCol = fogLayer(fp, uPlanetRadius, pxM, uOverlay);
+    if (hidden >= 1.0) {
+      gl_FragColor = vec4(fogCol, 1.0);
+      #include <tonemapping_fragment>
+      #include <colorspace_fragment>
+      return;
+    }
+  }
   if (facet > 0.0) {
     // Facets (M3-10): lean toward the flat triangle normal (screen derivatives), facing the
     // camera.
@@ -413,6 +453,7 @@ void main() {
   // Haze (M1-09; M3-06: aerial perspective from the ground, blended in by uGround).
   col = applyHaze(col, worldPos, uPlanetRadius, PLANET_RADIUS_M / uPlanetRadius, sky,
     hazeAmount(dot(up, V)) * haze);
+  col = mix(col, fogCol, hidden);
   gl_FragColor = vec4(col, 1.0);
   #include <tonemapping_fragment>
   #include <colorspace_fragment>
@@ -456,11 +497,16 @@ void main() {
 
 const SKY_FRAGMENT = /* glsl */ `
 uniform float uPlanetRadius;
+uniform float uOverlay;
 varying highp vec3 vWorld;
 ${ATMOSPHERE_GLSL}
 ${WATER_GLSL}
+${FOG_GLSL}
+${FOG_SURFACE_GLSL}
 void main() {
   highp vec3 rd = normalize(vWorld - cameraPosition);
+  // Width of a pixel per unit of distance (M4-01 fog detail), in uniform control flow.
+  highp float px = length(fwidth(rd));
   highp vec3 ro = cameraPosition;
   mediump vec3 col = ${v3(SPACE_COLOR)};
   highp float path = oceanPath(ro, rd, 1e6, uPlanetRadius);
@@ -472,6 +518,15 @@ void main() {
     col = waterShade(vec3(0.0), 1000.0, n, -rd, sunlightColor(cs), ambientColor(cs), sky);
     col = applyHaze(col, ro + rd * oceanEntry, uPlanetRadius, PLANET_RADIUS_M / uPlanetRadius, sky,
       hazeAmount(dot(n, -rd)));
+    if (uFogOn > 0.5) {
+      highp vec3 fp = ro + rd * oceanEntry;
+      mediump float hidden = fogHidden(normalize(fp));
+      if (hidden > 0.0) {
+        // The slant across the surface widens the pixel as in the terrain pass.
+        highp float pxM = px * oceanEntry * (PLANET_RADIUS_M / uPlanetRadius) / max(dot(n, -rd), 0.02);
+        col = mix(col, fogLayer(fp, uPlanetRadius, pxM, uOverlay), hidden);
+      }
+    }
   } else {
     // Atmosphere rim: glow by the ray's lowest height above the surface, coloured by the sun
     // there (blue by day, sunset at the terminator, nothing at night), brighter toward the sun.

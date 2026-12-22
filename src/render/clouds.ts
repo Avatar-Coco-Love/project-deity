@@ -15,6 +15,7 @@
 import * as THREE from 'three';
 import type { WeatherSnapshot, WeatherView } from '../sim/weather/view';
 import { ATMOSPHERE_GLSL, glslFloat as f } from './atmosphere';
+import { FOG_GLSL } from './fog';
 import { placeViewQuad, type PlanetUniforms } from './planetMaterials';
 import { PLANET_RADIUS_M } from '../shared/scale';
 
@@ -75,6 +76,7 @@ uniform float uBelow;
 uniform float uPlanetRadius;
 varying highp vec3 vWorld;
 ${ATMOSPHERE_GLSL}
+${FOG_GLSL}
 highp float hash3(highp vec3 p) {
   p = fract(p * 0.1031);
   p += dot(p, p.yzx + 33.33);
@@ -103,6 +105,9 @@ void main() {
   highp float t = c < 0.0 ? -b + sqrt(h) : -b - sqrt(h);
   if (t < 0.0) discard;
   highp vec3 n = normalize(ro + rd * t);
+  // No weather to see over hidden ground (M4-01).
+  mediump float seen = fogLife(fogValue(n));
+  if (seen <= 0.0) discard;
   highp vec2 uv = vec2(atan(n.x, n.z) * ${f(1 / (2 * Math.PI))} + 0.5,
     asin(clamp(n.y, -1.0, 1.0)) * ${f(1 / Math.PI)} + 0.5);
   mediump vec4 w = mix(texture2D(uCloudA, uv), texture2D(uCloudB, uv), uBlend);
@@ -128,7 +133,7 @@ void main() {
   mediump float thr = 1.0 - cover;
   mediump float dens = smoothstep(thr - ${f(CLOUD_EDGE)}, thr + ${f(CLOUD_EDGE)}, d);
   // Thin cover is translucent; overcast, rain and storms are thick.
-  mediump float alpha = dens * clamp(${f(CLOUD_BASE_ALPHA)} * (0.45 + 0.55 * cover) + 0.3 * w.b + 0.2 * w.g, 0.0, 0.95) * uFade;
+  mediump float alpha = dens * clamp(${f(CLOUD_BASE_ALPHA)} * (0.45 + 0.55 * cover) + 0.3 * w.b + 0.2 * w.g, 0.0, 0.95) * uFade * seen;
   if (alpha < 0.004) discard;
   mediump float cosSun = dot(n, uSunDir);
   mediump vec3 light = sunlightColor(cosSun) * (0.55 + 0.45 * max(cosSun, 0.0)) + ambientColor(cosSun) * 1.2;
@@ -179,6 +184,8 @@ export function createCloudLayer(planet: PlanetUniforms): CloudLayer {
     uSunDir: planet.values.uSunDir,
     uGround: planet.values.uGround,
     uPlanetRadius: planet.values.uPlanetRadius,
+    uFogMap: planet.values.uFogMap,
+    uFogOn: planet.values.uFogOn,
     uBelow: { value: 0 },
     uCloudCenter: { value: new THREE.Vector3() },
     uCloudA: { value: texA },

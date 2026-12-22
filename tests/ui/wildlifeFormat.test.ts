@@ -1,4 +1,5 @@
 import { describe, expect, it } from 'vitest';
+import { createFogGrid } from '../../src/sim/fog';
 import { SPECIES, speciesId, type WildlifeView } from '../../src/sim/wildlife';
 import { herdRow, wildlifeRows } from '../../src/ui/wildlifeFormat';
 import { createPlanetGrid } from '../../src/world/planetGrid';
@@ -42,6 +43,18 @@ describe('wildlifeRows', () => {
       expect.objectContaining({ label: 'Animals per km²', value: 'none' }),
     ]);
     expect(wildlifeRows(view, 0, 0.1, 0.995, 100)[1]?.value).toBe('Pack of 1 wolf, 640 m away');
+  });
+
+  it('does not mention a group under the fog of war', () => {
+    const view = viewOf({}, 'wolf', 0.6);
+    const fog = createFogGrid(32);
+    // The tapped point is revealed, the group 640 m away is not.
+    fog.reveal({ x: 0, y: 0.1, z: 0.995 }, 0.05);
+    const rows = (): string[] =>
+      wildlifeRows(view, 0, 0.1, 0.995, 100, null, fog.view).map((r) => r.label);
+    expect(rows()).toEqual(['Animals per km²']);
+    fog.reveal({ x: 0, y: 0, z: 1 }, 0.1);
+    expect(rows()).toEqual(['Animals per km²', 'Nearest group']);
   });
 
   it('describes a tapped group by species and size, instead of the nearest one', () => {

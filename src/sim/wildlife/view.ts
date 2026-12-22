@@ -175,7 +175,7 @@ export function wildlifeAt(
     .sort((a, b) => b.perKm2 - a.perKm2);
 }
 
-/** The displayed group nearest to a point within `maxM` metres, or null. */
+/** The displayed group nearest to a point within `maxM` metres that `accept` lets through, or null. */
 export function nearestHerd(
   view: WildlifeView,
   x: number,
@@ -183,11 +183,12 @@ export function nearestHerd(
   z: number,
   renderTick: number,
   maxM: number,
+  accept: (herd: HerdPose) => boolean = () => true,
 ): { readonly herd: HerdPose; readonly distanceM: number } | null {
   let best: { herd: HerdPose; distanceM: number } | null = null;
   for (const herd of herdPoses(view, renderTick)) {
     const d = Math.hypot(herd.x - x, herd.y - y, herd.z - z) * PLANET_RADIUS_M;
-    if (d <= (best?.distanceM ?? maxM)) best = { herd, distanceM: d };
+    if (d <= (best?.distanceM ?? maxM) && accept(herd)) best = { herd, distanceM: d };
   }
   return best;
 }

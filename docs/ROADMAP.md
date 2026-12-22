@@ -6,12 +6,12 @@ Task format: `ID - Title` / Goal / Acceptance criteria / Notes.
 
 ## Next up
 The order for "Continue, go ahead with N PRs" (see CLAUDE.md). Remove a task here when it merges and keep at least six listed.
-1. M4-01 - Fog grid and terrain shader lookup
-2. M4-02 - Effigy placement command and reveal radius
-3. M4-03 - Faith resource and HUD
-4. M4-04 - First god power: raise/lower land
-5. M4-05 - Save/load
-6. M4-06 - Milestone review
+1. M4-02 - Effigy placement command and reveal radius
+2. M4-03 - Faith resource and HUD
+3. M4-04 - First god power: raise/lower land
+4. M4-05 - Save/load
+5. M4-06 - Milestone review
+6. H-02 - Health check / audit (its trigger is the milestone review before it)
 
 Needs the owner and a real phone, so it does not block the list: M1-10, M2-12, and the phone parts of M3-09 and M4-06.
 
@@ -294,10 +294,11 @@ Depends on: Milestone 3 (the world comes first).
 Goal: reach is earned (pillar 2): the planet starts hidden except around the god's first effigy, effigies lift the fog, faith pays for them, and the first god power works inside the revealed area. The world can be saved and resumed.
 Design: "Fog of war" and "Save system" in ARCHITECTURE.md; followers do not exist yet, so effigies are placed directly by the player (M5 hands this to settlements).
 
-- [ ] **M4-01 - Fog grid and terrain shader lookup**
+- [x] **M4-01 - Fog grid and terrain shader lookup**
   Goal: a revealed/unrevealed state over the sphere that the terrain draws.
   Acceptance: pure `sim/fog/` module: `createFogGrid(n = 64)` on a `PlanetGrid` of its own (6 * n * n cells, separate from chunk resolution) holding a `Uint8Array` reveal value per cell (0 = hidden, 255 = revealed); `reveal(center, radiusRad)` marks every cell whose centre is within the great-circle radius (returns the number of newly revealed cells, idempotent), `isRevealed(x, y, z)` and `revealedFraction()` (area-weighted); `FogView` is plain data (`n`, the `Uint8Array`, a version counter that changes only when cells change). Render: the terrain, water and river materials sample the fog as a texture (or per-vertex attribute rebuilt only when the version changes) and draw hidden ground as a dark, desaturated cloud layer with a soft edge (~1 fog cell) that is continuous across cube faces; `?fog=0` disables it for debugging. Tests: reveal radius is exact at cell centres (cells inside revealed, outside not), reveal across face edges and at a pole, idempotence, area fraction of a full reveal = 1, version changes only on change, determinism. Budgets met (no chunk rebuilds on reveal; at most one texture upload per reveal).
   Notes: no effigies yet: a debug reveal at the start-up point is enough to see it. The `FogRevealed` event already exists in `shared/events.ts`.
+  For M4-02: the start-up reveal is one marked call in `main.ts` (`START_REVEAL_RAD`) to replace; the default start view looks at open sea with an island on the left, so the first effigy may want another start point.
 
 - [ ] **M4-02 - Effigy placement command and reveal radius**
   Goal: placing an effigy lifts the fog around it.

@@ -8,6 +8,7 @@
 import * as THREE from 'three';
 import { PLANET_RADIUS_M } from '../../shared/scale';
 import { ATMOSPHERE_GLSL, glslFloat as f } from '../atmosphere';
+import { FOG_GLSL } from '../fog';
 import type { InstanceAttributeSpec } from '../instancing';
 import type { PlanetUniforms } from '../planetMaterials';
 import { WATER_GLSL } from '../water';
@@ -57,6 +58,7 @@ varying mediump float vDepthM;
 varying mediump float vFlash;
 varying mediump vec2 vGlow;
 const float TAU = 6.28318530718;
+${FOG_GLSL}
 
 vec3 luckOf(float seed, float n) {
   uvec3 v = uvec3(floatBitsToUint(seed), uint(int(n)), 0x9e3779b9u);
@@ -191,6 +193,8 @@ void main() {
     smoothstep(1.5 * size, 5.0 * size, dist);
 
   float toWorld = uPlanetRadius / ${f(PLANET_RADIUS_M)};
+  // Nothing lives in sight under the fog of war (M4-01), passing birds included.
+  fade *= fogLife(fogValue(normalize(cameraPosition + center * toWorld)));
   if (fade <= 0.004) {
     // Nothing to rasterize.
     gl_Position = vec4(2.0, 2.0, 2.0, 1.0);
@@ -330,6 +334,8 @@ export function createAmbientMaterial(
       uSunDir: planet.values.uSunDir,
       uGround: planet.values.uGround,
       uPlanetRadius: planet.values.uPlanetRadius,
+      uFogMap: planet.values.uFogMap,
+      uFogOn: planet.values.uFogOn,
     },
     vertexShader: VERTEX,
     fragmentShader: FRAGMENT,

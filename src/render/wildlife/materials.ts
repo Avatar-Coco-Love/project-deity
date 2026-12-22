@@ -3,6 +3,7 @@
 import * as THREE from 'three';
 import { PLANET_RADIUS_M } from '../../shared/scale';
 import { ATMOSPHERE_GLSL, glslFloat as f } from '../atmosphere';
+import { FOG_GLSL } from '../fog';
 import type { PlanetUniforms } from '../planetMaterials';
 import { WATER_GLSL } from '../water';
 import type { InstanceAttributeSpec } from '../instancing';
@@ -40,6 +41,7 @@ varying mediump vec3 vAlbedo;
 varying mediump float vFade;
 varying mediump float vDepthM;
 varying highp vec3 vWorld;
+${FOG_GLSL}
 void main() {
   int row = int(iTint.w + 0.5);
   int column = int(vertexId + 0.5);
@@ -97,7 +99,8 @@ void main() {
   vOffset = off;
   vUp = up;
   vAlbedo = b.rgb * (coat ? iTint.rgb : vec3(1.0)) * (0.86 + 0.28 * iTilt.w);
-  vFade = iFacing.w;
+  // Under the fog of war (M4-01) there are no animals.
+  vFade = iFacing.w * fogLife(fogValue(up));
   vDepthM = iAnim.w;
   vWorld = center + off * (uPlanetRadius / ${f(PLANET_RADIUS_M)});
   // Camera-relative: no float jitter however close.
@@ -177,6 +180,8 @@ export function createAnimalMaterial(
       uSunDir: shared.uSunDir,
       uGround: shared.uGround,
       uPlanetRadius: shared.uPlanetRadius,
+      uFogMap: shared.uFogMap,
+      uFogOn: shared.uFogOn,
       uTime: time,
     },
     vertexShader: VERTEX,
@@ -222,8 +227,15 @@ varying highp vec2 vPx;
 varying mediump float vLength;
 varying mediump float vRadius;
 varying mediump vec4 vColor;
+${FOG_GLSL}
 void main() {
   float toWorld = uPlanetRadius / ${f(PLANET_RADIUS_M)};
+  float seen = fogLife(fogValue(normalize(cameraPosition + iPos.xyz * toWorld)));
+  if (seen <= 0.0) {
+    // Under the fog of war (M4-01): nothing to rasterize.
+    gl_Position = vec4(2.0, 2.0, 2.0, 1.0);
+    return;
+  }
   mat4 P = projectionMatrix;
   mat3 V = mat3(viewMatrix);
   vec4 head = P * vec4(V * iPos.xyz * toWorld, 1.0);
@@ -237,7 +249,7 @@ void main() {
   vPx = vec2(mix(-m, len + m, position.x), mix(-m, m, position.y));
   vLength = len;
   vRadius = iPos.w;
-  vColor = iColor;
+  vColor = vec4(iColor.rgb, iColor.a * seen);
   vec2 at = h + along * vPx.x + vec2(-along.y, along.x) * vPx.y;
   float dist = length(iPos.xyz);
   vec4 near = P * vec4(V * iPos.xyz * toWorld * max(0.5, 1.0 - ${f(MARKER_LIFT_M)} / dist), 1.0);
@@ -274,7 +286,12 @@ export function createMarkerMaterial(
 ): THREE.ShaderMaterial {
   return new THREE.ShaderMaterial({
     name: 'wildlife-markers',
-    uniforms: { uPlanetRadius: uniforms.values.uPlanetRadius, uHalfViewport: halfViewport },
+    uniforms: {
+      uPlanetRadius: uniforms.values.uPlanetRadius,
+      uFogMap: uniforms.values.uFogMap,
+      uFogOn: uniforms.values.uFogOn,
+      uHalfViewport: halfViewport,
+    },
     vertexShader: MARKER_VERTEX,
     fragmentShader: MARKER_FRAGMENT,
     transparent: true,
