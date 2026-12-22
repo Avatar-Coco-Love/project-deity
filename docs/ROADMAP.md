@@ -242,10 +242,12 @@ Design: decisions log entry 2026-12-20 ("Breathtaking world milestone"). Each ta
   Acceptance: wind and current arrow levels are not built inside one animation frame (the 1.25 degree level, 26k arrows, took ~30 ms in node against the 10 ms budget: spread it over frames or use a worker; do not build the 2.5 degree level when another replaces it at once) and the arrow count and cost in ARCHITECTURE.md are current; ARCHITECTURE.md says that subtropical east coasts get wetter than before, not that they are wetter than west coasts on every planet (false on 5 of 11 seeds tried), and that the zonal mean wind is close to the M2-06 bands, not exactly them (drift up to 0.64 m/s); LOD edge-morph uploads cover only the changed rows (one u-side border uploads ~84% of a chunk today); turning at the 85 degree latitude limit is never blocked in both directions; mixed drags are split by pan length as well as turn angle.
   Notes: measure on a phone with M2-12: edge-morph uploads while rotating, height samples per drag event (~380 for 100 px), the sun disc on a 16-bit mediump GPU. Known and accepted: plants next to a morphed LOD border sit up to ~1 m off the ground. Optional: rank the vegetation budget by `plantDistanceBound`, so the triangles M3-22 frees can show trees at 1.12-1.2R (changes the look).
 
-- [ ] **M3-07 - Wildlife: herds and ecology**
+- [x] **M3-07 - Wildlife: herds and ecology**
   Goal: animals that make the world feel alive and later feed followers.
   Acceptance: pure `sim/wildlife/` system: species per biome (grazers, predators, birds, fish shoals) with populations per region driven by vegetation and water; herds as entities that wander and migrate with the seasons toward forage and water; deterministic from seed + tick, stepped coarsely (documented rate) and cheap at 100x; `World`/`SimView` expose wildlife density per region (food for M5); tests: determinism, herds avoid water/ice, migration follows seasonal forage, populations stay bounded.
   Depends on: M3-04.
+  Done (2026-12-22): `src/sim/wildlife/` in its own worker: 17 species in a registry, populations on a 6,144-region grid (step every 600 ticks), up to a few hundred herds, flocks and shoals that migrate (step every 100 ticks); `SimView.wildlife` with density and herd queries, inspector rows, four overlays. Numbers in ARCHITECTURE.md "Wildlife".
+  Left over: ~2.7 % of land-herd positions are in drawn river or lake water (M3-08 should snap or hide them); hunting and fishing need a worker message for `adjust` (M5); wildlife is not saved and starts cold at the start tick; costs not measured on a phone.
 
 - [ ] **M3-08 - Wildlife rendering**
   Goal: see the herds.

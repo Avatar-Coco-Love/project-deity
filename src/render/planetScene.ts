@@ -134,9 +134,10 @@ export interface PlanetScene {
   /**
    * Recolors the terrain by `overlay` (null = biome colors): the chunk builders are reconfigured
    * (a field is sent to the workers the first time it is needed) and every chunk is rebuilt in the
-   * background, coarse to fine, old meshes staying drawn until replaced.
+   * background, coarse to fine, old meshes staying drawn until replaced. `live` (M3-07): the
+   * overlay's values per planet cell when they are not planet data, sent every time.
    */
-  setOverlay(overlay: OverlaySpec | null): void;
+  setOverlay(overlay: OverlaySpec | null, live?: Float32Array | null): void;
   /**
    * Points the sunlight along `dir` (world space, toward the sun; normalized here). Visual only
    * (M1-09); `setTime` drives it from the world clock (M2-08).
@@ -468,10 +469,13 @@ export function createPlanetScene(
     }
     arrows.layer.object.visible = true;
   };
-  const setOverlay = (overlay: OverlaySpec | null): void => {
+  const setOverlay = (overlay: OverlaySpec | null, live?: Float32Array | null): void => {
     setArrows(overlay);
     let update: ChunkWorkerSharedData = { overlay };
-    if (overlay?.source === 'field' && overlay.field !== undefined) {
+    if (overlay?.field !== undefined && live && planetView) {
+      // Values from the sim (M3-07) change, so they are sent every time.
+      update = { ...withPlanetData(update, planetView, []), fields: { [overlay.field]: live } };
+    } else if (overlay?.source === 'field' && overlay.field !== undefined) {
       const view = planetView;
       const field = view
         ? (view.data.fields as unknown as Record<string, PlanetFieldArray | undefined>)[
