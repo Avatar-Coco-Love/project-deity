@@ -234,23 +234,26 @@ describe('planet materials', () => {
     const src = createTerrainMaterial(createPlanetUniforms(1, { x: 0, y: 0, z: 1 })).fragmentShader;
     // The GLSL function is a plain expression: run it as JavaScript against its TS twin.
     const body = /float ribbonOverWater\([^)]*\) \{\s*return ([^;]+);/.exec(src)?.[1] ?? '';
-    const glsl = new Function('depthM', 'flow', 'smoothstep', `return ${body};`) as (
+    const glsl = new Function('depthM', 'flow', 'seaDepthM', 'smoothstep', `return ${body};`) as (
       depthM: number,
       flow: number,
+      seaDepthM: number,
       smoothstep: typeof THREE.MathUtils.smoothstep,
     ) => number;
     const step = (e0: number, e1: number, x: number): number =>
       THREE.MathUtils.smoothstep(x, e0, e1);
     for (const flow of [0, 0.4, 1]) {
       for (let d = 0; d < 4; d += 0.1) {
-        expect(glsl(d, flow, step)).toBeCloseTo(ribbonOverWater(d, flow), 12);
+        for (const sea of [-3, 0, 0.2, 0.4, 2]) {
+          expect(glsl(d, flow, sea, step)).toBeCloseTo(ribbonOverWater(d, flow, sea), 12);
+        }
       }
     }
     // Applied to the water's final colour, and the ribbon itself does not depend on `land`.
     expect(src).toMatch(/float rib = [^;]*vRibbon\.x\) \* vRibbon\.y;/);
-    expect(src.indexOf('rib * ribbonOverWater(depthM, vFlow)')).toBeGreaterThan(
-      src.lastIndexOf('waterShade(col'),
-    );
+    expect(
+      src.indexOf('rib * ribbonOverWater(depthM, local ? vFlow : 1.0, floorDepthM)'),
+    ).toBeGreaterThan(src.lastIndexOf('waterShade(col'));
   });
 
   it('shades skirt fragments at the chunk edge above them, also outside the skirt (M3-21)', () => {

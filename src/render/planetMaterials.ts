@@ -33,6 +33,7 @@ import {
   RIBBON_COVER_M,
   RIBBON_EDGE_END,
   RIBBON_EDGE_START,
+  RIBBON_SEA_M,
   RIVER_WATER_LINEAR,
 } from '../world/planetTerrain';
 import { CANOPY_SHADE, CANOPY_TINT } from './canopy';
@@ -230,8 +231,8 @@ void main() {
 
 /** GLSL mirror of `ribbonOverWater` (world/planetTerrain). */
 export const RIBBON_GLSL = /* glsl */ `
-mediump float ribbonOverWater(highp float depthM, mediump float flow) {
-  return flow * (1.0 - smoothstep(0.0, ${f(RIBBON_COVER_M)}, depthM));
+mediump float ribbonOverWater(highp float depthM, mediump float flow, highp float seaDepthM) {
+  return flow * (1.0 - smoothstep(0.0, ${f(RIBBON_COVER_M)}, depthM)) * (1.0 - smoothstep(0.0, ${f(RIBBON_SEA_M)}, seaDepthM));
 }
 `;
 
@@ -395,9 +396,11 @@ void main() {
     }
     // The ribbon goes on over river water too shallow to read as a river (M3-24): there the clear
     // water showed its bed, as facets of land in the middle of the ribbon.
-    if (local) {
-      highp float depthM = waterDepth * (PLANET_RADIUS_M / uPlanetRadius);
-      col = mix(col, riverAlbedo * groundLight, rib * ribbonOverWater(depthM, vFlow));
+    // At a mouth it ends as the bed drops below sea level, over the sea and river water alike.
+    if (land == 0.0) {
+      highp float depthM = local ? waterDepth * (PLANET_RADIUS_M / uPlanetRadius) : 0.0;
+      col = mix(col, riverAlbedo * groundLight,
+        rib * ribbonOverWater(depthM, local ? vFlow : 1.0, floorDepthM));
     }
   }
   if (uReveal < 1.0) {

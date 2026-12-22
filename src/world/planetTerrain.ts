@@ -759,13 +759,19 @@ export const RIBBON_DRAWN_FULL = 4;
  */
 export const RIBBON_COVER_M = 2;
 
+/** Depth of the ground below sea level (metres) over which the ribbon ends at a mouth (M3-24). */
+export const RIBBON_SEA_M = 0.5;
+
 /**
- * Share of the ribbon painted over drawn local water of `depthM` metres (> 0) and `flow` (0 lake,
- * 1 river): 1 at a river's edge, so it continues the ribbon on the bank, 0 from
- * {@link RIBBON_COVER_M}, where the water itself reads as a river. Mirrored by the terrain shader.
+ * Share of the ribbon painted over drawn water of `depthM` metres and `flow` (0 lake, 1 river),
+ * whose bed lies `seaDepthM` below sea level (<= 0 above it): 1 at a river's edge, so it continues
+ * the ribbon on the bank, 0 from {@link RIBBON_COVER_M}, where the water itself reads as a river,
+ * and 0 from {@link RIBBON_SEA_M} below sea level. At a mouth river water and the sea alternate
+ * from triangle to triangle, so the sea takes the same fade: `ribbonOverWater(0, 1, seaDepthM)`.
+ * Mirrored by the terrain shader.
  */
-export function ribbonOverWater(depthM: number, flow: number): number {
-  return flow * (1 - smooth(0, RIBBON_COVER_M, depthM));
+export function ribbonOverWater(depthM: number, flow: number, seaDepthM: number): number {
+  return flow * (1 - smooth(0, RIBBON_COVER_M, depthM)) * (1 - smooth(0, RIBBON_SEA_M, seaDepthM));
 }
 
 /** Ribbon opacity for a channel `width / spacing` (see {@link RIBBON_RAMP_SPACINGS}). */
