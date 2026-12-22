@@ -11,17 +11,13 @@ import {
   solveOceanCurrents,
   windStress,
 } from '../../../../src/world/planet/currents';
-import { type PlanetGrid, createPlanetGrid } from '../../../../src/world/planetGrid';
-
-const DEG = 180 / Math.PI;
-
-/**
- * Aquaplanet with two meridional continents from 55 S to 55 N: A at lon -30..0, B at lon
- * 120..150 (basins 120 and 180 degrees wide, open polar channels).
- */
-function isLand(latDeg: number, lonDeg: number): boolean {
-  return Math.abs(latDeg) < 55 && ((lonDeg > -30 && lonDeg < 0) || (lonDeg > 120 && lonDeg < 150));
-}
+import {
+  DEG,
+  FIXTURE_GRID,
+  cellLatLonDeg,
+  fixtureElevation,
+  isFixtureLand as isLand,
+} from '../aquaplanetFixture';
 
 function coarseFixture(): Uint8Array {
   const s = oceanGridShape(P);
@@ -37,20 +33,9 @@ function coarseFixture(): Uint8Array {
 
 const coarse = solveOceanCurrents(coarseFixture());
 
-const grid32 = createPlanetGrid(32);
-
-function latLonDeg(grid: PlanetGrid, c: number): [number, number] {
-  const x = grid.centers[3 * c] as number;
-  const y = grid.centers[3 * c + 1] as number;
-  const z = grid.centers[3 * c + 2] as number;
-  return [Math.asin(y) * DEG, Math.atan2(x, z) * DEG];
-}
-
-const elevation32 = new Float32Array(grid32.cellCount);
-for (let c = 0; c < grid32.cellCount; c++) {
-  const [la, lo] = latLonDeg(grid32, c);
-  elevation32[c] = isLand(la, lo) ? 0.05 : -0.5;
-}
+const grid32 = FIXTURE_GRID;
+const latLonDeg = cellLatLonDeg;
+const elevation32 = fixtureElevation(grid32);
 const planet = computeCurrents(grid32, elevation32);
 
 /** Coarse cell index nearest to (lat, lon) in degrees. */

@@ -16,7 +16,7 @@ import { PLANT_TYPE_NAMES } from '../vegetation/palette';
  * (new or changed stage, field, parameter or terrain tweak), so caches and saves can tell stale
  * data from current data.
  */
-export const PLANET_GEN_VERSION = 11;
+export const PLANET_GEN_VERSION = 12;
 
 /** Typed arrays a field may use (all transferable). */
 export type PlanetFieldArray = Float32Array | Int32Array | Uint16Array | Uint8Array;
@@ -77,10 +77,29 @@ export interface PlanetFields {
   temperatureWinter: Float32Array;
   /** Annual mean temperature (C): mean of the four seasons. */
   temperatureMean: Float32Array;
-  /** Annual-mean prevailing surface wind toward the east (m/s). */
+  /** Annual-mean surface wind toward the east (m/s): mean of the four seasons (M3-15). */
   windEast: Float32Array;
-  /** Annual-mean prevailing surface wind toward the north (m/s). */
+  /** Annual-mean surface wind toward the north (m/s): mean of the four seasons (M3-15). */
   windNorth: Float32Array;
+  /**
+   * Seasonal surface wind toward the east (m/s) in northern spring / summer / autumn / winter
+   * (M3-15 `winds` stage: the M2-06 bands plus the pressure-driven part).
+   */
+  windEastSpring: Float32Array;
+  windEastSummer: Float32Array;
+  windEastAutumn: Float32Array;
+  windEastWinter: Float32Array;
+  /** Seasonal surface wind toward the north (m/s), as {@link PlanetFields.windEastSpring}. */
+  windNorthSpring: Float32Array;
+  windNorthSummer: Float32Array;
+  windNorthAutumn: Float32Array;
+  windNorthWinter: Float32Array;
+  /**
+   * Sea-level pressure (hPa) at the centre of northern summer / winter (M3-15): the zonal mean of
+   * the latitude plus the land-sea anomaly. Spring and autumn are not stored (display only).
+   */
+  pressureSummer: Float32Array;
+  pressureWinter: Float32Array;
   /** Precipitation during northern spring (mm per season). */
   precipitationSpring: Float32Array;
   /** Precipitation during northern summer (mm per season). */
@@ -283,16 +302,86 @@ export const PLANET_FIELD_INFO: { readonly [K in PlanetFieldName]: PlanetFieldIn
     description: 'annual mean surface temperature (mean of the four seasons)',
   },
   windEast: {
-    stage: 'climate',
+    stage: 'winds',
     array: 'f32',
     units: 'm/s toward the east',
-    description: 'annual-mean prevailing surface wind, eastward tangent component',
+    description: 'annual-mean surface wind (mean of the four seasons), eastward tangent component',
   },
   windNorth: {
-    stage: 'climate',
+    stage: 'winds',
     array: 'f32',
     units: 'm/s toward the north',
-    description: 'annual-mean prevailing surface wind, northward tangent component',
+    description: 'annual-mean surface wind (mean of the four seasons), northward tangent component',
+  },
+  windEastSpring: {
+    stage: 'winds',
+    array: 'f32',
+    units: 'm/s toward the east',
+    description:
+      'surface wind at the centre of northern spring (year fraction 0): bands + pressure-driven part, eastward component',
+  },
+  windEastSummer: {
+    stage: 'winds',
+    array: 'f32',
+    units: 'm/s toward the east',
+    description:
+      'surface wind at the centre of northern summer (year fraction 0.25): bands + pressure-driven part, eastward component',
+  },
+  windEastAutumn: {
+    stage: 'winds',
+    array: 'f32',
+    units: 'm/s toward the east',
+    description:
+      'surface wind at the centre of northern autumn (year fraction 0.5): bands + pressure-driven part, eastward component',
+  },
+  windEastWinter: {
+    stage: 'winds',
+    array: 'f32',
+    units: 'm/s toward the east',
+    description:
+      'surface wind at the centre of northern winter (year fraction 0.75): bands + pressure-driven part, eastward component',
+  },
+  windNorthSpring: {
+    stage: 'winds',
+    array: 'f32',
+    units: 'm/s toward the north',
+    description:
+      'surface wind at the centre of northern spring (year fraction 0): bands + pressure-driven part, northward component',
+  },
+  windNorthSummer: {
+    stage: 'winds',
+    array: 'f32',
+    units: 'm/s toward the north',
+    description:
+      'surface wind at the centre of northern summer (year fraction 0.25): bands + pressure-driven part, northward component',
+  },
+  windNorthAutumn: {
+    stage: 'winds',
+    array: 'f32',
+    units: 'm/s toward the north',
+    description:
+      'surface wind at the centre of northern autumn (year fraction 0.5): bands + pressure-driven part, northward component',
+  },
+  windNorthWinter: {
+    stage: 'winds',
+    array: 'f32',
+    units: 'm/s toward the north',
+    description:
+      'surface wind at the centre of northern winter (year fraction 0.75): bands + pressure-driven part, northward component',
+  },
+  pressureSummer: {
+    stage: 'winds',
+    array: 'f32',
+    units: 'hPa',
+    description:
+      'sea-level pressure at the centre of northern summer (year fraction 0.25): zonal mean + land-sea anomaly',
+  },
+  pressureWinter: {
+    stage: 'winds',
+    array: 'f32',
+    units: 'hPa',
+    description:
+      'sea-level pressure at the centre of northern winter (year fraction 0.75): zonal mean + land-sea anomaly',
   },
   precipitationSpring: {
     stage: 'climate',
@@ -403,6 +492,22 @@ export const SEASONAL_PRECIPITATION_FIELDS = [
   'precipitationSummer',
   'precipitationAutumn',
   'precipitationWinter',
+] as const satisfies readonly PlanetFieldName[];
+
+/** The four seasonal eastward wind fields (M3-15), in `sim/clock` Season order. */
+export const SEASONAL_WIND_EAST_FIELDS = [
+  'windEastSpring',
+  'windEastSummer',
+  'windEastAutumn',
+  'windEastWinter',
+] as const satisfies readonly PlanetFieldName[];
+
+/** The four seasonal northward wind fields (M3-15), in `sim/clock` Season order. */
+export const SEASONAL_WIND_NORTH_FIELDS = [
+  'windNorthSpring',
+  'windNorthSummer',
+  'windNorthAutumn',
+  'windNorthWinter',
 ] as const satisfies readonly PlanetFieldName[];
 
 /** Field names in registry order. */

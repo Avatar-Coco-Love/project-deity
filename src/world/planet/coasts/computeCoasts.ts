@@ -142,6 +142,16 @@ export interface CoastFieldInputs {
   readonly discharge: Float32Array;
   readonly windEast: Float32Array;
   readonly windNorth: Float32Array;
+  /**
+   * Seasonal winds (M3-15, `Season` order; optional): when given, the exposure is the mean of the
+   * seasons' exposures ({@link seasonalWaveExposure}) instead of that of `windEast` / `windNorth`.
+   */
+  readonly windSeasons?:
+    | {
+        readonly east: readonly Float32Array[];
+        readonly north: readonly Float32Array[];
+      }
+    | undefined;
   readonly temperatureMean: Float32Array;
   /** The four seasonal temperatures (any order: only the coldest is used). */
   readonly temperatureSeasons: readonly Float32Array[];
@@ -153,6 +163,87 @@ export interface CoastResult {
   readonly coast: Uint8Array;
   /** Wave exposure in [0, 1] of shore cells, 0 elsewhere. */
   readonly coastExposure: Float32Array;
+}
+
+/**
+ * The wind part of {@link waveExposure} in [0, 1] (before the openness mix): open fetch along the
+ * wind (three rays upwind) times the speed factor. `BASIS` must hold the cell's east / north.
+ */
+function windFetch(
+  grid: PlanetGrid,
+  ocean: Uint8Array,
+  c: number,
+  windEast: number,
+  windNorth: number,
+  params: CoastParams,
+): number {
+  const speed = Math.hypot(windEast, windNorth);
+  if (!(speed > 1e-6)) return 0;
+  const cx = grid.centers[3 * c] as number;
+  const cy = grid.centers[3 * c + 1] as number;
+  const cz = grid.centers[3 * c + 2] as number;
+  const ex = BASIS[0] as number;
+  const ez = BASIS[2] as number;
+  const nx = BASIS[3] as number;
+  const ny = BASIS[4] as number;
+  const nz = BASIS[5] as number;
+  const step = Math.PI / 2 / grid.n;
+  // Upwind (where the wind comes from), unit tangent.
+  const ux = -(windEast * ex + windNorth * nx) / speed;
+  const uy = -(windNorth * ny) / speed;
+  const uz = -(windEast * ez + windNorth * nz) / speed;
+  // p x u (the tangent 90 degrees from u).
+  const vx = cy * uz - cz * uy;
+  const vy = cz * ux - cx * uz;
+  const vz = cx * uy - cy * ux;
+  const ca = Math.cos(params.fetchSpread);
+  const sa = Math.sin(params.fetchSpread);
+  let wind = 0;
+  for (let r = 0; r < 3; r++) {
+    const s = r === 0 ? 0 : r === 1 ? sa : -sa;
+    const k = r === 0 ? 1 : ca;
+    const dx = ux * k + vx * s;
+    const dy = uy * k + vy * s;
+    const dz = uz * k + vz * s;
+    let open = 0;
+    for (let i = 1; i <= params.fetchSteps; i++) {
+      const a = i * step;
+      const co = Math.cos(a);
+      const si = Math.sin(a);
+      const q = grid.cellOf(cx * co + dx * si, cy * co + dy * si, cz * co + dz * si);
+      if (q === c) continue;
+      if (ocean[q] === 0) break;
+      open++;
+    }
+    wind += ((r === 0 ? 0.5 : 0.25) * open) / params.fetchSteps;
+  }
+  return wind * (0.3 + 0.7 * Math.min(1, speed / params.fullWindMs));
+}
+
+/** Openness of the cell `c`: share of 8 points `opennessRadius` cells away that are sea. */
+function openness(grid: PlanetGrid, ocean: Uint8Array, c: number, params: CoastParams): number {
+  const cx = grid.centers[3 * c] as number;
+  const cy = grid.centers[3 * c + 1] as number;
+  const cz = grid.centers[3 * c + 2] as number;
+  const ex = BASIS[0] as number;
+  const ez = BASIS[2] as number;
+  const nx = BASIS[3] as number;
+  const ny = BASIS[4] as number;
+  const nz = BASIS[5] as number;
+  const a = params.opennessRadius * (Math.PI / 2 / grid.n);
+  const co = Math.cos(a);
+  const si = Math.sin(a);
+  let sea = 0;
+  for (let k = 0; k < 8; k++) {
+    const t = (k * Math.PI) / 4;
+    const te = Math.cos(t);
+    const tn = Math.sin(t);
+    const dx = ex * te + nx * tn;
+    const dy = ny * tn;
+    const dz = ez * te + nz * tn;
+    if (ocean[grid.cellOf(cx * co + dx * si, cy * co + dy * si, cz * co + dz * si)] === 1) sea++;
+  }
+  return sea / 8;
 }
 
 /**
@@ -171,67 +262,55 @@ export function waveExposure(
   windNorth: number,
   params: CoastParams = DEFAULT_COAST_PARAMS,
 ): number {
-  const cx = grid.centers[3 * c] as number;
-  const cy = grid.centers[3 * c + 1] as number;
-  const cz = grid.centers[3 * c + 2] as number;
   // Tangent basis: east, north (shared with the climate's upwind stencil). Until M3-18 north's
   // X / Z components had the wrong sign, which scaled the wind's north part by
   // cos(2 lat) / cos(lat) (zero at 45 degrees, reversed poleward) and tilted the openness ring.
-  localEastNorth(cx, cy, cz, BASIS);
-  const ex = BASIS[0] as number;
-  const ez = BASIS[2] as number;
-  const nx = BASIS[3] as number;
-  const ny = BASIS[4] as number;
-  const nz = BASIS[5] as number;
-  const step = Math.PI / 2 / grid.n;
+  localEastNorth(
+    grid.centers[3 * c] as number,
+    grid.centers[3 * c + 1] as number,
+    grid.centers[3 * c + 2] as number,
+    BASIS,
+  );
+  const share = params.opennessShare;
+  return (
+    (1 - share) * windFetch(grid, ocean, c, windEast, windNorth, params) +
+    share * openness(grid, ocean, c, params)
+  );
+}
+
+/**
+ * Annual-mean wave exposure of the cell `c` (M3-15) over seasonal winds (`east[s][c]`,
+ * `north[s][c]`, any number of seasons): the {@link waveExposure} of each season's wind,
+ * averaged (the openness is the same in every season). A coast facing the summer monsoon and
+ * sheltered from the winter one is half as exposed as one facing the wind all year.
+ */
+export function seasonalWaveExposure(
+  grid: PlanetGrid,
+  ocean: Uint8Array,
+  c: number,
+  east: readonly Float32Array[],
+  north: readonly Float32Array[],
+  params: CoastParams = DEFAULT_COAST_PARAMS,
+): number {
+  localEastNorth(
+    grid.centers[3 * c] as number,
+    grid.centers[3 * c + 1] as number,
+    grid.centers[3 * c + 2] as number,
+    BASIS,
+  );
   let wind = 0;
-  const speed = Math.hypot(windEast, windNorth);
-  if (speed > 1e-6) {
-    // Upwind (where the wind comes from), unit tangent.
-    const ux = -(windEast * ex + windNorth * nx) / speed;
-    const uy = -(windNorth * ny) / speed;
-    const uz = -(windEast * ez + windNorth * nz) / speed;
-    // p x u (the tangent 90 degrees from u).
-    const vx = cy * uz - cz * uy;
-    const vy = cz * ux - cx * uz;
-    const vz = cx * uy - cy * ux;
-    const ca = Math.cos(params.fetchSpread);
-    const sa = Math.sin(params.fetchSpread);
-    for (let r = 0; r < 3; r++) {
-      const s = r === 0 ? 0 : r === 1 ? sa : -sa;
-      const k = r === 0 ? 1 : ca;
-      const dx = ux * k + vx * s;
-      const dy = uy * k + vy * s;
-      const dz = uz * k + vz * s;
-      let open = 0;
-      for (let i = 1; i <= params.fetchSteps; i++) {
-        const a = i * step;
-        const co = Math.cos(a);
-        const si = Math.sin(a);
-        const q = grid.cellOf(cx * co + dx * si, cy * co + dy * si, cz * co + dz * si);
-        if (q === c) continue;
-        if (ocean[q] === 0) break;
-        open++;
-      }
-      wind += ((r === 0 ? 0.5 : 0.25) * open) / params.fetchSteps;
-    }
-    wind *= 0.3 + 0.7 * Math.min(1, speed / params.fullWindMs);
-  }
-  let sea = 0;
-  const a = params.opennessRadius * step;
-  const co = Math.cos(a);
-  const si = Math.sin(a);
-  for (let k = 0; k < 8; k++) {
-    const t = (k * Math.PI) / 4;
-    const te = Math.cos(t);
-    const tn = Math.sin(t);
-    const dx = ex * te + nx * tn;
-    const dy = ny * tn;
-    const dz = ez * te + nz * tn;
-    if (ocean[grid.cellOf(cx * co + dx * si, cy * co + dy * si, cz * co + dz * si)] === 1) sea++;
+  for (let s = 0; s < east.length; s++) {
+    wind += windFetch(
+      grid,
+      ocean,
+      c,
+      (east[s] as Float32Array)[c] as number,
+      (north[s] as Float32Array)[c] as number,
+      params,
+    );
   }
   const share = params.opennessShare;
-  return (1 - share) * wind + (share * sea) / 8;
+  return ((1 - share) * wind) / east.length + share * openness(grid, ocean, c, params);
 }
 
 /**
@@ -283,7 +362,9 @@ export function computeCoasts(
     }
     let coldest = Infinity;
     for (const t of seasons) coldest = Math.min(coldest, t[c] as number);
-    const ex = waveExposure(grid, ocean, c, f.windEast[c] as number, f.windNorth[c] as number);
+    const ex = f.windSeasons
+      ? seasonalWaveExposure(grid, ocean, c, f.windSeasons.east, f.windSeasons.north, params)
+      : waveExposure(grid, ocean, c, f.windEast[c] as number, f.windNorth[c] as number, params);
     exposure[c] = ex;
     coast[c] = classifyCoast(
       {

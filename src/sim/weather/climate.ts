@@ -23,6 +23,14 @@ export interface WeatherPlanetInputs {
   readonly precipitationAnnual: Float32Array;
   readonly flowTo: Int32Array;
   readonly river: Uint8Array;
+  /**
+   * Seasonal surface winds (m/s toward east / north, `Season` order; M3-15 `windEastSpring` ...).
+   * Optional: without them the weather blows the M2-06 zonal bands.
+   */
+  readonly wind?: {
+    readonly east: readonly [Float32Array, Float32Array, Float32Array, Float32Array];
+    readonly north: readonly [Float32Array, Float32Array, Float32Array, Float32Array];
+  };
 }
 
 /** Climate on the weather grid. */
@@ -39,6 +47,12 @@ export interface WeatherClimate {
   readonly land: Float32Array;
   /** Mean climate altitude (km) of the cell (0 over the sea), for lapse-rate corrections. */
   readonly altitudeKm: Float32Array;
+  /**
+   * Seasonal surface wind (m/s; area-weighted mean of the tangent components) when the inputs
+   * have it (M3-15), else null.
+   */
+  readonly windEast: readonly [Float32Array, Float32Array, Float32Array, Float32Array] | null;
+  readonly windNorth: readonly [Float32Array, Float32Array, Float32Array, Float32Array] | null;
 }
 
 const DAYS_PER_SEASON = CLIMATE_DAYS_PER_YEAR / 4;
@@ -68,7 +82,8 @@ export function resampleClimate(inputs: WeatherPlanetInputs, n: number): Weather
   const parents = parentCells(inputs.gridN, n);
   const cellCount = 6 * n * n;
   const area = new Float64Array(cellCount);
-  const acc = Array.from({ length: 11 }, () => new Float64Array(cellCount));
+  const wind = inputs.wind;
+  const acc = Array.from({ length: wind ? 19 : 11 }, () => new Float64Array(cellCount));
   const { areas, elevation } = inputs;
   const add = (k: number, p: number, v: number): void => {
     const a = acc[k] as Float64Array;
@@ -86,6 +101,12 @@ export function resampleClimate(inputs: WeatherPlanetInputs, n: number): Weather
     add(8, p, a * (inputs.precipitationAnnual[c] as number));
     add(9, p, e >= 0 ? a : 0);
     add(10, p, a * climateAltitudeKm(e, DEFAULT_CLIMATE_PARAMS));
+    if (wind) {
+      for (let s = 0; s < 4; s++) {
+        add(11 + s, p, a * ((wind.east[s] as Float32Array)[c] as number));
+        add(15 + s, p, a * ((wind.north[s] as Float32Array)[c] as number));
+      }
+    }
   }
   const f32 = (k: number, scale: number): Float32Array => {
     const out = new Float32Array(cellCount);
@@ -106,5 +127,7 @@ export function resampleClimate(inputs: WeatherPlanetInputs, n: number): Weather
     precipAnnualRate: f32(8, 1 / CLIMATE_DAYS_PER_YEAR),
     land: f32(9, 1),
     altitudeKm: f32(10, 1),
+    windEast: wind ? [f32(11, 1), f32(12, 1), f32(13, 1), f32(14, 1)] : null,
+    windNorth: wind ? [f32(15, 1), f32(16, 1), f32(17, 1), f32(18, 1)] : null,
   };
 }

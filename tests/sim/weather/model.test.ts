@@ -1,6 +1,7 @@
 import { describe, expect, it } from 'vitest';
 import type { WeatherEvent } from '../../../src/shared/events';
 import { hashString } from '../../../src/shared/rng';
+import { TICKS_PER_YEAR } from '../../../src/sim/clock/worldClock';
 import { createSim } from '../../../src/sim/sim';
 import {
   WEATHER_FIELD_NAMES,
@@ -55,6 +56,46 @@ describe('resampleClimate', () => {
     expect(a).toBeCloseTo(4 * Math.PI, 6);
     for (const v of climate.land) expect(v).toBeGreaterThanOrEqual(0);
     expect(Math.max(...climate.land)).toBe(1);
+  });
+});
+
+describe('stored seasonal winds (M3-15)', () => {
+  // Spring / autumn: 3 m/s toward the east; summer: 5 m/s toward the north; winter: toward south.
+  const fill = (v: number): Float32Array => new Float32Array(planet.areas.length).fill(v);
+  const windy = {
+    ...planet,
+    wind: {
+      east: [fill(3), fill(0), fill(3), fill(0)],
+      north: [fill(0), fill(5), fill(0), fill(-5)],
+    },
+  } as typeof planet;
+  const meanWind = (m: WeatherModel): [number, number] => {
+    let e = 0;
+    let n = 0;
+    for (let c = 0; c < m.fields.windEast.length; c++) {
+      e += m.fields.windEast[c] as number;
+      n += m.fields.windNorth[c] as number;
+    }
+    return [e / m.fields.windEast.length, n / m.fields.windNorth.length];
+  };
+  const stepAt = (f: number): number => Math.round((f * TICKS_PER_YEAR) / TEST_PARAMS.stepTicks);
+
+  it('are area-averaged onto the weather grid', () => {
+    const c = resampleClimate(windy, 16);
+    expect(c.windEast?.[0][5]).toBeCloseTo(3, 5);
+    expect(c.windNorth?.[3][100]).toBeCloseTo(-5, 5);
+    expect(resampleClimate(planet, 16).windEast).toBeNull();
+  });
+
+  it('drive the base wind instead of the zonal bands', () => {
+    const summer = model(stepAt(0.25), TEST_PARAMS, 'deity', grid16, windy);
+    summer.advance();
+    const [se, sn] = meanWind(summer);
+    expect(sn).toBeGreaterThan(4);
+    expect(Math.abs(se)).toBeLessThan(1);
+    const winter = model(stepAt(0.75), TEST_PARAMS, 'deity', grid16, windy);
+    winter.advance();
+    expect(meanWind(winter)[1]).toBeLessThan(-4);
   });
 });
 

@@ -94,6 +94,23 @@ describe('temperature', () => {
     expect(range(1)).toBeGreaterThan(3 * range(0));
     expect(range(0)).toBeGreaterThan(2);
   });
+
+  it('takes each season from its own continentality (M3-15)', () => {
+    const lat = Float64Array.from([degToRad(40)]);
+    const elevation = Float32Array.from([0.1]);
+    const one = (k: number): Float32Array => Float32Array.from([k]);
+    const run = (cont: Float32Array | Float32Array[]): Float32Array[] => {
+      const seasons = [0, 1, 2, 3].map(() => new Float32Array(1));
+      computeTemperatures(lat, elevation, cont, P, seasons, new Float32Array(1));
+      return seasons;
+    };
+    // Four identical seasons: the same as one array.
+    expect(run([one(0.4), one(0.4), one(0.4), one(0.4)])).toEqual(run(one(0.4)));
+    // Continental (offshore) winter, maritime summer: each season as with its own value.
+    const mixed = run([one(0.5), one(0), one(0.5), one(1)]);
+    expect(at(mixed, 1, 0)).toBe(at(run(one(0)), 1, 0));
+    expect(at(mixed, 3, 0)).toBe(at(run(one(1)), 3, 0));
+  });
 });
 
 describe('wind bands', () => {

@@ -1,6 +1,9 @@
 import { describe, expect, it } from 'vitest';
 import {
+  ARROW_LEVEL_SPACING_DEG,
+  ARROW_MIN_SPACING_PX,
   ARROW_VERTICES,
+  arrowLevelFor,
   VECTOR_ARROW_DEFAULTS,
   createVectorArrows,
   vectorArrowPositions,
@@ -70,10 +73,64 @@ describe('vector arrows (M3-03)', () => {
     expect(len(4 * ref)).toBeCloseTo(len(ref), 6);
   });
 
+  it('lifts arrows above land by the lift field, not below sea level (M3-15)', () => {
+    const [e, no] = field(VECTOR_ARROW_DEFAULTS.refSpeed);
+    const height = new Float32Array(n).fill(-0.5);
+    for (let c = 0; c < n; c++) if ((grid.centers[3 * c] as number) > 0.5) height[c] = 1;
+    const pos = vectorArrowPositions(grid, e, no, { lift: { field: height, scale: 0.04 } });
+    let lifted = 0;
+    for (let v = 0; v < pos.length; v += 3) {
+      const r = Math.hypot(pos[v] as number, pos[v + 1] as number, pos[v + 2] as number);
+      expect(r).toBeGreaterThanOrEqual(VECTOR_ARROW_DEFAULTS.radius - 1e-6);
+      expect(r).toBeLessThanOrEqual(VECTOR_ARROW_DEFAULTS.radius + 0.04 + 1e-6);
+      if (r > VECTOR_ARROW_DEFAULTS.radius + 0.03) lifted++;
+    }
+    expect(lifted).toBeGreaterThan(0);
+  });
+
   it('builds one LineSegments object', () => {
     const layer = createVectorArrows(grid, ...field(VECTOR_ARROW_DEFAULTS.refSpeed));
     expect(layer.object.type).toBe('LineSegments');
     expect(layer.count).toBeGreaterThan(1200);
+    layer.dispose();
+  });
+
+  it('thins out with zoom: the finest level that stays readable on screen (M3-15)', () => {
+    const last = ARROW_LEVEL_SPACING_DEG.length - 1;
+    // Far away: the coarsest; close up: the finest.
+    expect(arrowLevelFor(8, 45, 860)).toBe(0);
+    expect(arrowLevelFor(1.1, 45, 860)).toBe(last);
+    let prev = 0;
+    for (let d = 8; d >= 1.05; d -= 0.05) {
+      const k = arrowLevelFor(d, 45, 860);
+      expect(k).toBeGreaterThanOrEqual(prev);
+      prev = k;
+      // The chosen level's on-screen spacing is at least the minimum (unless coarsest).
+      const focal = 860 / (2 * Math.tan((45 * Math.PI) / 360));
+      const px = (((ARROW_LEVEL_SPACING_DEG[k] as number) * Math.PI) / 180 / (d - 1)) * focal;
+      if (k > 0) expect(px).toBeGreaterThanOrEqual(ARROW_MIN_SPACING_PX);
+      if (k < last) {
+        const finer =
+          (px * (ARROW_LEVEL_SPACING_DEG[k + 1] as number)) /
+          (ARROW_LEVEL_SPACING_DEG[k] as number);
+        expect(finer).toBeLessThan(ARROW_MIN_SPACING_PX);
+      }
+    }
+  });
+
+  it('swaps one object between lazily built levels, fewer arrows when coarser', () => {
+    const layer = createVectorArrows(grid, ...field(VECTOR_ARROW_DEFAULTS.refSpeed));
+    const object = layer.object;
+    const counts: number[] = [];
+    for (const d of [8, 3, 1.6, 1.1]) {
+      layer.setView(d, 45, 860);
+      expect(layer.object).toBe(object);
+      counts.push(layer.count);
+      expect(object.geometry.getAttribute('position').count).toBe(layer.count * ARROW_VERTICES);
+    }
+    expect(counts[0]).toBeGreaterThan(0);
+    for (let k = 1; k < counts.length; k++)
+      expect(counts[k] as number).toBeGreaterThan(counts[k - 1] as number);
     layer.dispose();
   });
 });

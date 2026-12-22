@@ -1,7 +1,7 @@
 /**
  * Planet generation stages. Each stage reads earlier results from the context and writes its own
- * (the grid, or fields). Order: grid, tectonics, hydrology, shelf, currents, climate, biomes,
- * discharge, coasts, vegetation.
+ * (the grid, or fields). Order: grid, tectonics, hydrology, shelf, winds, currents, climate,
+ * biomes, discharge, coasts, vegetation.
  * Pure: no DOM, no three.js, no Math.random (seeded RNG forks only). See docs/ARCHITECTURE.md,
  * "Planet generation".
  */
@@ -18,6 +18,7 @@ import {
 import { computeCoasts, shapeShelf } from './coasts';
 import { computeCurrents } from './currents';
 import type { PlanetFields } from './planetData';
+import { type WindsResult, computeWinds } from './winds';
 import { computeTectonics, noiseDetail } from './tectonics';
 import { computeVegetation } from '../vegetation/cover';
 
@@ -29,6 +30,12 @@ export interface PlanetBuildContext {
   grid: PlanetGrid | null;
   /** Fields written so far. */
   readonly fields: Partial<PlanetFields>;
+  /**
+   * Intermediate results later stages read but `PlanetData` does not store (M3-15: the `winds`
+   * stage's coarse winds for the currents and its per-season pressure anomaly for the climate).
+   * Optional, so hand-built contexts work; stages without it fall back to the M2-06 bands.
+   */
+  transient?: { winds?: WindsResult };
 }
 
 /** One named generation step. */
@@ -185,6 +192,29 @@ function requireElevation(ctx: PlanetBuildContext): Float32Array {
 }
 
 /**
+ * Pressure-driven winds (M3-15): a coarse seasonal sea-level pressure field from the zonal bands
+ * and the land-sea thermal contrast, and the seasonal surface winds from it (M2-06 bands plus the
+ * frictional geostrophic wind of the anomaly). Writes the seasonal and annual-mean wind fields
+ * and the summer / winter pressure; keeps the full result in `ctx.transient` for the currents and
+ * the climate. See docs/ARCHITECTURE.md, "Winds".
+ */
+export const windsStage: PlanetStage = {
+  name: 'winds',
+  weight: 30,
+  run(ctx, report) {
+    const r = computeWinds(requireGrid(ctx), requireElevation(ctx), undefined, report);
+    const f = ctx.fields;
+    [f.windEastSpring, f.windEastSummer, f.windEastAutumn, f.windEastWinter] = r.east;
+    [f.windNorthSpring, f.windNorthSummer, f.windNorthAutumn, f.windNorthWinter] = r.north;
+    f.windEast = r.meanEast;
+    f.windNorth = r.meanNorth;
+    f.pressureSummer = r.pressure[1];
+    f.pressureWinter = r.pressure[3];
+    (ctx.transient ??= {}).winds = r;
+  },
+};
+
+/**
  * Ocean currents (M3-03): wind-driven surface currents on a coarse latitude-longitude grid and
  * the sea-surface temperature anomaly they and coastal upwelling cause, interpolated to the
  * planet cells. See docs/ARCHITECTURE.md, "Ocean currents".
@@ -193,7 +223,15 @@ export const currentsStage: PlanetStage = {
   name: 'currents',
   weight: 30,
   run(ctx, report) {
-    const r = computeCurrents(requireGrid(ctx), requireElevation(ctx), undefined, report);
+    const winds = ctx.transient?.winds?.coarse ?? null;
+    const r = computeCurrents(
+      requireGrid(ctx),
+      requireElevation(ctx),
+      undefined,
+      report,
+      undefined,
+      winds,
+    );
     ctx.fields.currentEast = r.currentEast;
     ctx.fields.currentNorth = r.currentNorth;
     ctx.fields.sstAnomaly = r.sstAnomaly;
@@ -215,13 +253,15 @@ export const climateStage: PlanetStage = {
       undefined,
       report,
       ctx.fields.sstAnomaly ?? null,
+      ctx.transient?.winds ?? null,
     );
     const f = ctx.fields;
     [f.temperatureSpring, f.temperatureSummer, f.temperatureAutumn, f.temperatureWinter] =
       climate.temperature;
     f.temperatureMean = climate.temperatureMean;
-    f.windEast = climate.windEast;
-    f.windNorth = climate.windNorth;
+    // Without the winds stage the climate's band winds are the wind fields (M2-06 behaviour).
+    f.windEast ??= climate.windEast;
+    f.windNorth ??= climate.windNorth;
     [f.precipitationSpring, f.precipitationSummer, f.precipitationAutumn, f.precipitationWinter] =
       climate.precipitation;
     f.precipitationAnnual = climate.precipitationAnnual;
@@ -275,6 +315,16 @@ export const dischargeStage: PlanetStage = {
   },
 };
 
+/** The four seasonal wind fields (M3-15) of `f`, or undefined if the winds stage did not run. */
+function seasonalWinds(
+  f: Partial<PlanetFields>,
+): { east: Float32Array[]; north: Float32Array[] } | undefined {
+  const east = [f.windEastSpring, f.windEastSummer, f.windEastAutumn, f.windEastWinter];
+  const north = [f.windNorthSpring, f.windNorthSummer, f.windNorthAutumn, f.windNorthWinter];
+  if (east.some((a) => !a) || north.some((a) => !a)) return undefined;
+  return { east: east as Float32Array[], north: north as Float32Array[] };
+}
+
 /**
  * Coast classification (M3-02): `coast` (beach, cliff, rocky, marsh / delta, coral shallows) and
  * `coastExposure` of shore cells from slope, wave exposure (fetch along the prevailing wind),
@@ -313,6 +363,7 @@ export const coastStage: PlanetStage = {
         discharge: f.discharge,
         windEast: f.windEast,
         windNorth: f.windNorth,
+        windSeasons: seasonalWinds(f),
         temperatureMean: f.temperatureMean,
         temperatureSeasons: seasons as Float32Array[],
       },
@@ -371,6 +422,7 @@ export const PLANET_STAGES: readonly PlanetStage[] = [
   tectonicsStage,
   hydrologyStage,
   shelfStage,
+  windsStage,
   currentsStage,
   climateStage,
   biomeStage,

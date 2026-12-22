@@ -84,16 +84,33 @@ const SEASON_LAT_ROWS = 721;
  * (0.25 degrees) for the ocean and the land lag and interpolated linearly in latitude and lag.
  * `anomaly` (M3-03, optional, C per cell) is added to every season: the ocean-current air
  * temperature anomaly.
+ *
+ * M3-15: `continentality` and `anomaly` may be given per season (4 arrays, `Season` order): each
+ * season then uses the continentality of its own winds (an east coast under offshore winter
+ * winds is continental in winter, maritime in summer), so the 4-season mean is no longer exactly
+ * the sea-level annual temperature there.
  */
 export function computeTemperatures(
   lat: Float64Array,
   elevation: Float32Array,
-  continentality: Float32Array,
+  continentality: Float32Array | readonly Float32Array[],
   params: ClimateParams,
   seasons: readonly Float32Array[],
   mean: Float32Array,
-  anomaly: Float32Array | null = null,
+  anomaly: Float32Array | readonly Float32Array[] | null = null,
 ): void {
+  const kOf = (s: number): Float32Array =>
+    continentality instanceof Float32Array ? continentality : (continentality[s] as Float32Array);
+  const aOf = (s: number): Float32Array | null =>
+    anomaly === null || anomaly instanceof Float32Array ? anomaly : (anomaly[s] as Float32Array);
+  const k0 = kOf(0);
+  const k1 = kOf(1);
+  const k2 = kOf(2);
+  const k3 = kOf(3);
+  const a0 = aOf(0);
+  const a1 = aOf(1);
+  const a2 = aOf(2);
+  const a3 = aOf(3);
   // table[(row * 2 + lagIndex) * 4 + s]: insolation anomaly (Q_s minus the 4-season mean).
   // annual[row]: sea-level annual-mean temperature.
   const rows = SEASON_LAT_ROWS;
@@ -123,23 +140,23 @@ export function computeTemperatures(
     const x = ((lat[c] as number) / Math.PI + 0.5) * (rows - 1);
     const r = Math.max(0, Math.min(rows - 2, Math.floor(x)));
     const t = x - r;
-    const k = continentality[c] as number;
-    const gain = lerp(params.seasonalGainOcean, params.seasonalGainLand, k);
     const base =
       lerp(annual[r] as number, annual[r + 1] as number, t) -
-      params.lapseRate * climateAltitudeKm(elevation[c] as number, params) +
-      (anomaly ? (anomaly[c] as number) : 0);
+      params.lapseRate * climateAltitudeKm(elevation[c] as number, params);
     const i0 = r * 2 * SEASON_COUNT;
     const i1 = i0 + 2 * SEASON_COUNT;
     let sum = 0;
     for (let s = 0; s < SEASON_COUNT; s++) {
+      const k = (s === 0 ? k0 : s === 1 ? k1 : s === 2 ? k2 : k3)[c] as number;
+      const a = s === 0 ? a0 : s === 1 ? a1 : s === 2 ? a2 : a3;
+      const gain = lerp(params.seasonalGainOcean, params.seasonalGainLand, k);
       const ocean = lerp(table[i0 + s] as number, table[i1 + s] as number, t);
       const land = lerp(
         table[i0 + SEASON_COUNT + s] as number,
         table[i1 + SEASON_COUNT + s] as number,
         t,
       );
-      const v = Math.fround(base + gain * lerp(ocean, land, k));
+      const v = Math.fround(base + (a ? (a[c] as number) : 0) + gain * lerp(ocean, land, k));
       (seasons[s] as Float32Array)[c] = v;
       sum += v;
     }

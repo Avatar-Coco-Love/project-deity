@@ -267,15 +267,22 @@ export function createWeatherModel(options: WeatherModelOptions): WeatherModel {
       const pa = Math.max(1e-3, climate.precipAnnualRate[c] as number);
       normalRatio[c] = (climP[c] as number) / pa;
     }
-    // Seasonal prevailing wind: the bands follow the lagged declination (as M2-06's seasons).
-    const shift =
-      DEFAULT_CLIMATE_PARAMS.bandShift * declinationAt(f - DEFAULT_CLIMATE_PARAMS.bandShiftLag);
-    const w = [0, 0];
-    const toDeg = 180 / Math.PI;
-    for (let c = 0; c < N; c++) {
-      prevailingWind(((st.lat[c] as number) - shift) * toDeg, w);
-      baseE[c] = w[0] as number;
-      baseN[c] = w[1] as number;
+    // Seasonal surface wind: the planet's stored seasonal winds (M3-15: bands + pressure-driven
+    // part) blended like the other climate fields; without them the M2-06 bands following the
+    // lagged declination.
+    if (climate.windEast && climate.windNorth) {
+      seasonFieldBlend(climate.windEast, f, baseE);
+      seasonFieldBlend(climate.windNorth, f, baseN);
+    } else {
+      const shift =
+        DEFAULT_CLIMATE_PARAMS.bandShift * declinationAt(f - DEFAULT_CLIMATE_PARAMS.bandShiftLag);
+      const w = [0, 0];
+      const toDeg = 180 / Math.PI;
+      for (let c = 0; c < N; c++) {
+        prevailingWind(((st.lat[c] as number) - shift) * toDeg, w);
+        baseE[c] = w[0] as number;
+        baseN[c] = w[1] as number;
+      }
     }
   };
 

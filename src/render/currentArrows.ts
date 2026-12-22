@@ -1,8 +1,11 @@
 /**
- * Vector overlay arrows (M3-03): the ocean currents drawn as arrows over the sea. One
- * `LineSegments` draw call (shaft + two barbs per arrow) on an equal-area latitude-longitude
+ * Vector overlay arrows (M3-03): the ocean currents (and since M3-15 the winds) drawn as arrows.
+ * One `LineSegments` draw call (shaft + two barbs per arrow) on an equal-area latitude-longitude
  * lattice, lifted slightly above sea level, depth-tested (hidden behind the planet), unlit.
- * {@link vectorArrowPositions} is pure (tested); {@link createVectorArrows} wraps it in three.js.
+ * M3-15: the lattice thins out with zoom (levels of 10, 5, 2.5 and 1.25 degrees, the finest whose
+ * spacing stays >= {@link ARROW_MIN_SPACING_PX} on screen, built lazily), so the arrows stay
+ * readable from orbit to close-ups. {@link vectorArrowPositions} and {@link arrowLevelFor} are
+ * pure (tested); {@link createVectorArrows} wraps them in three.js.
  * See docs/ARCHITECTURE.md, "Ocean currents".
  */
 
@@ -21,6 +24,11 @@ export interface VectorArrowOptions {
   readonly radius?: number;
   /** Latitudes beyond this (degrees) get no arrows. */
   readonly maxLatDeg?: number;
+  /**
+   * Lift each arrow by `max(0, field) * scale` above `radius` (M3-15: winds over land, the
+   * planet `elevation` field and the terrain's land relief), so land does not hide it.
+   */
+  readonly lift?: { readonly field: Float32Array; readonly scale: number };
 }
 
 export const VECTOR_ARROW_DEFAULTS = {
@@ -51,6 +59,7 @@ export function vectorArrowPositions(
   options: VectorArrowOptions = {},
 ): Float32Array {
   const o = { ...VECTOR_ARROW_DEFAULTS, ...options };
+  let radius: number = o.radius;
   const step = (o.spacingDeg * Math.PI) / 180;
   const maxLat = (o.maxLatDeg * Math.PI) / 180;
   const out: number[] = [];
@@ -71,7 +80,7 @@ export function vectorArrowPositions(
     const x = px + a * ex + b * nx;
     const y = py + b * ny;
     const z = pz + a * ez + b * nz;
-    const s = o.radius / Math.sqrt(x * x + y * y + z * z);
+    const s = radius / Math.sqrt(x * x + y * y + z * z);
     out.push(x * s, y * s, z * s);
   };
   for (let r = 0; r < rows; r++) {
@@ -90,6 +99,9 @@ export function vectorArrowPositions(
       const v = grid.sampleField(north, px, py, pz);
       const speed = Math.sqrt(u * u + v * v);
       if (!(speed >= o.minSpeed)) continue;
+      radius = o.lift
+        ? o.radius + Math.max(0, grid.sampleField(o.lift.field, px, py, pz)) * o.lift.scale
+        : o.radius;
       // Tangent basis: east = (cos lon, 0, -sin lon), north = (-sin lat sin lon, cos lat, ...).
       const ex = Math.cos(lon);
       const ez = -Math.sin(lon);
@@ -118,40 +130,97 @@ export function vectorArrowPositions(
   return new Float32Array(out);
 }
 
+/** Lattice spacings (degrees) of the zoom levels, coarse to fine (M3-15). */
+export const ARROW_LEVEL_SPACING_DEG: readonly number[] = [10, 5, 2.5, 1.25];
+
+/** Smallest on-screen spacing (CSS pixels) between arrows: finer levels are not drawn. */
+export const ARROW_MIN_SPACING_PX = 40;
+
+/**
+ * The zoom level (index into {@link ARROW_LEVEL_SPACING_DEG}) for a camera at `distance` planet
+ * radii from the centre with a vertical field of view `fovYDeg` on a `heightPx` tall viewport:
+ * the finest level whose spacing, seen from the surface point under the camera (`distance - 1`
+ * radii away), is at least {@link ARROW_MIN_SPACING_PX} pixels; the coarsest if none is.
+ */
+export function arrowLevelFor(distance: number, fovYDeg: number, heightPx: number): number {
+  const focalPx = heightPx / (2 * Math.tan((fovYDeg * Math.PI) / 360));
+  const range = Math.max(1e-3, distance - 1);
+  for (let k = ARROW_LEVEL_SPACING_DEG.length - 1; k > 0; k--) {
+    const px = (((ARROW_LEVEL_SPACING_DEG[k] as number) * Math.PI) / 180 / range) * focalPx;
+    if (px >= ARROW_MIN_SPACING_PX) return k;
+  }
+  return 0;
+}
+
 /** A built arrow layer. */
 export interface VectorArrows {
   readonly object: THREE.LineSegments;
-  /** Number of arrows drawn. */
+  /** Number of arrows drawn (at the current level). */
   readonly count: number;
+  /** Current zoom level (index into {@link ARROW_LEVEL_SPACING_DEG}). */
+  readonly level: number;
+  /** Picks the zoom level for the camera (see {@link arrowLevelFor}); cheap when unchanged. */
+  setView(distance: number, fovYDeg: number, heightPx: number): void;
   dispose(): void;
 }
 
 /** Arrow colour: dark, so it reads on the light centre of the diverging ramp too. */
 export const VECTOR_ARROW_COLOR = 0x10141c;
 
-/** Builds the arrow layer for a vector field (see {@link vectorArrowPositions}). */
+/**
+ * Builds the arrow layer for a vector field (see {@link vectorArrowPositions}). It starts at the
+ * level of `options.spacingDeg` (default 2.5 degrees) until {@link VectorArrows.setView} picks
+ * one; each level's geometry is built the first time it is shown.
+ */
 export function createVectorArrows(
   grid: PlanetGrid,
   east: Float32Array,
   north: Float32Array,
   options: VectorArrowOptions = {},
 ): VectorArrows {
-  const positions = vectorArrowPositions(grid, east, north, options);
-  const geometry = new THREE.BufferGeometry();
-  geometry.setAttribute('position', new THREE.BufferAttribute(positions, 3));
+  const levels: (THREE.BufferGeometry | null)[] = ARROW_LEVEL_SPACING_DEG.map(() => null);
+  const counts = ARROW_LEVEL_SPACING_DEG.map(() => 0);
+  const geometryOf = (k: number): THREE.BufferGeometry => {
+    let g = levels[k];
+    if (!g) {
+      const positions = vectorArrowPositions(grid, east, north, {
+        ...options,
+        spacingDeg: ARROW_LEVEL_SPACING_DEG[k] as number,
+      });
+      g = new THREE.BufferGeometry();
+      g.setAttribute('position', new THREE.BufferAttribute(positions, 3));
+      levels[k] = g;
+      counts[k] = positions.length / (3 * ARROW_VERTICES);
+    }
+    return g;
+  };
+  const wanted = options.spacingDeg ?? VECTOR_ARROW_DEFAULTS.spacingDeg;
+  let level = ARROW_LEVEL_SPACING_DEG.indexOf(wanted);
+  if (level < 0) level = ARROW_LEVEL_SPACING_DEG.length - 2;
   const material = new THREE.LineBasicMaterial({
     color: VECTOR_ARROW_COLOR,
     transparent: true,
     opacity: 0.8,
   });
-  const object = new THREE.LineSegments(geometry, material);
+  const object = new THREE.LineSegments(geometryOf(level), material);
   object.name = 'vector-arrows';
   object.frustumCulled = false;
   return {
     object,
-    count: positions.length / (3 * ARROW_VERTICES),
+    get count() {
+      return counts[level] as number;
+    },
+    get level() {
+      return level;
+    },
+    setView(distance, fovYDeg, heightPx) {
+      const k = arrowLevelFor(distance, fovYDeg, heightPx);
+      if (k === level) return;
+      level = k;
+      object.geometry = geometryOf(k);
+    },
     dispose() {
-      geometry.dispose();
+      for (const g of levels) g?.dispose();
       material.dispose();
     },
   };

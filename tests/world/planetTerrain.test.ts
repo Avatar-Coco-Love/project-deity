@@ -1542,7 +1542,7 @@ describe('close-up terrain quality (M3-10)', () => {
       const spacing = chunkVertexSpacing(lod, config.resolution);
       let chunks = 0;
       let samples = 0;
-      for (let g = 0; g < r.segmentCount && chunks < 4; g += 97) {
+      for (let g = 0; g < r.segmentCount && chunks < 4; g += 37) {
         const half = r.segments[g * S + 8] as number;
         if (ribbonOpacity((2 * half) / spacing) < 0.2) continue;
         const mid = along(g, 0.5);

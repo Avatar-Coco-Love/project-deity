@@ -1,6 +1,6 @@
 /** Planet climate and biomes: see docs/ARCHITECTURE.md, "Climate". */
 export { DEFAULT_CLIMATE_PARAMS, type ClimateParams } from './params';
-export { computeClimate, type ClimateResult } from './computeClimate';
+export { computeClimate, type ClimateResult, type ClimateWinds } from './computeClimate';
 export {
   SEASON_COUNT,
   annualMeanInsolation,

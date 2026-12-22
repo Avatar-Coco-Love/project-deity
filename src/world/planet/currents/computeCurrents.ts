@@ -8,7 +8,13 @@
 
 import type { PlanetGrid } from '../../planetGrid';
 import { DEFAULT_CLIMATE_PARAMS, type ClimateParams } from '../climate/params';
-import { type OceanCurrentsResult, oceanGridShape, solveOceanCurrents } from './oceanCurrents';
+import { cellLatLons } from '../latLonGrid';
+import {
+  type OceanCurrentsResult,
+  type SeasonalGridWinds,
+  oceanGridShape,
+  solveOceanCurrents,
+} from './oceanCurrents';
 import { type CurrentsParams, DEFAULT_CURRENTS_PARAMS } from './params';
 
 /** Output of {@link computeCurrents}; per planet cell. */
@@ -26,18 +32,6 @@ export interface CurrentsResult {
   readonly coarse: OceanCurrentsResult;
   /** The coarse ocean mask it was solved on. */
   readonly coarseOcean: Uint8Array;
-}
-
-/** Latitude and longitude (radians) of every cell centre, interleaved. */
-function cellLatLons(grid: PlanetGrid): Float64Array {
-  const { centers, cellCount } = grid;
-  const out = new Float64Array(2 * cellCount);
-  for (let c = 0; c < cellCount; c++) {
-    const y = centers[3 * c + 1] as number;
-    out[2 * c] = Math.asin(y < -1 ? -1 : y > 1 ? 1 : y);
-    out[2 * c + 1] = Math.atan2(centers[3 * c] as number, centers[3 * c + 2] as number);
-  }
-  return out;
 }
 
 /**
@@ -84,7 +78,8 @@ export function coarseOceanMask(
 
 /**
  * Computes the currents of `grid` with normalized `elevation` (< 0 = ocean). `report(fraction)`
- * is called as work proceeds.
+ * is called as work proceeds. `winds` (M3-15): the seasonal surface winds on the ocean grid (the
+ * `winds` stage's coarse solution); default the M2-06 bands.
  */
 export function computeCurrents(
   grid: PlanetGrid,
@@ -92,13 +87,14 @@ export function computeCurrents(
   params: CurrentsParams = DEFAULT_CURRENTS_PARAMS,
   report: (fraction: number) => void = () => {},
   climate: ClimateParams = DEFAULT_CLIMATE_PARAMS,
+  winds: SeasonalGridWinds | null = null,
 ): CurrentsResult {
   const n = grid.cellCount;
   if (elevation.length !== n) throw new Error('elevation length does not match the grid');
   const latLon = cellLatLons(grid);
   const coarseOcean = coarseOceanMask(grid, elevation, params, latLon);
   report(0.2);
-  const coarse = solveOceanCurrents(coarseOcean, params, climate);
+  const coarse = solveOceanCurrents(coarseOcean, params, climate, winds);
   report(0.8);
 
   // Bilinear interpolation between coarse cell centres (periodic in longitude; rows beyond the
