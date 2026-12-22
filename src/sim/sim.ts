@@ -3,7 +3,7 @@
  * Pure TypeScript: no three.js, no DOM, no wall-clock time, no `Math.random()`, so it runs
  * headless in tests with a fixed seed and a fixed number of ticks. For now it owns only the world
  * time (tick and time speed), emits calendar events and advances the weather (M2-10, a
- * `WeatherSystem`, worker-backed in the app); later systems (followers M5) become sim systems
+ * `WeatherSystem`) and the wildlife (M3-07, a `WildlifeSystem`), both worker-backed in the app; later systems (followers M5) become sim systems
  * stepped from {@link Sim.tick}, and heavy ones move to a worker behind the same interface. See docs/ARCHITECTURE.md, "Simulation loop" and "Day/night and seasons".
  */
 
@@ -11,6 +11,8 @@ import { type Command, type TimeSpeed, isTimeSpeed } from '../shared/commands';
 import type { EventHandler, GameEvent, GameEventType } from '../shared/events';
 import { DEFAULT_WORLD_SEED } from '../shared/seed';
 import type { WeatherSystem } from './weather/system';
+import type { WildlifeSystem } from './wildlife/system';
+import type { WildlifeView } from './wildlife/view';
 import { assertNever, type Tick } from '../shared/types';
 import {
   TICKS_PER_DAY,
@@ -45,6 +47,8 @@ export interface SimOptions {
    * that arrived from a worker are delivered); its events are emitted with the tick's events.
    */
   readonly weather?: WeatherSystem | null;
+  /** Wildlife (M3-07): advanced to the current tick by every `tick()`, read by the view. */
+  readonly wildlife?: WildlifeSystem | null;
 }
 
 /** Immutable snapshot of the sim state for render and UI (a new object whenever it changes). */
@@ -56,6 +60,11 @@ export interface SimView {
   readonly paused: boolean;
   /** Calendar of {@link tick} (`worldClock(tick)`). */
   readonly clock: WorldClock;
+  /**
+   * Animals per region and the herds (M3-07; queries in `wildlife/view.ts`), or null before the
+   * wildlife exists. From a worker it may be some steps behind {@link tick}.
+   */
+  readonly wildlife: WildlifeView | null;
 }
 
 /** The simulation. Commands go in, events and views come out (data flows sim -> render). */
@@ -89,6 +98,7 @@ export function createSim(options: SimOptions = {}): Sim {
   const pending: GameEvent[] = [];
   const handlers = new Map<GameEventType, Set<(event: GameEvent) => void>>();
   const weather = options.weather ?? null;
+  const wildlife = options.wildlife ?? null;
 
   function apply(command: Command): void {
     switch (command.type) {
@@ -150,6 +160,7 @@ export function createSim(options: SimOptions = {}): Sim {
       }
       if (speed > 0) advance();
       if (weather) for (const e of weather.advanceTo(tick)) pending.push(e);
+      wildlife?.advanceTo(tick);
       if (pending.length > 0) emit();
     },
     on(type, handler) {
@@ -165,13 +176,15 @@ export function createSim(options: SimOptions = {}): Sim {
       };
     },
     getView() {
-      if (!view) {
+      const animals = wildlife?.getView() ?? null;
+      if (!view || view.wildlife !== animals) {
         view = Object.freeze({
           seed,
           tick,
           timeSpeed: speed,
           paused: speed === 0,
           clock: Object.freeze(worldClock(tick)),
+          wildlife: animals,
         });
       }
       return view;
