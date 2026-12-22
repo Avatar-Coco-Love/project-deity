@@ -9,6 +9,8 @@ import { TIME_CONTROL_CLEARANCE_PX } from './timeControl';
 
 /** The card keeps this far (CSS px) from the held place. */
 const CLEAR_OF_MARK_PX = 52;
+/** The card keeps at least this far (CSS px) from the top of the screen. */
+const EDGE_PX = 8;
 /** Share of the hold time after which the ring appears, so a tap shows none. */
 const RING_FROM = 0.3;
 
@@ -25,6 +27,15 @@ export interface EffigyPrompt {
 export interface EffigyPromptOptions {
   readonly onConfirm: () => void;
   readonly onCancel: () => void;
+}
+
+/**
+ * CSS `bottom` of a card `height` px high wanted `bottom` px above the safe area, but never over
+ * the top of the screen (a short landscape window), even if it then covers the held place.
+ */
+export function cardBottomCss(bottom: number, height: number): string {
+  const top = `100% - ${height + EDGE_PX}px - env(safe-area-inset-top, 0px)`;
+  return `min(env(safe-area-inset-bottom, 0px) + ${bottom}px, ${top})`;
 }
 
 export function createEffigyPrompt(
@@ -97,7 +108,7 @@ export function createEffigyPrompt(
   parent.append(root, ring);
 
   let shown = '';
-  let shownBottom = NaN;
+  let shownBottom = '';
   let ringOn = false;
   return {
     update(view, heldY) {
@@ -115,9 +126,10 @@ export function createEffigyPrompt(
       const up = heldY === null ? 0 : window.innerHeight - heldY + CLEAR_OF_MARK_PX;
       const covered = heldY !== null && up < restBottom + root.offsetHeight + 2 * CLEAR_OF_MARK_PX;
       const bottom = covered ? Math.max(restBottom, up) : restBottom;
-      if (bottom !== shownBottom) {
-        shownBottom = bottom;
-        root.style.bottom = `calc(env(safe-area-inset-bottom, 0px) + ${bottom}px)`;
+      const css = cardBottomCss(bottom, root.offsetHeight);
+      if (css !== shownBottom) {
+        shownBottom = css;
+        root.style.bottom = css;
       }
     },
     setPress(press) {

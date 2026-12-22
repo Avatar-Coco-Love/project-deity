@@ -11,6 +11,7 @@ The order for "Continue, go ahead with N PRs" (see CLAUDE.md). Remove a task her
 3. M4-05 - Save/load
 4. M4-06 - Milestone review
 5. H-02 - Health check / audit (its trigger is the milestone review before it)
+6. M3-25 - See-through edges of mid-size rivers
 
 Needs the owner and a real phone, so it does not block the list: M1-10, M2-12, and the phone parts of M3-09 and M4-06.
 
@@ -273,6 +274,11 @@ Design: decisions log entry 2026-12-20 ("Breathtaking world milestone"). Each ta
   Acceptance: no green terrain triangles show through the river surface near the camera at `?seed=deity&view=49.670,93.741,1.0094&tick=30800` (a row of them along the bends today) nor at a few other rivers on two seeds; channel depth, banks and shallow fords stay as designed; a test for the cause; budgets met.
   Notes: found in the review of M3-16 (2026-12-22); the same with `?ambient=0`, so not caused by it.
   Done (2026-12-22): the facets were not raised ground: they were centimetres-deep river water, drawn at the few vertices a narrow channel touches, hiding the river ribbon around them and showing its grass-coloured bed. The shader now carries the ribbon on over shallow river water. Heights, levels and mesh data are unchanged. Details in ARCHITECTURE.md "Rivers and lakes rendering".
+
+- [ ] **M3-25 - See-through edges of mid-size rivers**
+  Goal: rivers of 15-30 m look as whole up close as the narrow ones do since M3-24.
+  Acceptance: at ground level no bed-coloured facets along channels 3 or more vertex spacings wide (22-29% of sampled points at 3-4 spacings still show the bed) and no triangle-shaped colour steps where a river meets the sea (`?seed=gaia&view=-4.097,128.014,1.0094&tick=39486&fog=0`), on two seeds; rivers of 6-13 m keep some sky reflection instead of flat blue; tests for the cause; budgets met.
+  Notes: found in the review of M3-24 (2026-12-22). Cosmetic, so it comes after the M4 loop.
 
 - [x] **M3-16 - Ambient life (close-up detail)**
   Goal: the close-up view feels alive: insects over meadows and water, small fish in clear shallows, birds crossing the sky, falling leaves in autumn forests.
