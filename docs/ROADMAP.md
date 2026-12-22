@@ -6,14 +6,13 @@ Task format: `ID - Title` / Goal / Acceptance criteria / Notes.
 
 ## Next up
 The order for "Continue, go ahead with N PRs" (see CLAUDE.md). Remove a task here when it merges and keep at least six listed.
-1. M3-08 - Wildlife rendering
-2. M3-23 - Review follow-ups (arrow hitch, turning at 85 degrees, docs)
-3. M3-16 - Ambient life
-4. M4-01 - Fog grid and terrain shader lookup
-5. M4-02 - Effigy placement command and reveal radius
-6. M4-03 - Faith resource and HUD
-7. M4-04 - First god power: raise/lower land
-8. M4-05 - Save/load
+1. M3-23 - Review follow-ups (arrow hitch, turning at 85 degrees, docs)
+2. M3-16 - Ambient life
+3. M4-01 - Fog grid and terrain shader lookup
+4. M4-02 - Effigy placement command and reveal radius
+5. M4-03 - Faith resource and HUD
+6. M4-04 - First god power: raise/lower land
+7. M4-05 - Save/load
 
 Needs the owner and a real phone, so it does not block the list: M1-10, M2-12, and the phone part of M3-09.
 
@@ -262,10 +261,12 @@ Design: decisions log entry 2026-12-20 ("Breathtaking world milestone"). Each ta
   Done (2026-12-22): `src/sim/wildlife/` in its own worker: 17 species in a registry, populations on a 6,144-region grid (step every 600 ticks), up to a few hundred herds, flocks and shoals that migrate (step every 100 ticks); `SimView.wildlife` with density and herd queries, inspector rows, four overlays. Numbers in ARCHITECTURE.md "Wildlife".
   Left over: ~2.7 % of land-herd positions are in drawn river or lake water (M3-08 should snap or hide them); groups are replaced (52-106 new ones a year in all, parrots up to 53 a year) and 0.9-1.0 % of group sizes change by more than 1.5x in a population step, so M3-08 needs to fade groups in and out and ease sizes; with few herds per hemisphere, bison and reindeer herds follow their animals' seasonal shift only roughly (0.6-2.4x for bison); attraction is not weighted by region area (areas vary 1.25x); hunting and fishing need a worker message for `adjust` (M5); wildlife is not saved and starts cold at the start tick; costs not measured on a phone.
 
-- [ ] **M3-08 - Wildlife rendering**
+- [x] **M3-08 - Wildlife rendering**
   Goal: see the herds.
   Acceptance: instanced low-poly animals with simple vertex animation near the camera, flocks of birds and dots/trails from orbit; a herd in the inspector shows species and size; budgets met.
   Depends on: M3-07.
+  Done (2026-12-22): `src/render/wildlife/`: 17 species as instanced animals near the camera (3 draw calls, at most 14k triangles), a dot with a trail per group farther out (1 draw call), tap a group for its species and size. Details and numbers in ARCHITECTURE.md "Wildlife rendering".
+  Left over: the first animals of a session can cost one frame of up to ~12 ms (headless; not measured on a phone); forest animals are hidden under tree crowns from above and walk through trunks; no shadows; trails are faint below 100x.
 
 - [ ] **M3-16 - Ambient life (close-up detail)**
   Goal: the close-up view feels alive: insects over meadows and water, small fish in clear shallows, birds crossing the sky, falling leaves in autumn forests.
