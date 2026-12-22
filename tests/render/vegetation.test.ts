@@ -7,11 +7,13 @@ import {
   instanceTriangleBudget,
   planInstanceSources,
 } from '../../src/render/instancing';
-import { OrbitCamera } from '../../src/render/orbitCamera';
+import { MIN_DISTANCE_FACTOR, OrbitCamera } from '../../src/render/orbitCamera';
 import {
   LOD_CHUNK_RESOLUTION,
+  LOD_TRIANGLES_PER_CHUNK,
   createPlanetLod,
   skirtDepthForLod,
+  terrainLeafCap,
 } from '../../src/render/planetLod';
 import { createPlanetUniforms } from '../../src/render/planetMaterials';
 import {
@@ -177,9 +179,10 @@ describe('vegetation layer', () => {
     layer: ReturnType<typeof createVegetationLayer>,
     camera: THREE.PerspectiveCamera,
     t0: number,
+    leafCap?: number,
   ): { terrain: number; plants: number; calls: number; instances: number } {
-    let stats = planet.update(camera, 800);
-    for (let i = 0; i < 100 && stats.pending > 0; i++) stats = planet.update(camera, 800);
+    let stats = planet.update(camera, 800, leafCap);
+    for (let i = 0; i < 100 && stats.pending > 0; i++) stats = planet.update(camera, 800, leafCap);
     camera.updateMatrixWorld();
     let terrain = 0;
     // A few frames so the fade distances follow the budget (the plan never depends on them).
@@ -207,6 +210,18 @@ describe('vegetation layer', () => {
 
   it('keeps terrain + plants within the triangle and draw-call budgets at every sampled camera state', () => {
     let lowest = 0;
+    let groundPlants = 0;
+    // Orbit states (M3-05: tilted below 1.5R since M3-06) and ground views (M3-06: low ranges,
+    // several headings), with the terrain leaf cap the scene uses for the camera.
+    const states: { distance: number; pitch: number; heading: number }[] = [];
+    for (const distance of [6, 3, 1.5, 1.2, 1.1, 1.08, 1.07]) {
+      for (const pitch of [-1.2, 0.35, 1.45]) states.push({ distance, pitch, heading: 0 });
+    }
+    for (const distance of [1.03, 1.015, MIN_DISTANCE_FACTOR]) {
+      for (const heading of [0, 2.2, -2.2]) {
+        for (const pitch of [-1.2, 0.35]) states.push({ distance, pitch, heading });
+      }
+    }
     for (const aspect of [0.46, 1.6]) {
       const camera = makeCamera(aspect);
       const orbit = new OrbitCamera(camera, 1);
@@ -226,27 +241,36 @@ describe('vegetation layer', () => {
         },
       });
       let t = 0;
-      for (const distance of [6, 3, 1.5, 1.2, 1.1, 1.08, 1.07]) {
-        for (const pitch of [-1.2, 0.35, 1.45]) {
-          orbit.state = { yaw: pitch * 2, pitch, distance };
-          const d = settle(planet, layer, camera, t);
-          t += 10;
-          expect(d.terrain + d.plants + VEGETATION_TRIANGLE_RESERVE).toBeLessThanOrEqual(
-            FRAME_TRIANGLE_BUDGET,
-          );
-          expect(d.plants).toBe(layer.stats.triangles);
-          expect(d.calls).toBeLessThanOrEqual(150 - 6);
-          if (distance >= 1.5) expect(d.instances).toBe(0);
-          if (distance === 1.07) lowest += d.instances;
-          // Tree chunks use the plant variant of the terrain material, whole chunks only.
-          for (const key of layer.treeChunks) expect(planet.drawnKeys.has(key)).toBe(true);
-          // Exactly those (the layer refills its set in place: the LOD keeps its own copy).
-          for (const child of planet.object.children) {
-            const mesh = child as THREE.Mesh;
-            const key = mesh.name.slice('chunk-'.length);
-            if (Array.isArray(mesh.material)) continue;
-            expect(mesh.material === plantMaterial).toBe(layer.treeChunks.has(key));
-          }
+      for (const { distance, pitch, heading } of states) {
+        orbit.state = { yaw: pitch * 2, pitch, distance, heading };
+        const cap = terrainLeafCap(orbit.groundBlend());
+        if (distance >= 1.5) expect(cap).toBe(64);
+        const d = settle(planet, layer, camera, t, cap);
+        t += 10;
+        expect(d.terrain + d.plants + VEGETATION_TRIANGLE_RESERVE).toBeLessThanOrEqual(
+          FRAME_TRIANGLE_BUDGET,
+        );
+        // The terrain stays within its share; the rest is the vegetation's.
+        expect(d.terrain).toBeLessThanOrEqual(cap * LOD_TRIANGLES_PER_CHUNK);
+        expect(layer.stats.budget).toBeGreaterThanOrEqual(
+          Math.min(
+            90_000,
+            FRAME_TRIANGLE_BUDGET - VEGETATION_TRIANGLE_RESERVE - cap * LOD_TRIANGLES_PER_CHUNK,
+          ),
+        );
+        expect(d.plants).toBe(layer.stats.triangles);
+        expect(d.calls).toBeLessThanOrEqual(150 - 6);
+        if (distance >= 1.5) expect(d.instances).toBe(0);
+        if (distance === 1.07) lowest += d.instances;
+        if (distance < 1.05) groundPlants += d.instances;
+        // Tree chunks use the plant variant of the terrain material, whole chunks only.
+        for (const key of layer.treeChunks) expect(planet.drawnKeys.has(key)).toBe(true);
+        // Exactly those (the layer refills its set in place: the LOD keeps its own copy).
+        for (const child of planet.object.children) {
+          const mesh = child as THREE.Mesh;
+          const key = mesh.name.slice('chunk-'.length);
+          if (Array.isArray(mesh.material)) continue;
+          expect(mesh.material === plantMaterial).toBe(layer.treeChunks.has(key));
         }
       }
       layer.dispose();
@@ -254,6 +278,7 @@ describe('vegetation layer', () => {
     }
     // Plants are drawn near the ground (the dense synthetic forest fills the budget there).
     expect(lowest).toBeGreaterThan(1000);
+    expect(groundPlants).toBeGreaterThan(1000);
   });
 
   it('bounds the distance to the plants of a chunk by the camera height above them', () => {
@@ -289,7 +314,8 @@ describe('vegetation layer', () => {
     let t = 0;
     // The synthetic plants stand on the unit sphere: the camera height above them is d - 1.
     for (const distance of [1.25, 1.2, 1.15, 1.12, 1.07, 1.2, 1.07]) {
-      orbit.state = { yaw: 0.7, pitch: 0.35, distance };
+      // Looking straight down (M3-05 views; the M3-06 tilt is overridden).
+      orbit.state = { yaw: 0.7, pitch: 0.35, distance, tilt: 0 };
       const d = settle(planet, layer, camera, t);
       t += 10;
       const s = layer.stats;
@@ -322,7 +348,7 @@ describe('vegetation layer', () => {
   it('draws plants only within their fade distance and lets go of disposed chunks', () => {
     const camera = makeCamera(1.6);
     const orbit = new OrbitCamera(camera, 1);
-    orbit.state = { yaw: 0.3, pitch: 0.2, distance: 1.07 };
+    orbit.state = { yaw: 0.3, pitch: 0.2, distance: 1.07, tilt: 0 };
     const uniforms = createPlanetUniforms(1, { x: 0, y: 0, z: 1 });
     const layer = createVegetationLayer({ radius: 1, uniforms });
     const keys = new Set<string>();

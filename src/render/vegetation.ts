@@ -69,6 +69,12 @@ export const VEGETATION_GROW_S = 0.6;
  * larger than life so they read from the lowest orbit (~200-450 m above the ground).
  */
 export const VEGETATION_KIND_SCALE: readonly [number, number, number] = [1, 1.6, 3.2];
+/**
+ * Size multiplier per kind at the full ground view (M3-06; 1 at orbit, smoothly by the camera's
+ * ground blend): shrubs x1.6 -> x1.2 and grass x3.2 -> x1.6, so tufts read as grass rather than
+ * bushes from ~15 m eye height; trees keep their true size.
+ */
+export const VEGETATION_GROUND_SCALE: readonly [number, number, number] = [1, 0.75, 0.5];
 /** Wind sway: fraction of the plant height per m/s of wind at the top (trees; grass x3). */
 export const VEGETATION_SWAY_PER_MPS = 0.004;
 /** Wind used when there is no weather (m/s): a light breeze. */
@@ -237,6 +243,7 @@ uniform vec3 uLeafB[${N}];
 uniform vec4 uBare[${N}];
 uniform vec4 uBark[${N}];
 uniform vec2 uFade;
+uniform float uSizeScale;
 uniform float uTime;
 uniform vec3 uWind;
 attribute vec3 shape;
@@ -264,7 +271,7 @@ void main() {
   bool blade = role > 4.5;
   bool trunk = role > 2.5 && !blade;
   vec3 up = normalize(iPos);
-  float H = mix(B.z, B.w, iAttr.y / 255.0);
+  float H = mix(B.z, B.w, iAttr.y / 255.0) * uSizeScale;
   // Grass and low shrubs sink under snow.
   if (blade) H *= 1.0 - 0.85 * snow;
   float fade = distanceFade(length(iPos - cameraPosition), uFade) *
@@ -302,6 +309,7 @@ void main() {
 `;
 
 const FRAGMENT = /* glsl */ `
+uniform float uPlanetRadius;
 varying mediump vec3 vOffset;
 varying mediump vec3 vUp;
 varying mediump vec3 vAlbedo;
@@ -322,7 +330,8 @@ void main() {
   mediump float cosSun = dot(up, uSunDir);
   mediump vec3 col = albedo * (sunlightColor(cosSun) * max(dot(n, uSunDir), 0.0) +
     ambientColor(cosSun) * (0.75 + 0.25 * nUp));
-  col = mix(col, skyColor(cosSun), hazeAmount(dot(up, V)));
+  col = applyHaze(col, vWorld, uPlanetRadius, ${f(PLANET_RADIUS_M)} / uPlanetRadius, skyColor(cosSun),
+    hazeAmount(dot(up, V)));
   gl_FragColor = vec4(col, 1.0);
   #include <tonemapping_fragment>
   #include <colorspace_fragment>
@@ -482,6 +491,11 @@ export interface VegetationLayer {
   readonly treeFade: THREE.Vector2;
   /** Wind at the view (world-space vector, m/s). */
   setWind(x: number, y: number, z: number): void;
+  /**
+   * Camera ground blend (0 orbit .. 1 ground view, M3-06): plant sizes move smoothly from the
+   * stylized ones toward {@link VEGETATION_GROUND_SCALE}.
+   */
+  setGround(ground: number): void;
   readonly stats: VegetationStats;
   dispose(): void;
 }
@@ -501,6 +515,7 @@ export function createVegetationLayer(options: VegetationLayerOptions): Vegetati
   const time = { value: 0 };
   const wind = { value: new THREE.Vector3() };
   const fades = VEGETATION_POOLS.map(() => ({ value: new THREE.Vector2(0, 0) }));
+  const sizeScales = VEGETATION_POOLS.map(() => ({ value: 1 }));
   const fullFar = VEGETATION_FADE_FAR_M.map((m) => m * toWorld);
   const fadeFar = [...fullFar];
   const bases = VEGETATION_POOLS.map((_, kind) => shapeGeometry(kind as PlantKind));
@@ -509,11 +524,13 @@ export function createVegetationLayer(options: VegetationLayerOptions): Vegetati
       name: `vegetation-${name}`,
       uniforms: {
         uSunDir: shared.uSunDir,
+        uGround: shared.uGround,
         uPlanetRadius: shared.uPlanetRadius,
         uSeasonW: shared.uSeasonW,
         uSeasonTrendW: shared.uSeasonTrendW,
         ...tables,
         uFade: fades[kind] as THREE.IUniform,
+        uSizeScale: sizeScales[kind] as THREE.IUniform,
         uTime: time,
         uWind: wind,
       },
@@ -563,6 +580,13 @@ export function createVegetationLayer(options: VegetationLayerOptions): Vegetati
     treeChunks,
     treeFade,
     setWind,
+    setGround(ground) {
+      const g = Math.min(1, Math.max(0, Number.isFinite(ground) ? ground : 0));
+      for (let k = 0; k < 3; k++) {
+        (sizeScales[k] as { value: number }).value =
+          1 + ((VEGETATION_GROUND_SCALE[k] as number) - 1) * g;
+      }
+    },
     get stats() {
       return stats;
     },

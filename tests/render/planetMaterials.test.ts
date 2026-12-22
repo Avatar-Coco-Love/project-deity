@@ -4,10 +4,15 @@ import {
   createPlanetUniforms,
   createSkyMesh,
   createTerrainMaterial,
+  placeViewQuad,
   skyQuadHalfSize,
   updateSkyCamera,
 } from '../../src/render/planetMaterials';
-import { ATMOSPHERE_HEIGHT } from '../../src/render/atmosphere';
+import {
+  ATMOSPHERE_HEIGHT,
+  SUN_DISC_COS_INNER,
+  SUN_DISC_COS_OUTER,
+} from '../../src/render/atmosphere';
 import { chunkMeshToGeometry } from '../../src/render/planetMesh';
 import { seasonBlendWeights, seasonTrendWeights } from '../../src/shared/solar';
 import { TEMPERATURE_SCALE, buildChunkMesh, skirtDrops } from '../../src/world/faceMesh';
@@ -46,6 +51,29 @@ describe('planet materials', () => {
     expect(sky.frustumCulled).toBe(false);
   });
 
+  it('computes the sun disc in highp: its edge vanishes in 16-bit floats (M3-06)', () => {
+    // The spacing of 16-bit floats just below 1 is 2^-11: both edge cosines round to 1.
+    const fp16 = (v: number): number => Math.round(v * 2048) / 2048;
+    expect(fp16(SUN_DISC_COS_OUTER)).toBe(1);
+    expect(fp16(SUN_DISC_COS_INNER)).toBe(1);
+    const sky = createSkyMesh(createPlanetUniforms(1, { x: 0, y: 0, z: 1 }));
+    const { vertexShader, fragmentShader } = sky.material as THREE.ShaderMaterial;
+    // Every input of the cosine: the ray (from a highp varying) and the sun direction.
+    expect(vertexShader).toContain('varying highp vec3 vWorld;');
+    expect(fragmentShader).toContain('varying highp vec3 vWorld;');
+    expect(fragmentShader).toContain('uniform highp vec3 uSunDir;');
+    expect(fragmentShader).toContain('highp vec3 rd = normalize(vWorld - cameraPosition);');
+    expect(fragmentShader).toContain('highp float mu = dot(rd, uSunDir);');
+    expect(fragmentShader).toContain(
+      `smoothstep(${SUN_DISC_COS_OUTER}, ${SUN_DISC_COS_INNER}, mu)`,
+    );
+    // The glare lobes and the ray handed to them by the haze of every surface shader.
+    expect(fragmentShader).toContain('mediump vec3 groundSky(highp vec3 rd,');
+    expect(fragmentShader).toContain('highp float m = max(dot(rd, uSunDir), 0.0);');
+    expect(fragmentShader).toContain('highp vec3 toP = worldPos - cameraPosition;');
+    expect(fragmentShader).not.toMatch(/mediump float \w+ = (max\()?dot\(rd, uSunDir\)/);
+  });
+
   it('orients the sky quad to the camera and sizes it to the rim', () => {
     const u = createPlanetUniforms(1, { x: 0, y: 0, z: 1 });
     const camera = new THREE.PerspectiveCamera(50, 1, 0.1, 10);
@@ -57,6 +85,54 @@ describe('planet materials', () => {
     expect(u.values.uSkyRight.value.x).toBeCloseTo(half, 9);
     expect(u.values.uSkyUp.value.y).toBeCloseTo(half, 9);
     expect(u.values.uSkyRight.value.z).toBeCloseTo(0, 9);
+  });
+
+  it('covers the whole view for a tilted or low camera (M3-06 ground sky)', () => {
+    const u = createPlanetUniforms(1, { x: 0, y: 0, z: 1 });
+    // Orbit: centre at the origin (unchanged).
+    const orbitCam = new THREE.PerspectiveCamera(50, 1.5, 0.1, 10);
+    orbitCam.position.set(0, 0, 3);
+    orbitCam.lookAt(0, 0, 0);
+    orbitCam.updateMatrixWorld();
+    updateSkyCamera(u, orbitCam);
+    expect(u.values.uSkyCenter.value.length()).toBe(0);
+    // Ground view: 20 m up, looking at the horizon.
+    for (const [cam, aspect] of [
+      [new THREE.PerspectiveCamera(50, 1.6, 0.001, 1), 1.6],
+      [new THREE.PerspectiveCamera(92, 0.46, 0.001, 1), 0.46],
+    ] as const) {
+      cam.position.set(0, 0, 1.003);
+      cam.up.set(0, 0, 1);
+      cam.lookAt(0, 1, 0.9);
+      cam.updateMatrixWorld();
+      cam.updateProjectionMatrix();
+      const full = placeViewQuad(
+        cam,
+        1.06,
+        u.values.uSkyCenter.value,
+        u.values.uSkyRight.value,
+        u.values.uSkyUp.value,
+      );
+      expect(full).toBe(true);
+      // The quad's corners project outside the screen: every pixel is covered.
+      const c = u.values.uSkyCenter.value;
+      for (const [sx, sy] of [
+        [-1, -1],
+        [1, -1],
+        [1, 1],
+        [-1, 1],
+      ] as const) {
+        const p = c
+          .clone()
+          .addScaledVector(u.values.uSkyRight.value, sx)
+          .addScaledVector(u.values.uSkyUp.value, sy)
+          .project(cam);
+        expect(Math.abs(p.x)).toBeGreaterThan(1);
+        expect(Math.abs(p.y)).toBeGreaterThan(1);
+        expect(Math.abs(p.x)).toBeLessThan(1.1);
+      }
+      expect(aspect).toBeGreaterThan(0);
+    }
   });
 
   it('sets the season blend weights (scaled for hundredths of a degree)', () => {

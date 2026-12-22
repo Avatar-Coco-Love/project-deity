@@ -1,12 +1,20 @@
 import { describe, expect, it } from 'vitest';
 import {
+  AERIAL_DENSITY_PER_M,
+  AERIAL_FULL_RANGE,
+  AERIAL_NONE_RANGE,
+  AERIAL_SCALE_HEIGHT_M,
   AMBIENT_DAY,
   AMBIENT_NIGHT,
   ATMOSPHERE_GLSL,
   HAZE_DENSITY,
   SUN_NOON,
+  aerialDepth,
+  aerialHaze,
+  aerialWeight,
   ambientColor,
   atmosphereGlow,
+  groundSkyColor,
   hazeAmount,
   skyColor,
   sunlightColor,
@@ -99,5 +107,72 @@ describe('lighting model', () => {
     }
     expect(ATMOSPHERE_GLSL).toContain(String(HAZE_DENSITY));
     expect(ATMOSPHERE_GLSL).not.toMatch(/NaN|undefined/);
+  });
+});
+
+describe('aerial perspective and ground sky (M3-06)', () => {
+  it('haze grows with distance, fades with altitude, and integrates the density exactly', () => {
+    expect(aerialDepth(20, 20, 0)).toBe(0);
+    let prev = 0;
+    for (const d of [100, 500, 1000, 2000, 4000]) {
+      const h = aerialHaze(20, 20, d);
+      expect(h).toBeGreaterThan(prev);
+      expect(h).toBeLessThan(1);
+      prev = h;
+    }
+    // Ground view numbers: noticeable at a kilometre, strong at a few.
+    expect(aerialHaze(15, 15, 1000)).toBeGreaterThan(0.3);
+    expect(aerialHaze(15, 15, 1000)).toBeLessThan(0.6);
+    expect(aerialHaze(15, 15, 3000)).toBeGreaterThan(0.7);
+    // Thinner air higher up.
+    expect(aerialDepth(500, 500, 1000)).toBeLessThan(aerialDepth(0, 0, 1000));
+    // Numerical integral along a slanted segment.
+    for (const [a, b] of [
+      [10, 400],
+      [300, 0],
+      [50, 50.01],
+    ] as const) {
+      const n = 2000;
+      let sum = 0;
+      for (let i = 0; i < n; i++) {
+        const h = a + ((b - a) * (i + 0.5)) / n;
+        sum += AERIAL_DENSITY_PER_M * Math.exp(-h / AERIAL_SCALE_HEIGHT_M);
+      }
+      const dist = 1500;
+      expect(aerialDepth(a, b, dist)).toBeCloseTo((sum * dist) / n, 5);
+    }
+    // Symmetric in the endpoints.
+    expect(aerialDepth(10, 300, 900)).toBeCloseTo(aerialDepth(300, 10, 900), 12);
+  });
+
+  it('the ground weight is 1 at the ground view and 0 at 1.07R and above (orbit unchanged)', () => {
+    expect(aerialWeight(0.01)).toBe(1);
+    expect(aerialWeight(AERIAL_FULL_RANGE)).toBe(1);
+    expect(aerialWeight(AERIAL_NONE_RANGE)).toBe(0);
+    expect(aerialWeight(0.5)).toBe(0);
+    const mid = aerialWeight((AERIAL_FULL_RANGE + AERIAL_NONE_RANGE) / 2);
+    expect(mid).toBeGreaterThan(0.2);
+    expect(mid).toBeLessThan(0.8);
+  });
+
+  it('ground sky: paler horizon, glare toward the sun, warm at sunset, dark at night', () => {
+    const zenith = groundSkyColor(1, 0, 0.8);
+    const horizon = groundSkyColor(0, 0, 0.8);
+    expect(lum(horizon)).toBeGreaterThan(lum(zenith));
+    // Bluer overhead.
+    expect(zenith[2] / zenith[0]).toBeGreaterThan(horizon[2] / horizon[0]);
+    // Below the horizon the haze takes the horizon colour.
+    expect(groundSkyColor(-0.3, 0, 0.8)).toEqual(horizon);
+    // Glare: brighter toward the sun.
+    expect(lum(groundSkyColor(0.1, 0.99, 0.3))).toBeGreaterThan(lum(groundSkyColor(0.1, 0, 0.3)));
+    // Sunset: the horizon toward the sun is red-orange.
+    const set = groundSkyColor(0.02, 0.97, 0.02);
+    expect(set[0]).toBeGreaterThan(set[2]);
+    // Night: dark everywhere.
+    expect(lum(groundSkyColor(0.5, 0.5, -0.6))).toBeLessThan(0.05);
+    expect(ATMOSPHERE_GLSL).toContain('uniform float uGround;');
+    expect(ATMOSPHERE_GLSL).toContain('mediump vec3 applyHaze(');
+    expect(ATMOSPHERE_GLSL).toContain('highp float aerialDepth(');
+    expect(ATMOSPHERE_GLSL).toContain('mediump vec3 groundSky(');
   });
 });

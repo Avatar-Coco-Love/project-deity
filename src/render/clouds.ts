@@ -6,13 +6,17 @@
  * precipitation, storm, snow share) of the last two snapshots blended by `uBlend`, breaks the
  * coarse cover up with 3D value-noise detail, and lights it with the planet's sun and ambient
  * (dark at night, reddened at the terminator). It fades out as the camera comes close to the
- * surface ({@link cloudFade}) so close-ups stay clear. See docs/ARCHITECTURE.md, "Weather".
+ * surface ({@link cloudFade}) so close-ups stay clear. From the ground view (M3-06, the camera
+ * below the shell) the clouds come back overhead: the ray's exit point through the shell, drawn
+ * behind the terrain (far plane, depth tested), darker underneath and hazed toward the horizon
+ * sky. See docs/ARCHITECTURE.md, "Weather".
  */
 
 import * as THREE from 'three';
 import type { WeatherSnapshot, WeatherView } from '../sim/weather/view';
 import { ATMOSPHERE_GLSL, glslFloat as f } from './atmosphere';
-import { skyQuadHalfSize, type PlanetUniforms } from './planetMaterials';
+import { placeViewQuad, type PlanetUniforms } from './planetMaterials';
+import { PLANET_RADIUS_M } from '../shared/scale';
 
 /** Cloud shell altitude (planet radii): above the highest terrain (`landRelief` 0.04). */
 export const CLOUD_ALTITUDE = 0.045;
@@ -48,11 +52,15 @@ export function cloudDensity(cover: number, d: number): number {
 const VERTEX = /* glsl */ `
 uniform vec3 uCloudRight;
 uniform vec3 uCloudUp;
+uniform vec3 uCloudCenter;
+uniform float uBelow;
 varying highp vec3 vWorld;
 void main() {
-  vWorld = position.x * uCloudRight + position.y * uCloudUp;
+  vWorld = uCloudCenter + position.x * uCloudRight + position.y * uCloudUp;
   gl_Position = projectionMatrix * viewMatrix * vec4(vWorld, 1.0);
-  gl_Position.z = 0.0;
+  // From above: in front of everything (the shell is above all terrain). From below (M3-06):
+  // on the far plane, behind the terrain (depth tested).
+  gl_Position.z = uBelow > 0.5 ? gl_Position.w : 0.0;
 }
 `;
 
@@ -63,6 +71,8 @@ uniform float uBlend;
 uniform float uCloudRadius;
 uniform float uFade;
 uniform float uDrift;
+uniform float uBelow;
+uniform float uPlanetRadius;
 varying highp vec3 vWorld;
 ${ATMOSPHERE_GLSL}
 highp float hash3(highp vec3 p) {
@@ -89,7 +99,8 @@ void main() {
   highp float c = dot(ro, ro) - uCloudRadius * uCloudRadius;
   highp float h = b * b - c;
   if (h < 0.0) discard;
-  highp float t = -b - sqrt(h);
+  // The entry point from above; from below the shell (M3-06), the exit point.
+  highp float t = c < 0.0 ? -b + sqrt(h) : -b - sqrt(h);
   if (t < 0.0) discard;
   highp vec3 n = normalize(ro + rd * t);
   highp vec2 uv = vec2(atan(n.x, n.z) * ${f(1 / (2 * Math.PI))} + 0.5,
@@ -124,8 +135,10 @@ void main() {
   // Storms and heavy rain are thicker: greyer tops.
   mediump vec3 albedo = vec3(0.96, 0.97, 1.0) * (1.0 - 0.18 * w.b - 0.08 * w.g) *
     (0.7 + 0.18 * dens + 0.2 * d + 0.06 * fine);
-  mediump vec3 col = albedo * light;
-  col = mix(col, skyColor(cosSun), hazeAmount(max(dot(n, -rd), 0.0)) * 0.5);
+  // Seen from below (M3-06) the cloud base is in its own shadow.
+  mediump vec3 col = albedo * light * (1.0 - 0.3 * uBelow);
+  col = applyHaze(col, ro + rd * t, uPlanetRadius, ${f(PLANET_RADIUS_M)} / uPlanetRadius,
+    skyColor(cosSun), hazeAmount(max(dot(n, -rd), 0.0)) * 0.5);
   gl_FragColor = vec4(col, alpha);
   #include <tonemapping_fragment>
   #include <colorspace_fragment>
@@ -164,6 +177,10 @@ export function createCloudLayer(planet: PlanetUniforms): CloudLayer {
   let texB = makeTexture(1, 1);
   const uniforms = {
     uSunDir: planet.values.uSunDir,
+    uGround: planet.values.uGround,
+    uPlanetRadius: planet.values.uPlanetRadius,
+    uBelow: { value: 0 },
+    uCloudCenter: { value: new THREE.Vector3() },
     uCloudA: { value: texA },
     uCloudB: { value: texB },
     uBlend: { value: 1 },
@@ -209,7 +226,6 @@ export function createCloudLayer(planet: PlanetUniforms): CloudLayer {
     tex.needsUpdate = true;
     return tex;
   };
-  const axis = new THREE.Vector3();
 
   return {
     mesh,
@@ -235,20 +251,24 @@ export function createCloudLayer(planet: PlanetUniforms): CloudLayer {
       uniforms.uCloudB.value = texB;
     },
     update(camera, blend, timeSeconds) {
-      const dist = camera.position.length() / radius;
-      uniforms.uFade.value = cloudFade(dist);
+      const d = camera.position.length();
+      const below = d < uniforms.uCloudRadius.value;
+      // From below (M3-06 ground view) the clouds come back with the ground sky.
+      uniforms.uFade.value = below
+        ? Math.max(cloudFade(d / radius), planet.values.uGround.value)
+        : cloudFade(d / radius);
+      uniforms.uBelow.value = below ? 1 : 0;
+      material.depthTest = below;
       mesh.visible = hasView && uniforms.uFade.value > 0;
       uniforms.uBlend.value = blend;
       uniforms.uDrift.value = (timeSeconds * 0.004) % 1000;
-      const half = Math.min(
-        skyQuadHalfSize(camera.position.length(), uniforms.uCloudRadius.value),
-        1e3 * radius,
+      placeViewQuad(
+        camera,
+        uniforms.uCloudRadius.value,
+        uniforms.uCloudCenter.value,
+        uniforms.uCloudRight.value,
+        uniforms.uCloudUp.value,
       );
-      const m = camera.matrixWorld;
-      uniforms.uCloudRight.value
-        .copy(axis.setFromMatrixColumn(m, 0).normalize())
-        .multiplyScalar(half);
-      uniforms.uCloudUp.value.copy(axis.setFromMatrixColumn(m, 1).normalize()).multiplyScalar(half);
     },
     dispose() {
       geometry.dispose();

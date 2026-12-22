@@ -1,7 +1,9 @@
 /**
- * Maps gesture intents to orbit-camera motion (no DOM): drag rotates, release coasts with
- * inertia, pinch and wheel zoom, double-tap animates back to the home view. Time-based motion
- * (inertia, recenter, hold detection) advances in `update(dt, now)`, called from the frame loop.
+ * Maps gesture intents to orbit-camera motion (no DOM): drag rotates (M3-06: near the ground a
+ * horizontal drag turns the view and a vertical one moves forward / back along the heading),
+ * release coasts with inertia, pinch and wheel zoom, double-tap animates back to the home view.
+ * Time-based motion (inertia, recenter, hold detection) advances in `update(dt, now)`, called
+ * from the frame loop.
  */
 
 import { clamp } from '../shared/math';
@@ -12,6 +14,18 @@ import { approachOrbit, type OrbitState } from './orbitCamera';
 
 /** Radians of rotation per dragged pixel at altitude = 1 radius. */
 const ROTATE_PER_PIXEL = 0.005;
+/**
+ * Lowest altitude factor of the drag rate (M3-06; was 0.1): at the ground view (range ~0.01R) a
+ * pixel moves the target ~0.4 m.
+ */
+const MIN_DRAG_ALTITUDE = 0.012;
+/** Heading change per horizontally dragged pixel at the ground view (radians, M3-06). */
+export const TURN_PER_PIXEL = 0.004;
+/**
+ * Largest turn (radians) applied in one step while a drag also moves the target (M3-06): larger
+ * drags are split, so the path does not depend on how many pointer events delivered them.
+ */
+const MAX_TURN_STEP = 0.02;
 /** Wheel zoom sensitivity: factor = exp(deltaY * WHEEL_ZOOM). */
 const WHEEL_ZOOM = 0.001;
 /** Time constant (s) of the double-tap recenter animation (~90% of the way in 0.3 s). */
@@ -28,8 +42,34 @@ export function dragToRotation(
   dy: number,
   altitudeRatio: number,
 ): { dYaw: number; dPitch: number } {
-  const k = ROTATE_PER_PIXEL * clamp(altitudeRatio, 0.1, 1);
+  const k = ROTATE_PER_PIXEL * clamp(altitudeRatio, MIN_DRAG_ALTITUDE, 1);
   return { dYaw: -dx * k, dPitch: dy * k };
+}
+
+/**
+ * Camera motion for a drag of (dx, dy) pixels (M3-06), blending orbit rotation into the ground
+ * view by `ground` (0..1, {@link groundBlend}): the vertical part moves the target along the
+ * heading (dragging down moves forward, the ground follows the finger), the horizontal part moves
+ * it sideways (orbit) or turns the view about the camera (ground: `dHeading`, dragging right turns
+ * left, as if pulling the world). With heading 0 and ground 0 this is {@link dragToRotation}. On
+ * the ground a yaw step is divided by cos(latitude) so moves have the same length everywhere.
+ */
+export function dragToMotion(
+  dx: number,
+  dy: number,
+  altitudeRatio: number,
+  ground: number,
+  heading: number,
+  pitch: number,
+): { dYaw: number; dPitch: number; dHeading: number } {
+  const g = clamp(ground, 0, 1);
+  const { dYaw: side, dPitch: fwd } = dragToRotation(dx * (1 - g), dy, altitudeRatio);
+  const ch = Math.cos(heading);
+  const sh = Math.sin(heading);
+  const east = side * ch + fwd * sh;
+  const north = -side * sh + fwd * ch;
+  const lonScale = g > 0 ? 1 + g * (1 / Math.max(Math.cos(pitch), 0.2) - 1) : 1;
+  return { dYaw: east * lonScale, dPitch: north, dHeading: -dx * TURN_PER_PIXEL * g };
 }
 
 /** Zoom factor for a wheel event's `deltaY` (positive = zoom out). */
@@ -44,6 +84,10 @@ export interface OrbitTarget {
   rotate(dYaw: number, dPitch: number): void;
   zoom(factor: number): void;
   altitudeRatio(): number;
+  /** Ground-view blend in [0, 1] (M3-06); absent = 0 (orbit only). */
+  groundBlend?(): number;
+  /** Turns the view about the camera (M3-06 ground view). */
+  turn?(dHeading: number): void;
 }
 
 export interface OrbitControllerOptions {
@@ -115,8 +159,23 @@ export class OrbitController {
   }
 
   #rotateByPixels(dx: number, dy: number): void {
-    const { dYaw, dPitch } = dragToRotation(dx, dy, this.orbit.altitudeRatio());
-    this.orbit.rotate(dYaw, dPitch);
+    const o = this.orbit;
+    const ground = o.groundBlend?.() ?? 0;
+    const altitude = o.altitudeRatio();
+    const motion = (sx: number, sy: number): ReturnType<typeof dragToMotion> =>
+      dragToMotion(sx, sy, altitude, ground, o.state.heading ?? 0, o.state.pitch);
+    const whole = motion(dx, dy);
+    const total = o.turn ? whole.dHeading : 0;
+    // A turn alone needs no splitting (it is exact in one step).
+    const moves = whole.dYaw !== 0 || whole.dPitch !== 0;
+    const n = moves ? Math.max(1, Math.ceil(Math.abs(total) / MAX_TURN_STEP)) : 1;
+    for (let i = 0; i < n; i++) {
+      // Half the turn on each side of the move: dragging back retraces the path.
+      if (total !== 0) o.turn?.(total / n / 2);
+      const { dYaw, dPitch } = motion(dx / n, dy / n);
+      o.rotate(dYaw, dPitch);
+      if (total !== 0) o.turn?.(total / n / 2);
+    }
   }
 
   #handle(intent: GestureIntent): void {

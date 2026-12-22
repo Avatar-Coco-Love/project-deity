@@ -52,6 +52,22 @@ export const LOD_TRIANGLES_PER_CHUNK = chunkTriangleCount(LOD_CHUNK_RESOLUTION, 
  */
 export const LOD_MAX_LEAVES = 64;
 /**
+ * Terrain leaf cap at the full ground view (M3-06 budget split): 40 chunks = 92,160 triangles, so
+ * the vegetation is guaranteed `150k - 2k reserve - 92,160` = 55,840 triangles near the camera.
+ */
+export const LOD_GROUND_MAX_LEAVES = 40;
+
+/**
+ * Terrain leaf cap for a camera with ground blend `ground` (0 = orbit, 1 = ground view; the
+ * orbit camera's `groundBlend`): {@link LOD_MAX_LEAVES} at orbit (>= 1.5R: unchanged), down to
+ * {@link LOD_GROUND_MAX_LEAVES} at the ground view, linearly (M3-06).
+ */
+export function terrainLeafCap(ground: number): number {
+  const g = Math.min(1, Math.max(0, Number.isFinite(ground) ? ground : 0));
+  return Math.round(LOD_MAX_LEAVES - (LOD_MAX_LEAVES - LOD_GROUND_MAX_LEAVES) * g);
+}
+
+/**
  * Build-ahead (M3-19): a second selection with the horizon limit and view cone widened by this
  * factor; its leaves just outside the view are built (after every visible chunk) but not drawn.
  */
@@ -111,8 +127,15 @@ export interface PlanetLodOptions {
 export interface PlanetLod {
   readonly object: THREE.Group;
   readonly material: THREE.Material;
-  /** Runs LOD selection, chunk building (budgeted) and visibility for the camera. */
-  update(camera: THREE.PerspectiveCamera, viewportHeightCss: number): ChunkLodStats;
+  /**
+   * Runs LOD selection, chunk building (budgeted) and visibility for the camera. `maxLeaves`
+   * lowers the leaf (and draw-call) cap for this frame (M3-06, {@link terrainLeafCap}).
+   */
+  update(
+    camera: THREE.PerspectiveCamera,
+    viewportHeightCss: number,
+    maxLeaves?: number,
+  ): ChunkLodStats;
   readonly stats: ChunkLodStats;
   /** Keys of the chunks drawn whole after the last `update` (debug and automation, M3-19). */
   readonly drawnKeys: ReadonlySet<string>;
@@ -142,9 +165,11 @@ const FRUSTUM = new THREE.Frustum();
 export function lodViewForCamera(
   camera: THREE.PerspectiveCamera,
   viewportHeightCss: number,
+  maxLeaves?: number,
 ): LodView {
   camera.getWorldDirection(VIEW_DIR);
   return {
+    ...(maxLeaves !== undefined ? { maxLeaves } : {}),
     x: camera.position.x,
     y: camera.position.y,
     z: camera.position.z,
@@ -326,8 +351,8 @@ export function createPlanetLod(options: PlanetLodOptions): PlanetLod {
   return {
     object: group,
     material,
-    update(camera, viewportHeightCss) {
-      const stats = lod.update(lodViewForCamera(camera, viewportHeightCss));
+    update(camera, viewportHeightCss, maxLeaves) {
+      const stats = lod.update(lodViewForCamera(camera, viewportHeightCss, maxLeaves));
       if (coverChanged) {
         coverChanged = false;
         updateEdgeMorphs();

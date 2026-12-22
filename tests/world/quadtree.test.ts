@@ -1,6 +1,13 @@
 import { describe, expect, it } from 'vitest';
 import { chunkKey, chunkUvBounds, type ChunkId } from '../../src/shared/chunk';
-import { FACES, faceUvToSphere, latLonToVec3, sphereToFaceUv } from '../../src/shared/cubeSphere';
+import {
+  FACES,
+  faceUvToSphere,
+  latLonToVec3,
+  localEastNorth,
+  sphereToFaceUv,
+} from '../../src/shared/cubeSphere';
+import type { Vec3 } from '../../src/shared/math';
 import { createRng } from '../../src/shared/rng';
 import {
   LodSelector,
@@ -46,6 +53,57 @@ function orbitView(
     viewportHeight,
   };
   return lookAtCenter ? { ...base, dirX: -d.x, dirY: -d.y, dirZ: -d.z } : base;
+}
+
+/**
+ * Ground view (M3-06): camera `heightR` radii above the sea at (pitch, yaw), looking along
+ * `heading` (0 north) at `elevation` radians (negative = down). Returns the view and its basis.
+ */
+function groundView(
+  pitch: number,
+  yaw: number,
+  heightR: number,
+  heading: number,
+  elevation: number,
+  viewportHeight: number,
+  aspect: number,
+  maxLeaves?: number,
+): { view: LodView; f: Vec3; right: Vec3; up: Vec3 } {
+  const d = latLonToVec3(pitch, yaw);
+  const en = [0, 0, 0, 0, 0, 0];
+  localEastNorth(d.x, d.y, d.z, en);
+  const [ex, ey, ez, nx, ny, nz] = en as [number, number, number, number, number, number];
+  const hx = nx * Math.cos(heading) + ex * Math.sin(heading);
+  const hy = ny * Math.cos(heading) + ey * Math.sin(heading);
+  const hz = nz * Math.cos(heading) + ez * Math.sin(heading);
+  const ce = Math.cos(elevation);
+  const se = Math.sin(elevation);
+  const f = { x: hx * ce + d.x * se, y: hy * ce + d.y * se, z: hz * ce + d.z * se };
+  const up = { x: -hx * se + d.x * ce, y: -hy * se + d.y * ce, z: -hz * se + d.z * ce };
+  const right = {
+    x: f.y * up.z - f.z * up.y,
+    y: f.z * up.x - f.x * up.z,
+    z: f.x * up.y - f.y * up.x,
+  };
+  const fovY = aspect >= 1 ? BASE_FOV : 2 * Math.atan(Math.tan(BASE_FOV / 2) / aspect);
+  const r = 1 + heightR;
+  return {
+    view: {
+      x: d.x * r,
+      y: d.y * r,
+      z: d.z * r,
+      dirX: f.x,
+      dirY: f.y,
+      dirZ: f.z,
+      fovY,
+      aspect,
+      viewportHeight,
+      ...(maxLeaves !== undefined ? { maxLeaves } : {}),
+    },
+    f,
+    right,
+    up,
+  };
 }
 
 /** The leaf containing a unit direction, if any. */
@@ -283,6 +341,72 @@ describe('LodSelector', () => {
       }
     }
     expect(maxLeaves).toBeLessThanOrEqual(OPTIONS.maxLeaves);
+  });
+
+  it('ground views (M3-06): the view leaf cap holds and culling stays conservative', () => {
+    const TRIS_PER_CHUNK = 2304;
+    const rng = createRng('ground-views');
+    const sel = new LodSelector({ ...OPTIONS, minHeight: -0.04 });
+    for (let t = 0; t < 40; t++) {
+      const pitch = rng.float(-1.4, 1.4);
+      const yaw = rng.float(-Math.PI, Math.PI);
+      const heightR = Math.exp(rng.float(Math.log(0.0015), Math.log(0.05)));
+      const heading = rng.float(-Math.PI, Math.PI);
+      const elevation = rng.float(-0.5, 0.15);
+      const aspect = t % 2 ? 0.46 : 1.6;
+      const vh = t % 3 === 0 ? 1200 : 800;
+      const cap = 40 + (t % 5) * 6;
+      const { view, f, right, up } = groundView(
+        pitch,
+        yaw,
+        heightR,
+        heading,
+        elevation,
+        vh,
+        aspect,
+        cap,
+      );
+      const s = sel.select(view);
+      expect(s.leaves.length).toBeLessThanOrEqual(cap);
+      expect(s.leaves.length * TRIS_PER_CHUNK).toBeLessThanOrEqual(150_000);
+      // Every visible sea-level point in the frustum is covered by a leaf.
+      const tanY = Math.tan(view.fovY / 2);
+      const tanX = tanY * aspect;
+      const dist = 1 + heightR;
+      let checked = 0;
+      for (let k = 0; k < 300; k++) {
+        const sx = rng.float(-1, 1) * tanX;
+        const sy = rng.float(-1, 1) * tanY;
+        const dx = f.x + sx * right.x + sy * up.x;
+        const dy = f.y + sx * right.y + sy * up.y;
+        const dz = f.z + sx * right.z + sy * up.z;
+        const dl = Math.hypot(dx, dy, dz);
+        const bq = (view.x * dx + view.y * dy + view.z * dz) / dl;
+        const disc = bq * bq - (dist * dist - 1);
+        if (disc < 0) continue;
+        const tHit = -bq - Math.sqrt(disc);
+        if (tHit <= 0) continue;
+        const p = {
+          x: view.x + (tHit * dx) / dl,
+          y: view.y + (tHit * dy) / dl,
+          z: view.z + (tHit * dz) / dl,
+        };
+        expect(leafAt(s.leaves, p), `t ${t}`).toBeDefined();
+        checked++;
+      }
+      if (elevation < -0.2) expect(checked).toBeGreaterThan(0);
+    }
+    // A lower view cap coarsens the selection (finest chunks kept nearest).
+    const g = groundView(0.3, 0.2, 0.003, 1, -0.25, 800, 1.6);
+    const full = new LodSelector(OPTIONS).select(g.view);
+    const low = new LodSelector(OPTIONS).select({ ...g.view, maxLeaves: 30 });
+    expect(full.leaves.length).toBeGreaterThan(30);
+    expect(low.leaves.length).toBeLessThanOrEqual(30);
+    expect(low.capped).toBe(true);
+    // The cap never exceeds the selector's own.
+    expect(
+      new LodSelector(OPTIONS).select({ ...g.view, maxLeaves: 500 }).leaves.length,
+    ).toBeLessThanOrEqual(OPTIONS.maxLeaves);
   });
 
   it('cullScale widens culling only: a superset of the leaves (M3-19 build-ahead)', () => {

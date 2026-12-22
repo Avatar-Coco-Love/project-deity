@@ -1,9 +1,10 @@
 import { describe, expect, it } from 'vitest';
 import * as THREE from 'three';
-import { OrbitCamera } from '../../src/render/orbitCamera';
+import { MIN_DISTANCE_FACTOR, OrbitCamera } from '../../src/render/orbitCamera';
 import {
   LOD_CACHE_CAPACITY,
   LOD_CHUNK_RESOLUTION,
+  LOD_GROUND_MAX_LEAVES,
   LOD_MAX_LEAVES,
   LOD_MORPH_MAX_PER_FRAME,
   LOD_TRIANGLES_PER_CHUNK,
@@ -11,6 +12,7 @@ import {
   TERRAIN_TRIANGLE_BUDGET,
   createPlanetLod,
   skirtDepthForLod,
+  terrainLeafCap,
 } from '../../src/render/planetLod';
 import { chunkKey, type ChunkId } from '../../src/shared/chunk';
 import { createRng } from '../../src/shared/rng';
@@ -100,6 +102,39 @@ describe('createPlanetLod', () => {
       }
       planet.dispose();
     }
+  });
+
+  it('ground views (M3-06): settled within the camera-dependent leaf cap', () => {
+    for (const aspect of [0.46, 1.6]) {
+      const camera = makeCamera(aspect);
+      const orbit = new OrbitCamera(camera, 1);
+      const planet = createPlanetLod({ radius: 1, maxHeight: 0.04, minHeight: -0.04 });
+      let lowCaps = 0;
+      for (const distance of [1.3, 1.07, 1.03, MIN_DISTANCE_FACTOR]) {
+        for (const heading of [0, 1.9, -2.6]) {
+          orbit.state = { yaw: 0.4, pitch: 0.3, distance, heading };
+          camera.updateMatrixWorld();
+          const cap = terrainLeafCap(orbit.groundBlend());
+          expect(cap).toBeLessThan(LOD_MAX_LEAVES);
+          expect(cap).toBeGreaterThanOrEqual(LOD_GROUND_MAX_LEAVES);
+          if (cap === LOD_GROUND_MAX_LEAVES) lowCaps++;
+          let stats = planet.update(camera, 800, cap);
+          for (let i = 0; i < 100 && stats.pending > 0; i++)
+            stats = planet.update(camera, 800, cap);
+          const draw = drawStats(planet.object);
+          expect(stats.pending).toBe(0);
+          expect(draw.meshes).toBeLessThanOrEqual(cap);
+          expect(draw.triangles).toBeLessThanOrEqual(cap * LOD_TRIANGLES_PER_CHUNK);
+          expect(planet.visibleTriangles(camera)).toBeLessThanOrEqual(draw.triangles);
+        }
+      }
+      expect(lowCaps).toBeGreaterThan(0);
+      planet.dispose();
+    }
+    // Orbit views keep the full cap.
+    expect(terrainLeafCap(0)).toBe(LOD_MAX_LEAVES);
+    expect(terrainLeafCap(1)).toBe(LOD_GROUND_MAX_LEAVES);
+    expect(terrainLeafCap(NaN)).toBe(LOD_MAX_LEAVES);
   });
 
   it('draws a missing leaf from its ancestor matching index range only (M3-19)', () => {
