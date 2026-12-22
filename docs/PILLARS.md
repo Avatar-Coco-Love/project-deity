@@ -44,7 +44,7 @@ Rival gods, factory automation, space travel, multiplayer. These are designed fo
 ## Platform and sessions
 - Phone-first, web-native (PWA), desktop supported.
 - Session style is hybrid: short check-ins and longer active play.
-- **Offline simulation is a player-chosen option** ("world sleeps while you are away" vs "world keeps living"). Default and exact rules are TBD; v1 may ship with the world pausing when closed.
+- **Offline simulation is a player-chosen option** ("world sleeps while you are away" vs "world keeps living"). In v1 the world pauses when closed; the option comes later (DESIGN.md).
 
 ## Visual direction
 Stylized low-poly, readable when zoomed out. Terrain edits are heightmap-based, not full voxels. Final art direction TBD; do not block engineering on it.

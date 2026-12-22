@@ -26,7 +26,7 @@ The game combines **Black & White** (indirect god influence, miracles, effigies)
 The owner's ideas, refined into one model. Nothing here is built yet. M5 tasks are written from this section.
 
 ### Control
-- **Controlled settlements** (inside the god's reach, with enough devotion; the exact rule is M5's to set) have a per-settlement **planning toggle**:
+- **Controlled settlements** (inside the god's reach, with enough devotion; see "Decisions made for the owner") have a per-settlement **planning toggle**:
   - *Steward* (default): the player places buildings and assigns work.
   - *Autonomous*: the villagers plan for themselves.
 - **The player can always override.** Under autonomy, the player can place, move or cancel anything. An override becomes a *directive* the planner respects and plans around. It is not undone at the next planning pass.
@@ -74,10 +74,12 @@ The owner's ideas, refined into one model. Nothing here is built yet. M5 tasks a
 ### Data the world still needs
 Resource deposits (stone, clay, ores, salt) as a planet stage, and fish stocks per water body (M3-07 covers fish shoals). These should be added before M5 so settlement placement has something to read.
 
-## Open decisions for the owner
-- **v1 scope.** PILLARS.md keeps factory automation and advanced tech out of v1. Solar panels and automation fit the "Technology, logistics and automation" layer. Should v1 end at an early era (stone to iron, water collectors, docks), with later eras added as layers?
-- **Wildlife ambition for M3.** M3-07/08 cover herds, birds and fish shoals. Insects and small fish fit the ambient tier (M3-16).
-- **Control rule.** What makes a settlement "controlled": devotion over a threshold, an effigy in it, or both? Can control be lost? (Decide when M5 is planned.)
+## Decisions made for the owner (2026-12-22)
+The owner delegated these; the owner can change any of them, best before the milestone named.
+- **v1 ends at an early iron age.** Eras in v1: stone, bronze, iron (shelters, water collectors, docks, farms, workshops). Solar panels and automation come later as entries in the same building catalog plus the "Technology, logistics and automation" layer. This keeps v1 finishable and matches PILLARS.md. (Before M5.)
+- **Control needs reach and devotion.** A settlement is controlled when it lies inside the reach of any of the god's effigies and its devotion is at least 60 of 100. No effigy has to stand in it. Control is lost when devotion stays under 40 for 3 days, or at once when no effigy reaches it any more; the gap stops flip-flopping. A lost settlement becomes autonomous, keeps its buildings and drops the player's directives. The numbers are starting values to tune. (Before M5.)
+- **The world pauses while the app is closed in v1.** Offline simulation stays a later option (M6). M4-05 saves the state on close and resumes it. (Before M4-05.)
+- **Close-up life stays in two tiers.** Herds, birds and shoals are simulated (M3-07); insects and small fish are ambient and render-only (M3-16).
 
 ## Working efficiently
 - Keep docs as memory, but keep them lean: each session reads PILLARS, ARCHITECTURE and ROADMAP in full. Put long measurement tables and history in PR descriptions; the docs keep the latest numbers and the decisions.

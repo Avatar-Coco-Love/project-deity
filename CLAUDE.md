@@ -7,7 +7,7 @@ Read these before any work, in order:
 2. `docs/ARCHITECTURE.md` - how the code is structured
 3. `docs/ROADMAP.md` - the task queue; your task comes from here
 
-When planning a milestone or designing a new system, also read `docs/DESIGN.md` (long-term direction, structural decisions, open questions).
+When planning a milestone or designing a new system, also read `docs/DESIGN.md` (long-term direction, structural decisions, decisions made for the owner).
 
 ## Stack
 - TypeScript (strict), Vite, Three.js
@@ -49,6 +49,13 @@ tests/        Mirrors src/
 - Every PR must: pass CI, include tests for new logic, update docs if behavior or interfaces changed, tick off its task in the ROADMAP, and have a short description (what, why, how to verify).
 - Subagents: delegate one self-contained task per subagent with the task text, relevant doc sections, and acceptance criteria. The main conversation plans, reviews, and merges; it does not carry implementation detail.
 - Context hygiene: docs are the memory. When a decision is made, write it into the docs (see "Decisions log" in ARCHITECTURE.md) instead of relying on chat history.
+
+## "Continue, go ahead with N PRs"
+The owner starts a fresh conversation with this (N is usually 3, sometimes 6). It means: do the next N tasks of "Next up" in `docs/ROADMAP.md`, one PR each, through to merged and deployed, without waiting for the owner.
+- Owner's standing approval (2026-12-22): make the design decisions the tasks need (record them in DESIGN.md or the decisions log), implement, open the PRs and merge each one yourself. It covers those N PRs only. Stop and ask about anything outside them, or if a problem cannot be fixed within the task.
+- Keep the main conversation small: one subagent implements a task, a different one reviews it (code, tests, a real run of the app), and a confirmed bug is fixed before the merge. Read their reports, not their transcripts. Remove a subagent's worktree only when it will not be needed again.
+- Merge when the review passes and CI is green, then check that `main` deployed. Work one PR after another, each from the updated `main`: stacked PRs conflict after squash merges.
+- Update "Next up" in each PR. End with a short report: what merged, what the owner can see in the app, what needs a phone test, what is next.
 
 ## Definition of done
 Acceptance criteria met, CI green, tests added, docs updated, perf budget respected, PR description written.
