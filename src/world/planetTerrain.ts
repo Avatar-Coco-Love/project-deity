@@ -742,8 +742,8 @@ export const RIVER_DRAW_FULL_SPACINGS = 2.2;
  * per-vertex paint showed dashes. Opacity: `smoothstep(RIBBON_ALPHA_START, RIBBON_ALPHA_FULL,
  * width / spacing)`, so rivers much thinner than the vertex spacing fade out with distance
  * instead of drawing as fat lines, times `1 - smoothstep(RIBBON_DRAWN_START, RIBBON_DRAWN_FULL,
- * width / spacing)`: where the drawn water is reliably resolved the ribbon steps back (it is also
- * hidden under any drawn water in the shader).
+ * width / spacing)`: where the drawn water is reliably resolved the ribbon steps back. Drawn river
+ * water hides it with depth ({@link ribbonOverWater}).
  */
 export const RIBBON_RAMP_SPACINGS = 1.5;
 export const RIBBON_EDGE_START = 0.4;
@@ -752,6 +752,21 @@ export const RIBBON_ALPHA_START = 0.05;
 export const RIBBON_ALPHA_FULL = 0.25;
 export const RIBBON_DRAWN_START = 2.5;
 export const RIBBON_DRAWN_FULL = 4;
+/**
+ * Drawn river water shallower than this (metres) still shows the ribbon (M3-24). A channel only a
+ * few spacings wide has just centimetres of drawn depth over much of its width: clear water over a
+ * ground-coloured bed, which read as land facets poking through the ribbon around it.
+ */
+export const RIBBON_COVER_M = 2;
+
+/**
+ * Share of the ribbon painted over drawn local water of `depthM` metres (> 0) and `flow` (0 lake,
+ * 1 river): 1 at a river's edge, so it continues the ribbon on the bank, 0 from
+ * {@link RIBBON_COVER_M}, where the water itself reads as a river. Mirrored by the terrain shader.
+ */
+export function ribbonOverWater(depthM: number, flow: number): number {
+  return flow * (1 - smooth(0, RIBBON_COVER_M, depthM));
+}
 
 /** Ribbon opacity for a channel `width / spacing` (see {@link RIBBON_RAMP_SPACINGS}). */
 export function ribbonOpacity(widthOverSpacing: number): number {

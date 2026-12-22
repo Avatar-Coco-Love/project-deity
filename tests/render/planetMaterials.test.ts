@@ -16,6 +16,7 @@ import {
 import { chunkMeshToGeometry } from '../../src/render/planetMesh';
 import { seasonBlendWeights, seasonTrendWeights } from '../../src/shared/solar';
 import { TEMPERATURE_SCALE, buildChunkMesh, skirtDrops } from '../../src/world/faceMesh';
+import { ribbonOverWater } from '../../src/world/planetTerrain';
 import { NO_CLIMATE_TEMPERATURE } from '../../src/world/terrainChunk';
 
 describe('planet materials', () => {
@@ -227,6 +228,29 @@ describe('planet materials', () => {
     expect(m.vertexShader).toContain('attribute float skirt;');
     expect(m.fragmentShader).toContain('vRibbon.x');
     expect(m.fragmentShader).toContain('dFdx(vRel)');
+  });
+
+  it('paints the ribbon over shallow river water, not only on dry land (M3-24)', () => {
+    const src = createTerrainMaterial(createPlanetUniforms(1, { x: 0, y: 0, z: 1 })).fragmentShader;
+    // The GLSL function is a plain expression: run it as JavaScript against its TS twin.
+    const body = /float ribbonOverWater\([^)]*\) \{\s*return ([^;]+);/.exec(src)?.[1] ?? '';
+    const glsl = new Function('depthM', 'flow', 'smoothstep', `return ${body};`) as (
+      depthM: number,
+      flow: number,
+      smoothstep: typeof THREE.MathUtils.smoothstep,
+    ) => number;
+    const step = (e0: number, e1: number, x: number): number =>
+      THREE.MathUtils.smoothstep(x, e0, e1);
+    for (const flow of [0, 0.4, 1]) {
+      for (let d = 0; d < 4; d += 0.1) {
+        expect(glsl(d, flow, step)).toBeCloseTo(ribbonOverWater(d, flow), 12);
+      }
+    }
+    // Applied to the water's final colour, and the ribbon itself does not depend on `land`.
+    expect(src).toMatch(/float rib = [^;]*vRibbon\.x\) \* vRibbon\.y;/);
+    expect(src.indexOf('rib * ribbonOverWater(depthM, vFlow)')).toBeGreaterThan(
+      src.lastIndexOf('waterShade(col'),
+    );
   });
 
   it('shades skirt fragments at the chunk edge above them, also outside the skirt (M3-21)', () => {
