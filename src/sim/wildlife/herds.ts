@@ -10,7 +10,7 @@ import { localEastNorth } from '../../shared/cubeSphere';
 import { hashToUnit } from '../../shared/rng';
 import { PLANET_RADIUS_M } from '../../shared/scale';
 import type { PlanetGrid } from '../../world/planetGrid';
-import type { SpeciesHabitat } from './habitat';
+import { type SpeciesHabitat, regionSizeM } from './habitat';
 import type { Navigation } from './navigation';
 import type { SpeciesInfo } from './species';
 
@@ -101,10 +101,19 @@ export function createHerdKeeper(options: {
   readonly seed: number;
   /** Movement steps per population step. */
   readonly populationEvery: number;
+  /** Length of a movement step in sim seconds. */
+  readonly stepSeconds: number;
   readonly nextId: () => number;
 }): HerdKeeper {
-  const { species, speciesId, habitat, counts, grid, nav, seed, populationEvery, nextId } = options;
+  const { species, speciesId, habitat, counts, grid, nav, seed, nextId } = options;
+  const { populationEvery, stepSeconds } = options;
   const { count, regions, indexOf, neighbours } = habitat;
+  const { centers } = grid;
+  // How far from the middle of its animals a group picks goals: about what it walks while it keeps
+  // one, and at least two regions.
+  const goalSeconds = (GOAL_MIN_STEPS + GOAL_VARY_STEPS / 2) * populationEvery * stepSeconds;
+  const reachM = Math.max(species.speedMps * goalSeconds, 2 * regionSizeM(grid.n));
+  const perReach2 = (PLANET_RADIUS_M / reachM) ** 2;
   const [minSize, maxSize] = species.group;
   const owner = new Int32Array(count).fill(-1);
   const hops = new Int32Array(count);
@@ -265,11 +274,38 @@ export function createHerdKeeper(options: {
     const due = herds.map((h, k) => h.goal < 0 || owner[h.goal] !== k || step >= h.goalUntil);
     const best = new Int32Array(herds.length).fill(-1);
     const top = new Float64Array(herds.length);
+    // Goals lie around the middle of the animals of the range, so groups move as those do.
+    const middle = new Float64Array(3 * herds.length);
     for (let i = 0; i < count; i++) {
       const k = owner[i] as number;
       if (k < 0 || !due[k]) continue;
+      for (let a = 0; a < 3; a++) {
+        middle[3 * k + a] =
+          (middle[3 * k + a] as number) +
+          (counts[i] as number) * (centers[3 * (regions[i] as number) + a] as number);
+      }
+    }
+    for (let k = 0; k < herds.length; k++) {
+      const [x, y, z] = middle.subarray(3 * k, 3 * k + 3) as unknown as [number, number, number];
+      const l = Math.hypot(x, y, z);
+      // No middle (no animals, or spread evenly around the planet): the group's own place.
+      const h = herds[k] as Herd;
+      const clear = l > 1e-6 * h.size;
+      middle[3 * k] = clear ? x / l : h.x;
+      middle[3 * k + 1] = clear ? y / l : h.y;
+      middle[3 * k + 2] = clear ? z / l : h.z;
+    }
+    for (let i = 0; i < count; i++) {
+      const k = owner[i] as number;
+      if (k < 0 || !due[k]) continue;
+      const c = 3 * (regions[i] as number);
+      // Squared chord to the middle.
+      let d2 = 0;
+      for (let a = 0; a < 3; a++) {
+        d2 += ((centers[c + a] as number) - (middle[3 * k + a] as number)) ** 2;
+      }
       const luck = hashToUnit(seed, (herds[k] as Herd).id, regions[i] as number, step);
-      const v = (counts[i] as number) * (0.2 + 0.8 * luck);
+      const v = (counts[i] as number) * (0.2 + 0.8 * luck) * Math.exp(-d2 * perReach2);
       if (v > (top[k] as number)) {
         top[k] = v;
         best[k] = i;
@@ -290,7 +326,7 @@ export function createHerdKeeper(options: {
       }
       if (!nav.anchor(species.medium, regions[next] as number, h.way)) {
         for (let a = 0; a < 3; a++) {
-          h.way[a] = grid.centers[3 * (regions[next] as number) + a] as number;
+          h.way[a] = centers[3 * (regions[next] as number) + a] as number;
         }
       }
     });

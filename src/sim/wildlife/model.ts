@@ -91,6 +91,7 @@ export function createWildlifeModel(options: WildlifeModelOptions): WildlifeMode
       nav,
       seed,
       populationEvery: every,
+      stepSeconds: seconds,
       nextId: () => ++ids,
     });
     // Split up the first, continent-sized groups.

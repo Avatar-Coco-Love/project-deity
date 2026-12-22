@@ -41,6 +41,9 @@ let endTotals: number[];
 /** Groups alive from late summer to late winter: farthest from the start and path length, m. */
 let journeys: { species: number; farM: number; pathM: number }[];
 let ashore: string[];
+/** Size-weighted squared distances (chords) of the migratory groups to the middle of the animals
+ * nearest to them, and of those animals to that middle, by species. */
+const spread = SPECIES.map(() => ({ group: 0, animals: 0 }));
 /** Size and size x latitude (degrees) summed over the northern groups, by species, in an eighth of
  * a year around late summer and late winter. */
 const herdSums = { summer: SPECIES.map(() => [0, 0]), winter: SPECIES.map(() => [0, 0]) };
@@ -58,12 +61,47 @@ function season(): Season {
   };
 }
 
+/** Adds the present state to {@link spread}. */
+function measureSpread(): void {
+  const { centers } = model.grid;
+  habitat.bySpecies.forEach((h, s) => {
+    if (!SPECIES[s]?.migratory) return;
+    const own = model.herds().filter((g) => g.species === s);
+    const sums = own.map(() => ({ x: 0, y: 0, z: 0, n: 0 }));
+    for (const r of h.regions) {
+      const [x, y, z] = centers.subarray(3 * r, 3 * r + 3) as unknown as [number, number, number];
+      let nearest = -1;
+      let top = -2;
+      own.forEach((g, i) => {
+        const dot = g.x * x + g.y * y + g.z * z;
+        if (dot > top) [top, nearest] = [dot, i];
+      });
+      const sum = sums[nearest];
+      if (!sum) continue;
+      const n = model.population(s, r);
+      sum.x += n * x;
+      sum.y += n * y;
+      sum.z += n * z;
+      sum.n += n;
+    }
+    const out = spread[s] as (typeof spread)[number];
+    own.forEach((g, i) => {
+      const { x, y, z, n } = sums[i] as (typeof sums)[number];
+      const l = Math.hypot(x, y, z);
+      if (!(l > 0)) return;
+      out.group += 2 * g.size * (1 - (g.x * x + g.y * y + g.z * z) / l);
+      out.animals += 2 * g.size * (1 - l / n);
+    });
+  });
+}
+
 /** Advances `steps`, noting every group on the wrong side of the shore. */
 function walkOn(steps: number): void {
   for (let k = 0; k < steps; k++) {
     model.advance();
     const fraction = (model.step / STEPS_PER_YEAR) % 1;
     const near = (middle: number): boolean => Math.abs(fraction - middle) < 1 / 16;
+    if (model.step % 24 === 0) measureSpread();
     const sums = near(0.375) ? herdSums.summer : near(0.875) ? herdSums.winter : null;
     for (const h of model.herds()) {
       const { medium, key } = SPECIES[h.species] as SpeciesInfo;
@@ -202,6 +240,56 @@ describe('wildlife at the shipped resolution', () => {
       return far[far.length >> 1] as number;
     };
     expect(median(true)).toBeGreaterThan(1.25 * median(false));
+  });
+
+  it('groups keep to the middle of their animals, not anywhere among them', () => {
+    // 1 = as far off as a random animal; goals anywhere in the range give ~0.5 on average.
+    const ratios = spread.flatMap(({ group, animals }) =>
+      animals > 0 ? [Math.sqrt(group / animals)] : [],
+    );
+    expect(ratios.length).toBeGreaterThanOrEqual(5);
+    const mean = ratios.reduce((a, b) => a + b, 0) / ratios.length;
+    expect(mean).toBeLessThan(0.45);
+    expect(mean).toBeGreaterThan(0.1); // they still wander
+  });
+
+  it('the few bison herds follow the seasons too', () => {
+    // Bison alone (cheap), over several worlds of herds and both hemispheres: a handful of herds
+    // in a single year is mostly chance.
+    const bison = SPECIES.filter((s) => s.key === 'bison');
+    // [group or animals][summer or winter][hemisphere]: weight and weight x latitude.
+    const sums = [0, 1].map(() => [0, 1].map(() => [0, 1].map(() => [0, 0] as [number, number])));
+    const add = (what: number, season: number, y: number, n: number): void => {
+      const sum = sums[what]?.[season]?.[y > 0 ? 0 : 1] as [number, number];
+      sum[0] += n;
+      sum[1] += n * Math.asin(y) * DEG;
+    };
+    for (let seed = 0; seed < 6; seed++) {
+      const m = createWildlifeModel({ seed, planet, startStep: 0, species: bison });
+      for (let k = 1; k <= 2 * STEPS_PER_YEAR; k++) {
+        m.advance();
+        const fraction = (k / STEPS_PER_YEAR) % 1;
+        const winter = fraction > 0.625 ? 1 : 0;
+        if (Math.abs(fraction - (winter ? 0.875 : 0.375)) >= 1 / 16) continue;
+        for (const h of m.herds()) add(0, winter, h.y, h.size);
+        if (k % 24 !== 0) continue;
+        for (let r = 0; r < m.grid.cellCount; r++) {
+          const n = m.population(0, r);
+          if (n > 0) add(1, winter, m.grid.centers[3 * r + 1] as number, n);
+        }
+      }
+    }
+    // North in the northern summer, in both hemispheres.
+    const swing = (what: number): number => {
+      const lat = (season: number, half: number): number => {
+        const [n, sum] = sums[what]?.[season]?.[half] as [number, number];
+        return sum / n;
+      };
+      return (lat(0, 0) - lat(1, 0) + lat(0, 1) - lat(1, 1)) / 2;
+    };
+    expect(swing(1)).toBeGreaterThan(1);
+    expect(swing(0)).toBeGreaterThan(swing(1) / 3);
+    expect(swing(0)).toBeLessThan(2 * swing(1));
   });
 
   it('starts near the yearly balance', () => {
