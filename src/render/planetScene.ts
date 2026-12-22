@@ -799,6 +799,7 @@ export function createPlanetScene(
     setFog(view) {
       fogView = view;
       fog.setView(view);
+      planet.setFogged(view !== null);
     },
     setRiverRise: (metres) => uniforms.setRiverRise(metres),
     setTime(tick) {

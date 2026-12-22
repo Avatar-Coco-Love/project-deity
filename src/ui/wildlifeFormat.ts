@@ -5,7 +5,7 @@
 
 import { type FogView, isRevealedIn } from '../sim/fog';
 import { SPECIES, type SpeciesInfo } from '../sim/wildlife/species';
-import { type WildlifeView, nearestHerd, wildlifeAt } from '../sim/wildlife/view';
+import { type WildlifeView, herdPoses, nearestHerd, wildlifeAt } from '../sim/wildlife/view';
 import type { InspectorRow } from './inspectorFormat';
 
 /** Species listed in the density row. */
@@ -23,15 +23,23 @@ const groupLabel = (s: SpeciesInfo): string =>
 
 const density = (v: number): string => v.toFixed(v < 9.95 ? 1 : 0);
 
-/** Species and size of the group with this id (a tapped one, M3-08), or null if it is gone. */
-export function herdRow(view: WildlifeView, id: number | null): InspectorRow | null {
-  const { herds } = view.current;
-  const i = id === null ? -1 : herds.ids.indexOf(id);
-  if (i < 0) return null;
-  const s = SPECIES[herds.species[i] as number] as SpeciesInfo;
+/**
+ * Species and size of the group with this id (a tapped one, M3-08), or null if it is gone or, where
+ * it is displayed at `renderTick`, under the `fog` (M4-01).
+ */
+export function herdRow(
+  view: WildlifeView,
+  id: number | null,
+  renderTick: number,
+  fog: FogView | null = null,
+): InspectorRow | null {
+  if (id === null) return null;
+  const h = herdPoses(view, renderTick).find((p) => p.id === id);
+  if (!h || !isRevealedIn(fog, h.x, h.y, h.z)) return null;
+  const s = SPECIES[h.species] as SpeciesInfo;
   return {
     label: groupLabel(s),
-    value: animals(s, herds.sizes[i] as number),
+    value: animals(s, h.size),
     title: `The ${s.groupName} you tapped`,
   };
 }
@@ -61,7 +69,7 @@ export function wildlifeRows(
       title: `In this region, most common first: ${texts.join(', ')}`,
     },
   ];
-  if (herdRow(view, tapped)) return rows;
+  if (herdRow(view, tapped, renderTick, fog)) return rows;
   const near = nearestHerd(view, x, y, z, renderTick, NEAREST_HERD_M, (h) =>
     isRevealedIn(fog, h.x, h.y, h.z),
   );

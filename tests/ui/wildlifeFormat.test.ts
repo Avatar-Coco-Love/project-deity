@@ -57,13 +57,52 @@ describe('wildlifeRows', () => {
     expect(rows()).toEqual(['Animals per km²', 'Nearest group']);
   });
 
+  it('drops a tapped group once it is displayed under the fog of war', () => {
+    const view = viewOf({ bison: 30 }, 'bison', 23.4);
+    // It walked from (0, 0.1, 0.995) to (0, 0, 1) between tick 100 and tick 200; the display runs
+    // one snapshot behind, so it gets there at tick 300. Only its start is revealed.
+    const herds = { ...view.current.herds, positions: Float32Array.of(0, 0.1, 0.995) };
+    const walked: WildlifeView = {
+      ...view,
+      previous: { ...view.current, herds },
+      current: { ...view.current, tick: 200 },
+    };
+    const fog = createFogGrid(32);
+    fog.reveal({ x: 0, y: 0.1, z: 0.995 }, 0.05);
+    const labels = (tick: number): string[] =>
+      wildlifeRows(walked, 0, 0.1, 0.995, tick, 1, fog.view).map((r) => r.label);
+    expect(herdRow(walked, 1, 200, fog.view)).toMatchObject({ value: '23 bison' });
+    expect(labels(200)).toEqual(['Animals per km²']);
+    expect(herdRow(walked, 1, 300, fog.view)).toBeNull();
+    expect(herdRow(walked, 1, 300)).not.toBeNull();
+    // Another group nearby is named instead, as if the ground had been tapped.
+    const two: WildlifeView = {
+      ...walked,
+      current: {
+        ...walked.current,
+        herds: {
+          count: 2,
+          ids: Int32Array.of(1, 2),
+          species: Uint8Array.of(speciesId('bison'), speciesId('deer')),
+          sizes: Float32Array.of(23.4, 5),
+          positions: Float32Array.of(0, 0, 1, 0, 0.1, 0.995),
+          headings: Float32Array.of(1, 0, 0, 1, 0, 0),
+        },
+      },
+    };
+    const at = (tick: number): (string | undefined)[] =>
+      wildlifeRows(two, 0, 0.1, 0.995, tick, 1, fog.view).map((r) => r.value);
+    expect(at(200)).toHaveLength(1);
+    expect(at(300)[1]).toBe('Herd of 5 deer, 0 m away');
+  });
+
   it('describes a tapped group by species and size, instead of the nearest one', () => {
     const view = viewOf({ bison: 30 }, 'bison', 23.4);
-    expect(herdRow(view, 1)).toMatchObject({ label: 'Herd', value: '23 bison' });
+    expect(herdRow(view, 1, 100)).toMatchObject({ label: 'Herd', value: '23 bison' });
     expect(wildlifeRows(view, 0, 0, 1, 100, 1).map((r) => r.label)).toEqual(['Animals per km²']);
     // A group that is gone: as if the ground had been tapped.
-    expect(herdRow(view, 77)).toBeNull();
-    expect(herdRow(view, null)).toBeNull();
+    expect(herdRow(view, 77, 100)).toBeNull();
+    expect(herdRow(view, null, 100)).toBeNull();
     expect(wildlifeRows(view, 0, 0, 1, 100, 77)).toEqual(wildlifeRows(view, 0, 0, 1, 100));
   });
 });

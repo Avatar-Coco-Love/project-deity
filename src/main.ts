@@ -78,7 +78,7 @@ const refreshInspector = (): void => {
       ...wildlifeRows(animals, dirX, dirY, dirZ, driver.renderTick, inspectedHerd, revealed),
     );
     // The tapped group is what the player asked about: on top.
-    const herd = herdRow(animals, inspectedHerd);
+    const herd = herdRow(animals, inspectedHerd, driver.renderTick, revealed);
     if (herd) rows.unshift(herd);
   }
   panel.show(rows);

@@ -96,6 +96,19 @@ describe('fog grid', () => {
     expect(fog.view.version).toBe(0);
   });
 
+  it('weighs the revealed share by the area of the cells', () => {
+    const { areas, centers } = fogGeometry(64);
+    // The middle of a face and a cube corner.
+    const shares = [64 * 32 + 32, 0].map((c) => {
+      const fog = createFogGrid();
+      const [x, y, z] = centers.subarray(3 * c, 3 * c + 3) as unknown as [number, number, number];
+      expect(fog.reveal({ x, y, z }, 1e-6)).toBe(1);
+      expect(fog.revealedFraction() / ((areas[c] as number) / (4 * Math.PI))).toBeCloseTo(1, 4);
+      return fog.revealedFraction();
+    }) as [number, number];
+    expect(Math.max(...shares) / Math.min(...shares)).toBeGreaterThan(1.1);
+  });
+
   it('a full reveal covers the area exactly', () => {
     const fog = createFogGrid();
     expect(fog.reveal({ x: 0.3, y: -0.2, z: 0.9 }, Math.PI)).toBe(6 * 64 * 64);

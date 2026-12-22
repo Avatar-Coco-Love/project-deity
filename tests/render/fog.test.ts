@@ -6,6 +6,7 @@ import { createCloudLayer } from '../../src/render/clouds';
 import { createVectorArrows } from '../../src/render/currentArrows';
 import {
   FOG_CLEAR,
+  FOG_GLSL,
   FOG_LIFE_NONE,
   FOG_SINK_FULL,
   FOG_SINK_START,
@@ -27,6 +28,7 @@ import { createWildlifeLayer } from '../../src/render/wildlife/layer';
 import { faceUvToCube, latLonToVec3, sphereToFaceUv } from '../../src/shared/cubeSphere';
 import { createFogGrid, fogGeometry } from '../../src/sim/fog';
 import { NO_NEIGHBOUR } from '../../src/world/planetGrid';
+import { glslFunction } from './glslEval';
 
 const N = 64;
 const uniforms = () => createPlanetUniforms(1, { x: 0, y: 0, z: 1 });
@@ -95,6 +97,36 @@ describe('fog texture', () => {
       const { face, u, v } = sphereToFaceUv({ x, y, z });
       const d = faceUvToCube(face, u, v);
       expect(255 * sampleCube(faces, d.x, d.y, d.z)).toBeCloseTo(c % 251, 4);
+    }
+  });
+
+  it('the shader looks a direction up at its place on the cube', () => {
+    const fogCubeDir = glslFunction(FOG_GLSL, 'fogCubeDir');
+    const { centers, cellCount } = fogGeometry(16);
+    for (let c = 0; c < cellCount; c++) {
+      const [x, y, z] = centers.subarray(3 * c, 3 * c + 3) as unknown as [number, number, number];
+      const { face, u, v } = sphereToFaceUv({ x, y, z });
+      const want = faceUvToCube(face, u, v);
+      const [a, b, d] = fogCubeDir([x, y, z]) as [number, number, number];
+      expect(Math.hypot(a - want.x, b - want.y, d - want.z)).toBeLessThan(1e-6);
+    }
+  });
+
+  it('is blurred across cube edges as within a face', () => {
+    const { neighbours, cellCount } = fogGeometry(N);
+    // One revealed cell; the four beside it each get 6/16 x 4/16 of it (1 2 1 twice, per axis).
+    const around = (cell: number): number[] => {
+      const cells = new Uint8Array(cellCount);
+      cells[cell] = 255;
+      const smooth = smoothFog({ n: N, cells, version: 0 });
+      return [0, 2, 4, 6].map((k) => smooth[neighbours[8 * cell + k] as number] as number);
+    };
+    for (let face = 0; face < 6; face++) {
+      const at = (i: number, j: number): number => (face * N + j) * N + i;
+      // The middle of the face and of its four edges.
+      for (const cell of [at(32, 32), at(0, 32), at(63, 32), at(32, 0), at(32, 63)]) {
+        for (const v of around(cell)) expect(Math.abs(v - (255 * 24) / 256)).toBeLessThan(2);
+      }
     }
   });
 
@@ -191,6 +223,15 @@ describe('what the fog hides', () => {
     expect(fogSink(1)).toBe(0);
     expect(fogSink(FOG_SINK_START)).toBe(0);
     expect(fogSink(0)).toBe(1);
+  });
+
+  it('the shaders sink the ground and fade life as the main thread does', () => {
+    const sink = glslFunction(FOG_GLSL, 'fogSink');
+    const life = glslFunction(FOG_GLSL, 'fogLife');
+    for (let v = 0; v <= 1; v += 0.01) {
+      expect(sink(v)).toBeCloseTo(fogSink(v), 9);
+      expect(life(v)).toBeCloseTo(fogLife(v), 9);
+    }
   });
 
   it('every layer looks the fog up in the one shared texture', () => {

@@ -45,3 +45,31 @@ export function chunkMeshToGeometry(data: ChunkMeshData): THREE.BufferGeometry {
   geometry.computeBoundingSphere();
   return geometry;
 }
+
+const P = new THREE.Vector3();
+const BOX = new THREE.Box3();
+
+/**
+ * Bounding sphere of a chunk whose relief the fog may flatten (M4-01): around the true vertices and
+ * their places at sea level (a skirt vertex: its drop below it). The vertex shader draws every
+ * vertex on the line between the two, so this holds for any fog, also right after a reveal.
+ */
+export function fogBoundingSphere(geometry: THREE.BufferGeometry, radius: number): THREE.Sphere {
+  const position = geometry.getAttribute('position');
+  const skirt = geometry.getAttribute('skirt');
+  const flat = (i: number): THREE.Vector3 =>
+    P.fromBufferAttribute(position, i).setLength(radius - skirt.getX(i));
+  BOX.makeEmpty();
+  for (let i = 0; i < position.count; i++) {
+    BOX.expandByPoint(P.fromBufferAttribute(position, i)).expandByPoint(flat(i));
+  }
+  const sphere = new THREE.Sphere();
+  BOX.getCenter(sphere.center);
+  let r2 = 0;
+  for (let i = 0; i < position.count; i++) {
+    r2 = Math.max(r2, sphere.center.distanceToSquared(P.fromBufferAttribute(position, i)));
+    r2 = Math.max(r2, sphere.center.distanceToSquared(flat(i)));
+  }
+  sphere.radius = Math.sqrt(r2);
+  return sphere;
+}
