@@ -4,6 +4,19 @@ Rules: one task = one branch = one PR. Tick the box in the same PR. Keep tasks s
 
 Task format: `ID - Title` / Goal / Acceptance criteria / Notes.
 
+## Next up
+The order for "Continue, go ahead with N PRs" (see CLAUDE.md). Remove a task here when it merges and keep at least six listed.
+1. M3-08 - Wildlife rendering
+2. M3-23 - Review follow-ups (arrow hitch, turning at 85 degrees, docs)
+3. M3-16 - Ambient life
+4. M4-01 - Fog grid and terrain shader lookup
+5. M4-02 - Effigy placement command and reveal radius
+6. M4-03 - Faith resource and HUD
+7. M4-04 - First god power: raise/lower land
+8. M4-05 - Save/load
+
+Needs the owner and a real phone, so it does not block the list: M1-10, M2-12, and the phone part of M3-09.
+
 ---
 
 ## Milestone 1: Rotatable procedural planet
