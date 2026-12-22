@@ -28,6 +28,8 @@ import {
   createWildlifeLayer,
   wildlifeBudget,
 } from '../../src/render/wildlife/layer';
+import { AMBIENT_TRIANGLES, createAmbientLayer } from '../../src/render/ambient/layer';
+import { meadow } from './ambient/helpers';
 import type { WildlifeView } from '../../src/sim/wildlife';
 import { chunkUvBounds, type ChunkId } from '../../src/shared/chunk';
 import { faceUvToSphere } from '../../src/shared/cubeSphere';
@@ -222,7 +224,15 @@ describe('vegetation layer', () => {
     t0: number,
     leafCap?: number,
     wildlife?: ReturnType<typeof createWildlifeLayer>,
-  ): { terrain: number; plants: number; animals: number; calls: number; instances: number } {
+    ambient?: ReturnType<typeof createAmbientLayer>,
+  ): {
+    terrain: number;
+    plants: number;
+    animals: number;
+    ambience: number;
+    calls: number;
+    instances: number;
+  } {
     let stats = planet.update(camera, 800, leafCap);
     for (let i = 0; i < 100 && stats.pending > 0; i++) stats = planet.update(camera, 800, leafCap);
     camera.updateMatrixWorld();
@@ -231,6 +241,18 @@ describe('vegetation layer', () => {
     // A few frames so the fade distances follow the budget (the plan never depends on them).
     for (let f = 0; f < 12; f++) {
       terrain = planet.visibleTriangles(camera);
+      ambient?.update({
+        camera,
+        height: 800,
+        rangeM: camera.position.distanceTo(lookedAt(camera)) * PLANET_RADIUS_M,
+        dt: 0.25,
+        paused: false,
+        yearFraction: 0.25,
+        moment: { sun: 0.8, precipitationMm: 0, snow: 0, windMps: 3, airC: 20 },
+        wind: new THREE.Vector3(),
+        show: true,
+      });
+      const used = terrain + (ambient?.reservedTriangles ?? 0);
       if (wildlife && crowd) {
         wildlife.update({
           camera,
@@ -240,13 +262,13 @@ describe('vegetation layer', () => {
           renderTick: 100,
           nowS: t0 + f * 0.25,
           dt: 0.25,
-          budget: wildlifeBudget(FRAME_TRIANGLE_BUDGET, VEGETATION_TRIANGLE_RESERVE, terrain),
+          budget: wildlifeBudget(FRAME_TRIANGLE_BUDGET, VEGETATION_TRIANGLE_RESERVE, used),
           ground: 0,
           show: 'all',
         });
       }
       const animals = wildlife?.reservedTriangles ?? 0;
-      layer.update(camera, planet.drawnKeys, terrain + animals, t0 + f * 0.25);
+      layer.update(camera, planet.drawnKeys, used + animals, t0 + f * 0.25);
       planet.setPlantChunks(layer.treeChunks);
     }
     const drawn = (pools: readonly THREE.Object3D[]): number =>
@@ -259,9 +281,12 @@ describe('vegetation layer', () => {
     const frustum = new THREE.Frustum().setFromProjectionMatrix(
       new THREE.Matrix4().multiplyMatrices(camera.projectionMatrix, camera.matrixWorldInverse),
     );
-    let calls = [...layer.object.children, ...(wildlife?.object.children ?? [])].filter(
-      (m) => m.visible,
-    ).length;
+    const ambience = ambient ? drawn([ambient.object]) : 0;
+    let calls = [
+      ...layer.object.children,
+      ...(wildlife?.object.children ?? []),
+      ...(ambient ? [ambient.object] : []),
+    ].filter((m) => m.visible).length;
     for (const child of planet.object.children) {
       const mesh = child as THREE.Mesh;
       if (!mesh.visible || !frustum.intersectsObject(mesh)) continue;
@@ -272,6 +297,7 @@ describe('vegetation layer', () => {
       terrain,
       plants,
       animals,
+      ambience,
       calls,
       instances: s.instances[0] + s.instances[1] + s.instances[2],
     };
@@ -295,7 +321,7 @@ describe('vegetation layer', () => {
     ['ground', 0.46, groundStates],
     ['ground', 1.6, groundStates],
   ] as const)(
-    'keeps terrain + animals + plants within the triangle and draw-call budgets at every sampled %s camera state, aspect %f',
+    'keeps terrain + ambient life + animals + plants within the triangle and draw-call budgets at every sampled %s camera state, aspect %f',
     (kind, aspect, states) => {
       let lowest = 0;
       let groundPlants = 0;
@@ -323,16 +349,28 @@ describe('vegetation layer', () => {
         surfaceAt: (x, y, z, season, rise, out) => planet.surfaceAt(x, y, z, season, rise, out),
         surfaceHeight: () => 0,
       });
+      const ambient = createAmbientLayer({
+        radius: 1,
+        seed: 'deity',
+        uniforms,
+        surfaceAt: (x, y, z, season, rise, out) => planet.surfaceAt(x, y, z, season, rise, out),
+        surfaceHeight: () => 0,
+      });
+      ambient.setWorld(meadow());
+      let groundAmbience = 0;
       let t = 0;
       for (const { distance, pitch, heading } of states) {
         orbit.state = { yaw: pitch * 2, pitch, distance, heading };
         const cap = terrainLeafCap(orbit.groundBlend());
         if (distance >= 1.5) expect(cap).toBe(64);
-        const d = settle(planet, layer, camera, t, cap, wildlife);
+        const d = settle(planet, layer, camera, t, cap, wildlife, ambient);
         t += 10;
-        expect(d.terrain + d.animals + d.plants + VEGETATION_TRIANGLE_RESERVE).toBeLessThanOrEqual(
-          FRAME_TRIANGLE_BUDGET,
-        );
+        expect(
+          d.terrain + d.ambience + d.animals + d.plants + VEGETATION_TRIANGLE_RESERVE,
+        ).toBeLessThanOrEqual(FRAME_TRIANGLE_BUDGET);
+        // Ambient life keeps to its share, and from orbit costs and takes nothing.
+        expect(d.ambience).toBeLessThanOrEqual(ambient.reservedTriangles);
+        if (distance >= 1.1) expect(ambient.reservedTriangles).toBe(0);
         expect(d.animals).toBeLessThanOrEqual(WILDLIFE_TRIANGLE_CAP);
         expect(wildlife.stats.dotTriangles).toBeLessThanOrEqual(2 * 68);
         // The terrain stays within its share; the rest is the vegetation's.
@@ -343,6 +381,7 @@ describe('vegetation layer', () => {
             FRAME_TRIANGLE_BUDGET -
               VEGETATION_TRIANGLE_RESERVE -
               WILDLIFE_TRIANGLE_CAP -
+              AMBIENT_TRIANGLES -
               cap * LOD_TRIANGLES_PER_CHUNK,
           ),
         );
@@ -353,6 +392,7 @@ describe('vegetation layer', () => {
         if (distance < 1.05) {
           groundPlants += d.instances;
           groundAnimals += d.animals;
+          groundAmbience += d.ambience;
         }
         // Tree chunks use the plant variant of the terrain material, whole chunks only.
         for (const key of layer.treeChunks) expect(planet.drawnKeys.has(key)).toBe(true);
@@ -366,11 +406,13 @@ describe('vegetation layer', () => {
       }
       layer.dispose();
       wildlife.dispose();
+      ambient.dispose();
       planet.dispose();
       // Plants are drawn near the ground (the dense synthetic forest fills the budget there).
       if (kind === 'orbit') expect(lowest).toBeGreaterThan(500);
       else {
         expect(groundAnimals).toBeGreaterThan(10_000);
+        expect(groundAmbience).toBeGreaterThan(200);
         expect(groundPlants).toBeGreaterThan(500);
       }
     },
