@@ -6,14 +6,15 @@ Task format: `ID - Title` / Goal / Acceptance criteria / Notes.
 
 ## Next up
 The order for "Continue, go ahead with N PRs" (see CLAUDE.md). Remove a task here when it merges and keep at least six listed.
-1. M3-16 - Ambient life
+1. M3-24 - Land facets poking through rivers
 2. M4-01 - Fog grid and terrain shader lookup
 3. M4-02 - Effigy placement command and reveal radius
 4. M4-03 - Faith resource and HUD
 5. M4-04 - First god power: raise/lower land
 6. M4-05 - Save/load
+7. M4-06 - Milestone review
 
-Needs the owner and a real phone, so it does not block the list: M1-10, M2-12, and the phone part of M3-09.
+Needs the owner and a real phone, so it does not block the list: M1-10, M2-12, and the phone parts of M3-09 and M4-06.
 
 ---
 
@@ -269,11 +270,18 @@ Design: decisions log entry 2026-12-20 ("Breathtaking world milestone"). Each ta
   Done (2026-12-22): `src/render/wildlife/`: 17 species as instanced animals near the camera (3 draw calls, at most 14k triangles), a dot with a trail per group farther out (1 draw call), tap a group for its species and size. Details and numbers in ARCHITECTURE.md "Wildlife rendering".
   Left over: costs not measured on a phone; forest animals are hidden under tree crowns from above and walk through trunks; no shadows; trails are faint below 100x.
 
-- [ ] **M3-16 - Ambient life (close-up detail)**
+- [ ] **M3-24 - Land facets poking through rivers**
+  Goal: near rivers look whole from the ground.
+  Acceptance: no green terrain triangles show through the river surface near the camera at `?seed=deity&view=49.670,93.741,1.0094&tick=30800` (a row of them along the bends today) nor at a few other rivers on two seeds; channel depth, banks and shallow fords stay as designed; a test for the cause; budgets met.
+  Notes: found in the review of M3-16 (2026-12-22); the same with `?ambient=0`, so not caused by it.
+
+- [x] **M3-16 - Ambient life (close-up detail)**
   Goal: the close-up view feels alive: insects over meadows and water, small fish in clear shallows, birds crossing the sky, falling leaves in autumn forests.
   Acceptance: render-only "ambient tier" (see DESIGN.md): effects spawned deterministically from seed + cell + time out of the `World` queries (vegetation, coast, climate, season, time of day, weather), only within a short distance of the camera, with no sim state; a small data registry of ambient kinds (biome, season, time-of-day and weather conditions, density); pooled instancing with a fixed draw-call and triangle cost (measured numbers in ARCHITECTURE.md); fades in with altitude so orbit views pay nothing; tests for determinism and condition rules (no insects in snow or rain, fish only in shallow, clear water, no birds at night).
   Notes: owner direction 2026-12-20 (DESIGN.md: "bugs, fish"). Distinct from M3-07/08 wildlife (simulated populations). Schedule after M3-08 so the two share instancing and animation code.
   Depends on: M3-05, M3-08.
+  Done (2026-12-22): `src/render/ambient/`: a registry of seven kinds (butterflies, dragonflies, fireflies on warm nights, small fish, falling leaves, land birds, gulls), at most 320 individuals in one draw call and 2,560 triangles, nothing above ~480 m camera range; `?ambient=0` turns it off. Details and numbers in ARCHITECTURE.md "Ambient life".
+  Left over: not measured on a phone; leaves fall anywhere in a wood, not from the drawn crowns; nothing reacts to taps, animals or the camera; the true-scale dense grass that M3-06 left to this task is not built (it needs its own triangle budget).
 
 - [ ] **M3-09 - Milestone review**
   Goal: check the world is worth exploring and decide on M4.

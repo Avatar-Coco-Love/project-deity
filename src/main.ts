@@ -130,8 +130,11 @@ const timeControl = createTimeControl({
 
 // `?wildlife=0` keeps the wildlife off (perf comparisons, debugging).
 const wildlifeOn = new URLSearchParams(window.location.search).get('wildlife') !== '0';
+// `?ambient=0` the same for the insects, small fish, leaves and passing birds (M3-16).
+const ambientOn = new URLSearchParams(window.location.search).get('ambient') !== '0';
 const scene = createPlanetScene(canvas, {
   wildlife: wildlifeOn,
+  ambient: ambientOn,
   seed,
   startTick: sim.getView().tick,
   beforeFrame: (dt) => {
@@ -206,6 +209,8 @@ if (perfFlag) {
     // M3-08: counters of the drawn animals, and the groups on screen.
     animals: () => scene.debug.wildlife(),
     herds: () => scene.debug.herds(),
+    // M3-16: insects, fish, leaves and passing birds near the camera.
+    ambient: () => scene.debug.ambient(),
   };
 }
 

@@ -44,7 +44,12 @@ import type { Vec3 } from '../shared/math';
 import { PLANET_RADIUS_M } from '../shared/scale';
 import type { Tick } from '../shared/types';
 import { sunDirection, yearFraction } from '../sim/clock';
-import { displayBlend, sampleWeather, type WeatherView } from '../sim/weather/view';
+import {
+  VISIBLE_PRECIP_MM,
+  displayBlend,
+  sampleWeather,
+  type WeatherView,
+} from '../sim/weather/view';
 import { latLonToVec3 } from '../shared/cubeSphere';
 import { createCloudLayer } from './clouds';
 import {
@@ -66,6 +71,8 @@ import {
   type ShownHerd,
   type WildlifeLayerStats,
 } from './wildlife/layer';
+import { type AmbientStats, createAmbientLayer } from './ambient/layer';
+import { createWorld } from '../world/worldQuery';
 import { encodeSeasonRain } from '../world/vegetation/snap';
 import { CHUNK_SEASON_RAIN_FIELD } from '../world/terrainChunk';
 
@@ -104,11 +111,13 @@ export interface PlanetSceneOptions {
   /**
    * Called once when the terrain starts to fade in over the bare ocean globe (M3-01a): the
    * planet-aware chunks under the camera are built (or the wait timed out), or `showTerrain`; and
-   * the wildlife layer is warmed up, which waits at most {@link WARM_UP_WAIT_MS} longer (M3-08).
+   * the wildlife and ambient layers are warmed up, which waits at most {@link WARM_UP_WAIT_MS} longer (M3-08).
    */
   readonly onReveal?: () => void;
   /** False: no animals will be shown, so nothing is prepared for them. Default true. */
   readonly wildlife?: boolean;
+  /** False: no ambient life (insects, small fish, leaves, passing birds; M3-16). Default true. */
+  readonly ambient?: boolean;
 }
 
 /** Renderer and chunk counters of the last frame (perf HUD, M1-08). */
@@ -123,6 +132,8 @@ export interface PlanetScenePerf {
   readonly vegetation: VegetationStats | null;
   /** Animals and group markers of the last frame (M3-08). */
   readonly wildlife: WildlifeLayerStats;
+  /** Ambient life of the last frame (M3-16), null with `?ambient=0`. */
+  readonly ambient: AmbientStats | null;
 }
 
 /** The running scene (see {@link createPlanetScene}). */
@@ -205,6 +216,8 @@ export interface PlanetScene {
     /** Counters of the wildlife layer and the groups it shows (M3-08). */
     wildlife(): WildlifeLayerStats;
     herds(): ShownHerd[];
+    /** Counters of the ambient life (M3-16), null while it is off. */
+    ambient(): AmbientStats | null;
     /**
      * The camera after the last frame (M3-06): position, tilt and ground blend, height above the
      * ground under it (metres), clip planes and the terrain leaf cap.
@@ -252,7 +265,7 @@ function seasonRainFor(view: PlanetView): Uint8Array | null {
 
 /** Vertical field of view (degrees) on landscape screens. */
 const BASE_FOV = 50;
-/** Longest `onReveal` waits (ms) for the wildlife warm-up; what is left of it is dropped. */
+/** Longest `onReveal` waits (ms) for the warm-ups (wildlife, ambient life); what is left is dropped. */
 const WARM_UP_WAIT_MS = 3000;
 
 /** The terrain planet with an orbit camera. */
@@ -395,6 +408,52 @@ export function createPlanetScene(
   if (options.wildlife !== false) renderer.compile(wildlife.object, camera, scene);
   let wildlifeWarm = options.wildlife === false;
   let wildlifeView: WildlifeView | null = null;
+  // Ambient life (M3-16): insects, small fish, leaves and passing birds right around the camera.
+  const ambient =
+    options.ambient === false
+      ? null
+      : createAmbientLayer({
+          radius: PLANET_RADIUS,
+          seed,
+          uniforms,
+          surfaceAt: (x, y, z, season, rise, out) => planet.surfaceAt(x, y, z, season, rise, out),
+          surfaceHeight: surfaceFn,
+        });
+  let ambientWarm = false;
+  /** Sun and weather at the view centre, written by `updateWeather`. */
+  const moment = { sun: 1, precipitationMm: 0, snow: 0, windMps: 3, airC: 15 };
+  const wind = new THREE.Vector3();
+  let ambientTick = -1;
+  if (ambient) {
+    scene.add(ambient.object);
+    renderer.compile(ambient.object, camera, scene);
+  }
+  const updateAmbient = (dt: number): void => {
+    if (!ambient) return;
+    if (!ambientWarm) {
+      if (!revealWantsChunks(reveal)) return;
+      ambientWarm = ambient.warmUp(camera.position, (object, from) =>
+        renderer.render(object, from),
+      );
+      return;
+    }
+    const { pitch, yaw } = orbit.state;
+    const sun = uniforms.values.uSunDir.value;
+    const cl = Math.cos(pitch);
+    moment.sun = cl * Math.sin(yaw) * sun.x + Math.sin(pitch) * sun.y + cl * Math.cos(yaw) * sun.z;
+    ambient.update({
+      camera,
+      height: canvas.clientHeight,
+      rangeM: orbit.altitudeRatio() * PLANET_RADIUS_M,
+      dt,
+      paused: renderTick === ambientTick,
+      yearFraction: yearFraction(renderTick),
+      moment,
+      wind,
+      show: planet.object.visible && uniforms.values.uReveal.value >= 1 && !overlayOn,
+    });
+    ambientTick = renderTick;
+  };
   const updateWildlife = (dt: number, now: number, terrainTriangles: number): void => {
     if (!wildlifeWarm) {
       // The frame's own picture is drawn over the warm-up's.
@@ -463,11 +522,16 @@ export function createPlanetScene(
       const sl = Math.sin(pitch);
       const co = Math.cos(yaw);
       const so = Math.sin(yaw);
-      vegetation.setWind(
+      wind.set(
         w.windEast * co - w.windNorth * sl * so,
         w.windNorth * cl,
         -w.windEast * so - w.windNorth * sl * co,
       );
+      vegetation.setWind(wind.x, wind.y, wind.z);
+      moment.precipitationMm = w.precipitation;
+      moment.snow = w.snow && w.precipitation > VISIBLE_PRECIP_MM ? 1 : 0;
+      moment.windMps = wind.length();
+      moment.airC = w.temperature;
       const sun = uniforms.values.uSunDir.value;
       cosSun = d.x * sun.x + d.y * sun.y + d.z * sun.z;
     }
@@ -614,25 +678,29 @@ export function createPlanetScene(
       planet.object.visible = r.amount > 0;
       uniforms.setReveal(r.amount);
       if (r.started) revealStarted = now;
-      // `onReveal` takes the loading box away: not before the wildlife is warmed up, but a slow
+      // `onReveal` takes the loading box away: not before the animals and insects are warmed up, but a slow
       // phone does not wait longer than this for it.
-      if (revealStarted !== null && !wildlifeWarm && now - revealStarted > WARM_UP_WAIT_MS) {
-        wildlife.stopWarmUp();
-        wildlifeWarm = true;
+      if (revealStarted !== null && !revealTold && now - revealStarted > WARM_UP_WAIT_MS) {
+        if (!wildlifeWarm) wildlife.stopWarmUp();
+        if (!ambientWarm) ambient?.stopWarmUp();
+        wildlifeWarm = ambientWarm = true;
       }
     }
     marker.update(camera);
     camera.updateMatrixWorld();
-    // Budget split: terrain first, then the animals, then the plants.
+    // Budget split: terrain first, then the ambient life's fixed share, the animals, the plants.
     const terrainTriangles = planet.object.visible ? planet.visibleTriangles(camera) : 0;
-    if (revealStarted !== null && !revealTold && wildlifeWarm) {
+    if (revealStarted !== null && !revealTold && wildlifeWarm && (ambientWarm || !ambient)) {
       revealTold = true;
       options.onReveal?.();
     }
-    updateWildlife((now - frameStart) / 1000, now, terrainTriangles);
-    updateVegetation(now, terrainTriangles + wildlife.reservedTriangles);
-    updateSkyCamera(uniforms, camera);
     updateWeather((now - frameStart) / 1000, now);
+    // Reads the moment `updateWeather` took.
+    updateAmbient((now - frameStart) / 1000);
+    const used = terrainTriangles + (ambient?.reservedTriangles ?? 0);
+    updateWildlife((now - frameStart) / 1000, now, used);
+    updateVegetation(now, used + wildlife.reservedTriangles);
+    updateSkyCamera(uniforms, camera);
     if (arrows.object.visible) {
       arrows.setView(camera.position.length() / PLANET_RADIUS, camera.fov, canvas.clientHeight);
     }
@@ -671,6 +739,7 @@ export function createPlanetScene(
         return;
       }
       terrain = createPlanetTerrain(baseTerrain, detail);
+      ambient?.setWorld(createWorld(view, { terrain }));
       // Seasonal vertex temperatures (M2-08): encoded by the planet worker, else here.
       const seasonTemperature = detail.seasonTemperature ?? encodeSeasons(view);
       const update = withPlanetData({ planetDetail: true, seasonTemperature }, view, [
@@ -732,6 +801,7 @@ export function createPlanetScene(
       }),
       wildlife: () => wildlife.stats,
       herds: () => wildlife.shown(),
+      ambient: () => ambient?.stats ?? null,
       camera: () => ({
         position: [camera.position.x, camera.position.y, camera.position.z],
         tilt: orbit.pose.tilt,
@@ -753,6 +823,7 @@ export function createPlanetScene(
         pool,
         vegetation: vegetationStats,
         wildlife: wildlife.stats,
+        ambient: ambient?.stats ?? null,
       };
     },
     dispose() {
@@ -762,6 +833,7 @@ export function createPlanetScene(
       planet.dispose();
       vegetation.dispose();
       wildlife.dispose();
+      ambient?.dispose();
       sky.geometry.dispose();
       (sky.material as THREE.Material).dispose();
       marker.dispose();
