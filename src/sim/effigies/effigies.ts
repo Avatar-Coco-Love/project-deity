@@ -1,0 +1,104 @@
+/**
+ * Effigies (M4-02): where the god's effigies stand, and where one may be raised. Pure and
+ * deterministic, stepped by commands from `Sim.tick()`. See docs/ARCHITECTURE.md, "Effigies".
+ */
+
+import type { CommandRejectionReason } from '../../shared/events';
+import { PLANET_RADIUS_M } from '../../shared/scale';
+import { entityId, type EntityId, type SurfacePoint, type Tick } from '../../shared/types';
+import type { World } from '../../world/worldQuery';
+import type { FogGrid } from '../fog';
+
+/** Steepest ground (rise over run, `World.slopeAt`) an effigy stands on: ~22 degrees. */
+export const EFFIGY_MAX_SLOPE = 0.4;
+/** Two effigies stand at least this far apart (metres, great circle). */
+export const EFFIGY_MIN_SPACING_M = 80;
+/** Fog-lifting radius of a level 1 effigy (radians; ~1 km). */
+export const EFFIGY_REVEAL_RAD = 0.16;
+
+/** Great-circle radius (radians) an effigy of `level` (>= 1) reveals; the area grows with it. */
+export function effigyRevealRadius(level: number): number {
+  return EFFIGY_REVEAL_RAD * Math.sqrt(Math.max(1, level));
+}
+
+/** One effigy, plain data. */
+export interface Effigy {
+  readonly id: EntityId;
+  /** Unit direction. */
+  readonly position: SurfacePoint;
+  readonly level: number;
+  /** Tick it was raised at. */
+  readonly tick: Tick;
+}
+
+/** The world queries the rules need. */
+export type EffigyWorld = Pick<World, 'standingWaterAt' | 'slopeAt'>;
+
+export interface EffigySystem {
+  /** All effigies in the order they were raised (a new array whenever it changes). */
+  readonly effigies: readonly Effigy[];
+  /** The generated planet; until then every placement is refused with `notReady`. */
+  setWorld(world: EffigyWorld | null): void;
+  /** Why no effigy can be raised at `position` now, or null if one can. Changes nothing. */
+  refusal(position: SurfacePoint): CommandRejectionReason | null;
+  /** Raises an effigy, or returns why not (and changes nothing). The caller lifts the fog. */
+  place(position: SurfacePoint, tick: Tick): Effigy | CommandRejectionReason;
+}
+
+/** Why the ground at a unit direction cannot carry an effigy, or null. */
+export function groundRefusal(
+  world: EffigyWorld,
+  { x, y, z }: SurfacePoint,
+): 'ocean' | 'lake' | 'river' | 'steep' | null {
+  const water = world.standingWaterAt(x, y, z);
+  if (water !== 'none') return water;
+  return world.slopeAt(x, y, z) <= EFFIGY_MAX_SLOPE ? null : 'steep';
+}
+
+/** `p` at unit length, or null if it is no direction (commands may arrive as untyped JSON). */
+function unit(p: SurfacePoint | null | undefined): SurfacePoint | null {
+  const l = p ? Math.hypot(p.x, p.y, p.z) : 0;
+  return p && l > 0 && Number.isFinite(l) ? { x: p.x / l, y: p.y / l, z: p.z / l } : null;
+}
+
+export function createEffigySystem(fog: FogGrid | null): EffigySystem {
+  let world: EffigyWorld | null = null;
+  let effigies: readonly Effigy[] = Object.freeze([]);
+  const spacing = 2 * Math.sin(EFFIGY_MIN_SPACING_M / PLANET_RADIUS_M / 2);
+
+  const check = (p: SurfacePoint | null): CommandRejectionReason | null => {
+    if (!p) return 'invalid';
+    if (!world) return 'notReady';
+    // Before anything that would tell what lies under the fog. The first effigy may go anywhere.
+    if (effigies.length > 0 && fog && !fog.isRevealed(p.x, p.y, p.z)) return 'fog';
+    const ground = groundRefusal(world, p);
+    if (ground) return ground;
+    const near = effigies.some(
+      ({ position: q }) => Math.hypot(q.x - p.x, q.y - p.y, q.z - p.z) < spacing,
+    );
+    return near ? 'occupied' : null;
+  };
+
+  return {
+    get effigies() {
+      return effigies;
+    },
+    setWorld(next) {
+      world = next;
+    },
+    refusal: (position) => check(unit(position)),
+    place(position, tick) {
+      const p = unit(position);
+      const reason = check(p);
+      if (reason || !p) return reason ?? 'invalid';
+      const effigy: Effigy = Object.freeze({
+        id: entityId(effigies.reduce((max, e) => Math.max(max, e.id), 0) + 1),
+        position: Object.freeze(p),
+        level: 1,
+        tick,
+      });
+      effigies = Object.freeze([...effigies, effigy]);
+      return effigy;
+    },
+  };
+}

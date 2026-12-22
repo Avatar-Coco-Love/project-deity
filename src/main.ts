@@ -1,6 +1,9 @@
-import { createPlanetScene } from './render/planetScene';
+import { START_DISTANCE_FACTOR, parseViewParam } from './render/orbitCamera';
+import { PLANET_RADIUS, createPlanetScene } from './render/planetScene';
 import { parseWorldSeed } from './shared/seed';
 import { createCreatingWorldOverlay } from './ui/creatingWorldOverlay';
+import { EffigyFlow } from './ui/effigyFlow';
+import { createEffigyPrompt } from './ui/effigyPrompt';
 import { inspectionRows, unexploredRows } from './ui/inspectorFormat';
 import { createInspectorPanel } from './ui/inspectorPanel';
 import { createOverlayControl } from './ui/overlayControl';
@@ -9,9 +12,11 @@ import { FrameStats, parsePerfFlag } from './ui/perfStats';
 import { createTimeControl } from './ui/timeControl';
 import {
   DEFAULT_START_TICK,
+  START_GLIMPSE_RAD,
   createFogGrid,
   createSim,
   createSimDriver,
+  findStartSite,
   isRevealedIn,
   parseStartTick,
   parseTimeSpeed,
@@ -28,6 +33,7 @@ import { inspectPoint } from './world/inspect';
 import { type OverlaySpec, overlayChoices } from './world/overlay';
 import type { PlanetView } from './world/planet';
 import type { SurfaceHit } from './world/surfaceRaycast';
+import { createWorld } from './world/worldQuery';
 import { type PlanetResult, requestPlanet } from './workers/planetClient';
 
 const canvas = document.querySelector<HTMLCanvasElement>('#app');
@@ -42,13 +48,13 @@ let planetView: PlanetView | null = null;
 let inspected: SurfaceHit | null = null;
 /** The animal group tapped with it (M3-08). */
 let inspectedHerd: number | null = null;
-const panel = createInspectorPanel(document.body, {
-  onClose: () => {
-    inspected = null;
-    inspectedHerd = null;
-    scene.setMarker(null);
-  },
-});
+const closeInspector = (): void => {
+  inspected = null;
+  inspectedHerd = null;
+  scene.setMarker(null);
+  panel.hide();
+};
+const panel = createInspectorPanel(document.body, { onClose: closeInspector });
 let lastInspectorRefresh = -Infinity;
 const refreshInspector = (): void => {
   if (!inspected) return;
@@ -143,6 +149,35 @@ const timeControl = createTimeControl({
   onSpeed: (speed) => sim.enqueue({ type: 'SetTimeSpeed', speed }),
 });
 
+// Raising effigies (M4-02): hold on a place, confirm. The sim says at once whether it would refuse
+// the place, and decides when the command is applied (also while paused: a paused tick applies
+// commands without moving the clock).
+const effigyFlow = new EffigyFlow<SurfaceHit>();
+/** True once the player sees the generated planet: until then nothing can be placed. */
+let playing = false;
+let heldY = 0;
+const placeEffigyAt = (hit: SurfaceHit) =>
+  ({ type: 'PlaceEffigy', position: { x: hit.dirX, y: hit.dirY, z: hit.dirZ } }) as const;
+const effigyPrompt = createEffigyPrompt({
+  onConfirm: () => {
+    const place = effigyFlow.confirm();
+    if (place) sim.enqueue(placeEffigyAt(place));
+  },
+  onCancel: () => effigyFlow.cancel(),
+});
+sim.on('EffigyBuilt', () => effigyFlow.answered(null, performance.now()));
+sim.on('CommandRejected', (e) => effigyFlow.answered(e.reason, performance.now()));
+const updateEffigies = (nowMs: number): void => {
+  const { effigies } = sim.getView();
+  scene.setEffigies(effigies);
+  effigyFlow.update(nowMs);
+  const { mark } = effigyFlow;
+  scene.setEffigyMark(mark && { ...mark.place, refused: mark.refused });
+  const hint = playing && effigies.length === 0 && !panel.visible;
+  effigyPrompt.update(effigyFlow.view(hint), mark ? heldY : null);
+  effigyPrompt.setPress(playing ? scene.press : null);
+};
+
 // `?wildlife=0` keeps the wildlife off (perf comparisons, debugging).
 const wildlifeOn = new URLSearchParams(window.location.search).get('wildlife') !== '0';
 // `?ambient=0` the same for the insects, small fish, leaves and passing birds (M3-16).
@@ -159,6 +194,7 @@ const scene = createPlanetScene(canvas, {
     const view = sim.getView();
     scene.setWildlife(view.wildlife);
     scene.setFog(view.fog);
+    updateEffigies(t0);
     const { lat, lon } = scene.viewCenter;
     timeControl.update(driver.renderTick, view.timeSpeed, lat, lon, t0);
     simStats.record(t0, performance.now() - t0);
@@ -167,23 +203,42 @@ const scene = createPlanetScene(canvas, {
   // The "Creating world..." overlay stays up until the terrain fades in (M3-01a).
   onReveal: () => {
     overlay.hide();
-    if (planetView && wildlifeOn) wildlife.setPlanet(planetView.data);
+    if (!planetView) return;
+    playing = true;
+    if (wildlifeOn) wildlife.setPlanet(planetView.data);
   },
   onTap: (hit, herd) => {
     // Nothing to inspect on the bare ocean globe shown while the world is created (M3-01a).
-    if (!planetView) return;
+    if (!planetView || effigyFlow.tap()) return;
     inspected = hit;
     inspectedHerd = herd;
     scene.setMarker(hit);
     if (hit) refreshInspector();
     else panel.hide();
   },
+  onHold: (hit, _x, y) => {
+    if (!playing) return;
+    closeInspector();
+    heldY = y;
+    effigyFlow.hold(hit, hit && sim.check(placeEffigyAt(hit)), performance.now());
+  },
 });
 
-// DEBUG (M4-01): reveal the ground under the start-up camera (`?view=` included), so there is
-// something to see. M4-02 replaces this one call with the first effigy.
-const START_REVEAL_RAD = 0.2;
-fog?.reveal(latLonToVec3(scene.viewCenter.lat, scene.viewCenter.lon), START_REVEAL_RAD);
+/**
+ * The opening (M4-02), once the planet exists: the camera over the start site (unless `?view=` says
+ * where to look) and a glimpse of the ground there, enough to see where to build.
+ */
+const openGame = (view: PlanetView): void => {
+  const world = createWorld(view, { terrain: scene.terrain });
+  sim.setWorld(world);
+  const site = parseViewParam(window.location.search, PLANET_RADIUS) ? null : findStartSite(world);
+  if (site) {
+    const { lat, lon } = vec3ToLatLon(site);
+    scene.setCamera({ pitch: lat, yaw: lon, distance: START_DISTANCE_FACTOR * PLANET_RADIUS });
+  }
+  const { lat, lon } = scene.viewCenter;
+  fog?.reveal(site ?? latLonToVec3(lat, lon), START_GLIMPSE_RAD);
+};
 
 const perfFlag = parsePerfFlag(window.location.search);
 perfHud = createPerfHud({
@@ -236,6 +291,8 @@ if (perfFlag) {
     reveal: (lat: number, lon: number, radius: number) =>
       fog?.reveal(latLonToVec3((lat * Math.PI) / 180, (lon * Math.PI) / 180), radius) ?? 0,
     fogUploads: () => scene.debug.fogUploads(),
+    // M4-02: what is drawn of the effigies, and the sim's own list.
+    effigies: () => ({ ...scene.debug.effigies(), all: sim.getView().effigies }),
   };
 }
 
@@ -272,6 +329,7 @@ planet.then(
     planetView = result.view;
     const t0 = performance.now();
     scene.setPlanet(result.view, result.detail);
+    openGame(result.view);
     const t1 = performance.now();
     // `?weather=0` keeps the weather off (perf comparisons, debugging).
     if (new URLSearchParams(window.location.search).get('weather') !== '0') weather.setPlanet(data);

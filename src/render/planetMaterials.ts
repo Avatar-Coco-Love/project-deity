@@ -90,6 +90,8 @@ export interface PlanetUniforms {
     /** Fog of war (M4-01): the revealed parts, and 1 while there is a fog. Set by `createFogMap`. */
     readonly uFogMap: THREE.IUniform<THREE.CubeTexture | null>;
     readonly uFogOn: THREE.IUniform<number>;
+    /** Lifting fog (M4-02): 0 = as before the last reveal, 1 = as after it. */
+    readonly uFogMix: THREE.IUniform<number>;
   };
   /** Points the sun along the (normalized) direction. */
   setSunDirection(dir: Vec3): void;
@@ -129,6 +131,7 @@ export function createPlanetUniforms(radius: number, sun: Vec3): PlanetUniforms 
     uPlantFade: { value: new THREE.Vector2(0, 0) },
     uFogMap: { value: null as THREE.CubeTexture | null },
     uFogOn: { value: 0 },
+    uFogMix: { value: 1 },
   };
   return {
     values,

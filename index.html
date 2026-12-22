@@ -17,6 +17,10 @@
         background: #0b0d17;
         touch-action: none;
         overscroll-behavior: none;
+        /* A hold on the world must not select the text of the panels (iOS picks the nearest). */
+        user-select: none;
+        -webkit-user-select: none;
+        -webkit-touch-callout: none;
       }
       #app {
         display: block;

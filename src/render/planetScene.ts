@@ -26,6 +26,8 @@ import { CHUNK_VEGETATION_FIELDS } from '../world/terrainChunk';
 import type { WorkerChunkBuilderStats } from '../world/workerChunkBuilder';
 import { createTerrainChunkBuilder, parseChunkWorkers } from '../workers/chunkWorkerClient';
 import { createSurfaceMarker } from './surfaceMarker';
+import { EFFIGY_CLEARING_M, type EffigyMark, createEffigyLayer } from './effigies';
+import type { Effigy } from '../sim/effigies';
 import {
   createRevealState,
   revealNow,
@@ -98,6 +100,11 @@ export interface PlanetSceneOptions {
    */
   readonly onTap?: (hit: SurfaceHit | null, herd: number | null) => void;
   /**
+   * Called when the player holds still on a point for `HOLD_MS` (M4-02), with the terrain point
+   * under the finger (null = off the planet) and its client coordinates. No tap follows a hold.
+   */
+  readonly onHold?: (hit: SurfaceHit | null, clientX: number, clientY: number) => void;
+  /**
    * Called at the end of every animation frame (perf HUD, M1-08) with the frame's start time and
    * the main-thread time spent in the frame callback, render submit included (ms).
    */
@@ -149,6 +156,14 @@ export interface PlanetScene {
   pick(clientX: number, clientY: number): SurfaceHit | null;
   /** `hit` moved radially onto the current terrain surface (e.g. after the terrain changed). */
   snapToSurface(hit: SurfaceHit): SurfaceHit;
+  /** Moves the camera (M4-02, the opening): what `state` leaves out stays as it is. */
+  setCamera(state: Partial<OrbitState>): void;
+  /** The press that is becoming a hold (`GestureTracker.press`), for feedback; null = none. */
+  readonly press: { readonly x: number; readonly y: number; readonly progress: number } | null;
+  /** Shows the god's effigies (M4-02). Does nothing while the array is the same: call it every frame. */
+  setEffigies(effigies: readonly Effigy[]): void;
+  /** Marks a place the player holds on (M4-02), or none. */
+  setEffigyMark(mark: EffigyMark | null): void;
   /** Shows the inspected-point marker at `hit`, or hides it (null). */
   setMarker(hit: SurfaceHit | null): void;
   /**
@@ -196,7 +211,8 @@ export interface PlanetScene {
   /**
    * Shows the fog of war (M4-01): hidden ground lies under dark cloud and nothing on, over or
    * under it is drawn or picked. Null: no fog. Uploads one small texture when the version changed
-   * (no chunk rebuilds), else does nothing: call it every frame.
+   * (no chunk rebuilds), else does nothing: call it every frame. After the first fog, changes lift
+   * over `FOG_LIFT_MS` (M4-02).
    */
   setFog(view: FogView | null): void;
   /**
@@ -228,6 +244,8 @@ export interface PlanetScene {
     ambient(): AmbientStats | null;
     /** Fog of war texture uploads (M4-01). */
     fogUploads(): number;
+    /** Statues and beacons drawn last frame (M4-02). */
+    effigies(): { statues: number; beacons: number; triangles: number };
     /**
      * The camera after the last frame (M3-06): position, tilt and ground blend, height above the
      * ground under it (metres), clip planes and the terrain leaf cap.
@@ -326,9 +344,11 @@ export function createPlanetScene(
   // so neither gives away the relief under the fog.
   const fog = createFogMap(uniforms);
   let fogView: FogView | null = null;
+  const groundShare = (x: number, y: number, z: number): number =>
+    1 - fogSink(fog.valueAt(x, y, z));
   const drawnSurfaceFn = (x: number, y: number, z: number): number => {
-    const sink = fogSink(fog.valueAt(x, y, z));
-    return sink < 1 ? surfaceFn(x, y, z) * (1 - sink) : 0;
+    const share = groundShare(x, y, z);
+    return share > 0 ? surfaceFn(x, y, z) * share : 0;
   };
 
   // Ground view (M3-06): the camera keeps above the ground and water, and its target rides on it.
@@ -369,17 +389,12 @@ export function createPlanetScene(
     }
     onTap?.(hit, herd);
   };
-  const input = attachOrbitInput(
-    canvas,
-    orbit,
-    onTap
-      ? {
-          onIntent: (intent) => {
-            if (intent.type === 'tap') tap(intent.x, intent.y);
-          },
-        }
-      : {},
-  );
+  const input = attachOrbitInput(canvas, orbit, {
+    onIntent: (intent) => {
+      if (intent.type === 'tap' && onTap) tap(intent.x, intent.y);
+      if (intent.type === 'hold') options.onHold?.(pick(intent.x, intent.y), intent.x, intent.y);
+    },
+  });
 
   // Quadtree LOD (M1-06) with chunks built in a worker pool (M1-07); the main thread only uploads.
   let planetView: PlanetView | null = null;
@@ -566,6 +581,16 @@ export function createPlanetScene(
 
   const marker = createSurfaceMarker();
   scene.add(marker.object);
+  // The god's effigies (M4-02): statues and beacons, 2 draw calls.
+  const effigies = createEffigyLayer({
+    radius: PLANET_RADIUS,
+    uniforms,
+    surfaceHeight: surfaceFn,
+    groundShare,
+  });
+  scene.add(effigies.object);
+  renderer.compile(effigies.object, camera, scene);
+  let effigiesShown: readonly Effigy[] = [];
 
   // What the chunk builders already hold (fields cross to the workers once).
   let sentGridN: number | null = null;
@@ -688,6 +713,7 @@ export function createPlanetScene(
     const now = performance.now();
     const frameStart = lastFrame;
     uniforms.setWaveTime(now / 1000);
+    fog.update(now);
     if (beforeFrame) beforeFrame((now - lastFrame) / 1000);
     input.update((now - lastFrame) / 1000, now);
     orbit.update((now - lastFrame) / 1000);
@@ -711,7 +737,8 @@ export function createPlanetScene(
     }
     marker.update(camera);
     camera.updateMatrixWorld();
-    // Budget split: terrain first, then the ambient life's fixed share, the animals, the plants.
+    // Budget split: terrain first, then the ambient life's fixed share, the effigies, the animals,
+    // the plants.
     const terrainTriangles = planet.object.visible ? planet.visibleTriangles(camera) : 0;
     if (revealStarted !== null && !revealTold && wildlifeWarm && (ambientWarm || !ambient)) {
       revealTold = true;
@@ -720,7 +747,16 @@ export function createPlanetScene(
     updateWeather((now - frameStart) / 1000, now);
     // Reads the moment `updateWeather` took.
     updateAmbient((now - frameStart) / 1000);
-    const used = terrainTriangles + (ambient?.reservedTriangles ?? 0);
+    const before = terrainTriangles + (ambient?.reservedTriangles ?? 0);
+    effigies.update({
+      camera,
+      width: canvas.clientWidth,
+      height: canvas.clientHeight,
+      nowS: now / 1000,
+      budget: FRAME_TRIANGLE_BUDGET - VEGETATION_TRIANGLE_RESERVE - before,
+      show: planet.object.visible && uniforms.values.uReveal.value >= 1,
+    });
+    const used = before + effigies.triangles;
     updateWildlife((now - frameStart) / 1000, now, used);
     updateVegetation(now, used + wildlife.reservedTriangles);
     updateSkyCamera(uniforms, camera);
@@ -741,6 +777,22 @@ export function createPlanetScene(
       return { ...hit, x: hit.dirX * r, y: hit.dirY * r, z: hit.dirZ * r };
     },
     setMarker: (hit) => marker.set(hit),
+    setCamera(state) {
+      orbit.state = { ...orbit.state, ...state };
+    },
+    get press() {
+      return input.controller.tracker.press(performance.now());
+    },
+    setEffigies(next) {
+      if (next === effigiesShown) return;
+      effigiesShown = next;
+      effigies.setEffigies(next);
+      vegetation.setClearings(
+        next.map((e) => e.position),
+        EFFIGY_CLEARING_M,
+      );
+    },
+    setEffigyMark: (mark) => effigies.setMark(mark),
     setPlanet(view, detailData) {
       planetView = view;
       sentGridN = null;
@@ -762,6 +814,7 @@ export function createPlanetScene(
         return;
       }
       terrain = createPlanetTerrain(baseTerrain, detail);
+      effigies.groundChanged();
       ambient?.setWorld(createWorld(view, { terrain }));
       // Seasonal vertex temperatures (M2-08): encoded by the planet worker, else here.
       const seasonTemperature = detail.seasonTemperature ?? encodeSeasons(view);
@@ -831,6 +884,7 @@ export function createPlanetScene(
       herds: () => wildlife.shown(),
       ambient: () => ambient?.stats ?? null,
       fogUploads: () => fog.uploads,
+      effigies: () => ({ ...effigies.stats, triangles: effigies.triangles }),
       camera: () => ({
         position: [camera.position.x, camera.position.y, camera.position.z],
         tilt: orbit.pose.tilt,
@@ -866,6 +920,7 @@ export function createPlanetScene(
       sky.geometry.dispose();
       (sky.material as THREE.Material).dispose();
       marker.dispose();
+      effigies.dispose();
       arrows.dispose();
       clouds.dispose();
       precipitation.dispose();

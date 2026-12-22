@@ -97,7 +97,6 @@ describe('createSim', () => {
     sim.enqueue({ type: 'SetTimeSpeed', speed: 7 } as never);
     sim.enqueue({ type: 'SetTimeSpeed', speed: 1 });
     sim.enqueue({ type: 'CastMiracle', miracle: 'rain', target: { x: 0, y: 1, z: 0 } });
-    sim.enqueue({ type: 'PlaceEffigy', position: { x: 0, y: 1, z: 0 } });
     sim.tick();
     expect(sim.getView().timeSpeed).toBe(1);
     expect(log).toEqual([]);

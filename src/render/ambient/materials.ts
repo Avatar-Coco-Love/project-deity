@@ -336,6 +336,7 @@ export function createAmbientMaterial(
       uPlanetRadius: planet.values.uPlanetRadius,
       uFogMap: planet.values.uFogMap,
       uFogOn: planet.values.uFogOn,
+      uFogMix: planet.values.uFogMix,
     },
     vertexShader: VERTEX,
     fragmentShader: FRAGMENT,

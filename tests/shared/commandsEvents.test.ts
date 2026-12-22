@@ -31,6 +31,8 @@ function describeEvent(ev: GameEvent): string {
       return `built:${ev.effigyId}@${ev.tick}`;
     case 'FogRevealed':
       return `fog:${ev.radius}@${ev.tick}`;
+    case 'CommandRejected':
+      return `rejected:${ev.command.type}:${ev.reason}@${ev.tick}`;
     case 'DayStarted':
       return `day:${ev.day}@${ev.tick}`;
     case 'SeasonChanged':
@@ -128,6 +130,7 @@ describe('events', () => {
     expectTypeOf<GameEventType>().toEqualTypeOf<
       | 'EffigyBuilt'
       | 'FogRevealed'
+      | 'CommandRejected'
       | 'DayStarted'
       | 'SeasonChanged'
       | 'TimeSpeedChanged'

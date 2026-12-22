@@ -116,8 +116,8 @@ export class OrbitController {
     return this.#recenterTarget !== null;
   }
 
-  pointerDown(id: number, x: number, y: number, t: number): void {
-    this.tracker.pointerDown(id, x, y, t);
+  pointerDown(id: number, x: number, y: number, t: number, receivedAt = t): void {
+    this.tracker.pointerDown(id, x, y, t, receivedAt);
   }
   pointerMove(id: number, x: number, y: number, t: number): void {
     this.tracker.pointerMove(id, x, y, t);

@@ -186,6 +186,7 @@ export function createCloudLayer(planet: PlanetUniforms): CloudLayer {
     uPlanetRadius: planet.values.uPlanetRadius,
     uFogMap: planet.values.uFogMap,
     uFogOn: planet.values.uFogOn,
+    uFogMix: planet.values.uFogMix,
     uBelow: { value: 0 },
     uCloudCenter: { value: new THREE.Vector3() },
     uCloudA: { value: texA },

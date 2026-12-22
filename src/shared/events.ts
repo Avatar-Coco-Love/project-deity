@@ -6,7 +6,7 @@
  * Skeletons only; fields will grow as systems are built.
  */
 
-import type { TimeSpeed } from './commands';
+import type { Command, TimeSpeed } from './commands';
 import type { EntityId, SurfacePoint, Tick } from './types';
 
 /** An effigy finished construction. */
@@ -23,6 +23,26 @@ export interface FogRevealedEvent {
   readonly center: SurfacePoint;
   /** Angular (great-circle) radius in radians. */
   readonly radius: number;
+  readonly tick: Tick;
+}
+
+/**
+ * Why the sim refused a command (M4-02):
+ * - `invalid`: malformed (no direction);
+ * - `notReady`: the planet is not generated yet;
+ * - `fog`: outside the revealed ground;
+ * - `ocean`, `lake`, `river`: under water;
+ * - `steep`: the ground is too steep;
+ * - `occupied`: too close to another effigy.
+ */
+export type CommandRejectionReason =
+  'invalid' | 'notReady' | 'fog' | 'ocean' | 'lake' | 'river' | 'steep' | 'occupied';
+
+/** A command was refused; it changed nothing. */
+export interface CommandRejectedEvent {
+  readonly type: 'CommandRejected';
+  readonly command: Command;
+  readonly reason: CommandRejectionReason;
   readonly tick: Tick;
 }
 
@@ -108,6 +128,7 @@ export type WeatherEvent =
 export type GameEvent =
   | EffigyBuiltEvent
   | FogRevealedEvent
+  | CommandRejectedEvent
   | DayStartedEvent
   | SeasonChangedEvent
   | TimeSpeedChangedEvent
