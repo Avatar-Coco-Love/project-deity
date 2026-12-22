@@ -15,10 +15,13 @@ import {
   parseTimeSpeed,
 } from './sim';
 import { riverFlowAt, sampleWeather } from './sim/weather/view';
+import { wildlifeOverlayChoices, wildlifeOverlayField } from './sim/wildlife/overlay';
 import { weatherRows } from './ui/weatherFormat';
+import { wildlifeRows } from './ui/wildlifeFormat';
 import { createWeatherClient } from './workers/weatherClient';
+import { createWildlifeClient } from './workers/wildlifeClient';
 import { inspectPoint } from './world/inspect';
-import { overlayChoices } from './world/overlay';
+import { type OverlaySpec, overlayChoices } from './world/overlay';
 import type { PlanetView } from './world/planet';
 import type { SurfaceHit } from './world/surfaceRaycast';
 import { type PlanetResult, requestPlanet } from './workers/planetClient';
@@ -56,6 +59,8 @@ const refreshInspector = (): void => {
       ...weatherRows(w, isRiver && point.cell !== null ? riverFlowAt(wv, point.cell) : null),
     );
   }
+  const animals = sim.getView().wildlife;
+  if (animals) rows.push(...wildlifeRows(animals, dirX, dirY, dirZ, driver.renderTick));
   panel.show(rows);
 };
 
@@ -79,10 +84,25 @@ const weather = createWeatherClient({
   },
   onReady: (ms) => console.info(`[weather] worker ready in ${ms.toFixed(0)} ms`),
 });
+// Wildlife (M3-07), in its own worker too; started once the terrain is on screen (`onReveal`), so
+// it does not compete with the first chunks.
+const wildlife = createWildlifeClient({
+  seed,
+  startTick,
+  onReady: (view, ms) => {
+    console.info(
+      `[wildlife] ${view.current.herds.count} groups, worker ready in ${ms.toFixed(0)} ms`,
+    );
+    overlays = [...overlays, ...wildlifeOverlayChoices()];
+    overlayControl.setOptions(overlays);
+    refreshInspector();
+  },
+});
 const sim = createSim({
   seed,
   startTick,
   weather,
+  wildlife,
   ...(startSpeed !== null ? { timeSpeed: startSpeed } : {}),
 });
 for (const type of [
@@ -114,7 +134,12 @@ const scene = createPlanetScene(canvas, {
   },
   onFrame: (start, work) => perfHud?.frame(start, work),
   // The "Creating world..." overlay stays up until the terrain fades in (M3-01a).
-  onReveal: () => overlay.hide(),
+  onReveal: () => {
+    overlay.hide();
+    // `?wildlife=0` keeps the wildlife off (perf comparisons, debugging).
+    const off = new URLSearchParams(window.location.search).get('wildlife') === '0';
+    if (planetView && !off) wildlife.setPlanet(planetView.data);
+  },
   onTap: (hit) => {
     // Nothing to inspect on the bare ocean globe shown while the world is created (M3-01a).
     if (!planetView) return;
@@ -164,11 +189,19 @@ if (perfFlag) {
       partial: scene.debug.partialChunkKeys(),
     }),
     vegetation: () => scene.debug.vegetation(),
+    wildlife: () => ({ ...wildlife.stats, view: sim.getView().wildlife }),
   };
 }
 
-const overlayControl = createOverlayControl({ onChange: (o) => scene.setOverlay(o) });
-overlayControl.setOptions(overlayChoices(null));
+// A wildlife overlay is a still of the moment it is picked (its colours are baked into the chunks).
+const showOverlay = (o: OverlaySpec | null): void => {
+  const live =
+    o && planetView ? wildlifeOverlayField(o.id, sim.getView().wildlife, planetView.grid) : null;
+  scene.setOverlay(o, live);
+};
+let overlays = overlayChoices(null);
+const overlayControl = createOverlayControl({ onChange: showOverlay });
+overlayControl.setOptions(overlays);
 
 // Planet data (M2-03) is built in a worker; until it arrives (and its first chunks are built) the
 // scene shows a bare ocean globe (M3-01a).
@@ -205,7 +238,8 @@ planet.then(
       inspected = scene.snapToSurface(inspected);
       scene.setMarker(inspected);
     }
-    overlayControl.setOptions(overlayChoices(data));
+    overlays = overlayChoices(data);
+    overlayControl.setOptions(overlays);
     refreshInspector();
   },
   (err: unknown) => {
