@@ -4,8 +4,9 @@
  * lattice, lifted slightly above sea level, depth-tested (hidden behind the planet), unlit.
  * M3-15: the lattice thins out with zoom (levels of 10, 5, 2.5 and 1.25 degrees, the finest whose
  * spacing stays >= {@link ARROW_MIN_SPACING_PX} on screen, built lazily), so the arrows stay
- * readable from orbit to close-ups. {@link vectorArrowPositions} and {@link arrowLevelFor} are
- * pure (tested); {@link createVectorArrows} wraps them in three.js.
+ * readable from orbit to close-ups. M3-23: a level is built a few lattice rows per frame
+ * ({@link ArrowBuild}) while the previous one stays on screen. {@link ArrowBuild} and
+ * {@link arrowLevelFor} are pure (tested); {@link createVectorArrows} wraps them in three.js.
  * See docs/ARCHITECTURE.md, "Ocean currents".
  */
 
@@ -46,6 +47,134 @@ const BARB_ANGLE = 0.45;
 /** Vertices per arrow (3 line segments). */
 export const ARROW_VERTICES = 6;
 
+type ArrowLayout = VectorArrowOptions &
+  Required<Pick<VectorArrowOptions, keyof typeof VECTOR_ARROW_DEFAULTS>>;
+
+/**
+ * A resumable build of the arrows of one level (M3-23: 26k arrows do not fit one frame): lattice
+ * row after row of {@link vectorArrowPositions}, stopping whenever the caller says so. The result
+ * does not depend on how it was split.
+ */
+export class ArrowBuild {
+  readonly #grid: PlanetGrid;
+  readonly #east: Float32Array;
+  readonly #north: Float32Array;
+  readonly #options: ArrowLayout;
+  /** Lattice spacing (radians) and number of rows, pole to pole. */
+  readonly #step: number;
+  readonly #rows: number;
+  /** Next row to build. */
+  #row = 0;
+  readonly #out: Float32Array;
+  #length = 0;
+
+  constructor(
+    grid: PlanetGrid,
+    east: Float32Array,
+    north: Float32Array,
+    options: VectorArrowOptions = {},
+  ) {
+    this.#grid = grid;
+    this.#east = east;
+    this.#north = north;
+    this.#options = { ...VECTOR_ARROW_DEFAULTS, ...options };
+    this.#step = (this.#options.spacingDeg * Math.PI) / 180;
+    this.#rows = Math.round(Math.PI / this.#step);
+    let points = 0;
+    for (let r = 0; r < this.#rows; r++) points += this.#columns(r);
+    this.#out = new Float32Array(points * 3 * ARROW_VERTICES);
+  }
+
+  get done(): boolean {
+    return this.#row >= this.#rows;
+  }
+
+  /** The vertex positions built so far (all of them once {@link done}). */
+  get positions(): Float32Array {
+    return this.#out.subarray(0, this.#length);
+  }
+
+  /** Builds lattice rows (at least one) until done or `stop()`; returns {@link done}. */
+  run(stop: () => boolean = () => false): boolean {
+    while (this.#row < this.#rows) {
+      const any = this.#columns(this.#row) > 0;
+      if (any) this.#buildRow(this.#row);
+      this.#row++;
+      if (any && stop()) break;
+    }
+    return this.done;
+  }
+
+  #latitude(r: number): number {
+    return -Math.PI / 2 + (r + 0.5) * (Math.PI / this.#rows);
+  }
+
+  /** Lattice points in row `r`: 0 beyond the latitude limit. */
+  #columns(r: number): number {
+    const lat = this.#latitude(r);
+    if (Math.abs(lat) > (this.#options.maxLatDeg * Math.PI) / 180) return 0;
+    return Math.max(1, Math.round((2 * Math.PI * Math.cos(lat)) / this.#step));
+  }
+
+  #buildRow(r: number): void {
+    const o = this.#options;
+    const grid = this.#grid;
+    const step = this.#step;
+    const out = this.#out;
+    const lat = this.#latitude(r);
+    const cl = Math.cos(lat);
+    const cols = this.#columns(r);
+    // Stagger alternate rows by half a column (a less regular, more readable field).
+    const offset = (r % 2) * 0.5;
+    for (let k = 0; k < cols; k++) {
+      const lon = -Math.PI + ((k + offset) * 2 * Math.PI) / cols;
+      const px = cl * Math.sin(lon);
+      const py = Math.sin(lat);
+      const pz = cl * Math.cos(lon);
+      const u = grid.sampleField(this.#east, px, py, pz);
+      const v = grid.sampleField(this.#north, px, py, pz);
+      const speed = Math.sqrt(u * u + v * v);
+      if (!(speed >= o.minSpeed)) continue;
+      const radius = o.lift
+        ? o.radius + Math.max(0, grid.sampleField(o.lift.field, px, py, pz)) * o.lift.scale
+        : o.radius;
+      // Tangent basis: east = (cos lon, 0, -sin lon), north = (-sin lat sin lon, cos lat, ...).
+      const ex = Math.cos(lon);
+      const ez = -Math.sin(lon);
+      const nx = -Math.sin(lat) * Math.sin(lon);
+      const ny = cl;
+      const nz = -Math.sin(lat) * Math.cos(lon);
+      // The point moved by (a, b) radians along east / north and normalized, at `radius`.
+      const push = (a: number, b: number): void => {
+        const x = px + a * ex + b * nx;
+        const y = py + b * ny;
+        const z = pz + a * ez + b * nz;
+        const s = radius / Math.sqrt(x * x + y * y + z * z);
+        out[this.#length++] = x * s;
+        out[this.#length++] = y * s;
+        out[this.#length++] = z * s;
+      };
+      const len = 0.9 * step * Math.sqrt(Math.min(1, speed / o.refSpeed));
+      const du = u / speed;
+      const dv = v / speed;
+      const h = len / 2;
+      // Shaft.
+      push(-h * du, -h * dv);
+      push(h * du, h * dv);
+      // Barbs from the head, rotated +-BARB_ANGLE back from the shaft.
+      const b = BARB_SHARE * len;
+      for (const sgn of [1, -1]) {
+        const c = Math.cos(BARB_ANGLE);
+        const s = sgn * Math.sin(BARB_ANGLE);
+        const bu = -(du * c - dv * s);
+        const bv = -(du * s + dv * c);
+        push(h * du, h * dv);
+        push(h * du + b * bu, h * dv + b * bv);
+      }
+    }
+  }
+}
+
 /**
  * Line-segment vertex positions (xyz, 6 per arrow) of arrows for the tangent vector field
  * (`east`, `north`, per planet cell; e.g. `currentEast` / `currentNorth`). Each lattice point
@@ -58,76 +187,9 @@ export function vectorArrowPositions(
   north: Float32Array,
   options: VectorArrowOptions = {},
 ): Float32Array {
-  const o = { ...VECTOR_ARROW_DEFAULTS, ...options };
-  let radius: number = o.radius;
-  const step = (o.spacingDeg * Math.PI) / 180;
-  const maxLat = (o.maxLatDeg * Math.PI) / 180;
-  const out: number[] = [];
-  const rows = Math.round(Math.PI / step);
-  // A point on the sphere moved by (a, b) radians along east / north and normalized, at radius.
-  const push = (
-    px: number,
-    py: number,
-    pz: number,
-    ex: number,
-    ez: number,
-    nx: number,
-    ny: number,
-    nz: number,
-    a: number,
-    b: number,
-  ): void => {
-    const x = px + a * ex + b * nx;
-    const y = py + b * ny;
-    const z = pz + a * ez + b * nz;
-    const s = radius / Math.sqrt(x * x + y * y + z * z);
-    out.push(x * s, y * s, z * s);
-  };
-  for (let r = 0; r < rows; r++) {
-    const lat = -Math.PI / 2 + (r + 0.5) * (Math.PI / rows);
-    if (Math.abs(lat) > maxLat) continue;
-    const cl = Math.cos(lat);
-    const cols = Math.max(1, Math.round((2 * Math.PI * cl) / step));
-    // Stagger alternate rows by half a column (a less regular, more readable field).
-    const offset = (r % 2) * 0.5;
-    for (let k = 0; k < cols; k++) {
-      const lon = -Math.PI + ((k + offset) * 2 * Math.PI) / cols;
-      const px = cl * Math.sin(lon);
-      const py = Math.sin(lat);
-      const pz = cl * Math.cos(lon);
-      const u = grid.sampleField(east, px, py, pz);
-      const v = grid.sampleField(north, px, py, pz);
-      const speed = Math.sqrt(u * u + v * v);
-      if (!(speed >= o.minSpeed)) continue;
-      radius = o.lift
-        ? o.radius + Math.max(0, grid.sampleField(o.lift.field, px, py, pz)) * o.lift.scale
-        : o.radius;
-      // Tangent basis: east = (cos lon, 0, -sin lon), north = (-sin lat sin lon, cos lat, ...).
-      const ex = Math.cos(lon);
-      const ez = -Math.sin(lon);
-      const nx = -Math.sin(lat) * Math.sin(lon);
-      const ny = cl;
-      const nz = -Math.sin(lat) * Math.cos(lon);
-      const len = 0.9 * step * Math.sqrt(Math.min(1, speed / o.refSpeed));
-      const du = u / speed;
-      const dv = v / speed;
-      const h = len / 2;
-      // Shaft.
-      push(px, py, pz, ex, ez, nx, ny, nz, -h * du, -h * dv);
-      push(px, py, pz, ex, ez, nx, ny, nz, h * du, h * dv);
-      // Barbs from the head, rotated +-BARB_ANGLE back from the shaft.
-      const b = BARB_SHARE * len;
-      for (const sgn of [1, -1]) {
-        const c = Math.cos(BARB_ANGLE);
-        const s = sgn * Math.sin(BARB_ANGLE);
-        const bu = -(du * c - dv * s);
-        const bv = -(du * s + dv * c);
-        push(px, py, pz, ex, ez, nx, ny, nz, h * du, h * dv);
-        push(px, py, pz, ex, ez, nx, ny, nz, h * du + b * bu, h * dv + b * bv);
-      }
-    }
-  }
-  return new Float32Array(out);
+  const build = new ArrowBuild(grid, east, north, options);
+  build.run();
+  return build.positions;
 }
 
 /** Lattice spacings (degrees) of the zoom levels, coarse to fine (M3-15). */
@@ -152,14 +214,36 @@ export function arrowLevelFor(distance: number, fovYDeg: number, heightPx: numbe
   return 0;
 }
 
-/** A built arrow layer. */
+/** Main-thread time (ms) spent on building arrows per frame, give or take one lattice row. */
+export const ARROW_BUILD_MS = 2;
+
+/** The vector field an arrow layer draws, and how (the zoom picks the spacing). */
+export interface VectorArrowSource {
+  readonly grid: PlanetGrid;
+  readonly east: Float32Array;
+  readonly north: Float32Array;
+  readonly options?: Omit<VectorArrowOptions, 'spacingDeg'>;
+}
+
+/** An arrow layer: one draw call, whatever the source and the zoom level. */
 export interface VectorArrows {
   readonly object: THREE.LineSegments;
-  /** Number of arrows drawn (at the current level). */
+  /** Number of arrows drawn. */
   readonly count: number;
-  /** Current zoom level (index into {@link ARROW_LEVEL_SPACING_DEG}). */
+  /** Zoom level drawn (index into {@link ARROW_LEVEL_SPACING_DEG}); -1 before the first one. */
   readonly level: number;
-  /** Picks the zoom level for the camera (see {@link arrowLevelFor}); cheap when unchanged. */
+  /** True while the level for the current view is being built (see {@link setView}). */
+  readonly building: boolean;
+  /**
+   * Replaces the field. With `keepShown`, the arrows on screen stay until the new ones are built;
+   * otherwise (another planet, a hidden layer) nothing is drawn until then.
+   */
+  setSource(source: VectorArrowSource | null, keepShown?: boolean): void;
+  /**
+   * Call once per frame while visible: picks the zoom level for the camera ({@link arrowLevelFor})
+   * and builds it for at most about {@link ARROW_BUILD_MS}. The previous level stays on screen
+   * until the new one is complete; a level the zoom has left is not worked on.
+   */
   setView(distance: number, fovYDeg: number, heightPx: number): void;
   dispose(): void;
 }
@@ -167,60 +251,96 @@ export interface VectorArrows {
 /** Arrow colour: dark, so it reads on the light centre of the diverging ramp too. */
 export const VECTOR_ARROW_COLOR = 0x10141c;
 
-/**
- * Builds the arrow layer for a vector field (see {@link vectorArrowPositions}). It starts at the
- * level of `options.spacingDeg` (default 2.5 degrees) until {@link VectorArrows.setView} picks
- * one; each level's geometry is built the first time it is shown.
- */
-export function createVectorArrows(
-  grid: PlanetGrid,
-  east: Float32Array,
-  north: Float32Array,
-  options: VectorArrowOptions = {},
-): VectorArrows {
-  const levels: (THREE.BufferGeometry | null)[] = ARROW_LEVEL_SPACING_DEG.map(() => null);
-  const counts = ARROW_LEVEL_SPACING_DEG.map(() => 0);
-  const geometryOf = (k: number): THREE.BufferGeometry => {
-    let g = levels[k];
-    if (!g) {
-      const positions = vectorArrowPositions(grid, east, north, {
-        ...options,
-        spacingDeg: ARROW_LEVEL_SPACING_DEG[k] as number,
-      });
-      g = new THREE.BufferGeometry();
-      g.setAttribute('position', new THREE.BufferAttribute(positions, 3));
-      levels[k] = g;
-      counts[k] = positions.length / (3 * ARROW_VERTICES);
-    }
-    return g;
-  };
-  const wanted = options.spacingDeg ?? VECTOR_ARROW_DEFAULTS.spacingDeg;
-  let level = ARROW_LEVEL_SPACING_DEG.indexOf(wanted);
-  if (level < 0) level = ARROW_LEVEL_SPACING_DEG.length - 2;
+/** One zoom level of a source: under construction, or finished (`geometry`). */
+interface ArrowLevel {
+  build: ArrowBuild | null;
+  geometry: THREE.BufferGeometry | null;
+}
+
+/** Creates an empty arrow layer; `now` is the clock (ms) of the per-frame build budget. */
+export function createVectorArrows(now: () => number = () => performance.now()): VectorArrows {
   const material = new THREE.LineBasicMaterial({
     color: VECTOR_ARROW_COLOR,
     transparent: true,
     opacity: 0.8,
   });
-  const object = new THREE.LineSegments(geometryOf(level), material);
+  const empty = new THREE.BufferGeometry();
+  empty.setAttribute('position', new THREE.BufferAttribute(new Float32Array(0), 3));
+  const object = new THREE.LineSegments(empty, material);
   object.name = 'vector-arrows';
   object.frustumCulled = false;
+
+  let source: VectorArrowSource | null = null;
+  let levels: ArrowLevel[] = [];
+  let level = -1;
+  let building = false;
+  /** Shown geometry of an earlier source, kept until the new source has one. */
+  let stale: THREE.BufferGeometry | null = null;
+
+  const show = (geometry: THREE.BufferGeometry, k: number): void => {
+    object.geometry = geometry;
+    level = k;
+    stale?.dispose();
+    stale = null;
+  };
+  /** Drops the levels of the current source, except the geometry `keep`. */
+  const release = (keep: THREE.BufferGeometry | null): void => {
+    for (const l of levels) if (l.geometry !== keep) l.geometry?.dispose();
+    levels = [];
+  };
+
   return {
     object,
     get count() {
-      return counts[level] as number;
+      return object.geometry.getAttribute('position').count / ARROW_VERTICES;
     },
     get level() {
       return level;
     },
+    get building() {
+      return building;
+    },
+    setSource(next, keepShown = false) {
+      const shown = object.geometry;
+      if (next && keepShown && shown !== empty) {
+        release(shown);
+        stale = shown;
+      } else {
+        release(null);
+        show(empty, -1);
+      }
+      source = next;
+      building = next !== null;
+      if (next) levels = ARROW_LEVEL_SPACING_DEG.map(() => ({ build: null, geometry: null }));
+    },
     setView(distance, fovYDeg, heightPx) {
+      if (!source) return;
       const k = arrowLevelFor(distance, fovYDeg, heightPx);
-      if (k === level) return;
-      level = k;
-      object.geometry = geometryOf(k);
+      const l = levels[k] as ArrowLevel;
+      if (!l.geometry) {
+        const end = now() + ARROW_BUILD_MS;
+        building = true;
+        l.build ??= new ArrowBuild(source.grid, source.east, source.north, {
+          ...source.options,
+          spacingDeg: ARROW_LEVEL_SPACING_DEG[k] as number,
+        });
+        if (!l.build.run(() => now() >= end)) return;
+        l.geometry = new THREE.BufferGeometry();
+        l.geometry.setAttribute('position', new THREE.BufferAttribute(l.build.positions, 3));
+        l.build = null;
+      }
+      building = false;
+      if (object.geometry !== l.geometry) show(l.geometry, k);
     },
     dispose() {
-      for (const g of levels) g?.dispose();
+      release(null);
+      stale?.dispose();
+      stale = null;
+      source = null;
+      building = false;
+      object.geometry = empty;
+      level = -1;
+      empty.dispose();
       material.dispose();
     },
   };

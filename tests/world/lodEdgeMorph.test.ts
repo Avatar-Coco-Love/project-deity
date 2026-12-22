@@ -443,18 +443,47 @@ describe('LOD edge morph (M3-21)', () => {
     expect(morphed).toBeGreaterThan(0);
   });
 
-  it('upload ranges cover the targets of both morphs, grid and skirt apart', () => {
+  it('upload ranges are short runs around the targets of both morphs (M3-23)', () => {
     const m = (targets: number[]): EdgeMorph => ({
       targets: Int32Array.from(targets),
       ends: new Int32Array(targets.length * 2),
       weights: new Float32Array(targets.length),
     });
-    const grid = RES * RES;
-    expect(morphUpdateRanges(null, null, grid)).toEqual([]);
-    expect(morphUpdateRanges(m([1, 3, 5]), m([1, 31, grid + 1, grid + 3]), grid)).toEqual([
-      { start: 1, count: 31 },
-      { start: grid + 1, count: 3 },
+    const BYTES = 12;
+    expect(morphUpdateRanges(null, null, BYTES)).toEqual([]);
+    expect(morphUpdateRanges(m([1, 3, 5]), m([1, 31, 60, 62]), BYTES)).toEqual([
+      { start: 1, count: 5 },
+      { start: 31, count: 1 },
+      { start: 60, count: 3 },
     ]);
-    expect(morphUpdateRanges(m([65, 131]), null, grid)).toEqual([{ start: 65, count: 67 }]);
+    expect(morphUpdateRanges(m([65, 131]), null, BYTES)).toEqual([
+      { start: 65, count: 1 },
+      { start: 131, count: 1 },
+    ]);
+    // Two bytes per vertex: one call with the 65 vertices between is cheaper than two.
+    expect(morphUpdateRanges(m([65, 131]), null, 2)).toEqual([{ start: 65, count: 67 }]);
+  });
+
+  it('says which attributes a morph changed (M3-23)', () => {
+    const { fine, coarse } = cases[0] as (typeof cases)[0];
+    const m = edgeMorphTargets([whole(fine), whole(coarse)], RES, MAX_LOD).get(chunkKey(fine));
+    const { attrs } = morphable(mesh(fine));
+    const zeros = new Uint8Array(attrs[3]?.array.length ?? 0);
+    const applied = applyEdgeMorph([...attrs, { array: zeros, itemSize: 2 }], null, m ?? null);
+    expect(applied?.changed).toEqual([true, true, true, true, false]);
+  });
+
+  it('one border uploads a few percent of the chunk, and every changed value (M3-23)', () => {
+    const vertices = RES * RES + 4 * RES;
+    for (const { fine, coarse } of cases) {
+      const pieces = [whole(fine), whole(coarse)];
+      const m = edgeMorphTargets(pieces, RES, MAX_LOD).get(chunkKey(fine)) ?? null;
+      expect(m).not.toBeNull();
+      const ranges = morphUpdateRanges(null, m, 12);
+      const covered = new Set<number>();
+      for (const r of ranges) for (let v = r.start; v < r.start + r.count; v++) covered.add(v);
+      for (const v of (m as EdgeMorph).targets) expect(covered.has(v)).toBe(true);
+      expect(covered.size / vertices).toBeLessThan(0.08);
+    }
   });
 });

@@ -26,6 +26,8 @@ export const TURN_PER_PIXEL = 0.004;
  * drags are split, so the path does not depend on how many pointer events delivered them.
  */
 const MAX_TURN_STEP = 0.02;
+/** Largest move of the target (radians) in one step of a drag in the ground blend (M3-23), same reason. */
+const MAX_PAN_STEP = 0.02;
 /** Wheel zoom sensitivity: factor = exp(deltaY * WHEEL_ZOOM). */
 const WHEEL_ZOOM = 0.001;
 /** Time constant (s) of the double-tap recenter animation (~90% of the way in 0.3 s). */
@@ -52,7 +54,8 @@ export function dragToRotation(
  * heading (dragging down moves forward, the ground follows the finger), the horizontal part moves
  * it sideways (orbit) or turns the view about the camera (ground: `dHeading`, dragging right turns
  * left, as if pulling the world). With heading 0 and ground 0 this is {@link dragToRotation}. On
- * the ground a yaw step is divided by cos(latitude) so moves have the same length everywhere.
+ * the ground a yaw step is divided by cos(latitude), taken halfway through the move (so the
+ * opposite drag undoes it), so moves have the same length everywhere.
  */
 export function dragToMotion(
   dx: number,
@@ -68,7 +71,7 @@ export function dragToMotion(
   const sh = Math.sin(heading);
   const east = side * ch + fwd * sh;
   const north = -side * sh + fwd * ch;
-  const lonScale = g > 0 ? 1 + g * (1 / Math.max(Math.cos(pitch), 0.2) - 1) : 1;
+  const lonScale = g > 0 ? 1 + g * (1 / Math.max(Math.cos(pitch + north / 2), 0.2) - 1) : 1;
   return { dYaw: east * lonScale, dPitch: north, dHeading: -dx * TURN_PER_PIXEL * g };
 }
 
@@ -166,9 +169,12 @@ export class OrbitController {
       dragToMotion(sx, sy, altitude, ground, o.state.heading ?? 0, o.state.pitch);
     const whole = motion(dx, dy);
     const total = o.turn ? whole.dHeading : 0;
-    // A turn alone needs no splitting (it is exact in one step).
-    const moves = whole.dYaw !== 0 || whole.dPitch !== 0;
-    const n = moves ? Math.max(1, Math.ceil(Math.abs(total) / MAX_TURN_STEP)) : 1;
+    // A turn alone needs no splitting (it is exact in one step), nor does an orbit drag.
+    const pan = Math.hypot(whole.dYaw * Math.cos(o.state.pitch), whole.dPitch);
+    const n =
+      pan > 0 && ground > 0
+        ? Math.max(1, Math.ceil(Math.abs(total) / MAX_TURN_STEP), Math.ceil(pan / MAX_PAN_STEP))
+        : 1;
     for (let i = 0; i < n; i++) {
       // Half the turn on each side of the move: dragging back retraces the path.
       if (total !== 0) o.turn?.(total / n / 2);

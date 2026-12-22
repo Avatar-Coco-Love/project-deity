@@ -252,7 +252,7 @@ attribute vec4 iAttr;
 attribute vec4 iClimate;
 attribute vec4 iFoliage;
 attribute float iBorn;
-varying mediump vec3 vOffset;
+varying highp vec3 vOffset;
 varying mediump vec3 vUp;
 varying mediump vec3 vAlbedo;
 varying mediump float vSnow;
@@ -310,7 +310,7 @@ void main() {
 
 const FRAGMENT = /* glsl */ `
 uniform float uPlanetRadius;
-varying mediump vec3 vOffset;
+varying highp vec3 vOffset;
 varying mediump vec3 vUp;
 varying mediump vec3 vAlbedo;
 varying mediump float vSnow;
@@ -318,9 +318,10 @@ varying highp vec3 vWorld;
 ${ATMOSPHERE_GLSL}
 void main() {
   // Flat faces (low-poly): the triangle's own normal, facing the camera.
-  mediump vec3 n = cross(dFdx(vOffset), dFdy(vOffset));
-  mediump float nl = length(n);
-  n = nl > 0.0 ? n / nl : vUp;
+  // highp: close up a pixel spans millimetres, and the product of two such steps is 0 in 16 bits.
+  highp vec3 facet = cross(dFdx(vOffset), dFdy(vOffset));
+  highp float area = length(facet);
+  mediump vec3 n = area > 0.0 ? facet / area : vUp;
   mediump vec3 V = normalize(cameraPosition - vWorld);
   if (dot(n, V) < 0.0) n = -n;
   mediump vec3 up = normalize(vUp);

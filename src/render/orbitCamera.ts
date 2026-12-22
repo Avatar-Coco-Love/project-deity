@@ -22,7 +22,7 @@ import { PLANET_RADIUS_M } from '../shared/scale';
 export interface OrbitState {
   /** Longitude in radians, wrapped to (-pi, pi]. */
   readonly yaw: number;
-  /** Latitude in radians, clamped to [-maxPitch, maxPitch]. */
+  /** Latitude in radians, clamped to [-maxPitch, maxPitch] (see {@link limitsFrom}). */
   readonly pitch: number;
   /** Planet radius + the camera's range to the target, world units. */
   readonly distance: number;
@@ -42,7 +42,10 @@ export interface OrbitState {
 export interface OrbitLimits {
   readonly minDistance: number;
   readonly maxDistance: number;
-  /** Max |pitch|, strictly less than pi/2 so the camera never reaches a pole (no lookAt flip). */
+  /**
+   * Max |pitch|, strictly less than pi/2 so the camera never reaches a pole (no lookAt flip). Only
+   * a turn in the ground view may carry the target past it ({@link turnAboutCamera}).
+   */
   readonly maxPitch: number;
   /**
    * Planet radius (M3-06): with it, zooming below {@link ZOOM_KNEE_FACTOR} x radius scales the
@@ -355,15 +358,16 @@ const EN = [0, 0, 0, 0, 0, 0];
  * the vertical through the camera (`camera`, its unit direction from the centre), so the camera
  * stays where it is however the turn is split into steps. `state.heading` is measured at the
  * target, whose north differs from the camera's (meridian convergence), so it does not change by
- * exactly `dHeading` away from the equator. At the pitch limit the turn stops (the camera does
- * not move) at the point where the target reaches it.
+ * exactly `dHeading` away from the equator. The pitch limit does not apply (M3-23): the target may
+ * swing nearer to the pole, or over it, so a turn is never blocked and can always be undone.
  */
 export function turnAboutCamera(
   state: OrbitState,
   camera: Vec3,
   dHeading: number,
-  limits: OrbitLimits,
+  orbitLimits: OrbitLimits,
 ): OrbitState {
+  const limits = { ...orbitLimits, maxPitch: Math.PI / 2 };
   const heading = state.heading ?? 0;
   const t = latLonToVec3(state.pitch, state.yaw);
   const c = camera;
@@ -375,7 +379,6 @@ export function turnAboutCamera(
     // Looking straight down: the target is under the camera.
     return clampOrbitState({ ...state, heading: heading + dHeading }, limits);
   }
-  const turn = limitTurn(t, c, dHeading, Math.sin(limits.maxPitch));
   localEastNorth(t.x, t.y, t.z, EN);
   const ch = Math.cos(heading);
   const sh = Math.sin(heading);
@@ -385,8 +388,8 @@ export function turnAboutCamera(
     z: (EN[5] as number) * ch + (EN[2] as number) * sh,
   };
   // Clockwise from above is a negative rotation about the outward vertical.
-  const t2 = rotateAbout(t, c, -turn);
-  const f2 = rotateAbout(f, c, -turn);
+  const t2 = rotateAbout(t, c, -dHeading);
+  const f2 = rotateAbout(f, c, -dHeading);
   // The heading direction in the new target's own east / north frame.
   localEastNorth(t2.x, t2.y, t2.z, EN);
   const east = f2.x * (EN[0] as number) + f2.y * (EN[1] as number) + f2.z * (EN[2] as number);
@@ -415,33 +418,13 @@ function rotateAbout(v: Vec3, k: Vec3, angle: number): Vec3 {
 }
 
 /**
- * The part of a turn by `dHeading` of the target `t` about the camera direction `c` before the
- * target's latitude passes the limit (`maxY` = its sine). Solved on the circle the target follows,
- * so one large step stops where many small ones do.
+ * `limits` for changing `state` by anything but a turn (M3-23): a target that a turn carried past
+ * the pitch limit may stay at its latitude or leave the pole, not go nearer to it, so it does not
+ * jump back to the limit.
  */
-function limitTurn(t: Vec3, c: Vec3, dHeading: number, maxY: number): number {
-  localEastNorth(c.x, c.y, c.z, EN);
-  const east = t.x * (EN[0] as number) + t.y * (EN[1] as number) + t.z * (EN[2] as number);
-  const north = t.x * (EN[3] as number) + t.y * (EN[4] as number) + t.z * (EN[5] as number);
-  // The target's y along the circle is mid + amp cos(azimuth), azimuth from the camera's north.
-  const mid = c.y * (t.x * c.x + t.y * c.y + t.z * c.z);
-  const amp = Math.hypot(c.x, c.z) * Math.hypot(east, north);
-  if (Math.abs(mid) + amp <= maxY) return dHeading;
-  const dir = dHeading < 0 ? -1 : 1;
-  const twoPi = 2 * Math.PI;
-  const azimuth = Math.atan2(east, north) * dir;
-  let room = Math.abs(dHeading);
-  // Each pole's cap is an arc of half-width `half` centred on north (0) or south (pi).
-  for (const [centre, reach] of [
-    [0, maxY - mid],
-    [Math.PI, maxY + mid],
-  ] as const) {
-    if (reach >= amp) continue;
-    const half = Math.acos(clamp(reach / amp, -1, 1));
-    const a = azimuth - centre;
-    room = Math.min(room, Math.max(0, twoPi - half - (a - twoPi * Math.floor(a / twoPi))));
-  }
-  return dir * room;
+export function limitsFrom(state: OrbitState, limits: OrbitLimits): OrbitLimits {
+  const pitch = Math.abs(state.pitch);
+  return pitch > limits.maxPitch ? { ...limits, maxPitch: pitch } : limits;
 }
 
 /**
@@ -527,7 +510,7 @@ export class OrbitCamera {
   }
 
   set state(next: OrbitState) {
-    this.#state = clampOrbitState(next, this.limits);
+    this.#state = clampOrbitState(next, limitsFrom(this.#state, this.limits));
     this.#heldHeight = 0;
     this.apply();
   }
@@ -559,7 +542,7 @@ export class OrbitCamera {
   /** Rotates by yaw/pitch deltas in radians. */
   rotate(dYaw: number, dPitch: number): void {
     const before = this.#state;
-    this.#state = rotateOrbit(before, dYaw, dPitch, this.limits);
+    this.#state = rotateOrbit(before, dYaw, dPitch, limitsFrom(before, this.limits));
     if (this.#heldHeight !== 0) {
       const a = latLonToVec3(before.pitch, before.yaw);
       const b = latLonToVec3(this.#state.pitch, this.#state.yaw);
@@ -591,7 +574,15 @@ export class OrbitCamera {
   /** Scales the distance by `factor` (< 1 zooms in; see {@link zoomOrbit}). */
   zoom(factor: number): void {
     const before = this.altitudeRatio();
-    this.#state = zoomOrbit(this.#state, factor, this.limits);
+    const ground = this.groundBlend();
+    const s = zoomOrbit(this.#state, factor, limitsFrom(this.#state, this.limits));
+    // A target past the pitch limit (after a turn) is back at it when the view is an orbit again.
+    const excess = Math.abs(s.pitch) - this.limits.maxPitch;
+    const keep = ground > 0 ? groundBlend((s.distance - this.radius) / this.radius) / ground : 0;
+    this.#state =
+      excess > 0 && keep < 1
+        ? { ...s, pitch: Math.sign(s.pitch) * (this.limits.maxPitch + excess * keep) }
+        : s;
     this.#heldHeight *= Math.exp(
       -HELD_HEIGHT_PER_ZOOM * Math.abs(Math.log(this.altitudeRatio() / before)),
     );

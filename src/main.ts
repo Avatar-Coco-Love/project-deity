@@ -200,6 +200,8 @@ if (perfFlag) {
       partial: scene.debug.partialChunkKeys(),
     }),
     vegetation: () => scene.debug.vegetation(),
+    // M3-23: the vector overlay arrows (zoom level drawn, count, still building).
+    arrows: () => scene.debug.arrows(),
     wildlife: () => ({ ...wildlife.stats, view: sim.getView().wildlife }),
     // M3-08: counters of the drawn animals, and the groups on screen.
     animals: () => scene.debug.wildlife(),

@@ -329,6 +329,47 @@ describe('ground drags do not drift (M3-06)', () => {
     }
   });
 
+  it('a mixed drag ends at the same view in one event or many, however far it pans (M3-23)', () => {
+    // Ranges where a drag mostly pans (little turn, so the turn angle alone would not split it).
+    for (const lat of [0, 46, -75]) {
+      for (const range of [0.05, 0.2, 0.3, 0.4]) {
+        const view = { yaw: 1, pitch: (lat * Math.PI) / 180, distance: 1 + range, heading: 1 };
+        for (const [dx, dy] of [
+          [30, 100],
+          [100, 300],
+        ] as const) {
+          const one = thereAndBack(view, dx, dy, dy);
+          const fine = thereAndBack(view, dx, dy, 1);
+          // Error on screen: a dragged pixel moves the view by 0.005 of the range.
+          const px = (a: THREE.Vector3, b: THREE.Vector3): number =>
+            a.distanceTo(b) / (0.005 * range);
+          expect(px(one.far, fine.far)).toBeLessThan(0.06);
+          expect(px(one.end, one.start)).toBeLessThan(0.06);
+        }
+      }
+    }
+  });
+
+  it('a drag turns the view both ways at the 85 degree limit (M3-23)', () => {
+    for (const heading of [0, 1, Math.PI, -2]) {
+      for (const dir of [1, -1]) {
+        const { orbit, ctl } = makeController({
+          yaw: 0.5,
+          pitch: orbitLimitsForRadius(1).maxPitch,
+          distance: 1 + 60 / PLANET_RADIUS_M,
+          heading,
+        });
+        const look = orbit.camera.getWorldDirection(new THREE.Vector3());
+        const at = orbit.camera.position.clone();
+        ctl.pointerDown(1, 300, 300, 0);
+        ctl.pointerMove(1, 300 + 100 * dir, 300, 16);
+        const turned = orbit.camera.getWorldDirection(new THREE.Vector3()).angleTo(look);
+        expect(turned).toBeGreaterThan(0.3);
+        expect(orbit.camera.position.distanceTo(at) * PLANET_RADIUS_M).toBeLessThan(0.01);
+      }
+    }
+  });
+
   it('inertia turns about a fixed camera at any frame rate', () => {
     const ends = [1 / 120, 1 / 15].map((dt) => {
       const { orbit, ctl } = makeController({

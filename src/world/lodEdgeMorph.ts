@@ -35,6 +35,7 @@ export interface DrawnPiece {
  * `ends[2n + 1]` mixed with weight `weights[n]` (0 = the first end).
  */
 export interface EdgeMorph {
+  /** Ascending. */
   readonly targets: Int32Array;
   readonly ends: Int32Array;
   readonly weights: Float32Array;
@@ -51,6 +52,8 @@ export interface AppliedEdgeMorph {
   readonly morph: EdgeMorph;
   /** Per attribute, the original values of the targets (`targets.length * itemSize`). */
   readonly saved: readonly Float32Array[];
+  /** Per attribute, whether the morph changed any value (constant water, zero shore: no upload). */
+  readonly changed: readonly boolean[];
 }
 
 /** Outward offset (face uv) of the points that look up the neighbour across an edge. */
@@ -406,8 +409,13 @@ export function applyEdgeMorph(
   }
   if (!next || next.targets.length === 0) return null;
   const saved: Float32Array[] = [];
-  for (const attr of attributes) saved.push(morphAttribute(attr.array, attr.itemSize, next));
-  return { morph: next, saved };
+  const changed: boolean[] = [];
+  for (const { array, itemSize } of attributes) {
+    const original = morphAttribute(array, itemSize, next);
+    saved.push(original);
+    changed.push(differs(array, itemSize, next.targets, original));
+  }
+  return { morph: next, saved, changed };
 }
 
 function restore(
@@ -421,6 +429,21 @@ function restore(
     if (o >= a.length) continue;
     for (let c = 0; c < s; c++) a[o + c] = saved[n * s + c] as number;
   }
+}
+
+/** Whether any target's value in `a` differs from `saved`. */
+function differs(
+  a: MorphAttribute['array'],
+  s: number,
+  targets: Int32Array,
+  saved: Float32Array,
+): boolean {
+  for (let n = 0; n < targets.length; n++) {
+    const o = (targets[n] as number) * s;
+    if (o >= a.length) continue;
+    for (let c = 0; c < s; c++) if (a[o + c] !== saved[n * s + c]) return true;
+  }
+  return false;
 }
 
 /** Scratch for the mixed values (written after all are read: an end may be another target). */
@@ -460,32 +483,45 @@ function morphAttribute(a: MorphAttribute['array'], s: number, morph: EdgeMorph)
 }
 
 /**
- * Vertex ranges (`start`, `count`) that replacing morph `prev` by `next` changes: one over the
- * grid and one over the skirt (vertices from `gridVertexCount` on), for partial buffer uploads.
+ * Unchanged bytes worth uploading to save a buffer call (~4 us each, headless Chromium): ranges
+ * closer than this are joined. A border along the rows' ends is one short range per row in the
+ * large attributes (a row of positions is ~400 bytes), and joined in the 2-byte ones.
+ */
+const RANGE_JOIN_BYTES = 256;
+
+/**
+ * Vertex ranges (`start`, `count`, ascending) that replacing morph `prev` by `next` changes, for
+ * partial uploads of an attribute with `bytesPerVertex` (M3-23: the changed parts of the changed
+ * rows, not everything from the first to the last one).
  */
 export function morphUpdateRanges(
   prev: EdgeMorph | null,
   next: EdgeMorph | null,
-  gridVertexCount: number,
+  bytesPerVertex: number,
 ): { start: number; count: number }[] {
-  let g0 = Infinity;
-  let g1 = -1;
-  let s0 = Infinity;
-  let s1 = -1;
-  for (const m of [prev, next]) {
-    if (!m) continue;
-    for (const v of m.targets) {
-      if (v < gridVertexCount) {
-        if (v < g0) g0 = v;
-        if (v > g1) g1 = v;
-      } else {
-        if (v < s0) s0 = v;
-        if (v > s1) s1 = v;
-      }
-    }
-  }
+  const joinGap = RANGE_JOIN_BYTES / bytesPerVertex;
+  const a = prev?.targets ?? NO_TARGETS;
+  const b = next?.targets ?? NO_TARGETS;
   const out: { start: number; count: number }[] = [];
-  if (g1 >= 0) out.push({ start: g0, count: g1 - g0 + 1 });
-  if (s1 >= 0) out.push({ start: s0, count: s1 - s0 + 1 });
+  let start = -1;
+  let end = -1;
+  // Both lists are ascending (see `MorphBuilder.pack`): walk them together.
+  for (let i = 0, j = 0; i < a.length || j < b.length;) {
+    const va = i < a.length ? (a[i] as number) : Infinity;
+    const vb = j < b.length ? (b[j] as number) : Infinity;
+    const v = Math.min(va, vb);
+    if (va === v) i++;
+    if (vb === v) j++;
+    if (start >= 0 && v - end <= joinGap) {
+      end = v;
+      continue;
+    }
+    if (start >= 0) out.push({ start, count: end - start + 1 });
+    start = v;
+    end = v;
+  }
+  if (start >= 0) out.push({ start, count: end - start + 1 });
   return out;
 }
+
+const NO_TARGETS = new Int32Array(0);

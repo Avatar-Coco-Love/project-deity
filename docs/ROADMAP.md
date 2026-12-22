@@ -6,13 +6,12 @@ Task format: `ID - Title` / Goal / Acceptance criteria / Notes.
 
 ## Next up
 The order for "Continue, go ahead with N PRs" (see CLAUDE.md). Remove a task here when it merges and keep at least six listed.
-1. M3-23 - Review follow-ups (arrow hitch, turning at 85 degrees, docs)
-2. M3-16 - Ambient life
-3. M4-01 - Fog grid and terrain shader lookup
-4. M4-02 - Effigy placement command and reveal radius
-5. M4-03 - Faith resource and HUD
-6. M4-04 - First god power: raise/lower land
-7. M4-05 - Save/load
+1. M3-16 - Ambient life
+2. M4-01 - Fog grid and terrain shader lookup
+3. M4-02 - Effigy placement command and reveal radius
+4. M4-03 - Faith resource and HUD
+5. M4-04 - First god power: raise/lower land
+6. M4-05 - Save/load
 
 Needs the owner and a real phone, so it does not block the list: M1-10, M2-12, and the phone part of M3-09.
 
@@ -122,7 +121,7 @@ Depends on M1-06/M1-07 for M2-07 onward; M2-01 to M2-03 are pure modules and may
 - [ ] **M2-12 - Real-device measurements**
   Goal: check the M2 budgets on real hardware.
   Acceptance: real-device planet generation time and frame budget notes in ARCHITECTURE.md (worker and total generation time, main-thread frame work and FPS while rotating, at the surface, with weather on); budgets or generation stages adjusted with evidence.
-  Notes: needs a physical mid-range phone; can be done together with M1-10. The IndexedDB cache exists since M2-13: measure both a cold start (`?cache=0`) and a return visit (cache hit), (the 3 s target is no longer a hard limit since 2026-12-21: generation runs behind the loading overlay; record the times and check the overlay's progress feels right).
+  Notes: needs a physical mid-range phone; can be done together with M1-10. The IndexedDB cache exists since M2-13: measure both a cold start (`?cache=0`) and a return visit (cache hit), (the 3 s target is no longer a hard limit since 2026-12-21: generation runs behind the loading overlay; record the times and check the overlay's progress feels right). Also measure (from M3-23 and earlier reviews): edge-morph uploads while rotating (bytes and buffer calls per frame), height samples per drag event (~380 for 100 px), wind and current arrow builds while zooming, the sun disc on a 16-bit mediump GPU, and the lighting of plants close up there (their facet normal is highp since M3-23).
 
 - [x] **M2-13 - Planet cache (IndexedDB)**
   Goal: returning to a seed loads the planet in well under its generation time; generation stays the source of truth.
@@ -249,10 +248,12 @@ Design: decisions log entry 2026-12-20 ("Breathtaking world milestone"). Each ta
   Depends on: M3-05 (can start earlier without vegetation).
   Done (2026-12-21): target-centric explorer camera (`orbitCamera.ts`): below 1.5R the camera tilts smoothly toward the horizon about the point it looks at (up to 76 degrees at 76 m range, log-range smoothstep), minimum range 60 m (was 446 m), stays 6 m above 5 surface samples (terrain or water) and its target follows the ground; pinch below 2R zooms the range quadratically, drag moves the target along the heading (vertical) and turns the view (horizontal) at the ground; near / far planes from the local clearance and the horizon distance (far/near <= ~3,000); orbit views (>= 1.5R) run the old code path, identical screenshots. `?view=lat,lon,dist,headingDeg,tiltDeg`, `__deityDebug.orbit` heading / tilt and `__deityDebug.camera()`. Aerial perspective (exponential-atmosphere optical depth per pixel toward a ground sky with horizon brightening, sunset glow, sun glare and a sun disc; one `applyHaze` for terrain, plants, sea and clouds), full-screen sky quad when tilted, clouds seen from below; ground detail by biome (micro-relief normals, meadow patches, leaf litter, pebbles, rock cracks). Budget split by camera state: terrain leaf cap 64 -> 40 with the ground blend, vegetation min(90k, 150k - 2k - visible terrain), so >= 55.8k plant triangles at the ground; plant sizes blend to shrubs x1.2 / grass x1.6 (trees true size). Measured (deity forest, desktop / phone, triangles / draw calls): 6R, 3R, 1.5R unchanged (32,258 / 15, 133,634 / 59, 124,418 / 55; phone 11,522 / 6, 39,170 / 18, 131,330 / 58); 1.07R 145,051 / 32 -> 146,644 / 42 (phone 142,950 / 42 -> 125,367 / 32); ground view 111,121 / 32 (phone 96,002 / 27), max 146,372 / 38 while turning; no holes or root fallbacks turning at 0.5 rad/s or walking at the ground; main thread mean 0.9-1.7 ms. Tests 801 -> 818 in ~22.3 s (CI budget tests over ground views: 3 altitudes x 3 headings x 2 pitches x 2 aspects). Left over: no keyboard controls (WASD / arrows) and no compass or heading indicator in the HUD; trees 2-5 m from the eye are not faded and can fill part of the screen; around 1.1R the budget-cut trees are drawn at almost zero size (~40k triangles, within budget: the nearest are just inside the cut fade distance, so M3-22 cannot drop them); real-phone feel of the touch mapping is M1-10; true-scale dense grass is M3-16. Also left over: the heading persists into orbit after zooming out (north is not up again until a double-tap); the view target stops at 85 degrees latitude, a wall near the poles that also stops turns toward them. Fixed 2026-12-22 (review): turning no longer drifts the camera, and the sun disc and glare cosines are highp.
 
-- [ ] **M3-23 - Review follow-ups from M3-15, M3-21 and M3-06**
+- [x] **M3-23 - Review follow-ups from M3-15, M3-21 and M3-06**
   Goal: close the small findings of the 2026-12-22 reviews of PRs #44 to #48.
   Acceptance: wind and current arrow levels are not built inside one animation frame (the 1.25 degree level, 26k arrows, took ~30 ms in node against the 10 ms budget: spread it over frames or use a worker; do not build the 2.5 degree level when another replaces it at once) and the arrow count and cost in ARCHITECTURE.md are current; ARCHITECTURE.md says that subtropical east coasts get wetter than before, not that they are wetter than west coasts on every planet (false on 5 of 11 seeds tried), and that the zonal mean wind is close to the M2-06 bands, not exactly them (drift up to 0.64 m/s); LOD edge-morph uploads cover only the changed rows (one u-side border uploads ~84% of a chunk today); turning at the 85 degree latitude limit is never blocked in both directions; mixed drags are split by pan length as well as turn angle.
-  Notes: measure on a phone with M2-12: edge-morph uploads while rotating, height samples per drag event (~380 for 100 px), the sun disc on a 16-bit mediump GPU. From the M3-08 review: the vegetation shader takes its facet normal from a mediump cross product of screen derivatives, which underflows on 16-bit GPUs close up (lighting falls back to `up`); use highp as `render/wildlife/materials.ts` does. Known and accepted: plants next to a morphed LOD border sit up to ~1 m off the ground. Optional: rank the vegetation budget by `plantDistanceBound`, so the triangles M3-22 frees can show trees at 1.12-1.2R (changes the look).
+  Notes: phone measurements moved to M2-12. Known and accepted: plants next to a morphed LOD border sit up to ~1 m off the ground.
+  Done (2026-12-22): arrows built in 2 ms slices per frame (worst frame ~22 -> 5-9 ms), edge-morph uploads of the changed vertices only (worst frame 375 -> 39 KB), turns never blocked at 85 degrees, drags split by pan length, docs corrected; also the plants' facet normal is highp. Numbers in ARCHITECTURE.md.
+  Left over: the first overlay with arrows still has one ~13-20 ms frame (not the arrow build; probably the line shader's compile); pans still stop at 85 degrees; optional: rank the vegetation budget by `plantDistanceBound`, so the triangles M3-22 frees can show trees at 1.12-1.2R (changes the look).
 
 - [x] **M3-07 - Wildlife: herds and ecology**
   Goal: animals that make the world feel alive and later feed followers.
