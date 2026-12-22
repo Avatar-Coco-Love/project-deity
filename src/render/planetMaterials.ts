@@ -29,7 +29,13 @@ import { WATER_EDGE_M, WATER_GLSL } from './water';
 import { FOAM_ALBEDO, MURK_STRENGTH, SHORE_GLSL, waveTime } from './shore';
 import { seasonBlendWeights, seasonTrendWeights } from '../shared/solar';
 import { TEMPERATURE_SCALE } from '../world/faceMesh';
-import { RIBBON_EDGE_END, RIBBON_EDGE_START, RIVER_WATER_LINEAR } from '../world/planetTerrain';
+import {
+  RIBBON_COVER_M,
+  RIBBON_EDGE_END,
+  RIBBON_EDGE_START,
+  RIBBON_SEA_M,
+  RIVER_WATER_LINEAR,
+} from '../world/planetTerrain';
 import { CANOPY_SHADE, CANOPY_TINT } from './canopy';
 
 /** Uniform values shared by the terrain and sky materials. */
@@ -223,6 +229,13 @@ void main() {
 }
 `;
 
+/** GLSL mirror of `ribbonOverWater` (world/planetTerrain). */
+export const RIBBON_GLSL = /* glsl */ `
+mediump float ribbonOverWater(highp float depthM, mediump float flow, highp float seaDepthM) {
+  return flow * (1.0 - smoothstep(0.0, ${f(RIBBON_COVER_M)}, depthM)) * (1.0 - smoothstep(0.0, ${f(RIBBON_SEA_M)}, seaDepthM));
+}
+`;
+
 const TERRAIN_FRAGMENT = /* glsl */ `
 uniform float uPlanetRadius;
 uniform float uOverlay;
@@ -249,6 +262,7 @@ ${WATER_GLSL}
 ${SEASONS_GLSL}
 ${RELIEF_GLSL}
 ${SHORE_GLSL}
+${RIBBON_GLSL}
 void main() {
   // Skirts (M3-10) are shaded as the chunk edge above them (M3-11: lake depth; M3-21: everything):
   // the point the drop lifts the fragment to. With multisampling a pixel only partly covered by a
@@ -331,16 +345,15 @@ void main() {
     mediump float plantsVis = uPlantsHere * (1.0 - smoothstep(uPlantFade.x, uPlantFade.y, tFrag));
     base = mix(base, base * ${v3(CANOPY_SHADE)}, vCanopy * ${f(CANOPY_TINT)} * land * (1.0 - plantsVis));
     mediump vec3 albedo = seasonalAlbedo(base, vClimate, nUp, land);
-    // River ribbons (M3-10): river water where the interpolated ribbon weight crosses the edge,
-    // on dry land only (drawn lake and river water cover the rest); frozen like a river.
-    mediump float rib = smoothstep(${f(RIBBON_EDGE_START)}, ${f(RIBBON_EDGE_END)}, vRibbon.x) * vRibbon.y * land;
-    if (rib > 0.0) {
-      mediump vec3 riverAlbedo = mix(${v3(RIVER_WATER_LINEAR)}, ${v3(LAKE_ICE_ALBEDO)},
-        freshIceCover(vClimate.x, 1.0));
-      albedo = mix(albedo, riverAlbedo, rib);
-    }
+    // River ribbons (M3-10): river water where the interpolated ribbon weight crosses the edge, on
+    // dry land and over shallow river water (M3-24, below); frozen like a river.
+    mediump float rib = smoothstep(${f(RIBBON_EDGE_START)}, ${f(RIBBON_EDGE_END)}, vRibbon.x) * vRibbon.y;
+    mediump vec3 riverAlbedo = mix(${v3(RIVER_WATER_LINEAR)}, ${v3(LAKE_ICE_ALBEDO)},
+      freshIceCover(vClimate.x, 1.0));
+    albedo = mix(albedo, riverAlbedo, rib * land);
     mediump vec3 nl = tiltNormal(n, up, reliefTilt(camDist, dot(up, V)));
-    col = albedo * (sun * max(dot(nl, uSunDir), 0.0) + ambient * (0.75 + 0.25 * dot(nl, up)));
+    mediump vec3 groundLight = sun * max(dot(nl, uSunDir), 0.0) + ambient * (0.75 + 0.25 * dot(nl, up));
+    col = albedo * groundLight;
     highp float path = dryTop ? 0.0 : oceanPath(cameraPosition, rd, tFrag, local ? localR : uPlanetRadius);
     if (path > 0.0) {
       // The light at the fragment stands in for the light at the entry point (they differ only
@@ -380,6 +393,14 @@ void main() {
         mediump vec3 iceLit = iceAlbedo * (sun * max(dot(ne, uSunDir), 0.0) + ambient);
         col = mix(col, iceLit, ice * smoothstep(0.0, ${f(WATER_EDGE_M)}, path * PLANET_RADIUS_M));
       }
+    }
+    // The ribbon goes on over river water too shallow to read as a river (M3-24): there the clear
+    // water showed its bed, as facets of land in the middle of the ribbon.
+    // At a mouth it ends as the bed drops below sea level, over the sea and river water alike.
+    if (land == 0.0) {
+      highp float depthM = local ? waterDepth * (PLANET_RADIUS_M / uPlanetRadius) : 0.0;
+      col = mix(col, riverAlbedo * groundLight,
+        rib * ribbonOverWater(depthM, local ? vFlow : 1.0, floorDepthM));
     }
   }
   if (uReveal < 1.0) {

@@ -6,13 +6,12 @@ Task format: `ID - Title` / Goal / Acceptance criteria / Notes.
 
 ## Next up
 The order for "Continue, go ahead with N PRs" (see CLAUDE.md). Remove a task here when it merges and keep at least six listed.
-1. M3-24 - Land facets poking through rivers
-2. M4-01 - Fog grid and terrain shader lookup
-3. M4-02 - Effigy placement command and reveal radius
-4. M4-03 - Faith resource and HUD
-5. M4-04 - First god power: raise/lower land
-6. M4-05 - Save/load
-7. M4-06 - Milestone review
+1. M4-01 - Fog grid and terrain shader lookup
+2. M4-02 - Effigy placement command and reveal radius
+3. M4-03 - Faith resource and HUD
+4. M4-04 - First god power: raise/lower land
+5. M4-05 - Save/load
+6. M4-06 - Milestone review
 
 Needs the owner and a real phone, so it does not block the list: M1-10, M2-12, and the phone parts of M3-09 and M4-06.
 
@@ -270,10 +269,11 @@ Design: decisions log entry 2026-12-20 ("Breathtaking world milestone"). Each ta
   Done (2026-12-22): `src/render/wildlife/`: 17 species as instanced animals near the camera (3 draw calls, at most 14k triangles), a dot with a trail per group farther out (1 draw call), tap a group for its species and size. Details and numbers in ARCHITECTURE.md "Wildlife rendering".
   Left over: costs not measured on a phone; forest animals are hidden under tree crowns from above and walk through trunks; no shadows; trails are faint below 100x.
 
-- [ ] **M3-24 - Land facets poking through rivers**
+- [x] **M3-24 - Land facets poking through rivers**
   Goal: near rivers look whole from the ground.
   Acceptance: no green terrain triangles show through the river surface near the camera at `?seed=deity&view=49.670,93.741,1.0094&tick=30800` (a row of them along the bends today) nor at a few other rivers on two seeds; channel depth, banks and shallow fords stay as designed; a test for the cause; budgets met.
   Notes: found in the review of M3-16 (2026-12-22); the same with `?ambient=0`, so not caused by it.
+  Done (2026-12-22): the facets were not raised ground: they were centimetres-deep river water, drawn at the few vertices a narrow channel touches, hiding the river ribbon around them and showing its grass-coloured bed. The shader now carries the ribbon on over shallow river water. Heights, levels and mesh data are unchanged. Details in ARCHITECTURE.md "Rivers and lakes rendering".
 
 - [x] **M3-16 - Ambient life (close-up detail)**
   Goal: the close-up view feels alive: insects over meadows and water, small fish in clear shallows, birds crossing the sky, falling leaves in autumn forests.

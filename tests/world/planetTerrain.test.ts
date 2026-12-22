@@ -42,6 +42,8 @@ import {
   LAKE_SHORE_SLOPE,
   LAKE_WEIGHT_SURE,
   PLANET_DETAIL_FIELDS,
+  RIBBON_COVER_M,
+  RIBBON_SEA_M,
   computePlanetDetailData,
   createPlanetDetail,
   createPlanetTerrain,
@@ -59,11 +61,19 @@ import {
   lakeShoreProfile,
   lakeShoreSupportMask,
   ribbonOpacity,
+  ribbonOverWater,
   shapedWaterDepth,
   riverDrawWeight,
   type PlanetDetail,
   type PlanetTerrain,
 } from '../../src/world/planetTerrain';
+import {
+  FIRST_SEASON,
+  createSurfaceSample,
+  sampleChunkSurface,
+  type SurfaceSample,
+} from '../../src/world/chunkSurface';
+import { waterTransmittance } from '../../src/render/water';
 import { RIVER_SEGMENT_STRIDE } from '../../src/world/riverNetwork';
 import { createTerrain, type Terrain } from '../../src/world/terrain';
 import { NO_CLIMATE_TEMPERATURE, createTerrainChunkBuild } from '../../src/world/terrainChunk';
@@ -1576,6 +1586,134 @@ describe('close-up terrain quality (M3-10)', () => {
       expect(chunks, `lod ${lod}`).toBeGreaterThan(0);
       expect(samples, `lod ${lod}`).toBeGreaterThan(10);
     }
+  });
+
+  /** Opacity of the river ribbon the terrain shader draws at a sampled place. */
+  function drawnRibbon(s: SurfaceSample): number {
+    if (s.localDepthM > 0) {
+      return s.ribbon * ribbonOverWater(s.localDepthM, s.flow, s.seaDepthM);
+    }
+    return s.ribbon * (s.seaDepthM > 0 ? ribbonOverWater(0, 1, s.seaDepthM) : 1);
+  }
+
+  it('thin drawn water never shows the bed in the middle of a ribboned river (M3-24)', () => {
+    const build = createTerrainChunkBuild(config, base, { detail, grid });
+    const r = detail.rivers;
+    const s = createSurfaceSample();
+    for (const lod of [5, 6]) {
+      const spacing = chunkVertexSpacing(lod, config.resolution);
+      const meshes = new Map<string, ChunkMeshData>();
+      let samples = 0;
+      let clear = 0;
+      for (let g = 0; g < r.segmentCount && meshes.size < 60; g += 7) {
+        const o = g * S;
+        for (let t = 0; t <= 1; t += 0.1) {
+          const halfA = r.segments[o + 8] as number;
+          const half = halfA + ((r.segments[o + 9] as number) - halfA) * t;
+          // Channels a few spacings wide: drawn water at some vertices, the ribbon at full opacity.
+          if (riverDrawWeight(half, spacing) <= 0 || ribbonOpacity((2 * half) / spacing) < 1) {
+            continue;
+          }
+          const p = along(g, t);
+          if (planet.elevationAt(...p) <= 0.01) continue;
+          if (grid.sampleField(detail.lakeWeight, ...p) > 0) continue;
+          const { face, u, v } = sphereToFaceUv({ x: p[0], y: p[1], z: p[2] });
+          const n = 2 ** lod;
+          const cell = (w: number): number => Math.min(n - 1, Math.floor(((w + 1) / 2) * n));
+          const id = { face, lod, x: cell(u), y: cell(v) };
+          const key = chunkKey(id);
+          const m = meshes.get(key) ?? build(id);
+          meshes.set(key, m);
+          const b = chunkUvBounds(id);
+          const fu = (u - b.uMin) / (b.uMax - b.uMin);
+          const fv = (v - b.vMin) / (b.vMax - b.vMin);
+          sampleChunkSurface(m, fu, fv, ...p, 1, FIRST_SEASON, 0, s);
+          // Share of the ground's green seen from above through the water and the ribbon.
+          const depth = Math.max(0, s.localDepthM);
+          const through = waterTransmittance(depth)[1];
+          const ribbon = drawnRibbon(s);
+          // (From 0.5 m the bed is silt, and 2 m of water let 71% through: a river by itself.)
+          samples++;
+          if (depth > 0 && depth < 0.5) clear++;
+          expect(
+            through * (1 - ribbon),
+            `lod ${lod}, segment ${g}, t ${t.toFixed(1)}, ${depth.toFixed(2)} m`,
+          ).toBeLessThan(depth < 0.5 ? 0.5 : 0.75);
+        }
+      }
+      expect(samples, `lod ${lod}`).toBeGreaterThan(100);
+      // Without the ribbon over it the water alone hides next to nothing at many of them.
+      expect(clear, `lod ${lod}`).toBeGreaterThan(20);
+    }
+  });
+
+  it('the ribbon over river water fades with its depth and never covers a lake (M3-24)', () => {
+    expect(ribbonOverWater(0, 1, -1)).toBe(1);
+    expect(ribbonOverWater(RIBBON_COVER_M, 1, -1)).toBe(0);
+    expect(ribbonOverWater(0, 0, -1)).toBe(0);
+    expect(ribbonOverWater(0, 1, 0)).toBe(1);
+    expect(ribbonOverWater(0, 1, RIBBON_SEA_M)).toBe(0);
+    for (let d = 0; d < RIBBON_COVER_M; d += 0.1) {
+      expect(ribbonOverWater(d + 0.1, 1, -1)).toBeLessThanOrEqual(ribbonOverWater(d, 1, -1));
+    }
+  });
+
+  it('the ribbon ends without a step where river water meets the sea at a mouth (M3-24)', () => {
+    const build = createTerrainChunkBuild(config, base, { detail, grid });
+    const r = detail.rivers;
+    const lod = 6;
+    const n = 2 ** lod;
+    const meshes = new Map<string, ChunkMeshData>();
+    for (let g = 0; g < r.segmentCount && meshes.size < 24; g++) {
+      if (!(planet.elevationAt(...along(g, 0)) > 0 && planet.elevationAt(...along(g, 1)) < 0)) {
+        continue;
+      }
+      const p = along(g, 1);
+      const { face, u, v } = sphereToFaceUv({ x: p[0], y: p[1], z: p[2] });
+      const cell = (w: number): number => Math.min(n - 1, Math.floor(((w + 1) / 2) * n));
+      const id = { face, lod, x: cell(u), y: cell(v) };
+      if (!meshes.has(chunkKey(id))) meshes.set(chunkKey(id), build(id));
+    }
+    // Rows across the chunks, 1/16 cell (0.3 m) apart: neighbours on either side of a switch
+    // between river water and the sea differ little in the ribbon drawn over them.
+    const s = createSurfaceSample();
+    const steps = 32 * 16;
+    let switches = 0;
+    let submerged = 0;
+    for (const [key, m] of meshes) {
+      const b = chunkUvBounds(m.id);
+      for (let j = 0; j < 32; j++) {
+        const fv = (j + 0.37) / 32;
+        let wasLocal = false;
+        let wasSea = false;
+        let before = 0;
+        for (let i = 0; i <= steps; i++) {
+          const fu = i / steps;
+          const d = faceUvToSphere(
+            m.id.face,
+            b.uMin + (b.uMax - b.uMin) * fu,
+            b.vMin + (b.vMax - b.vMin) * fv,
+          );
+          sampleChunkSurface(m, fu, fv, d.x, d.y, d.z, 1, FIRST_SEASON, 0, s);
+          const local = s.localDepthM > 0;
+          const sea = !local && s.seaDepthM > 0;
+          const now = drawnRibbon(s);
+          if (local && s.ribbon > 0.5 && s.seaDepthM > RIBBON_SEA_M) {
+            submerged++;
+            expect(now, `${key}, row ${j}, ${i}`).toBe(0);
+          }
+          if (i > 0 && ((local && wasSea) || (sea && wasLocal)) && s.ribbon > 0.5) {
+            switches++;
+            expect(Math.abs(now - before), `${key}, row ${j}, ${i}`).toBeLessThan(0.3);
+          }
+          wasLocal = local;
+          wasSea = sea;
+          before = now;
+        }
+      }
+    }
+    expect(switches).toBeGreaterThan(10);
+    expect(submerged).toBeGreaterThan(500);
   });
 
   it('face-edge chunks match across all 12 cube edges at lod 4 (M3-12 seam scan)', () => {
