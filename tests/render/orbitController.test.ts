@@ -17,6 +17,7 @@ import {
   dragToMotion,
   dragToRotation,
 } from '../../src/render/orbitController';
+import { PLANET_RADIUS_M } from '../../src/shared/scale';
 import type { GestureIntent } from '../../src/render/gestures';
 
 function makeController(initial?: Partial<OrbitState>): {
@@ -268,8 +269,9 @@ describe('ground view input (M3-06)', () => {
     ctl.pointerDown(1, 100, 100, 1000);
     ctl.pointerMove(1, 160, 100, 1050);
     ctl.pointerUp(1, 160, 100, 1400);
-    expect(orbit.state.heading).toBeCloseTo(-60 * TURN_PER_PIXEL, 9);
-    expect(orbit.camera.position.distanceTo(cam)).toBeLessThan(1e-4);
+    // (the heading is measured at the target, whose north differs a little from the camera's)
+    expect(orbit.state.heading).toBeCloseTo(-60 * TURN_PER_PIXEL, 4);
+    expect(orbit.camera.position.distanceTo(cam)).toBeLessThan(1e-12);
     const before = orbit.state;
     ctl.pointerDown(1, 100, 100, 2000);
     ctl.pointerMove(1, 100, 180, 2050);
@@ -282,5 +284,83 @@ describe('ground view input (M3-06)', () => {
     run(ctl, 200, 1 / 60, 3000);
     expect(orbit.state.heading ?? 0).toBe(0);
     expect(orbit.state.distance).toBe(HOME_DISTANCE_FACTOR);
+  });
+});
+
+describe('ground drags do not drift (M3-06)', () => {
+  /** Drags along (dx, dy) and back in moves of `step` px; camera positions at the far end and back. */
+  function thereAndBack(
+    view: Partial<OrbitState>,
+    dx: number,
+    dy: number,
+    step: number,
+  ): { far: THREE.Vector3; end: THREE.Vector3; start: THREE.Vector3 } {
+    const { orbit, ctl } = makeController(view);
+    const start = orbit.camera.position.clone();
+    const n = Math.round(Math.max(Math.abs(dx), Math.abs(dy)) / step);
+    ctl.pointerDown(1, 200, 300, 0);
+    let t = 0;
+    for (let i = 1; i <= n; i++) {
+      ctl.pointerMove(1, 200 + (dx * i) / n, 300 + (dy * i) / n, (t += 16));
+    }
+    const far = orbit.camera.position.clone();
+    for (let i = n - 1; i >= 0; i--) {
+      ctl.pointerMove(1, 200 + (dx * i) / n, 300 + (dy * i) / n, (t += 16));
+    }
+    return { far, end: orbit.camera.position.clone(), start };
+  }
+
+  it('there and back returns the camera, and the event rate does not matter', () => {
+    for (const lat of [46, -70]) {
+      // The lowest view (a pure turn), and 1.02R and 1.05R, where a drag also pans.
+      for (const distance of [1 + 60 / PLANET_RADIUS_M, 1.02, 1.05]) {
+        for (const heading of [0, Math.PI / 2]) {
+          const view = { yaw: 3.1, pitch: (lat * Math.PI) / 180, distance, heading };
+          for (const dy of [0, 60]) {
+            const runs = [100, 10, 1].map((step) => thereAndBack(view, 100, dy, step));
+            const fine = runs[2]?.far as THREE.Vector3;
+            for (const { far, end, start } of runs) {
+              expect(end.distanceTo(start) * PLANET_RADIUS_M).toBeLessThan(0.2);
+              expect(far.distanceTo(fine) * PLANET_RADIUS_M).toBeLessThan(0.2);
+            }
+          }
+        }
+      }
+    }
+  });
+
+  it('inertia turns about a fixed camera at any frame rate', () => {
+    const ends = [1 / 120, 1 / 15].map((dt) => {
+      const { orbit, ctl } = makeController({
+        yaw: 0.3,
+        pitch: 1.1,
+        distance: 1 + 60 / PLANET_RADIUS_M,
+        heading: 1.5,
+      });
+      const start = orbit.camera.position.clone();
+      ctl.inertia.start(1500, 0);
+      run(ctl, Math.round(3 / dt), dt);
+      expect(orbit.camera.position.distanceTo(start) * PLANET_RADIUS_M).toBeLessThan(1e-5);
+      return orbit.state.heading as number;
+    });
+    // (the coast's stop threshold alone is worth a few pixels)
+    expect(Math.abs((ends[0] as number) - (ends[1] as number))).toBeLessThan(0.02);
+  });
+
+  it('goes from orbit drag to ground turn continuously', () => {
+    let prev: OrbitState | null = null;
+    for (let k = 0; k <= 200; k++) {
+      const range = 0.55 * (0.01 / 0.55) ** (k / 200);
+      const { orbit, ctl } = makeController({ yaw: 0, pitch: 0.8, distance: 1 + range });
+      ctl.pointerDown(1, 100, 100, 0);
+      ctl.pointerMove(1, 140, 100, 16);
+      const s = orbit.state;
+      if (prev) {
+        expect(Math.abs(s.yaw - prev.yaw)).toBeLessThan(0.006);
+        expect(Math.abs(s.pitch - prev.pitch)).toBeLessThan(0.002);
+        expect(Math.abs((s.heading ?? 0) - (prev.heading ?? 0))).toBeLessThan(0.004);
+      }
+      prev = s;
+    }
   });
 });

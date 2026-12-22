@@ -95,6 +95,11 @@ export const MIN_NEAR_M = 0.3;
 /** Time constant (s) with which the view target follows the ground height (no jolts). */
 export const TARGET_HEIGHT_TAU_S = 0.12;
 /**
+ * How fast the height held while turning (see `OrbitCamera.turn`) returns to the ground per
+ * e-fold of zoom; by moving, it falls by a factor e per camera range travelled.
+ */
+const HELD_HEIGHT_PER_ZOOM = 2;
+/**
  * Zoom (M3-06): above this distance (radii) a zoom factor scales the distance to the centre (as
  * before); below it, a power of the range to the ground, continuous in slope at the knee, so the
  * descent from orbit to a few tens of metres takes a few pinches.
@@ -345,9 +350,13 @@ export function orbitPose(state: OrbitState, radius: number, targetHeight = 0): 
 const EN = [0, 0, 0, 0, 0, 0];
 
 /**
- * Turns the view by `dHeading` about the camera (M3-06 ground view "look"): the camera stays where
- * it is (its direction from the centre `camera`, unit) and the target swings around it at the same
- * angular distance; the heading changes by `dHeading`.
+ * Turns the view by `dHeading` (positive = clockwise from above, toward the east from north) about
+ * the camera (M3-06 ground view "look"): the target and its heading direction turn rigidly about
+ * the vertical through the camera (`camera`, its unit direction from the centre), so the camera
+ * stays where it is however the turn is split into steps. `state.heading` is measured at the
+ * target, whose north differs from the camera's (meridian convergence), so it does not change by
+ * exactly `dHeading` away from the equator. At the pitch limit the turn stops (the camera does
+ * not move) at the point where the target reaches it.
  */
 export function turnAboutCamera(
   state: OrbitState,
@@ -355,25 +364,84 @@ export function turnAboutCamera(
   dHeading: number,
   limits: OrbitLimits,
 ): OrbitState {
+  const heading = state.heading ?? 0;
   const t = latLonToVec3(state.pitch, state.yaw);
   const c = camera;
-  const cosA = clamp(t.x * c.x + t.y * c.y + t.z * c.z, -1, 1);
-  const heading = (state.heading ?? 0) + dHeading;
-  if (cosA > 1 - 1e-14) return clampOrbitState({ ...state, heading }, limits);
-  // Direction from the camera's sub-point along the new heading, at the same angle.
-  localEastNorth(c.x, c.y, c.z, EN);
+  // c x t: its length is the sine of the angle between the camera and the target.
+  const kx = c.y * t.z - c.z * t.y;
+  const ky = c.z * t.x - c.x * t.z;
+  const kz = c.x * t.y - c.y * t.x;
+  if (Math.hypot(kx, ky, kz) < 1e-12) {
+    // Looking straight down: the target is under the camera.
+    return clampOrbitState({ ...state, heading: heading + dHeading }, limits);
+  }
+  const turn = limitTurn(t, c, dHeading, Math.sin(limits.maxPitch));
+  localEastNorth(t.x, t.y, t.z, EN);
   const ch = Math.cos(heading);
   const sh = Math.sin(heading);
-  const vx = (EN[3] as number) * ch + (EN[0] as number) * sh;
-  const vy = (EN[4] as number) * ch + (EN[1] as number) * sh;
-  const vz = (EN[5] as number) * ch + (EN[2] as number) * sh;
-  const sinA = Math.sqrt(1 - cosA * cosA);
-  const x = c.x * cosA + vx * sinA;
-  const y = c.y * cosA + vy * sinA;
-  const z = c.z * cosA + vz * sinA;
-  const pitch = Math.asin(clamp(y, -1, 1));
-  const yaw = Math.atan2(x, z);
-  return clampOrbitState({ ...state, yaw, pitch, heading }, limits);
+  const f = {
+    x: (EN[3] as number) * ch + (EN[0] as number) * sh,
+    y: (EN[4] as number) * ch + (EN[1] as number) * sh,
+    z: (EN[5] as number) * ch + (EN[2] as number) * sh,
+  };
+  // Clockwise from above is a negative rotation about the outward vertical.
+  const t2 = rotateAbout(t, c, -turn);
+  const f2 = rotateAbout(f, c, -turn);
+  // The heading direction in the new target's own east / north frame.
+  localEastNorth(t2.x, t2.y, t2.z, EN);
+  const east = f2.x * (EN[0] as number) + f2.y * (EN[1] as number) + f2.z * (EN[2] as number);
+  const north = f2.x * (EN[3] as number) + f2.y * (EN[4] as number) + f2.z * (EN[5] as number);
+  return clampOrbitState(
+    {
+      ...state,
+      yaw: Math.atan2(t2.x, t2.z),
+      pitch: Math.atan2(t2.y, Math.hypot(t2.x, t2.z)),
+      heading: Math.atan2(east, north),
+    },
+    limits,
+  );
+}
+
+/** `v` rotated by `angle` about the unit axis `k` (Rodrigues; counterclockwise seen from its tip). */
+function rotateAbout(v: Vec3, k: Vec3, angle: number): Vec3 {
+  const c = Math.cos(angle);
+  const s = Math.sin(angle);
+  const d = (k.x * v.x + k.y * v.y + k.z * v.z) * (1 - c);
+  return {
+    x: v.x * c + (k.y * v.z - k.z * v.y) * s + k.x * d,
+    y: v.y * c + (k.z * v.x - k.x * v.z) * s + k.y * d,
+    z: v.z * c + (k.x * v.y - k.y * v.x) * s + k.z * d,
+  };
+}
+
+/**
+ * The part of a turn by `dHeading` of the target `t` about the camera direction `c` before the
+ * target's latitude passes the limit (`maxY` = its sine). Solved on the circle the target follows,
+ * so one large step stops where many small ones do.
+ */
+function limitTurn(t: Vec3, c: Vec3, dHeading: number, maxY: number): number {
+  localEastNorth(c.x, c.y, c.z, EN);
+  const east = t.x * (EN[0] as number) + t.y * (EN[1] as number) + t.z * (EN[2] as number);
+  const north = t.x * (EN[3] as number) + t.y * (EN[4] as number) + t.z * (EN[5] as number);
+  // The target's y along the circle is mid + amp cos(azimuth), azimuth from the camera's north.
+  const mid = c.y * (t.x * c.x + t.y * c.y + t.z * c.z);
+  const amp = Math.hypot(c.x, c.z) * Math.hypot(east, north);
+  if (Math.abs(mid) + amp <= maxY) return dHeading;
+  const dir = dHeading < 0 ? -1 : 1;
+  const twoPi = 2 * Math.PI;
+  const azimuth = Math.atan2(east, north) * dir;
+  let room = Math.abs(dHeading);
+  // Each pole's cap is an arc of half-width `half` centred on north (0) or south (pi).
+  for (const [centre, reach] of [
+    [0, maxY - mid],
+    [Math.PI, maxY + mid],
+  ] as const) {
+    if (reach >= amp) continue;
+    const half = Math.acos(clamp(reach / amp, -1, 1));
+    const a = azimuth - centre;
+    room = Math.min(room, Math.max(0, twoPi - half - (a - twoPi * Math.floor(a / twoPi))));
+  }
+  return dir * room;
 }
 
 /**
@@ -427,6 +495,11 @@ export class OrbitCamera {
   /** Smoothed ground height under the target (world units), and whether it was sampled. */
   #targetHeight = 0;
   #targetHeightSet = false;
+  /**
+   * Height of the followed point above the ground under the target (world units): a turn keeps
+   * the target's height (so the camera's) over uneven ground; moving and zooming wear it off.
+   */
+  #heldHeight = 0;
   #pose: OrbitPose;
   #clearance = Infinity;
 
@@ -455,6 +528,7 @@ export class OrbitCamera {
 
   set state(next: OrbitState) {
     this.#state = clampOrbitState(next, this.limits);
+    this.#heldHeight = 0;
     this.apply();
   }
 
@@ -478,32 +552,49 @@ export class OrbitCamera {
   setSurface(surface: SurfaceHeightFn | null): void {
     this.#surface = surface;
     this.#targetHeightSet = false;
+    this.#heldHeight = 0;
     this.apply();
   }
 
   /** Rotates by yaw/pitch deltas in radians. */
   rotate(dYaw: number, dPitch: number): void {
-    this.#state = rotateOrbit(this.#state, dYaw, dPitch, this.limits);
+    const before = this.#state;
+    this.#state = rotateOrbit(before, dYaw, dPitch, this.limits);
+    if (this.#heldHeight !== 0) {
+      const a = latLonToVec3(before.pitch, before.yaw);
+      const b = latLonToVec3(this.#state.pitch, this.#state.yaw);
+      const moved = Math.hypot(b.x - a.x, b.y - a.y, b.z - a.z);
+      this.#heldHeight *= Math.exp(-moved / this.altitudeRatio());
+    }
     this.apply();
   }
 
-  /** Turns the view by `dHeading` radians about the camera (ground view look, M3-06). */
+  /**
+   * Turns the view by `dHeading` radians about the camera (ground view look, M3-06). The camera
+   * stays where it is: the target keeps its height while it swings over higher or lower ground.
+   */
   turn(dHeading: number): void {
     if (dHeading === 0) return;
     const p = this.#pose.position;
     const l = Math.hypot(p.x, p.y, p.z) || 1;
+    const followed = this.#groundUnderTarget() + this.#heldHeight;
     this.#state = turnAboutCamera(
       this.#state,
       { x: p.x / l, y: p.y / l, z: p.z / l },
       dHeading,
       this.limits,
     );
+    this.#heldHeight = followed - this.#groundUnderTarget();
     this.apply();
   }
 
   /** Scales the distance by `factor` (< 1 zooms in; see {@link zoomOrbit}). */
   zoom(factor: number): void {
+    const before = this.altitudeRatio();
     this.#state = zoomOrbit(this.#state, factor, this.limits);
+    this.#heldHeight *= Math.exp(
+      -HELD_HEIGHT_PER_ZOOM * Math.abs(Math.log(this.altitudeRatio() / before)),
+    );
     this.apply();
   }
 
@@ -518,15 +609,14 @@ export class OrbitCamera {
   }
 
   /**
-   * Per-frame update (M3-06): the target's height follows the ground under it with time constant
+   * Per-frame update (M3-06): the target's height follows the ground under it (plus
+   * the height held by turns) with time constant
    * {@link TARGET_HEIGHT_TAU_S} (weighted by the ground blend, so orbit views stay at sea level),
    * then the state is applied (the camera is kept above the ground).
    */
   update(dt: number): void {
-    const surface = this.#surface;
-    if (surface) {
-      const d = latLonToVec3(this.#state.pitch, this.#state.yaw);
-      const h = Math.max(0, surface(d.x, d.y, d.z));
+    if (this.#surface) {
+      const h = this.#groundUnderTarget() + this.#heldHeight;
       if (!this.#targetHeightSet || !(dt > 0)) {
         this.#targetHeight = h;
         this.#targetHeightSet = true;
@@ -592,6 +682,13 @@ export class OrbitCamera {
         ? clipPlanesForDistance(s.distance, this.radius, this.maxSurfaceHeight)
         : clipPlanesForView(r, this.radius, this.maxSurfaceHeight, clearance),
     );
+  }
+
+  /** Ground or water height (>= 0, world units) under the target; 0 without a surface. */
+  #groundUnderTarget(): number {
+    if (!this.#surface) return 0;
+    const d = latLonToVec3(this.#state.pitch, this.#state.yaw);
+    return Math.max(0, this.#surface(d.x, d.y, d.z));
   }
 
   #clearanceWorld(): number {

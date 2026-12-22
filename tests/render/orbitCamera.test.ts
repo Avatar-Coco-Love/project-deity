@@ -302,9 +302,11 @@ describe('ground view (M3-06)', () => {
     const orbit = new OrbitCamera(cam, R, { yaw: 0.2, pitch: 0.1, distance: 1.012 });
     const before = cam.position.clone();
     orbit.turn(1.2);
-    expect(orbit.state.heading).toBeCloseTo(1.2, 9);
-    // (to ~10 cm: the heading is not parallel-transported between the camera and its target)
-    expect(cam.position.distanceTo(before) * PLANET_RADIUS_M).toBeLessThan(0.1);
+    // The view turns by 1.2 at the camera. The state's heading is measured at the target, whose
+    // north converges with the camera's by a small angle that the turn accounts for.
+    expect(cameraAzimuth(cam)).toBeCloseTo(1.2, 9);
+    expect(Math.abs((orbit.state.heading ?? 0) - 1.2)).toBeLessThan(0.002);
+    expect(cam.position.distanceTo(before) * PLANET_RADIUS_M).toBeLessThan(1e-6);
     const s = turnAboutCamera({ yaw: 0, pitch: 0, distance: 2 }, { x: 0, y: 0, z: 1 }, 0.3, lim);
     expect(s.yaw).toBe(0);
     expect(s.heading).toBeCloseTo(0.3, 12);
@@ -349,5 +351,155 @@ describe('ground view (M3-06)', () => {
     const o = clipPlanesForView(1.5, 1, 0.04, Infinity);
     expect(o.near).toBeCloseTo(0.8 * 0.46, 12);
     expect(o.far).toBeLessThanOrEqual(2.5);
+  });
+});
+
+/** Compass azimuth (radians, 0 = north, + east) of the view direction at the camera. */
+function cameraAzimuth(cam: THREE.PerspectiveCamera): number {
+  cam.updateMatrixWorld();
+  const v = cam.getWorldDirection(new THREE.Vector3());
+  const up = cam.position.clone().normalize();
+  const east = new THREE.Vector3(0, 1, 0).cross(up).normalize();
+  const north = up.clone().cross(east);
+  return Math.atan2(v.dot(east), v.dot(north));
+}
+
+describe('turning about the camera keeps it in place (M3-06)', () => {
+  const DEG = Math.PI / 180;
+  /** Ranges in planet radii: the lowest (60 m), 127 m, 319 m (1.05R) and 1.2R. */
+  const RANGES = [MIN_RANGE_M / PLANET_RADIUS_M, 0.02, 0.05, 0.2];
+  const TOL_M = 1e-5;
+
+  function setup(
+    latDeg: number,
+    range: number,
+    headingDeg = 90,
+    yaw = 0.4,
+  ): { cam: THREE.PerspectiveCamera; orbit: OrbitCamera; moved: () => number } {
+    const cam = new THREE.PerspectiveCamera(50, 1.6, 0.1, 100);
+    const orbit = new OrbitCamera(cam, 1, {
+      yaw,
+      pitch: latDeg * DEG,
+      distance: 1 + range,
+      heading: headingDeg * DEG,
+    });
+    const start = cam.position.clone();
+    return { cam, orbit, moved: () => cam.position.distanceTo(start) * PLANET_RADIUS_M };
+  }
+
+  it('over a full circle of small steps and there and back, at 45-80 degrees, both hemispheres', () => {
+    for (const lat of [45, 46, 60, 70, 80, -45, -60, -80]) {
+      // At 80 degrees the wider circles reach the pitch limit (tested below).
+      for (const range of Math.abs(lat) === 80 ? RANGES.slice(0, 2) : RANGES) {
+        const { cam, orbit, moved } = setup(lat, range);
+        const azimuth = cameraAzimuth(cam);
+        const s0 = orbit.state;
+        let worst = 0;
+        for (let i = 0; i < 360; i++) {
+          orbit.turn(DEG);
+          worst = Math.max(worst, moved());
+        }
+        for (let i = 0; i < 100; i++) orbit.turn(-0.004);
+        worst = Math.max(worst, moved());
+        expect(wrapAngle(cameraAzimuth(cam) - azimuth + 0.4)).toBeCloseTo(0, 8);
+        for (let i = 0; i < 100; i++) orbit.turn(0.004);
+        worst = Math.max(worst, moved());
+        expect(worst).toBeLessThan(TOL_M);
+        // Back to the same view.
+        expect(orbit.state.pitch).toBeCloseTo(s0.pitch, 10);
+        expect(orbit.state.yaw).toBeCloseTo(s0.yaw, 10);
+        expect(orbit.state.heading).toBeCloseTo(s0.heading as number, 9);
+      }
+    }
+  });
+
+  it('whatever the number of events, and across the date line', () => {
+    for (const lat of [46, -65]) {
+      for (const range of RANGES) {
+        const states = [1, 7, 500].map((n) => {
+          // The target circles across yaw = pi.
+          const { orbit, moved } = setup(lat, range, 90, -Math.PI + 1e-5);
+          for (let i = 0; i < n; i++) orbit.turn(3.5 / n);
+          expect(moved()).toBeLessThan(TOL_M);
+          return orbit.state;
+        });
+        expect(states[0]?.yaw).toBeGreaterThan(0);
+        const a = states[0] as OrbitState;
+        for (const b of states.slice(1)) {
+          expect(wrapAngle(b.yaw - a.yaw)).toBeCloseTo(0, 9);
+          expect(b.pitch).toBeCloseTo(a.pitch, 9);
+          expect(wrapAngle((b.heading ?? 0) - (a.heading ?? 0))).toBeCloseTo(0, 9);
+        }
+      }
+    }
+    const { orbit } = setup(46, 0.05, 90, -Math.PI + 1e-3);
+    const signs = new Set<number>();
+    for (let i = 0; i < 360; i++) {
+      orbit.turn(DEG);
+      signs.add(Math.sign(orbit.state.yaw));
+    }
+    expect(signs.size).toBe(2);
+  });
+
+  it('stops at the pitch limit without moving the camera, in one step or many', () => {
+    for (const hemisphere of [1, -1]) {
+      for (const dir of [1, -1]) {
+        const ends = [1, 400].map((n) => {
+          // Looking along the parallel at 84 degrees: turning poleward reaches 85.
+          const { orbit, moved } = setup(84 * hemisphere, 0.05, 90 * dir);
+          const poleward = -hemisphere * dir;
+          for (let i = 0; i < n; i++) {
+            orbit.turn((poleward * 2) / n);
+            expect(moved()).toBeLessThan(1e-3);
+          }
+          expect(orbit.state.pitch * hemisphere).toBeCloseTo(DEFAULT_MAX_PITCH, 9);
+          const stopped = orbit.state;
+          // Turning away from the pole leaves the limit at once.
+          orbit.turn(-poleward * 0.2);
+          expect(moved()).toBeLessThan(1e-3);
+          expect(orbit.state.pitch * hemisphere).toBeLessThan(DEFAULT_MAX_PITCH - 1e-3);
+          return stopped;
+        });
+        expect(ends[0]?.yaw).toBeCloseTo(ends[1]?.yaw as number, 6);
+        expect(ends[0]?.heading).toBeCloseTo(ends[1]?.heading as number, 6);
+      }
+    }
+  });
+
+  it('over uneven ground, then follows the ground again when it moves', () => {
+    const surface = (x: number, y: number, z: number): number =>
+      0.012 + 0.006 * Math.sin(300 * x) * Math.cos(280 * z + 100 * y);
+    for (const range of RANGES.slice(0, 3)) {
+      const { cam, orbit } = setup(50, range);
+      orbit.setSurface(surface);
+      for (let i = 0; i < 60; i++) orbit.update(1 / 60);
+      const start = cam.position.clone();
+      const moved = (): number => cam.position.distanceTo(start) * PLANET_RADIUS_M;
+      for (let i = 0; i < 360; i++) {
+        orbit.turn(DEG);
+        orbit.update(1 / 60);
+        expect(moved()).toBeLessThan(1e-4);
+      }
+      orbit.turn(2);
+      for (let i = 0; i < 60; i++) orbit.update(1 / 60);
+      expect(moved()).toBeLessThan(1e-4);
+      // The first small move after a turn does not jolt the camera onto the new ground.
+      const step = 1e-3 * range;
+      const p = cam.position.clone();
+      orbit.rotate(0, step);
+      for (let i = 0; i < 60; i++) orbit.update(1 / 60);
+      expect(cam.position.distanceTo(p)).toBeLessThan(20 * step);
+      // After walking a few ranges the target rides on the ground.
+      for (let i = 0; i < 400; i++) {
+        orbit.rotate(0, 0.02 * range * (i < 200 ? 1 : -1));
+        orbit.update(1 / 60);
+      }
+      for (let i = 0; i < 120; i++) orbit.update(1 / 60);
+      const d = latLonToVec3(orbit.state.pitch, orbit.state.yaw);
+      const t = orbit.pose.target;
+      const height = Math.hypot(t.x, t.y, t.z) - 1;
+      const ground = groundBlend(range);
+      expect(Math.abs(height - surface(d.x, d.y, d.z) * ground)).toBeLessThan(1e-5);
+    }
   });
 });

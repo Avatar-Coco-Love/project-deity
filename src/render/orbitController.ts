@@ -21,6 +21,11 @@ const ROTATE_PER_PIXEL = 0.005;
 const MIN_DRAG_ALTITUDE = 0.012;
 /** Heading change per horizontally dragged pixel at the ground view (radians, M3-06). */
 export const TURN_PER_PIXEL = 0.004;
+/**
+ * Largest turn (radians) applied in one step while a drag also moves the target (M3-06): larger
+ * drags are split, so the path does not depend on how many pointer events delivered them.
+ */
+const MAX_TURN_STEP = 0.02;
 /** Wheel zoom sensitivity: factor = exp(deltaY * WHEEL_ZOOM). */
 const WHEEL_ZOOM = 0.001;
 /** Time constant (s) of the double-tap recenter animation (~90% of the way in 0.3 s). */
@@ -156,16 +161,21 @@ export class OrbitController {
   #rotateByPixels(dx: number, dy: number): void {
     const o = this.orbit;
     const ground = o.groundBlend?.() ?? 0;
-    const { dYaw, dPitch, dHeading } = dragToMotion(
-      dx,
-      dy,
-      o.altitudeRatio(),
-      ground,
-      o.state.heading ?? 0,
-      o.state.pitch,
-    );
-    if (dHeading !== 0 && o.turn) o.turn(dHeading);
-    o.rotate(dYaw, dPitch);
+    const altitude = o.altitudeRatio();
+    const motion = (sx: number, sy: number): ReturnType<typeof dragToMotion> =>
+      dragToMotion(sx, sy, altitude, ground, o.state.heading ?? 0, o.state.pitch);
+    const whole = motion(dx, dy);
+    const total = o.turn ? whole.dHeading : 0;
+    // A turn alone needs no splitting (it is exact in one step).
+    const moves = whole.dYaw !== 0 || whole.dPitch !== 0;
+    const n = moves ? Math.max(1, Math.ceil(Math.abs(total) / MAX_TURN_STEP)) : 1;
+    for (let i = 0; i < n; i++) {
+      // Half the turn on each side of the move: dragging back retraces the path.
+      if (total !== 0) o.turn?.(total / n / 2);
+      const { dYaw, dPitch } = motion(dx / n, dy / n);
+      o.rotate(dYaw, dPitch);
+      if (total !== 0) o.turn?.(total / n / 2);
+    }
   }
 
   #handle(intent: GestureIntent): void {
