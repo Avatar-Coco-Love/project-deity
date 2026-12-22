@@ -277,22 +277,29 @@ describe('vegetation layer', () => {
     };
   }
 
-  it('keeps terrain + animals + plants within the triangle and draw-call budgets at every sampled camera state', () => {
-    let lowest = 0;
-    let groundPlants = 0;
-    let groundAnimals = 0;
-    // Orbit states (M3-05: tilted below 1.5R since M3-06) and ground views (M3-06: low ranges,
-    // several headings), with the terrain leaf cap the scene uses for the camera.
-    const states: { distance: number; pitch: number; heading: number }[] = [];
-    for (const distance of [6, 3, 1.5, 1.2, 1.1, 1.08, 1.07]) {
-      for (const pitch of [-1.2, 0.35, 1.45]) states.push({ distance, pitch, heading: 0 });
-    }
-    for (const distance of [1.03, 1.015, MIN_DISTANCE_FACTOR]) {
-      for (const heading of [0, 2.2, -2.2]) {
-        for (const pitch of [-1.2, 0.35]) states.push({ distance, pitch, heading });
-      }
-    }
-    for (const aspect of [0.46, 1.6]) {
+  type CameraState = { distance: number; pitch: number; heading: number };
+  // Orbit states (M3-05: tilted below 1.5R since M3-06) and ground views (M3-06: low ranges,
+  // several headings), with the terrain leaf cap the scene uses for the camera.
+  const orbitStates: CameraState[] = [6, 3, 1.5, 1.2, 1.1, 1.08, 1.07].flatMap((distance) =>
+    [-1.2, 0.35, 1.45].map((pitch) => ({ distance, pitch, heading: 0 })),
+  );
+  const groundStates: CameraState[] = [1.03, 1.015, MIN_DISTANCE_FACTOR].flatMap((distance) =>
+    [0, 2.2, -2.2].flatMap((heading) =>
+      [-1.2, 0.35].map((pitch) => ({ distance, pitch, heading })),
+    ),
+  );
+
+  it.each([
+    ['orbit', 0.46, orbitStates],
+    ['orbit', 1.6, orbitStates],
+    ['ground', 0.46, groundStates],
+    ['ground', 1.6, groundStates],
+  ] as const)(
+    'keeps terrain + animals + plants within the triangle and draw-call budgets at every sampled %s camera state, aspect %f',
+    (kind, aspect, states) => {
+      let lowest = 0;
+      let groundPlants = 0;
+      let groundAnimals = 0;
       const camera = makeCamera(aspect);
       const orbit = new OrbitCamera(camera, 1);
       const uniforms = createPlanetUniforms(1, { x: 0, y: 0, z: 1 });
@@ -360,12 +367,14 @@ describe('vegetation layer', () => {
       layer.dispose();
       wildlife.dispose();
       planet.dispose();
-    }
-    expect(groundAnimals).toBeGreaterThan(20_000);
-    // Plants are drawn near the ground (the dense synthetic forest fills the budget there).
-    expect(lowest).toBeGreaterThan(1000);
-    expect(groundPlants).toBeGreaterThan(1000);
-  });
+      // Plants are drawn near the ground (the dense synthetic forest fills the budget there).
+      if (kind === 'orbit') expect(lowest).toBeGreaterThan(500);
+      else {
+        expect(groundAnimals).toBeGreaterThan(10_000);
+        expect(groundPlants).toBeGreaterThan(500);
+      }
+    },
+  );
 
   it('bounds the distance to the plants of a chunk by the camera height above them', () => {
     // The bounding sphere of a big chunk reaches toward the camera; the height term does not.

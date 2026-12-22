@@ -198,15 +198,16 @@ describe('wildlife layer: near', () => {
     expect(h.animals(1).length).toBeGreaterThan(20);
   });
 
-  it('only scales a formation when the camera zooms, however long the session', () => {
-    const cases = [
-      ['deer', 0, 5],
-      ['starling', 1, 5],
-      ['gull', 1, 5],
-      ['goose', 1, 5],
-      ['herring', 2, -30],
-    ] as const;
-    for (const [species, pool, heightM] of cases) {
+  // One test per species: twenty simulated minutes at four ranges each.
+  it.each([
+    ['deer', 0, 5],
+    ['starling', 1, 5],
+    ['gull', 1, 5],
+    ['goose', 1, 5],
+    ['herring', 2, -30],
+  ] as const)(
+    'only scales a formation when the camera zooms, however long the session: %s',
+    (species, pool, heightM) => {
       let scaled = 0;
       for (const range of [40, 80, 160, 320]) {
         const h = harness(() => ({ heightM }), range);
@@ -227,8 +228,8 @@ describe('wildlife layer: near', () => {
         });
       }
       expect(scaled).toBeGreaterThan(0);
-    }
-  });
+    },
+  );
 
   it('fades animals in when the camera turns to a group that is near already', () => {
     const h = harness(() => ({}), 200);
