@@ -72,7 +72,10 @@ export function populationsOf(model: WildlifeModel): Float32Array {
  * Display blend of `current` over `previous` at fractional tick `renderTick`: as for the weather
  * (`displayBlend`), the display runs one snapshot interval behind, so motion is continuous.
  */
-export function wildlifeBlend(view: WildlifeView, renderTick: number): number {
+export function wildlifeBlend(
+  view: Pick<WildlifeView, 'previous' | 'current'>,
+  renderTick: number,
+): number {
   const a = view.previous.tick;
   const b = view.current.tick;
   if (b <= a) return 1;

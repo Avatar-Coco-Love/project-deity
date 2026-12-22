@@ -17,7 +17,7 @@ import {
 import { riverFlowAt, sampleWeather } from './sim/weather/view';
 import { wildlifeOverlayChoices, wildlifeOverlayField } from './sim/wildlife/overlay';
 import { weatherRows } from './ui/weatherFormat';
-import { wildlifeRows } from './ui/wildlifeFormat';
+import { herdRow, wildlifeRows } from './ui/wildlifeFormat';
 import { createWeatherClient } from './workers/weatherClient';
 import { createWildlifeClient } from './workers/wildlifeClient';
 import { inspectPoint } from './world/inspect';
@@ -36,9 +36,12 @@ const seed = parseWorldSeed(window.location.search);
 // World inspector (M2-04): tap a point to see its data; tap empty space (or close) to dismiss.
 let planetView: PlanetView | null = null;
 let inspected: SurfaceHit | null = null;
+/** The animal group tapped with it (M3-08). */
+let inspectedHerd: number | null = null;
 const panel = createInspectorPanel(document.body, {
   onClose: () => {
     inspected = null;
+    inspectedHerd = null;
     scene.setMarker(null);
   },
 });
@@ -60,7 +63,12 @@ const refreshInspector = (): void => {
     );
   }
   const animals = sim.getView().wildlife;
-  if (animals) rows.push(...wildlifeRows(animals, dirX, dirY, dirZ, driver.renderTick));
+  if (animals) {
+    rows.push(...wildlifeRows(animals, dirX, dirY, dirZ, driver.renderTick, inspectedHerd));
+    // The tapped group is what the player asked about: on top.
+    const herd = herdRow(animals, inspectedHerd);
+    if (herd) rows.unshift(herd);
+  }
   panel.show(rows);
 };
 
@@ -120,7 +128,10 @@ const timeControl = createTimeControl({
   onSpeed: (speed) => sim.enqueue({ type: 'SetTimeSpeed', speed }),
 });
 
+// `?wildlife=0` keeps the wildlife off (perf comparisons, debugging).
+const wildlifeOn = new URLSearchParams(window.location.search).get('wildlife') !== '0';
 const scene = createPlanetScene(canvas, {
+  wildlife: wildlifeOn,
   seed,
   startTick: sim.getView().tick,
   beforeFrame: (dt) => {
@@ -128,6 +139,7 @@ const scene = createPlanetScene(canvas, {
     driver.frame(dt);
     scene.setTime(driver.renderTick);
     const view = sim.getView();
+    scene.setWildlife(view.wildlife);
     const { lat, lon } = scene.viewCenter;
     timeControl.update(driver.renderTick, view.timeSpeed, lat, lon, t0);
     simStats.record(t0, performance.now() - t0);
@@ -136,14 +148,13 @@ const scene = createPlanetScene(canvas, {
   // The "Creating world..." overlay stays up until the terrain fades in (M3-01a).
   onReveal: () => {
     overlay.hide();
-    // `?wildlife=0` keeps the wildlife off (perf comparisons, debugging).
-    const off = new URLSearchParams(window.location.search).get('wildlife') === '0';
-    if (planetView && !off) wildlife.setPlanet(planetView.data);
+    if (planetView && wildlifeOn) wildlife.setPlanet(planetView.data);
   },
-  onTap: (hit) => {
+  onTap: (hit, herd) => {
     // Nothing to inspect on the bare ocean globe shown while the world is created (M3-01a).
     if (!planetView) return;
     inspected = hit;
+    inspectedHerd = herd;
     scene.setMarker(hit);
     if (hit) refreshInspector();
     else panel.hide();
@@ -190,6 +201,9 @@ if (perfFlag) {
     }),
     vegetation: () => scene.debug.vegetation(),
     wildlife: () => ({ ...wildlife.stats, view: sim.getView().wildlife }),
+    // M3-08: counters of the drawn animals, and the groups on screen.
+    animals: () => scene.debug.wildlife(),
+    herds: () => scene.debug.herds(),
   };
 }
 

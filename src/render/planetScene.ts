@@ -53,7 +53,19 @@ import {
   precipitationVisibility,
 } from './precipitation';
 import { DEFAULT_START_TICK } from '../sim/sim';
-import { createVegetationLayer, type VegetationStats } from './vegetation';
+import type { WildlifeView } from '../sim/wildlife/view';
+import {
+  FRAME_TRIANGLE_BUDGET,
+  VEGETATION_TRIANGLE_RESERVE,
+  createVegetationLayer,
+  type VegetationStats,
+} from './vegetation';
+import {
+  createWildlifeLayer,
+  wildlifeBudget,
+  type ShownHerd,
+  type WildlifeLayerStats,
+} from './wildlife/layer';
 import { encodeSeasonRain } from '../world/vegetation/snap';
 import { CHUNK_SEASON_RAIN_FIELD } from '../world/terrainChunk';
 
@@ -72,8 +84,10 @@ export interface PlanetSceneOptions {
   /**
    * Called for every tap (M2-04 inspector) with the terrain point under it, or null when the tap
    * missed the planet. The first tap of a double-tap is reported too (taps are not delayed).
+   * `herd` (M3-08): id of the animal group drawn at or near the tap, or null; if only the group
+   * was hit (a flock against the sky), `hit` is the ground below it.
    */
-  readonly onTap?: (hit: SurfaceHit | null) => void;
+  readonly onTap?: (hit: SurfaceHit | null, herd: number | null) => void;
   /**
    * Called at the end of every animation frame (perf HUD, M1-08) with the frame's start time and
    * the main-thread time spent in the frame callback, render submit included (ms).
@@ -89,9 +103,12 @@ export interface PlanetSceneOptions {
   readonly startTick?: Tick;
   /**
    * Called once when the terrain starts to fade in over the bare ocean globe (M3-01a): the
-   * planet-aware chunks under the camera are built (or the wait timed out), or `showTerrain`.
+   * planet-aware chunks under the camera are built (or the wait timed out), or `showTerrain`; and
+   * the wildlife layer is warmed up, which waits at most {@link WARM_UP_WAIT_MS} longer (M3-08).
    */
   readonly onReveal?: () => void;
+  /** False: no animals will be shown, so nothing is prepared for them. Default true. */
+  readonly wildlife?: boolean;
 }
 
 /** Renderer and chunk counters of the last frame (perf HUD, M1-08). */
@@ -104,6 +121,8 @@ export interface PlanetScenePerf {
   readonly pool: WorkerChunkBuilderStats | null;
   /** Plant instances of the last frame (M3-05), null while the layer is off. */
   readonly vegetation: VegetationStats | null;
+  /** Animals and group markers of the last frame (M3-08). */
+  readonly wildlife: WildlifeLayerStats;
 }
 
 /** The running scene (see {@link createPlanetScene}). */
@@ -157,6 +176,11 @@ export interface PlanetScene {
    */
   setWeather(view: WeatherView | null): void;
   /**
+   * Shows the animals (M3-08) of the view, moving at the tick given to `setTime`; null fades them
+   * out. Cheap: call it every frame.
+   */
+  setWildlife(view: WildlifeView | null): void;
+  /**
    * Raises (> 0) or lowers drawn river water by `metres` (M2-09 hook for M2-10 weather: floods and
    * droughts; global, a few uniform writes, no chunk rebuilds).
    */
@@ -176,6 +200,9 @@ export interface PlanetScene {
     partialChunkKeys(): string[];
     /** Plant instance counters of the last frame (M3-05), null while the layer is off. */
     vegetation(): VegetationStats | null;
+    /** Counters of the wildlife layer and the groups it shows (M3-08). */
+    wildlife(): WildlifeLayerStats;
+    herds(): ShownHerd[];
     /**
      * The camera after the last frame (M3-06): position, tilt and ground blend, height above the
      * ground under it (metres), clip planes and the terrain leaf cap.
@@ -223,6 +250,8 @@ function seasonRainFor(view: PlanetView): Uint8Array | null {
 
 /** Vertical field of view (degrees) on landscape screens. */
 const BASE_FOV = 50;
+/** Longest `onReveal` waits (ms) for the wildlife warm-up; what is left of it is dropped. */
+const WARM_UP_WAIT_MS = 3000;
 
 /** The terrain planet with an orbit camera. */
 export function createPlanetScene(
@@ -287,13 +316,26 @@ export function createPlanetScene(
   };
 
   const onTap = options.onTap;
+  const tap = (clientX: number, clientY: number): void => {
+    let hit = pick(clientX, clientY);
+    const rect = canvas.getBoundingClientRect();
+    const herd = wildlife.pick(clientX - rect.left, clientY - rect.top, hit?.t);
+    const at = herd !== null && !hit ? wildlife.positionOf(herd) : null;
+    if (at) {
+      const r = PLANET_RADIUS + surfaceFn(at.x, at.y, at.z);
+      const [x, y, z] = [at.x * r, at.y * r, at.z * r];
+      const t = Math.hypot(x - camera.position.x, y - camera.position.y, z - camera.position.z);
+      hit = { t, x, y, z, dirX: at.x, dirY: at.y, dirZ: at.z };
+    }
+    onTap?.(hit, herd);
+  };
   const input = attachOrbitInput(
     canvas,
     orbit,
     onTap
       ? {
           onIntent: (intent) => {
-            if (intent.type === 'tap') onTap(pick(intent.x, intent.y));
+            if (intent.type === 'tap') tap(intent.x, intent.y);
           },
         }
       : {},
@@ -337,8 +379,44 @@ export function createPlanetScene(
   scene.add(vegetation.object);
   let vegetationStats: VegetationStats | null = null;
   let overlayOn = false;
+  /** The overlay shows wildlife: group markers stay on over it (M3-08). */
+  let wildlifeOverlayOn = false;
+  // Wildlife (M3-08): animals near the camera, a dot per group from afar.
+  const wildlife = createWildlifeLayer({
+    radius: PLANET_RADIUS,
+    uniforms,
+    surfaceAt: (x, y, z, season, rise, out) => planet.surfaceAt(x, y, z, season, rise, out),
+    surfaceHeight: surfaceFn,
+  });
+  scene.add(wildlife.object);
+  // Compiled at the start; the rest of the warm-up runs in slices while the chunks load.
+  if (options.wildlife !== false) renderer.compile(wildlife.object, camera, scene);
+  let wildlifeWarm = options.wildlife === false;
+  let wildlifeView: WildlifeView | null = null;
+  const updateWildlife = (dt: number, now: number, terrainTriangles: number): void => {
+    if (!wildlifeWarm) {
+      // The frame's own picture is drawn over the warm-up's.
+      const draw = (object: THREE.Object3D, from: THREE.Camera): void =>
+        renderer.render(object, from);
+      if (revealWantsChunks(reveal)) wildlifeWarm = wildlife.warmUp(camera.position, draw);
+      return;
+    }
+    const on = planet.object.visible && uniforms.values.uReveal.value >= 1;
+    wildlife.update({
+      camera,
+      width: canvas.clientWidth,
+      height: canvas.clientHeight,
+      view: wildlifeView,
+      renderTick,
+      nowS: now / 1000,
+      dt: Math.min(dt, 0.25),
+      budget: wildlifeBudget(FRAME_TRIANGLE_BUDGET, VEGETATION_TRIANGLE_RESERVE, terrainTriangles),
+      ground: orbit.groundBlend(),
+      show: !on ? 'none' : !overlayOn ? 'all' : wildlifeOverlayOn ? 'dots' : 'none',
+    });
+  };
   const noPlants: ReadonlySet<string> = new Set();
-  const updateVegetation = (now: number): void => {
+  const updateVegetation = (now: number, usedTriangles: number): void => {
     const on = planet.object.visible && uniforms.values.uReveal.value >= 1 && !overlayOn;
     vegetation.object.visible = on;
     if (!on) {
@@ -347,12 +425,7 @@ export function createPlanetScene(
       return;
     }
     vegetation.setGround(orbit.groundBlend());
-    vegetationStats = vegetation.update(
-      camera,
-      planet.drawnKeys,
-      planet.visibleTriangles(camera),
-      now / 1000,
-    );
+    vegetationStats = vegetation.update(camera, planet.drawnKeys, usedTriangles, now / 1000);
     planet.setPlantChunks(vegetation.treeChunks);
     uniforms.values.uPlantFade.value.copy(vegetation.treeFade);
   };
@@ -491,6 +564,7 @@ export function createPlanetScene(
     builder.configure(update);
     uniforms.setOverlay(overlay !== null);
     overlayOn = overlay !== null;
+    wildlifeOverlayOn = overlay !== null && live !== undefined && live !== null;
     planet.invalidate();
   };
 
@@ -514,6 +588,8 @@ export function createPlanetScene(
   const onFrame = options.onFrame;
   const beforeFrame = options.beforeFrame;
   let lastFrame = performance.now();
+  let revealStarted: number | null = null;
+  let revealTold = false;
   renderer.setAnimationLoop(() => {
     const now = performance.now();
     const frameStart = lastFrame;
@@ -530,11 +606,24 @@ export function createPlanetScene(
       const r = updateReveal(reveal, now, planet.stats);
       planet.object.visible = r.amount > 0;
       uniforms.setReveal(r.amount);
-      if (r.started) options.onReveal?.();
+      if (r.started) revealStarted = now;
+      // `onReveal` takes the loading box away: not before the wildlife is warmed up, but a slow
+      // phone does not wait longer than this for it.
+      if (revealStarted !== null && !wildlifeWarm && now - revealStarted > WARM_UP_WAIT_MS) {
+        wildlife.stopWarmUp();
+        wildlifeWarm = true;
+      }
     }
     marker.update(camera);
     camera.updateMatrixWorld();
-    updateVegetation(now);
+    // Budget split: terrain first, then the animals, then the plants.
+    const terrainTriangles = planet.object.visible ? planet.visibleTriangles(camera) : 0;
+    if (revealStarted !== null && !revealTold && wildlifeWarm) {
+      revealTold = true;
+      options.onReveal?.();
+    }
+    updateWildlife((now - frameStart) / 1000, now, terrainTriangles);
+    updateVegetation(now, terrainTriangles + wildlife.reservedTriangles);
     updateSkyCamera(uniforms, camera);
     updateWeather((now - frameStart) / 1000, now);
     if (arrows?.layer.object.visible) {
@@ -605,6 +694,9 @@ export function createPlanetScene(
       clouds.setView(view);
       if (!view) precipitation.update(0, false, 1, 1, 0);
     },
+    setWildlife(view) {
+      wildlifeView = view;
+    },
     setRiverRise: (metres) => uniforms.setRiverRise(metres),
     setTime(tick) {
       renderTick = tick;
@@ -625,6 +717,8 @@ export function createPlanetScene(
       drawnChunkKeys: () => [...planet.drawnKeys],
       partialChunkKeys: () => [...planet.partialKeys],
       vegetation: () => vegetationStats,
+      wildlife: () => wildlife.stats,
+      herds: () => wildlife.shown(),
       camera: () => ({
         position: [camera.position.x, camera.position.y, camera.position.z],
         tilt: orbit.pose.tilt,
@@ -645,6 +739,7 @@ export function createPlanetScene(
         chunks: planet.stats,
         pool,
         vegetation: vegetationStats,
+        wildlife: wildlife.stats,
       };
     },
     dispose() {
@@ -653,6 +748,7 @@ export function createPlanetScene(
       input.detach();
       planet.dispose();
       vegetation.dispose();
+      wildlife.dispose();
       sky.geometry.dispose();
       (sky.material as THREE.Material).dispose();
       marker.dispose();

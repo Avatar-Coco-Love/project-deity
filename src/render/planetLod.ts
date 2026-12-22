@@ -6,8 +6,15 @@
 
 import * as THREE from 'three';
 import { chunkKey, type ChunkId } from '../shared/chunk';
+import { sphereToFaceUvInto } from '../shared/cubeSphere';
 import { createSyncChunkBuilder, type ChunkBuilder } from '../world/chunkBuilder';
 import { ChunkLod, type ChunkLodStats } from '../world/chunkLod';
+import {
+  sampleChunkSurface,
+  type ChunkSurfaceBuffers,
+  type SeasonWeights,
+  type SurfaceSample,
+} from '../world/chunkSurface';
 import {
   DEFAULT_CHUNK_RESOLUTION,
   buildChunkMesh,
@@ -154,9 +161,31 @@ export interface PlanetLod {
    * must be current.
    */
   visibleTriangles(camera: THREE.Camera): number;
+  /**
+   * The drawn terrain under a unit direction (M3-08): the triangle on screen, whatever its lod.
+   * False (and `out` untouched) where nothing is drawn. Allocation-free after the first call per
+   * lod-6 cell and cover.
+   */
+  surfaceAt(
+    x: number,
+    y: number,
+    z: number,
+    season: SeasonWeights,
+    riverRise: number,
+    out: SurfaceSample,
+  ): boolean;
   dispose(): void;
 }
 
+/** A chunk drawn over a finest-lod cell: its buffers and uv rectangle. */
+interface DrawnSurface extends ChunkSurfaceBuffers {
+  readonly u0: number;
+  readonly v0: number;
+  /** 1 / side in uv. */
+  readonly perSide: number;
+}
+
+const UV = new Float64Array(2);
 const VIEW_DIR = new THREE.Vector3();
 const PROJ = new THREE.Matrix4();
 const FRUSTUM = new THREE.Frustum();
@@ -348,6 +377,37 @@ export function createPlanetLod(options: PlanetLodOptions): PlanetLod {
     },
   });
 
+  // Surface queries (M3-08): the drawn chunk per finest-lod cell, until the cover changes.
+  const cellsPerSide = 2 ** lodOptions.maxLod;
+  const surfaces = new Map<number, DrawnSurface | null>();
+  const surfaceOf = (mesh: THREE.Mesh): DrawnSurface => {
+    const known = mesh.userData.surface as DrawnSurface | undefined;
+    if (known) return known;
+    const id = mesh.userData.id as ChunkId;
+    const side = 2 / 2 ** id.lod;
+    const a = mesh.geometry.attributes;
+    const surface: DrawnSurface = {
+      resolution,
+      positions: (a.position as THREE.BufferAttribute).array,
+      water: a.water?.array as Float32Array | undefined,
+      ribbon: a.ribbon?.array as Uint8Array | undefined,
+      temperatures: a.seasonT?.array as Int16Array | undefined,
+      u0: -1 + id.x * side,
+      v0: -1 + id.y * side,
+      perSide: 1 / side,
+    };
+    mesh.userData.surface = surface;
+    return surface;
+  };
+  /** The deepest visible chunk over a finest-lod cell is the one drawn there. */
+  const findSurface = (face: number, x: number, y: number): DrawnSurface | null => {
+    for (let l = lodOptions.maxLod, d = 0; l >= 0; l--, d++) {
+      const mesh = meshes.get(`${face}/${l}/${x >> d}/${y >> d}`);
+      if (mesh?.visible) return surfaceOf(mesh);
+    }
+    return null;
+  };
+
   return {
     object: group,
     material,
@@ -355,6 +415,7 @@ export function createPlanetLod(options: PlanetLodOptions): PlanetLod {
       const stats = lod.update(lodViewForCamera(camera, viewportHeightCss, maxLeaves));
       if (coverChanged) {
         coverChanged = false;
+        surfaces.clear();
         updateEdgeMorphs();
       }
       if (pendingMorphs.size > 0) applyPendingMorphs();
@@ -402,7 +463,26 @@ export function createPlanetLod(options: PlanetLodOptions): PlanetLod {
       }
       return n;
     },
+    surfaceAt(x, y, z, season, riverRise, out) {
+      const face = sphereToFaceUvInto(x, y, z, UV);
+      const u = UV[0] as number;
+      const v = UV[1] as number;
+      const cx = Math.min(cellsPerSide - 1, Math.floor((u + 1) * 0.5 * cellsPerSide));
+      const cy = Math.min(cellsPerSide - 1, Math.floor((v + 1) * 0.5 * cellsPerSide));
+      const cell = (face * cellsPerSide + cy) * cellsPerSide + cx;
+      let s = surfaces.get(cell);
+      if (s === undefined) {
+        s = findSurface(face, cx, cy);
+        surfaces.set(cell, s);
+      }
+      if (!s) return false;
+      const fu = (u - s.u0) * s.perSide;
+      const fv = (v - s.v0) * s.perSide;
+      sampleChunkSurface(s, fu, fv, x, y, z, radius, season, riverRise, out);
+      return true;
+    },
     dispose() {
+      surfaces.clear();
       lod.dispose();
       material.dispose();
       plantMaterial?.dispose();

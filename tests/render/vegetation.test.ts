@@ -23,15 +23,56 @@ import {
   createVegetationLayer,
   plantDistanceBound,
 } from '../../src/render/vegetation';
+import {
+  WILDLIFE_TRIANGLE_CAP,
+  createWildlifeLayer,
+  wildlifeBudget,
+} from '../../src/render/wildlife/layer';
+import type { WildlifeView } from '../../src/sim/wildlife';
 import { chunkUvBounds, type ChunkId } from '../../src/shared/chunk';
 import { faceUvToSphere } from '../../src/shared/cubeSphere';
 import { PLANET_RADIUS_M } from '../../src/shared/scale';
+import { createPlanetGrid } from '../../src/world/planetGrid';
 import { createSyncChunkBuilder } from '../../src/world/chunkBuilder';
 import { buildChunkMesh, type ChunkMeshData } from '../../src/world/faceMesh';
 import { PlantType } from '../../src/world/vegetation/palette';
 import type { PlantInstances } from '../../src/world/vegetation/scatter';
 
 const BASE_FOV = 50;
+
+/** Where the middle of the picture meets the planet. */
+function lookedAt(camera: THREE.Camera): THREE.Vector3 {
+  const at = camera.getWorldDirection(new THREE.Vector3());
+  const ray = new THREE.Ray(camera.position.clone(), at);
+  return ray.intersectSphere(new THREE.Sphere(undefined, 1), at) ?? camera.position.clone();
+}
+
+/** 68 large groups, four of every species, within ~600 m of a direction: far more than live there. */
+function crowdAt(d: { x: number; y: number; z: number }): WildlifeView {
+  const n = 68;
+  const positions = new Float32Array(3 * n);
+  const headings = new Float32Array(3 * n);
+  const up = new THREE.Vector3(d.x, d.y, d.z).normalize();
+  const east = new THREE.Vector3(0, 1, 0).cross(up).normalize();
+  const north = up.clone().cross(east);
+  for (let i = 0; i < n; i++) {
+    const r = (75 * Math.sqrt(i)) / PLANET_RADIUS_M;
+    const p = up.clone().addScaledVector(east, r * Math.cos(2.4 * i));
+    p.addScaledVector(north, r * Math.sin(2.4 * i)).normalize();
+    positions.set([p.x, p.y, p.z], 3 * i);
+    headings.set([north.x, north.y, north.z], 3 * i);
+  }
+  const herds = {
+    count: n,
+    ids: Int32Array.from({ length: n }, (_, i) => i + 1),
+    species: Uint8Array.from({ length: n }, (_, i) => i % 17),
+    sizes: new Float32Array(n).fill(500),
+    positions,
+    headings,
+  };
+  const snapshot = { step: 1, tick: 100, populations: new Float32Array(0), herds };
+  return { grid: createPlanetGrid(2), previous: snapshot, current: snapshot };
+}
 
 function makeCamera(aspect: number): THREE.PerspectiveCamera {
   const fov =
@@ -180,49 +221,85 @@ describe('vegetation layer', () => {
     camera: THREE.PerspectiveCamera,
     t0: number,
     leafCap?: number,
-  ): { terrain: number; plants: number; calls: number; instances: number } {
+    wildlife?: ReturnType<typeof createWildlifeLayer>,
+  ): { terrain: number; plants: number; animals: number; calls: number; instances: number } {
     let stats = planet.update(camera, 800, leafCap);
     for (let i = 0; i < 100 && stats.pending > 0; i++) stats = planet.update(camera, 800, leafCap);
     camera.updateMatrixWorld();
     let terrain = 0;
+    const crowd = wildlife && crowdAt(lookedAt(camera));
     // A few frames so the fade distances follow the budget (the plan never depends on them).
     for (let f = 0; f < 12; f++) {
       terrain = planet.visibleTriangles(camera);
-      layer.update(camera, planet.drawnKeys, terrain, t0 + f * 0.25);
+      if (wildlife && crowd) {
+        wildlife.update({
+          camera,
+          width: 800 * camera.aspect,
+          height: 800,
+          view: crowd,
+          renderTick: 100,
+          nowS: t0 + f * 0.25,
+          dt: 0.25,
+          budget: wildlifeBudget(FRAME_TRIANGLE_BUDGET, VEGETATION_TRIANGLE_RESERVE, terrain),
+          ground: 0,
+          show: 'all',
+        });
+      }
+      const animals = wildlife?.reservedTriangles ?? 0;
+      layer.update(camera, planet.drawnKeys, terrain + animals, t0 + f * 0.25);
       planet.setPlantChunks(layer.treeChunks);
     }
-    const plants = layer.object.children.reduce((s, m) => {
-      const g = (m as THREE.Mesh).geometry as THREE.InstancedBufferGeometry;
-      return s + (m.visible ? g.instanceCount * ((g.index?.count ?? 0) / 3) : 0);
-    }, 0);
+    const drawn = (pools: readonly THREE.Object3D[]): number =>
+      pools.reduce((s, m) => {
+        const g = (m as THREE.Mesh).geometry as THREE.InstancedBufferGeometry;
+        return s + (m.visible ? g.instanceCount * geometryTriangles(g) : 0);
+      }, 0);
+    const plants = drawn(layer.object.children);
+    const animals = drawn(wildlife?.object.children.slice(0, 3) ?? []);
     const frustum = new THREE.Frustum().setFromProjectionMatrix(
       new THREE.Matrix4().multiplyMatrices(camera.projectionMatrix, camera.matrixWorldInverse),
     );
-    let calls = layer.object.children.filter((m) => m.visible).length;
+    let calls = [...layer.object.children, ...(wildlife?.object.children ?? [])].filter(
+      (m) => m.visible,
+    ).length;
     for (const child of planet.object.children) {
       const mesh = child as THREE.Mesh;
       if (!mesh.visible || !frustum.intersectsObject(mesh)) continue;
       calls += Array.isArray(mesh.material) ? mesh.geometry.groups.length : 1;
     }
     const s = layer.stats;
-    return { terrain, plants, calls, instances: s.instances[0] + s.instances[1] + s.instances[2] };
+    return {
+      terrain,
+      plants,
+      animals,
+      calls,
+      instances: s.instances[0] + s.instances[1] + s.instances[2],
+    };
   }
 
-  it('keeps terrain + plants within the triangle and draw-call budgets at every sampled camera state', () => {
-    let lowest = 0;
-    let groundPlants = 0;
-    // Orbit states (M3-05: tilted below 1.5R since M3-06) and ground views (M3-06: low ranges,
-    // several headings), with the terrain leaf cap the scene uses for the camera.
-    const states: { distance: number; pitch: number; heading: number }[] = [];
-    for (const distance of [6, 3, 1.5, 1.2, 1.1, 1.08, 1.07]) {
-      for (const pitch of [-1.2, 0.35, 1.45]) states.push({ distance, pitch, heading: 0 });
-    }
-    for (const distance of [1.03, 1.015, MIN_DISTANCE_FACTOR]) {
-      for (const heading of [0, 2.2, -2.2]) {
-        for (const pitch of [-1.2, 0.35]) states.push({ distance, pitch, heading });
-      }
-    }
-    for (const aspect of [0.46, 1.6]) {
+  type CameraState = { distance: number; pitch: number; heading: number };
+  // Orbit states (M3-05: tilted below 1.5R since M3-06) and ground views (M3-06: low ranges,
+  // several headings), with the terrain leaf cap the scene uses for the camera.
+  const orbitStates: CameraState[] = [6, 3, 1.5, 1.2, 1.1, 1.08, 1.07].flatMap((distance) =>
+    [-1.2, 0.35, 1.45].map((pitch) => ({ distance, pitch, heading: 0 })),
+  );
+  const groundStates: CameraState[] = [1.03, 1.015, MIN_DISTANCE_FACTOR].flatMap((distance) =>
+    [0, 2.2, -2.2].flatMap((heading) =>
+      [-1.2, 0.35].map((pitch) => ({ distance, pitch, heading })),
+    ),
+  );
+
+  it.each([
+    ['orbit', 0.46, orbitStates],
+    ['orbit', 1.6, orbitStates],
+    ['ground', 0.46, groundStates],
+    ['ground', 1.6, groundStates],
+  ] as const)(
+    'keeps terrain + animals + plants within the triangle and draw-call budgets at every sampled %s camera state, aspect %f',
+    (kind, aspect, states) => {
+      let lowest = 0;
+      let groundPlants = 0;
+      let groundAnimals = 0;
       const camera = makeCamera(aspect);
       const orbit = new OrbitCamera(camera, 1);
       const uniforms = createPlanetUniforms(1, { x: 0, y: 0, z: 1 });
@@ -240,29 +317,43 @@ describe('vegetation layer', () => {
           disposed: (key, mesh) => layer.chunkDisposed(key, mesh),
         },
       });
+      const wildlife = createWildlifeLayer({
+        radius: 1,
+        uniforms,
+        surfaceAt: (x, y, z, season, rise, out) => planet.surfaceAt(x, y, z, season, rise, out),
+        surfaceHeight: () => 0,
+      });
       let t = 0;
       for (const { distance, pitch, heading } of states) {
         orbit.state = { yaw: pitch * 2, pitch, distance, heading };
         const cap = terrainLeafCap(orbit.groundBlend());
         if (distance >= 1.5) expect(cap).toBe(64);
-        const d = settle(planet, layer, camera, t, cap);
+        const d = settle(planet, layer, camera, t, cap, wildlife);
         t += 10;
-        expect(d.terrain + d.plants + VEGETATION_TRIANGLE_RESERVE).toBeLessThanOrEqual(
+        expect(d.terrain + d.animals + d.plants + VEGETATION_TRIANGLE_RESERVE).toBeLessThanOrEqual(
           FRAME_TRIANGLE_BUDGET,
         );
+        expect(d.animals).toBeLessThanOrEqual(WILDLIFE_TRIANGLE_CAP);
+        expect(wildlife.stats.dotTriangles).toBeLessThanOrEqual(2 * 68);
         // The terrain stays within its share; the rest is the vegetation's.
         expect(d.terrain).toBeLessThanOrEqual(cap * LOD_TRIANGLES_PER_CHUNK);
         expect(layer.stats.budget).toBeGreaterThanOrEqual(
           Math.min(
             90_000,
-            FRAME_TRIANGLE_BUDGET - VEGETATION_TRIANGLE_RESERVE - cap * LOD_TRIANGLES_PER_CHUNK,
+            FRAME_TRIANGLE_BUDGET -
+              VEGETATION_TRIANGLE_RESERVE -
+              WILDLIFE_TRIANGLE_CAP -
+              cap * LOD_TRIANGLES_PER_CHUNK,
           ),
         );
         expect(d.plants).toBe(layer.stats.triangles);
         expect(d.calls).toBeLessThanOrEqual(150 - 6);
         if (distance >= 1.5) expect(d.instances).toBe(0);
         if (distance === 1.07) lowest += d.instances;
-        if (distance < 1.05) groundPlants += d.instances;
+        if (distance < 1.05) {
+          groundPlants += d.instances;
+          groundAnimals += d.animals;
+        }
         // Tree chunks use the plant variant of the terrain material, whole chunks only.
         for (const key of layer.treeChunks) expect(planet.drawnKeys.has(key)).toBe(true);
         // Exactly those (the layer refills its set in place: the LOD keeps its own copy).
@@ -274,12 +365,16 @@ describe('vegetation layer', () => {
         }
       }
       layer.dispose();
+      wildlife.dispose();
       planet.dispose();
-    }
-    // Plants are drawn near the ground (the dense synthetic forest fills the budget there).
-    expect(lowest).toBeGreaterThan(1000);
-    expect(groundPlants).toBeGreaterThan(1000);
-  });
+      // Plants are drawn near the ground (the dense synthetic forest fills the budget there).
+      if (kind === 'orbit') expect(lowest).toBeGreaterThan(500);
+      else {
+        expect(groundAnimals).toBeGreaterThan(10_000);
+        expect(groundPlants).toBeGreaterThan(500);
+      }
+    },
+  );
 
   it('bounds the distance to the plants of a chunk by the camera height above them', () => {
     // The bounding sphere of a big chunk reaches toward the camera; the height term does not.
