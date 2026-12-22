@@ -76,7 +76,10 @@ export const SKY_HORIZON_POWER = 4;
 /** Sun glare (forward scattering) around the sun: broad and tight lobes (exponent, strength). */
 export const GLARE_WIDE: readonly [number, number] = [6, 0.25];
 export const GLARE_TIGHT: readonly [number, number] = [48, 0.55];
-/** Sun disc in the ground sky (sky pass only): cosines of its soft edge and its brightness. */
+/**
+ * Sun disc in the ground sky (sky pass only): cosines of its soft edge and its brightness. Both
+ * cosines round to 1 in 16-bit floats: compare them with a highp cosine only.
+ */
 export const SUN_DISC_COS_OUTER = 0.99985;
 export const SUN_DISC_COS_INNER = 0.99993;
 export const SUN_DISC_BRIGHTNESS = 12;
@@ -184,15 +187,17 @@ const f = (v: number): string => {
 const v3 = (c: Rgb): string => `vec3(${f(c[0])}, ${f(c[1])}, ${f(c[2])})`;
 
 /**
- * GLSL mirror of the functions above (declares `uniform vec3 uSunDir` and `uniform float
+ * GLSL mirror of the functions above (declares `uniform highp vec3 uSunDir` and `uniform float
  * uGround`, the {@link aerialWeight} of the camera, M3-06): `sunlightColor`, `ambientColor`,
  * `skyColor`, `hazeAmount`, `atmosphereGlow`, `aerialDepth`, `groundSky`, and
  * `applyHaze(col, worldPos, R, metresPerUnit, orbitSky, orbitHaze)`, the haze every surface
  * shader ends with: the orbit haze toward `orbitSky`, blended by `uGround` into the aerial haze
- * toward the ground sky along the view ray. Colour maths in mediump.
+ * toward the ground sky along the view ray. Colour maths in mediump; the ray, the sun direction and
+ * their cosine in highp (16-bit floats step by 0.0005 just below 1, wider than the sun disc's edge
+ * and visible in the tight glare lobe).
  */
 export const ATMOSPHERE_GLSL = /* glsl */ `
-uniform vec3 uSunDir;
+uniform highp vec3 uSunDir;
 uniform float uGround;
 mediump vec3 sunlightColor(mediump float cosSun) {
   mediump float day = smoothstep(${f(SUN_RISE_START)}, ${f(SUN_RISE_END)}, cosSun);
@@ -224,12 +229,12 @@ highp float aerialDepth(highp float hCam, highp float hPoint, highp float dist) 
   highp float e = abs(x) < 1e-3 ? ea * (1.0 - 0.5 * x) : (ea - exp(-b * ${f(1 / AERIAL_SCALE_HEIGHT_M)})) / x;
   return ${f(AERIAL_DENSITY_PER_M)} * dist * e;
 }
-mediump vec3 groundSky(mediump vec3 rd, mediump vec3 up) {
+mediump vec3 groundSky(highp vec3 rd, mediump vec3 up) {
   mediump float cs = dot(up, uSunDir);
   mediump vec3 base = skyColor(cs);
   mediump float luma = dot(base, vec3(0.3, 0.4, 0.3));
   mediump float t = pow(1.0 - max(dot(rd, up), 0.0), ${f(SKY_HORIZON_POWER)});
-  mediump float m = max(dot(rd, uSunDir), 0.0);
+  highp float m = max(dot(rd, uSunDir), 0.0);
   mediump vec3 zen = base * ${f(SKY_ZENITH_SCALE)};
   mediump vec3 hor = base * ${f(SKY_HORIZON_SCALE)} + luma * ${f(SKY_HORIZON_WHITE)};
   mediump float glare = ${f(GLARE_WIDE[1])} * pow(m, ${f(GLARE_WIDE[0])}) + ${f(GLARE_TIGHT[1])} * pow(m, ${f(GLARE_TIGHT[0])});

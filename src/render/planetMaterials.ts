@@ -464,7 +464,8 @@ void main() {
     if (uGround > 0.0) {
       // From inside the atmosphere (M3-06 ground view): the ground sky, with the sun's disc.
       mediump vec3 camUp = normalize(ro);
-      mediump float mu = dot(rd, uSunDir);
+      // highp: the disc's edge is narrower than a 16-bit float step near 1.
+      highp float mu = dot(rd, uSunDir);
       mediump vec3 g = groundSky(rd, camUp) + sunlightColor(dot(camUp, uSunDir)) *
         (${f(SUN_DISC_BRIGHTNESS)} * smoothstep(${f(SUN_DISC_COS_OUTER)}, ${f(SUN_DISC_COS_INNER)}, mu));
       col = mix(col, g, uGround);

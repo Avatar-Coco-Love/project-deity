@@ -8,7 +8,11 @@ import {
   skyQuadHalfSize,
   updateSkyCamera,
 } from '../../src/render/planetMaterials';
-import { ATMOSPHERE_HEIGHT } from '../../src/render/atmosphere';
+import {
+  ATMOSPHERE_HEIGHT,
+  SUN_DISC_COS_INNER,
+  SUN_DISC_COS_OUTER,
+} from '../../src/render/atmosphere';
 import { chunkMeshToGeometry } from '../../src/render/planetMesh';
 import { seasonBlendWeights, seasonTrendWeights } from '../../src/shared/solar';
 import { TEMPERATURE_SCALE, buildChunkMesh, skirtDrops } from '../../src/world/faceMesh';
@@ -45,6 +49,29 @@ describe('planet materials', () => {
     expect(terrain.vertexColors).toBe(true);
     expect(sky.geometry.index?.count).toBe(6); // 2 triangles, 1 draw call
     expect(sky.frustumCulled).toBe(false);
+  });
+
+  it('computes the sun disc in highp: its edge vanishes in 16-bit floats (M3-06)', () => {
+    // The spacing of 16-bit floats just below 1 is 2^-11: both edge cosines round to 1.
+    const fp16 = (v: number): number => Math.round(v * 2048) / 2048;
+    expect(fp16(SUN_DISC_COS_OUTER)).toBe(1);
+    expect(fp16(SUN_DISC_COS_INNER)).toBe(1);
+    const sky = createSkyMesh(createPlanetUniforms(1, { x: 0, y: 0, z: 1 }));
+    const { vertexShader, fragmentShader } = sky.material as THREE.ShaderMaterial;
+    // Every input of the cosine: the ray (from a highp varying) and the sun direction.
+    expect(vertexShader).toContain('varying highp vec3 vWorld;');
+    expect(fragmentShader).toContain('varying highp vec3 vWorld;');
+    expect(fragmentShader).toContain('uniform highp vec3 uSunDir;');
+    expect(fragmentShader).toContain('highp vec3 rd = normalize(vWorld - cameraPosition);');
+    expect(fragmentShader).toContain('highp float mu = dot(rd, uSunDir);');
+    expect(fragmentShader).toContain(
+      `smoothstep(${SUN_DISC_COS_OUTER}, ${SUN_DISC_COS_INNER}, mu)`,
+    );
+    // The glare lobes and the ray handed to them by the haze of every surface shader.
+    expect(fragmentShader).toContain('mediump vec3 groundSky(highp vec3 rd,');
+    expect(fragmentShader).toContain('highp float m = max(dot(rd, uSunDir), 0.0);');
+    expect(fragmentShader).toContain('highp vec3 toP = worldPos - cameraPosition;');
+    expect(fragmentShader).not.toMatch(/mediump float \w+ = (max\()?dot\(rd, uSunDir\)/);
   });
 
   it('orients the sky quad to the camera and sizes it to the rim', () => {
