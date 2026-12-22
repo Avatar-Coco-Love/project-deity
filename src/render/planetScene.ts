@@ -507,8 +507,9 @@ export function createPlanetScene(
     return any ? { ...out, fields } : out;
   };
   // Vector overlay arrows (M3-03), one draw call; built over frames in the frame loop (M3-23).
+  // Left visible and empty until `setPlanet` hides it: three.js then prepares its line shader while
+  // the planet loads, not in the frame that first shows an overlay with arrows.
   const arrows = createVectorArrows();
-  arrows.object.visible = false;
   scene.add(arrows.object);
   /** What the arrows show (field pair and options), null = nothing yet. */
   let arrowsKey: string | null = null;
