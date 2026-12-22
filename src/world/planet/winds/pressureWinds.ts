@@ -6,7 +6,8 @@
  *   land-minus-ocean temperature anomaly times the land fraction smoothed over a continental
  *   scale: hot summer continents make lows, cold winter continents highs) plus year-round
  *   subtropical highs over the oceans, both shifted with the thermal equator. Removing each row's
- *   mean keeps the zonal mean of the wind exactly the M2-06 bands.
+ *   mean keeps the zonal mean of the wind close to the M2-06 bands (friction and the cap vary along
+ *   a row, so it drifts by up to ~0.6 m/s).
  * - **Winds**: the M2-06 bands plus the frictional geostrophic wind of the anomaly,
  *   `r u + f k x u = -grad p / rho`, i.e. `u = (r G - f k x G) / (r^2 + f^2)` with `G = -grad p /
  *   rho`: geostrophic at mid latitudes, turned toward low pressure by friction (more over land),

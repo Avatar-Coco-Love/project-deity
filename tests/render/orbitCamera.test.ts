@@ -389,8 +389,7 @@ describe('turning about the camera keeps it in place (M3-06)', () => {
 
   it('over a full circle of small steps and there and back, at 45-80 degrees, both hemispheres', () => {
     for (const lat of [45, 46, 60, 70, 80, -45, -60, -80]) {
-      // At 80 degrees the wider circles reach the pitch limit (tested below).
-      for (const range of Math.abs(lat) === 80 ? RANGES.slice(0, 2) : RANGES) {
+      for (const range of RANGES) {
         const { cam, orbit, moved } = setup(lat, range);
         const azimuth = cameraAzimuth(cam);
         const s0 = orbit.state;
@@ -441,28 +440,58 @@ describe('turning about the camera keeps it in place (M3-06)', () => {
     expect(signs.size).toBe(2);
   });
 
-  it('stops at the pitch limit without moving the camera, in one step or many', () => {
+  it('is never blocked at the 85 degree limit, in either direction (M3-23)', () => {
     for (const hemisphere of [1, -1]) {
-      for (const dir of [1, -1]) {
-        const ends = [1, 400].map((n) => {
-          // Looking along the parallel at 84 degrees: turning poleward reaches 85.
-          const { orbit, moved } = setup(84 * hemisphere, 0.05, 90 * dir);
-          const poleward = -hemisphere * dir;
-          for (let i = 0; i < n; i++) {
-            orbit.turn((poleward * 2) / n);
-            expect(moved()).toBeLessThan(1e-3);
+      // Headings around the circle, among them away from the pole: the camera is then nearer to
+      // the pole than its target, and any turn swings the target past the limit.
+      for (const headingDeg of [0, 45, 90, 135, 180, -90]) {
+        for (const range of RANGES) {
+          for (const dir of [1, -1]) {
+            const { cam, orbit, moved } = setup(85 * hemisphere, range, headingDeg);
+            const azimuth = cameraAzimuth(cam);
+            const s0 = orbit.state;
+            for (let i = 1; i <= 36; i++) {
+              orbit.turn(dir * 10 * DEG);
+              expect(wrapAngle(cameraAzimuth(cam) - azimuth - dir * i * 10 * DEG)).toBeCloseTo(
+                0,
+                6,
+              );
+            }
+            expect(moved()).toBeLessThan(TOL_M);
+            // A full circle ends at the same view.
+            expect(orbit.state.pitch).toBeCloseTo(s0.pitch, 9);
+            expect(wrapAngle(orbit.state.yaw - s0.yaw)).toBeCloseTo(0, 8);
           }
-          expect(orbit.state.pitch * hemisphere).toBeCloseTo(DEFAULT_MAX_PITCH, 9);
-          const stopped = orbit.state;
-          // Turning away from the pole leaves the limit at once.
-          orbit.turn(-poleward * 0.2);
-          expect(moved()).toBeLessThan(1e-3);
-          expect(orbit.state.pitch * hemisphere).toBeLessThan(DEFAULT_MAX_PITCH - 1e-3);
-          return stopped;
-        });
-        expect(ends[0]?.yaw).toBeCloseTo(ends[1]?.yaw as number, 6);
-        expect(ends[0]?.heading).toBeCloseTo(ends[1]?.heading as number, 6);
+        }
       }
+    }
+  });
+
+  it('a target turned past the limit does not jump back, and may only leave the pole', () => {
+    for (const hemisphere of [1, -1]) {
+      // Looking away from the pole at the limit, then turned around: the target is past it.
+      const { cam, orbit } = setup(85 * hemisphere, 0.05, hemisphere > 0 ? 180 : 0);
+      orbit.turn(Math.PI);
+      const lat = (): number => orbit.state.pitch * hemisphere;
+      const past = lat();
+      expect(past).toBeGreaterThan(DEFAULT_MAX_PITCH + 0.01);
+      const before = cam.position.clone();
+      orbit.rotate(0, 1e-4 * hemisphere);
+      expect(lat()).toBe(past);
+      orbit.rotate(0, 0);
+      orbit.state = { ...orbit.state };
+      expect(cam.position.distanceTo(before)).toBeLessThan(1e-12);
+      orbit.rotate(0, -1e-4 * hemisphere);
+      expect(lat()).toBeCloseTo(past - 1e-4, 12);
+      // Zooming out to orbit takes it back to the limit smoothly.
+      let prev = lat();
+      while (orbit.groundBlend() > 0) {
+        orbit.zoom(1.01);
+        expect(lat()).toBeLessThanOrEqual(prev);
+        expect(prev - lat()).toBeLessThan(0.003);
+        prev = lat();
+      }
+      expect(prev).toBeCloseTo(DEFAULT_MAX_PITCH, 12);
     }
   });
 

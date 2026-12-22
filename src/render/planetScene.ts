@@ -6,7 +6,7 @@ import { DEFAULT_WORLD_SEED } from '../shared/seed';
 import type { ChunkLodStats } from '../world/chunkLod';
 import type { ChunkWorkerSharedData } from '../world/chunkWorkerProtocol';
 import type { OverlaySpec } from '../world/overlay';
-import { type VectorArrows, createVectorArrows } from './currentArrows';
+import { createVectorArrows } from './currentArrows';
 import type { PlanetFieldArray } from '../world/planet/planetData';
 import type { PlanetView } from '../world/planet/planetView';
 import {
@@ -200,6 +200,8 @@ export interface PlanetScene {
     partialChunkKeys(): string[];
     /** Plant instance counters of the last frame (M3-05), null while the layer is off. */
     vegetation(): VegetationStats | null;
+    /** The vector overlay arrows (M3-23): zoom level drawn (-1 = none yet) and arrow count. */
+    arrows(): { visible: boolean; level: number; count: number; building: boolean };
     /** Counters of the wildlife layer and the groups it shows (M3-08). */
     wildlife(): WildlifeLayerStats;
     herds(): ShownHerd[];
@@ -504,9 +506,16 @@ export function createPlanetScene(
     }
     return any ? { ...out, fields } : out;
   };
-  // Vector overlay arrows (M3-03): built on first use per field pair, one draw call.
-  let arrows: { key: string; layer: VectorArrows } | null = null;
+  // Vector overlay arrows (M3-03), one draw call; built over frames in the frame loop (M3-23).
+  // Left visible and empty until `setPlanet` hides it: three.js then prepares its line shader while
+  // the planet loads, not in the frame that first shows an overlay with arrows.
+  const arrows = createVectorArrows();
+  scene.add(arrows.object);
+  /** What the arrows show (field pair and options), null = nothing yet. */
+  let arrowsKey: string | null = null;
+  let arrowsOverlay: OverlaySpec | null = null;
   const setArrows = (overlay: OverlaySpec | null): void => {
+    arrowsOverlay = overlay;
     const vec = overlay?.vectors;
     const view = planetView;
     const fields = view?.data.fields as unknown as
@@ -514,16 +523,14 @@ export function createPlanetScene(
     const e = vec && fields ? fields[vec.east] : undefined;
     const n = vec && fields ? fields[vec.north] : undefined;
     if (!vec || !view || !(e instanceof Float32Array) || !(n instanceof Float32Array)) {
-      if (arrows) arrows.layer.object.visible = false;
+      arrows.object.visible = false;
+      // Hidden mid-build it may still hold the arrows of the overlay before: start over next time.
+      if (arrows.building) arrowsKey = null;
       return;
     }
     const key = `${vec.east}|${vec.north}|${vec.minSpeed ?? ''}|${vec.refSpeed ?? ''}|${vec.overLand ?? ''}`;
-    if (arrows?.key !== key) {
-      if (arrows) {
-        scene.remove(arrows.layer.object);
-        arrows.layer.dispose();
-      }
-      const layer = createVectorArrows(view.grid, e, n, {
+    if (arrowsKey !== key) {
+      const options = {
         ...(vec.minSpeed !== undefined ? { minSpeed: vec.minSpeed } : {}),
         ...(vec.refSpeed !== undefined ? { refSpeed: vec.refSpeed } : {}),
         ...(vec.overLand === true
@@ -535,12 +542,12 @@ export function createPlanetScene(
               },
             }
           : {}),
-      });
-      layer.setView(camera.position.length() / PLANET_RADIUS, camera.fov, canvas.clientHeight);
-      arrows = { key, layer };
-      scene.add(arrows.layer.object);
+      };
+      // The previous overlay's arrows stay for the few frames the new ones take.
+      arrows.setSource({ grid: view.grid, east: e, north: n, options }, arrows.object.visible);
+      arrowsKey = key;
     }
-    arrows.layer.object.visible = true;
+    arrows.object.visible = true;
   };
   const setOverlay = (overlay: OverlaySpec | null, live?: Float32Array | null): void => {
     setArrows(overlay);
@@ -626,12 +633,8 @@ export function createPlanetScene(
     updateVegetation(now, terrainTriangles + wildlife.reservedTriangles);
     updateSkyCamera(uniforms, camera);
     updateWeather((now - frameStart) / 1000, now);
-    if (arrows?.layer.object.visible) {
-      arrows.layer.setView(
-        camera.position.length() / PLANET_RADIUS,
-        camera.fov,
-        canvas.clientHeight,
-      );
+    if (arrows.object.visible) {
+      arrows.setView(camera.position.length() / PLANET_RADIUS, camera.fov, canvas.clientHeight);
     }
     renderer.render(scene, camera);
     if (onFrame) onFrame(now, performance.now() - now);
@@ -681,6 +684,10 @@ export function createPlanetScene(
           ? { ...update, fields: { ...update.fields, [CHUNK_SEASON_RAIN_FIELD]: rain } }
           : update,
       );
+      // The old planet's arrows are wrong here: nothing is drawn until this planet's are built.
+      arrows.setSource(null);
+      arrowsKey = null;
+      setArrows(arrowsOverlay);
       planet.invalidate();
       revealPlanetSet(reveal, performance.now());
     },
@@ -717,6 +724,12 @@ export function createPlanetScene(
       drawnChunkKeys: () => [...planet.drawnKeys],
       partialChunkKeys: () => [...planet.partialKeys],
       vegetation: () => vegetationStats,
+      arrows: () => ({
+        visible: arrows.object.visible,
+        level: arrows.level,
+        count: arrows.count,
+        building: arrows.building,
+      }),
       wildlife: () => wildlife.stats,
       herds: () => wildlife.shown(),
       camera: () => ({
@@ -752,6 +765,7 @@ export function createPlanetScene(
       sky.geometry.dispose();
       (sky.material as THREE.Material).dispose();
       marker.dispose();
+      arrows.dispose();
       clouds.dispose();
       precipitation.dispose();
       renderer.dispose();

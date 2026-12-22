@@ -86,6 +86,12 @@ export const LOD_PREFETCH_MAX_LEAVES = 96;
  * frames (each costs a partial re-upload of the chunk's vertex buffers).
  */
 export const LOD_MORPH_MAX_PER_FRAME = 6;
+/**
+ * ... and no further chunk is started in a frame after this many buffer uploads (M3-23): a border
+ * along the rows' ends is one small range per row and attribute, and many calls cost more than
+ * their bytes.
+ */
+export const LOD_MORPH_MAX_UPLOADS_PER_FRAME = 200;
 /** LRU capacity (chunks); ~45 KB of buffers each, so ~9 MB. */
 export const LOD_CACHE_CAPACITY = 192;
 // Moved to `world/terrainChunk.ts` (M1-07: shared with the chunk workers); re-exported here.
@@ -286,11 +292,11 @@ export function createPlanetLod(options: PlanetLodOptions): PlanetLod {
   };
   /** Morphs computed but not applied yet (at most {@link LOD_MORPH_MAX_PER_FRAME} per frame). */
   const pendingMorphs = new Map<string, EdgeMorph | null>();
-  const gridVertexCount = resolution * resolution;
   const applyPendingMorphs = (): void => {
     let applied = 0;
+    let uploads = 0;
     for (const [key, next] of pendingMorphs) {
-      if (applied >= LOD_MORPH_MAX_PER_FRAME) break;
+      if (applied >= LOD_MORPH_MAX_PER_FRAME || uploads >= LOD_MORPH_MAX_UPLOADS_PER_FRAME) break;
       pendingMorphs.delete(key);
       const mesh = meshes.get(key);
       // A chunk no longer drawn is morphed again when it is (its region is new to the cover).
@@ -298,12 +304,16 @@ export function createPlanetLod(options: PlanetLodOptions): PlanetLod {
       const prev = (mesh.userData.edgeMorph as AppliedEdgeMorph | null | undefined) ?? null;
       if (sameEdgeMorph(prev?.morph, next)) continue;
       const attrs = Object.values(mesh.geometry.attributes) as THREE.BufferAttribute[];
-      const ranges = morphUpdateRanges(prev?.morph ?? null, next, gridVertexCount);
-      mesh.userData.edgeMorph = applyEdgeMorph(attrs as unknown as MorphAttribute[], prev, next);
-      for (const a of attrs) {
+      const now = applyEdgeMorph(attrs as unknown as MorphAttribute[], prev, next);
+      mesh.userData.edgeMorph = now;
+      attrs.forEach((a, i) => {
+        if (!prev?.changed[i] && !now?.changed[i]) return;
+        const bytes = a.itemSize * a.array.BYTES_PER_ELEMENT;
+        const ranges = morphUpdateRanges(prev?.morph ?? null, next, bytes);
         for (const r of ranges) a.addUpdateRange(r.start * a.itemSize, r.count * a.itemSize);
         a.needsUpdate = true;
-      }
+        uploads += ranges.length;
+      });
       applied++;
     }
   };
