@@ -252,7 +252,7 @@ Design: decisions log entry 2026-12-20 ("Breathtaking world milestone"). Each ta
 - [ ] **M3-23 - Review follow-ups from M3-15, M3-21 and M3-06**
   Goal: close the small findings of the 2026-12-22 reviews of PRs #44 to #48.
   Acceptance: wind and current arrow levels are not built inside one animation frame (the 1.25 degree level, 26k arrows, took ~30 ms in node against the 10 ms budget: spread it over frames or use a worker; do not build the 2.5 degree level when another replaces it at once) and the arrow count and cost in ARCHITECTURE.md are current; ARCHITECTURE.md says that subtropical east coasts get wetter than before, not that they are wetter than west coasts on every planet (false on 5 of 11 seeds tried), and that the zonal mean wind is close to the M2-06 bands, not exactly them (drift up to 0.64 m/s); LOD edge-morph uploads cover only the changed rows (one u-side border uploads ~84% of a chunk today); turning at the 85 degree latitude limit is never blocked in both directions; mixed drags are split by pan length as well as turn angle.
-  Notes: measure on a phone with M2-12: edge-morph uploads while rotating, height samples per drag event (~380 for 100 px), the sun disc on a 16-bit mediump GPU. Known and accepted: plants next to a morphed LOD border sit up to ~1 m off the ground. Optional: rank the vegetation budget by `plantDistanceBound`, so the triangles M3-22 frees can show trees at 1.12-1.2R (changes the look).
+  Notes: measure on a phone with M2-12: edge-morph uploads while rotating, height samples per drag event (~380 for 100 px), the sun disc on a 16-bit mediump GPU. From the M3-08 review: the vegetation shader takes its facet normal from a mediump cross product of screen derivatives, which underflows on 16-bit GPUs close up (lighting falls back to `up`); use highp as `render/wildlife/materials.ts` does. Known and accepted: plants next to a morphed LOD border sit up to ~1 m off the ground. Optional: rank the vegetation budget by `plantDistanceBound`, so the triangles M3-22 frees can show trees at 1.12-1.2R (changes the look).
 
 - [x] **M3-07 - Wildlife: herds and ecology**
   Goal: animals that make the world feel alive and later feed followers.
@@ -266,7 +266,7 @@ Design: decisions log entry 2026-12-20 ("Breathtaking world milestone"). Each ta
   Acceptance: instanced low-poly animals with simple vertex animation near the camera, flocks of birds and dots/trails from orbit; a herd in the inspector shows species and size; budgets met.
   Depends on: M3-07.
   Done (2026-12-22): `src/render/wildlife/`: 17 species as instanced animals near the camera (3 draw calls, at most 14k triangles), a dot with a trail per group farther out (1 draw call), tap a group for its species and size. Details and numbers in ARCHITECTURE.md "Wildlife rendering".
-  Left over: the first animals of a session can cost one frame of up to ~12 ms (headless; not measured on a phone); forest animals are hidden under tree crowns from above and walk through trunks; no shadows; trails are faint below 100x.
+  Left over: costs not measured on a phone; forest animals are hidden under tree crowns from above and walk through trunks; no shadows; trails are faint below 100x.
 
 - [ ] **M3-16 - Ambient life (close-up detail)**
   Goal: the close-up view feels alive: insects over meadows and water, small fish in clear shallows, birds crossing the sky, falling leaves in autumn forests.
