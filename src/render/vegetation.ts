@@ -342,6 +342,12 @@ interface ChunkPlants {
   readonly cy: number;
   readonly cz: number;
   readonly radius: number;
+  /**
+   * Largest distance of a plant's base from the planet centre (world units). No plant of the
+   * chunk is nearer to a camera outside that sphere than `|camera| - baseRadius`, and the shader
+   * fades each plant by the distance of its base (see {@link plantDistanceBound}).
+   */
+  readonly baseRadius: number;
   /** Render clock time the chunk's plants of each pool were first drawn (grow-in), or NaN. */
   born: [number, number, number];
 }
@@ -400,11 +406,16 @@ function splitPlants(key: string, token: unknown, plants: PlantInstances): Chunk
   cy /= n;
   cz /= n;
   let r2 = 0;
+  let base2 = 0;
   for (let k = 0; k < n; k++) {
-    const dx = (pos[3 * k] as number) - cx;
-    const dy = (pos[3 * k + 1] as number) - cy;
-    const dz = (pos[3 * k + 2] as number) - cz;
+    const x = pos[3 * k] as number;
+    const y = pos[3 * k + 1] as number;
+    const z = pos[3 * k + 2] as number;
+    const dx = x - cx;
+    const dy = y - cy;
+    const dz = z - cz;
     r2 = Math.max(r2, dx * dx + dy * dy + dz * dz);
+    base2 = Math.max(base2, x * x + y * y + z * z);
   }
   return {
     key,
@@ -416,6 +427,7 @@ function splitPlants(key: string, token: unknown, plants: PlantInstances): Chunk
     cy,
     cz,
     radius: Math.sqrt(r2) + tallest / PLANET_RADIUS_M,
+    baseRadius: Math.sqrt(base2),
     born: [NaN, NaN, NaN],
   };
 }
@@ -544,7 +556,8 @@ export function createVegetationLayer(options: VegetationLayerOptions): Vegetati
   };
   setWind(VEGETATION_DEFAULT_WIND_MPS, 0, 0);
 
-  const candidates: { c: ChunkPlants; source: InstanceSource }[] = [];
+  /** `near`: {@link plantDistanceBound} of the chunk (world units). */
+  const candidates: { c: ChunkPlants; source: InstanceSource; near: number }[] = [];
   return {
     object: group,
     treeChunks,
@@ -570,6 +583,7 @@ export function createVegetationLayer(options: VegetationLayerOptions): Vegetati
       PROJ.multiplyMatrices(camera.projectionMatrix, camera.matrixWorldInverse);
       FRUSTUM.setFromProjectionMatrix(PROJ);
       const cam = camera.position;
+      const camRadius = cam.length();
       candidates.length = 0;
       for (const key of drawnKeys) {
         const c = chunks.get(key);
@@ -578,7 +592,8 @@ export function createVegetationLayer(options: VegetationLayerOptions): Vegetati
         SPHERE.radius = c.radius;
         if (!FRUSTUM.intersectsSphere(SPHERE)) continue;
         const d = Math.max(0, Math.hypot(cam.x - c.cx, cam.y - c.cy, cam.z - c.cz) - c.radius);
-        candidates.push({ c, source: { distance: d, counts: c.counts } });
+        const near = plantDistanceBound(d, camRadius, c.baseRadius);
+        candidates.push({ c, source: { distance: d, counts: c.counts }, near });
       }
       candidates.sort((a, b) => a.source.distance - b.source.distance);
       const budget = instanceTriangleBudget(terrainTriangles, {
@@ -613,9 +628,12 @@ export function createVegetationLayer(options: VegetationLayerOptions): Vegetati
       const order: string[] = [];
       for (let i = 0; i < candidates.length; i++) {
         const row = plan.include[i] as boolean[];
-        const e = candidates[i] as { c: ChunkPlants; source: InstanceSource };
-        // Beyond the current fade distance a pool's plants would be drawn at size 0: skip them.
-        for (let p = 0; p < 3; p++) row[p] = !!row[p] && e.source.distance < (fadeFar[p] as number);
+        const e = candidates[i] as { c: ChunkPlants; near: number };
+        // Plants at or beyond the current fade distance would be drawn at size 0: skip them. The
+        // bound includes the camera's height above the chunk's plants, so a pool whose fade
+        // distance the budget pulled below that height (~1.12-1.25R) packs nothing and its draw
+        // call is hidden (M3-22); it comes back through the normal grow-in when the fade rises.
+        for (let p = 0; p < 3; p++) row[p] = !!row[p] && e.near < (fadeFar[p] as number);
         order.push(`${e.c.key}:${row[0] ? 1 : 0}${row[1] ? 1 : 0}${row[2] ? 1 : 0}`);
       }
       let repacked = false;
@@ -681,6 +699,25 @@ export function createVegetationLayer(options: VegetationLayerOptions): Vegetati
       chunks.clear();
     },
   };
+}
+
+/**
+ * Lower bound of the distance from the camera to any plant base of a chunk (world units): the
+ * larger of the distance to its bounding sphere (`sphereDistance`) and the camera's height above
+ * the sphere through its highest plant base (`cameraRadius - baseRadius`, from the triangle
+ * inequality |c - p| >= |c| - |p|). The plant shader fades by the base's distance, so a chunk whose
+ * bound is at or beyond a pool's fade distance would draw that pool's plants at size 0 everywhere.
+ * The height term is what drops the budget-cut trees between ~1.12R and 1.25R: their fade distance
+ * is below the camera's height over the ground, which the bounding sphere of a large lod-5 chunk
+ * (reaching up toward the camera) does not show. Per chunk rather than above sea level, so plants on
+ * high ground, which are nearer, are kept.
+ */
+export function plantDistanceBound(
+  sphereDistance: number,
+  cameraRadius: number,
+  baseRadius: number,
+): number {
+  return Math.max(sphereDistance, cameraRadius - baseRadius);
 }
 
 /** True if the lod-5 parent or a lod-6 child of `key` is in `drawn` (the same trees). */
