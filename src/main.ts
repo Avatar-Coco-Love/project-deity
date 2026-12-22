@@ -128,7 +128,10 @@ const timeControl = createTimeControl({
   onSpeed: (speed) => sim.enqueue({ type: 'SetTimeSpeed', speed }),
 });
 
+// `?wildlife=0` keeps the wildlife off (perf comparisons, debugging).
+const wildlifeOn = new URLSearchParams(window.location.search).get('wildlife') !== '0';
 const scene = createPlanetScene(canvas, {
+  wildlife: wildlifeOn,
   seed,
   startTick: sim.getView().tick,
   beforeFrame: (dt) => {
@@ -145,9 +148,7 @@ const scene = createPlanetScene(canvas, {
   // The "Creating world..." overlay stays up until the terrain fades in (M3-01a).
   onReveal: () => {
     overlay.hide();
-    // `?wildlife=0` keeps the wildlife off (perf comparisons, debugging).
-    const off = new URLSearchParams(window.location.search).get('wildlife') === '0';
-    if (planetView && !off) wildlife.setPlanet(planetView.data);
+    if (planetView && wildlifeOn) wildlife.setPlanet(planetView.data);
   },
   onTap: (hit, herd) => {
     // Nothing to inspect on the bare ocean globe shown while the world is created (M3-01a).

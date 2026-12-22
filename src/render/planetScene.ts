@@ -103,9 +103,12 @@ export interface PlanetSceneOptions {
   readonly startTick?: Tick;
   /**
    * Called once when the terrain starts to fade in over the bare ocean globe (M3-01a): the
-   * planet-aware chunks under the camera are built (or the wait timed out), or `showTerrain`.
+   * planet-aware chunks under the camera are built (or the wait timed out), or `showTerrain`; and
+   * the wildlife layer is warmed up, which waits at most {@link WARM_UP_WAIT_MS} longer (M3-08).
    */
   readonly onReveal?: () => void;
+  /** False: no animals will be shown, so nothing is prepared for them. Default true. */
+  readonly wildlife?: boolean;
 }
 
 /** Renderer and chunk counters of the last frame (perf HUD, M1-08). */
@@ -247,6 +250,8 @@ function seasonRainFor(view: PlanetView): Uint8Array | null {
 
 /** Vertical field of view (degrees) on landscape screens. */
 const BASE_FOV = 50;
+/** Longest `onReveal` waits (ms) for the wildlife warm-up; what is left of it is dropped. */
+const WARM_UP_WAIT_MS = 3000;
 
 /** The terrain planet with an orbit camera. */
 export function createPlanetScene(
@@ -385,8 +390,8 @@ export function createPlanetScene(
   });
   scene.add(wildlife.object);
   // Compiled at the start; the rest of the warm-up runs in slices while the chunks load.
-  renderer.compile(wildlife.object, camera, scene);
-  let wildlifeWarm = false;
+  if (options.wildlife !== false) renderer.compile(wildlife.object, camera, scene);
+  let wildlifeWarm = options.wildlife === false;
   let wildlifeView: WildlifeView | null = null;
   const updateWildlife = (dt: number, now: number, terrainTriangles: number): void => {
     if (!wildlifeWarm) {
@@ -583,6 +588,8 @@ export function createPlanetScene(
   const onFrame = options.onFrame;
   const beforeFrame = options.beforeFrame;
   let lastFrame = performance.now();
+  let revealStarted: number | null = null;
+  let revealTold = false;
   renderer.setAnimationLoop(() => {
     const now = performance.now();
     const frameStart = lastFrame;
@@ -599,12 +606,22 @@ export function createPlanetScene(
       const r = updateReveal(reveal, now, planet.stats);
       planet.object.visible = r.amount > 0;
       uniforms.setReveal(r.amount);
-      if (r.started) options.onReveal?.();
+      if (r.started) revealStarted = now;
+      // `onReveal` takes the loading box away: not before the wildlife is warmed up, but a slow
+      // phone does not wait longer than this for it.
+      if (revealStarted !== null && !wildlifeWarm && now - revealStarted > WARM_UP_WAIT_MS) {
+        wildlife.stopWarmUp();
+        wildlifeWarm = true;
+      }
     }
     marker.update(camera);
     camera.updateMatrixWorld();
     // Budget split: terrain first, then the animals, then the plants.
     const terrainTriangles = planet.object.visible ? planet.visibleTriangles(camera) : 0;
+    if (revealStarted !== null && !revealTold && wildlifeWarm) {
+      revealTold = true;
+      options.onReveal?.();
+    }
     updateWildlife((now - frameStart) / 1000, now, terrainTriangles);
     updateVegetation(now, terrainTriangles + wildlife.reservedTriangles);
     updateSkyCamera(uniforms, camera);

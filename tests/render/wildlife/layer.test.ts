@@ -1,4 +1,4 @@
-import { describe, expect, it } from 'vitest';
+import { describe, expect, it, vi } from 'vitest';
 import * as THREE from 'three';
 import { FRAME_TRIANGLE_BUDGET, VEGETATION_TRIANGLE_RESERVE } from '../../../src/render/vegetation';
 import { createPlanetUniforms } from '../../../src/render/planetMaterials';
@@ -321,14 +321,51 @@ describe('wildlife layer: far and between', () => {
 });
 
 describe('wildlife warm-up', () => {
+  const concealed = (layer: WildlifeLayer): void => {
+    expect(layer.object.visible).toBe(false);
+    expect(layer.stats).toMatchObject({ groups: 0, triangles: 0, dots: 0, drawCalls: 0 });
+    expect(layer.reservedTriangles).toBe(0);
+    expect(layer.shown()).toEqual([]);
+    expect(layer.positionOf(1)).toBeNull();
+    for (let x = 0; x <= 400; x += 40) {
+      for (let y = 0; y <= 800; y += 40) expect(layer.pick(x, y)).toBeNull();
+    }
+  };
+
+  it('shows none of its groups between slices, wherever it stops, and can be given up', () => {
+    // A clock that jumps makes every slice a single step: all of them are looked at.
+    let clock = 0;
+    const now = vi.spyOn(performance, 'now').mockImplementation(() => (clock += 100));
+    const h = harness(() => ({}));
+    let slices = 0;
+    while (!h.layer.warmUp(new THREE.Vector3(0, 0, 2), () => {})) {
+      concealed(h.layer);
+      slices++;
+    }
+    concealed(h.layer);
+    expect(slices).toBeGreaterThan(40);
+    const cut = harness(() => ({}));
+    for (let i = 0; i < 15; i++) cut.layer.warmUp(new THREE.Vector3(0, 0, 2), () => {});
+    cut.layer.stopWarmUp();
+    now.mockRestore();
+    concealed(cut.layer);
+    const view = viewOf([herd('deer', 12)]);
+    const cold = harness(() => ({}));
+    cut.run(view, 2);
+    cold.run(view, 2);
+    expect(cut.animals(0)).toEqual(cold.animals(0));
+  });
+
   it('uses every program once, in slices, and leaves nothing behind', () => {
     const h = harness(() => ({}));
     const drawn = new Set<string>();
     let done = false;
     for (let i = 0; i < 1000 && !done; i++) {
       done = h.layer.warmUp(new THREE.Vector3(0, 0, 2), (object) => {
+        expect(object.visible).toBe(true);
         for (const m of object.children) if (m.visible) drawn.add(m.name);
       });
+      concealed(h.layer);
     }
     expect(done).toBe(true);
     expect([...drawn].sort()).toEqual([

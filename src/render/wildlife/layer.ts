@@ -70,9 +70,9 @@ const RECHECK = 8;
 /** Members placed for the first time per frame (each may try several places), so none is slow. */
 const NEW_MEMBERS = 10;
 /** Updates per medium in the warm-up. */
-const WARM_UP_FRAMES = 20;
+const WARM_UP_FRAMES = 10;
 /** Main-thread time (ms) the warm-up takes per frame before it leaves the rest for the next. */
-export const WARM_UP_SLICE_MS = 3;
+export const WARM_UP_SLICE_MS = 6;
 /** How far toward the group's centre a member moves when its place is in water. */
 const PULLS = [1, 0.7, 0.4, 0.15] as const;
 const FLOOR_PROBES = 9;
@@ -199,9 +199,12 @@ export interface WildlifeLayer {
    * While the planet loads: runs the layer on made-up groups of every kind and has `draw` put each
    * of its programs to use once (the picture is thrown away), then forgets them, so the first real
    * animals do not cost a slow frame. Works for ~{@link WARM_UP_SLICE_MS} per call; call it every
-   * frame, instead of `update`, until it returns true. `at`: direction with terrain to do it at.
+   * frame, instead of `update`, until it returns true. Between calls the made-up groups are neither
+   * drawn nor in the counters, `pick` or `shown`. `at`: direction with terrain to do it at.
    */
   warmUp(at: THREE.Vector3, draw: (object: THREE.Object3D, camera: THREE.Camera) => void): boolean;
+  /** Gives up a warm-up that takes too long; `update` may follow. */
+  stopWarmUp(): void;
   dispose(): void;
 }
 
@@ -892,20 +895,26 @@ export function createWildlifeLayer(options: WildlifeLayerOptions): WildlifeLaye
     return stats;
   };
 
+  /** Nothing on screen, to pick or to count until the next `update`. */
+  const conceal = (): void => {
+    group.visible = false;
+    picks.count = 0;
+    stats = NO_STATS;
+    reserved = 0;
+  };
+
   /** Forgets every group. */
   const reset = (): void => {
     tracks = new HerdTracks();
     stages.length = 0;
     stageOf.clear();
     near.length = 0;
-    picks.count = 0;
     for (const p of [...pools, dots]) {
       p.begin();
       p.end();
     }
-    group.visible = false;
-    stats = NO_STATS;
-    reserved = frame = cursor = 0;
+    conceal();
+    frame = cursor = 0;
   };
 
   function* warmUpSteps(
@@ -975,6 +984,7 @@ export function createWildlifeLayer(options: WildlifeLayerOptions): WildlifeLaye
         show: 'all',
       });
       yield;
+      group.visible = true;
       draw(group, camera);
       reset();
       yield;
@@ -989,8 +999,17 @@ export function createWildlifeLayer(options: WildlifeLayerOptions): WildlifeLaye
     const start = performance.now();
     do warm = steps.next().done === true;
     while (!warm && performance.now() - start < WARM_UP_SLICE_MS);
+    conceal();
     return warm;
   };
+  const stopWarmUp = (): void => {
+    if (warm) return;
+    warm = true;
+    pretend = null;
+    reset();
+  };
+  /** The groups held are the warm-up's. */
+  const warming = (): boolean => steps !== null && !warm;
 
   return {
     object: group,
@@ -1002,16 +1021,17 @@ export function createWildlifeLayer(options: WildlifeLayerOptions): WildlifeLaye
     },
     update,
     warmUp,
+    stopWarmUp,
     pick(x, y, maxDistance) {
       const far = maxDistance === undefined ? Infinity : (maxDistance / radius) * M * 1.05 + 60;
       return pickNearest(picks, pickView as PickView, x, y, PICK_TOLERANCE_PX, far);
     },
     positionOf(id) {
-      const t = tracks.get(id);
+      const t = warming() ? undefined : tracks.get(id);
       return t ? { x: t.x, y: t.y, z: t.z } : null;
     },
     shown() {
-      return stages.map((s) => ({
+      return (warming() ? [] : stages).map((s) => ({
         id: s.track.id,
         species: (species[s.track.species] as SpeciesInfo).key,
         size: s.track.size,
