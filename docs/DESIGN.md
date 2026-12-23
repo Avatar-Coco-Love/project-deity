@@ -19,7 +19,7 @@ The game combines **Black & White** (indirect god influence, miracles, effigies)
    - *Ambient*: render-only detail near the camera (insects, small fish, birds in flight, grass motion, leaf litter). It is spawned deterministically from seed + cell + time out of world queries. It has no sim state and costs nothing when off screen. Most of the "bugs and fish" detail lives here. If a species later matters to play (fish as food, for example), its numbers live at the region tier and the ambient tier only draws them.
 2. **Content is data.** Plants (already: `world/vegetation/palette.ts`), animal species, resources, buildings, recipes and eras are typed registries with ids and versioned schemas. Adding a building means adding an entry (footprint, cost, era, needs, effects) plus an optional behaviour hook, never a new subsystem. A new registry follows the M3-04 palette pattern: data in one module, rules in pure functions, overlays and inspector rows generated from the registry.
 3. **One model for every society.** A *group* (band, tribe, village, city, civilization) differs by stage, size and whether it has a fixed home (nomads have none). Eras and knowledge unlock building categories. Rival gods (DLC) reuse the same groups with a different patron.
-4. **Simulation LOD keeps the sim affordable.** Individuals are promoted from aggregates where detail is visible or needed, and demoted back otherwise, without changing outcomes in a way the player could notice. Determinism (seeded RNG, fixed tick) holds at every tier. Budgets per tier get added to "Performance budgets" before each tier is built.
+4. **Simulation LOD keeps the sim affordable.** Individuals are promoted from aggregates where detail is visible or needed, and demoted back otherwise, without changing outcomes in a way the player could notice. Exception (2026-12-23): people of controlled settlements keep a permanent record and only their movement is simplified (see "Persons"). Determinism (seeded RNG, fixed tick) holds at every tier. Budgets per tier get added to "Performance budgets" before each tier is built.
 5. **Every new system states its cost** (worker ms, main-thread ms, draw calls, memory, test time) in its roadmap entry and measures it in its PR, as M3 already does.
 
 ## Settlements: control, planning and survival (owner direction 2026-12-21; design for M5)
@@ -72,7 +72,101 @@ The owner's ideas, refined into one model. Nothing here is built yet. M5 tasks a
 - **Everything is a pure function** of the sim state and the seeded RNG, testable headless.
 
 ### Data the world still needs
-Resource deposits (stone, clay, ores, salt) as a planet stage, and fish stocks per water body (M3-07 covers fish shoals). These should be added before M5 so settlement placement has something to read.
+Resource deposits (stone, clay, ores, salt) as a planet stage, and fish stocks per water body (M3-07 covers fish shoals). This is M5-01, the first task of M5, so settlement placement has something to read.
+
+## People, daily life and the god's character (owner direction 2026-12-23; design for M5)
+How the ideas the owner likes from other games fit into one design. Nothing here is built yet. It adds to "Settlements" above; it does not replace it.
+
+- **Dwarf Fortress is the person**: body, mind, history.
+- **Oxygen Not Included is the day**: who does what, and when.
+- **Necesse is the place**: homes, zones, storage, jobs.
+- **Black & White is the player**, above all of it.
+
+The systems meet in one question: *who does this job next, and how well?* A flood takes the farm, food runs short, hunting becomes urgent, someone goes with a bad leg and is mauled, the wound festers, the family prays, and the god answers or does not. New features should join this chain rather than stand beside it.
+
+**Rules of thumb.** The player sets rules and does not give constant orders: a settlement runs acceptably if its menus are never opened. Every detail shown about a person has an effect. Every feeling and refusal can show its reason.
+
+### Persons
+- **Everyone in a controlled settlement has a permanent record**: name, birth, family, body, traits, skills, likes and dislikes, relationships, feelings about the god, history. A record is never turned back into a number. Far from the camera only movement and job steps are simplified. Settlements outside control stay aggregates with a few notable persons; the rest get records, generated from the seed and consistent with the aggregate, when control is gained. If control is lost, existing records stay.
+- **Size**: 30 to 150 named people per settlement.
+- **Traits, likes and dislikes are registries** ("Content is data"). An entry must name its effect (mood, work speed, job choice, relationships), or it is not added.
+- **Age** advances one year per game year (8 days).
+
+### Body and wounds
+- Parts: head, torso, two arms, two legs, eyes. Their state gives four **capacities**: moving, handling, sight, stamina. Every activity declares how much it depends on each, so a one-armed woodcutter is slow but can be a good shepherd or priest.
+- A **wound** has a part, kind, severity, bleeding, cleanliness and infection. Infection races healing. Rest, clean water, warmth, food and a healer help; dirt, swamps, hunger and overwork hurt.
+- Injuries are fairly common, infection is usually survivable with care, and limb loss is rare. Loss is permanent except for prosthetics by era (peg leg, iron hand) or a very expensive miracle.
+- **Disease** can travel downstream through rivers, so a village upstream can sicken one below it.
+- Body data exists from the first person record, all healthy, so wounds do not need a save migration of every person.
+
+### Mind and relationships
+- Mood comes from needs, home quality, food variety, family nearby, likes and dislikes, and recent events. Low mood builds stress; stress breaks out according to traits (sulking, quarrels, binge eating, refusing work).
+- Relationships (kin, friendship, grudge) change through events. Grief is real and lasts.
+
+### Day, priorities, homes and zones
+- **Schedule blocks**: work, worship, free time, sleep. They follow local dawn and dusk, so winter workdays are short. Where the sun does not rise or set that day, they fall back to local clock time.
+- **Worship hours are the main trade-off**: more faith for the god, less food for the people.
+- **Job choice** scores urgency, the settlement's priority for the activity, personal priority, skill, capacities and distance. One target can be marked urgent.
+- **Presets first** ("Harvest", "Holy day", "Danger"), with overrides per person. No full person-by-job grid on a phone.
+- **Homes** are assigned to families. **Zones** (farming, woodcutting, grazing, storage, no-go) are painted. Unassigned people and unpainted settlements get sensible defaults from the planner.
+
+### History
+- Persons, houses, effigies, settlements, herds and famous objects have histories. A history is a list of short **facts** (`tick`, kind, ids, numbers); sentences are written only when shown. Nothing stores prose.
+- Major facts are permanent; minor memories fade and are dropped past a cap per person.
+- The first settlers arrive with generated ancestors, friendships and feuds.
+- Names in a history are links: a person leads to a spouse, a famine, a wolf pack.
+- Persons can be marked as **favourites**, which raises notices about them.
+
+### The person sheet
+A tap on a person opens a small card (name, age, job, what they are doing and why). Swiping it up opens the full sheet: body, mood, traits, skills, likes and dislikes, family and relationships, feelings about the god with the facts behind each, and the history.
+
+### The god: love, fear and awe
+- At the start the player picks a name and **god, goddess or neither**. It changes effigies, forms of address, prayers and legends, never powers.
+- There is **no choice of good or evil and no single alignment slider**. Reputation comes from deeds, as witnessed or heard about, and can differ between settlements.
+- Each person holds three feelings from 0 to 100:
+
+| Feeling | Earned by | Strength | Weakness |
+|---|---|---|---|
+| Love | healing, rescue, good harvests | lasts, survives bad years | slow; they come to expect help |
+| Fear | punishment, disasters, sacrifice | fast faith, strict obedience | fades; people hide, flee, revolt |
+| Awe | rare, spectacular miracles | spreads to distant settlements | repeats are worth less |
+
+- **Devotion** (the number that decides control) is derived, not stored: per person `100 x (1 - product(1 - w x feeling / 100))` over the three, and the mean over adults for a settlement. The weights are for tuning. The mix gives a settlement its look and behaviour (festivals, or silent streets and altars). A god who does nothing gets doubters.
+- **Fear is a real strategy with its own problems**, not a losing one.
+- **Followers can turn on the god**: they flee, stop praying or tear down an effigy, always after visible warning signs.
+- **Obedience**: devoted followers follow the rules reliably and break them only for reasons such as hunger, fear or grief, which are always shown.
+
+### The hand
+- Holding on a **person** lifts them, inside the god's reach. Setting them down gently is a rescue or a carry; on a workplace it gives them that job; on an altar it is a sacrifice; letting go with speed throws them.
+- A **throw** is a command carrying the release point and velocity. The sim computes the flight and the landing, and the result goes through the body system: they may die, break legs, drown, or swim home and become a legend.
+- A **sacrifice** gives a burst of faith, fear in witnesses and grief in the family. Each repeat is worth less.
+- **Children can never be sacrificed or thrown.** A child can be lifted, and is always set down gently.
+- Holding on **land** already places an effigy (M4-02). A person under the finger wins, with a generous touch target, a distinct highlight before the lift, and a clear way to cancel.
+- **Tone**: dark comedy. Funny throws, serious grief, no graphic gore.
+
+### Openings
+The owner's idea (2026-12-23): start with a single effigy outside a small village, built by your only worshipper, and work your way up from one.
+- **The lone believer** is the default opening. The effigy is crude and stands outside the village because the others do not believe. The believer is a full person with a reason for believing, kin in the village and people who mock them.
+- **It starts without control.** The village is neutral and runs itself; its devotion is far below 60. The player has the hand, small miracles and one person's prayers. Belief spreads person by person through witnessed deeds and rumour, and planning controls unlock when the village is won. This also teaches the game one step at a time.
+- **Everyone in the starting village has a permanent record from the start**, an exception to the rule that settlements outside control are aggregates.
+- **Losing the only believer hurts but does not end the game**: after a while someone else is drawn to the effigy.
+- **Openings are data** (group and stage, effigy, starting feelings and relationships, season, stocks, history facts), so more can be added as content grows. Ideas: a wandering band that carries its effigy; a forgotten god with a ruined effigy and old legends; a god blamed for a disaster; shipwreck survivors; an empty world where the player chooses the site.
+
+### Zoom decides the controls
+| Zoom | The player controls |
+|---|---|
+| Planet | effigies, weather, which settlement needs attention |
+| Settlement | zones, buildings, priorities, schedule |
+| House | who lives there, comfort, storage |
+| Person | body, mood, skills, family, history |
+
+### Time
+A day is 16 minutes at 1x and under 10 seconds at 100x, so an infection could kill unseen. Serious events (danger to a favourite, a festering wound, famine, revolt) lower the time speed and raise a notice. The player can turn this off.
+
+### Kept for later, or left out
+- Later: trade, specialists who can be recruited, artifacts, progress through harder biomes.
+- Automation expansion: ONI's pipes, gases and machines.
+- Left out: Necesse's hero combat, because the player has no body in the world.
 
 ## Decisions made for the owner (2026-12-22)
 The owner delegated these; the owner can change any of them, best before the milestone named.
@@ -80,6 +174,9 @@ The owner delegated these; the owner can change any of them, best before the mil
 - **Control needs reach and devotion.** A settlement is controlled when it lies inside the reach of any of the god's effigies and its devotion is at least 60 of 100. No effigy has to stand in it. Control is lost when devotion stays under 40 for 3 days, or at once when no effigy reaches it any more; the gap stops flip-flopping. A lost settlement becomes autonomous, keeps its buildings and drops the player's directives. The numbers are starting values to tune. (Before M5.)
 - **The world pauses while the app is closed in v1.** Offline simulation stays a later option (M6). M4-05 saves the state on close and resumes it. (Before M4-05.)
 - **Close-up life stays in two tiers.** Herds, birds and shoals are simulated (M3-07); insects and small fish are ambient and render-only (M3-16).
+
+- **Defaults for people and the god (2026-12-23).** Proposed in discussion and accepted by the owner as defaults: reliable obedience with shown reasons, rare permanent limb loss, 30 to 150 named people per settlement, fear as a viable strategy, followers who can turn on the god, dark comedy without gore. (Before M5.)
+- **The default opening is the lone believer (2026-12-23)**: one worshipper, one effigy, a village to win (see "Openings"). It replaces the player placing the first effigy, which stays as a possible other opening. (M5-21.)
 
 ## Working efficiently
 - Keep docs as memory, but keep them lean: each session reads PILLARS, ARCHITECTURE and ROADMAP in full. Put long measurement tables and history in PR descriptions; the docs keep the latest numbers and the decisions.

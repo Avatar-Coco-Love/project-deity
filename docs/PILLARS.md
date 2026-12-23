@@ -19,7 +19,8 @@ Observe -> influence (miracles, weather, terrain) -> followers react -> faith gr
 - Procedural rotatable 3D world, built in full before any people: mountains, canyons, deserts, lakes and rivers that flow downhill, climate from sunlight, wind and moisture
 - Day/night cycle and seasons
 - Fog of war, lifted by effigies
-- Followers with simple needs and behavior
+- Followers as individuals: needs, a daily schedule, jobs, a body that can be hurt, traits and a personal history
+- A god or goddess known by deeds: followers feel love, fear and awe
 - Faith economy
 - Dynamic weather (rain, snow, storms, floods) and at least one major disaster (volcano)
 - Hostile settlements
@@ -34,12 +35,12 @@ Rival gods, factory automation, space travel, multiplayer. These are designed fo
 - Rockets, other planets, asteroid mining, off-world colonies (Oxygen Not Included flavor)
 
 ## Inspirations and what we borrow
-- **Black & White:** god-view indirect influence, miracles, effigy and territory feel
-- **Dwarf Fortress:** emergent stories from simulated individuals
-- **Oxygen Not Included:** resource and environmental simulation, colony management
+- **Black & White:** god-view indirect influence, miracles, effigy and territory feel, picking up (and throwing) followers, being loved or feared
+- **Dwarf Fortress:** emergent stories from simulated individuals: wounds and lost limbs, likes and dislikes, personal histories
+- **Oxygen Not Included:** resource and environmental simulation, schedules and job priorities
 - **Factorio / Satisfactory:** logistics and automation (expansion layer)
 - **The Planet Crafter:** terraforming progression
-- **Necesse:** accessible survival/settlement loop
+- **Necesse:** accessible survival/settlement loop, homes, zones and jobs
 
 ## Platform and sessions
 - Phone-first, web-native (PWA), desktop supported.

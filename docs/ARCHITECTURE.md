@@ -1094,3 +1094,6 @@ Record decisions here as they are made. Format: `YYYY-MM-DD - decision - reason`
 - 2026-12-22 - M4-02 effigies reach 0.16 rad, not the suggested 0.12, and the opening glimpse is 0.09 - the first effigy must visibly open the land beyond the glimpse.
 - 2026-12-22 - M4-02 the start site is in the morning at the default start tick - the game must not open at night; the weather there is not chosen, so it can open in rain.
 - 2026-12-22 - M4-02 effigies are found from orbit by a beacon of constant screen size, not by scaling up the statue - from straight above a statue is only its plinth.
+- 2026-12-23 - M5 design: people of controlled settlements keep permanent records, and only their movement is simplified far away - wounds, grudges and histories must survive leaving the view.
+- 2026-12-23 - M5 design: histories are stored as facts and written as sentences only when shown - small saves, and the wording can change without a migration.
+- 2026-12-23 - M5 design: devotion is derived from love, fear and awe, with no good/evil slider - reputation comes from deeds and can differ between settlements.
