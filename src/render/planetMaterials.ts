@@ -30,10 +30,10 @@ import { FOAM_ALBEDO, MURK_STRENGTH, SHORE_GLSL, waveTime } from './shore';
 import { seasonBlendWeights, seasonTrendWeights } from '../shared/solar';
 import { TEMPERATURE_SCALE } from '../world/faceMesh';
 import {
-  RIBBON_COVER_M,
   RIBBON_EDGE_END,
   RIBBON_EDGE_START,
   RIBBON_SEA_M,
+  RIVER_EDGE_M,
   RIVER_WATER_LINEAR,
 } from '../world/planetTerrain';
 import { CANOPY_SHADE, CANOPY_TINT } from './canopy';
@@ -252,10 +252,15 @@ void main() {
 }
 `;
 
-/** GLSL mirror of `ribbonOverWater` (world/planetTerrain). */
-const RIBBON_GLSL = /* glsl */ `
-mediump float ribbonOverWater(highp float depthM, mediump float flow, highp float seaDepthM) {
-  return flow * (1.0 - smoothstep(0.0, ${f(RIBBON_COVER_M)}, depthM)) * (1.0 - smoothstep(0.0, ${f(RIBBON_SEA_M)}, seaDepthM));
+/** River water this little (metres) above the sea takes on the sea's shore look (M3-25). */
+const MOUTH_LEVEL_M = 0.5;
+
+/** GLSL mirror of `riverCover` (world/planetTerrain). */
+const RIVER_GLSL = /* glsl */ `
+mediump float riverCover(mediump float ribbon, highp float localDepthM, mediump float flow, highp float seaDepthM) {
+  highp float depth = localDepthM > 0.0 ? localDepthM : seaDepthM;
+  mediump float painted = ribbon * (1.0 + (flow - 1.0) * smoothstep(0.0, ${f(RIBBON_SEA_M)}, depth));
+  return max(painted, flow * smoothstep(0.0, ${f(RIVER_EDGE_M)}, depth));
 }
 `;
 
@@ -286,7 +291,7 @@ ${WATER_GLSL}
 ${SEASONS_GLSL}
 ${RELIEF_GLSL}
 ${SHORE_GLSL}
-${RIBBON_GLSL}
+${RIVER_GLSL}
 ${FOG_GLSL}
 ${FOG_SURFACE_GLSL}
 void main() {
@@ -388,62 +393,65 @@ void main() {
     mediump float plantsVis = uPlantsHere * (1.0 - smoothstep(uPlantFade.x, uPlantFade.y, tFrag));
     base = mix(base, base * ${v3(CANOPY_SHADE)}, vCanopy * ${f(CANOPY_TINT)} * land * (1.0 - plantsVis));
     mediump vec3 albedo = seasonalAlbedo(base, vClimate, nUp, land);
-    // River ribbons (M3-10): river water where the interpolated ribbon weight crosses the edge, on
-    // dry land and over shallow river water (M3-24, below); frozen like a river.
-    mediump float rib = smoothstep(${f(RIBBON_EDGE_START)}, ${f(RIBBON_EDGE_END)}, vRibbon.x) * vRibbon.y;
-    mediump vec3 riverAlbedo = mix(${v3(RIVER_WATER_LINEAR)}, ${v3(LAKE_ICE_ALBEDO)},
-      freshIceCover(vClimate.x, 1.0));
-    albedo = mix(albedo, riverAlbedo, rib * land);
     mediump vec3 nl = tiltNormal(n, up, reliefTilt(camDist, dot(up, V)));
-    mediump vec3 groundLight = sun * max(dot(nl, uSunDir), 0.0) + ambient * (0.75 + 0.25 * dot(nl, up));
-    col = albedo * groundLight;
+    col = albedo * (sun * max(dot(nl, uSunDir), 0.0) + ambient * (0.75 + 0.25 * dot(nl, up)));
+    // Rivers (M3-25): the painted ribbon (M3-10, where its interpolated weight crosses the edge) and
+    // drawn river water cover the ground with one river colour, frozen like a river and lit as a
+    // level surface, so neither the bed's vertex colours nor its facets show through.
+    mediump float ribbon = smoothstep(${f(RIBBON_EDGE_START)}, ${f(RIBBON_EDGE_END)}, vRibbon.x) * vRibbon.y;
+    highp float localDepthM = local ? waterDepth * (PLANET_RADIUS_M / uPlanetRadius) : 0.0;
+    highp float seaDepthM = dryTop ? 0.0 : floorDepthM;
+    mediump float river = riverCover(ribbon, localDepthM, vFlow, seaDepthM);
     highp float path = dryTop ? 0.0 : oceanPath(cameraPosition, rd, tFrag, local ? localR : uPlanetRadius);
+    mediump vec3 ne = path > 0.0 ? normalize(cameraPosition + rd * oceanEntry) : up;
+    if (river > 0.0) {
+      mediump vec3 riverAlbedo = mix(${v3(RIVER_WATER_LINEAR)}, ${v3(LAKE_ICE_ALBEDO)},
+        freshIceCover(vClimate.x, 1.0));
+      col = mix(col, riverAlbedo * (sun * max(cosSun, 0.0) + ambient), river);
+      // Deep enough for the full sky reflection and glint, also where only the ribbon is painted.
+      path = max(path, river * ${f(WATER_EDGE_M)} * uPlanetRadius / PLANET_RADIUS_M);
+    }
     if (path > 0.0) {
       // The light at the fragment stands in for the light at the entry point (they differ only
       // at the limb, where the haze dominates).
-      highp vec3 entry = cameraPosition + rd * oceanEntry;
-      mediump vec3 ne = normalize(entry);
       col = waterShade(col, path * PLANET_RADIUS_M, ne, V, sun, ambient, sky);
       mediump vec3 surfLight = sun * max(dot(ne, uSunDir), 0.0) + ambient;
       mediump float pathEdge = smoothstep(0.0, ${f(WATER_EDGE_M)}, path * PLANET_RADIUS_M);
       highp vec3 pm = worldPos * (PLANET_RADIUS_M / uPlanetRadius);
-      mediump float still = local ? 1.0 - vFlow : 0.0;
+      // The sea's looks, also for water that has come down to the sea at a mouth (M3-25), so the
+      // switch between the two does not show; the river's own colour covers either shore.
+      mediump float sea = land > 0.0 ? 0.0 : !local ? 1.0 : floorDepthM > 0.0
+        ? 1.0 - smoothstep(0.0, ${f(MOUTH_LEVEL_M)}, localDepthM - floorDepthM) : 0.0;
+      mediump float still = local ? (1.0 - vFlow) * (1.0 - sea) : 0.0;
+      mediump float surf = sea * (1.0 - river);
       if (still > 0.0) {
         // Lake shores (M3-11): the shallow tint and a calm swash line (no surf bands) along the
         // shoreline, from the drawn water depth.
-        highp float depthM = waterDepth * (PLANET_RADIUS_M / uPlanetRadius);
-        col += SHALLOW_TINT * surfLight * (lakeTint(depthM) * pathEdge * still);
+        col += SHALLOW_TINT * surfLight * (lakeTint(localDepthM) * pathEdge * still);
         mediump float nz = grainNoise(pm * 0.04 + vec3(0.0, 0.0, uWaveTime * 0.05));
         col = mix(col, ${f(FOAM_ALBEDO)} * surfLight,
-          lakeFoam(depthM, waterDepthFw, nz, camDist) * still);
+          lakeFoam(localDepthM, waterDepthFw, nz, camDist) * still);
       }
-      if (!local && vShore != vec2(0.0)) {
+      if (surf > 0.0 && vShore != vec2(0.0)) {
         // Shore water (M3-02): shallow tint, murk and the animated foam band, from the sea-floor
         // depth under the fragment.
         highp float depthM = floorDepthM;
-        col += SHALLOW_TINT * surfLight * shallowTint(depthM) * pathEdge;
+        col += SHALLOW_TINT * surfLight * (shallowTint(depthM) * pathEdge * surf);
         col = mix(col, MURK_COLOR * surfLight,
-          ${f(MURK_STRENGTH)} * vShore.y * pathEdge * (1.0 - exp(-0.5 * depthM)));
+          ${f(MURK_STRENGTH)} * surf * vShore.y * pathEdge * (1.0 - exp(-0.5 * depthM)));
         mediump float nz = grainNoise(pm * 0.04 + vec3(0.0, 0.0, uWaveTime * 0.05));
         mediump float foam = shoreFoam(depthM, vShore.x, uWaveTime, floorDepthFw, nz, camDist);
-        col = mix(col, ${f(FOAM_ALBEDO)} * surfLight, foam);
+        col = mix(col, ${f(FOAM_ALBEDO)} * surfLight, foam * surf);
       }
       // Seasonal ice on the water surface, from the floor vertex's temperature: sea ice on the
-      // ocean, fresh-water ice (sooner on still lakes than on rivers) on local water.
-      mediump float ice = local ? freshIceCover(vClimate.x, vFlow) : seaIceCover(vClimate.x);
+      // ocean, fresh-water ice (sooner on still lakes than on rivers) on lakes and rivers.
+      mediump float ice = mix(freshIceCover(vClimate.x, local ? vFlow : 1.0),
+        seaIceCover(vClimate.x), sea);
       if (ice > 0.0) {
-        mediump vec3 iceAlbedo = local ? ${v3(LAKE_ICE_ALBEDO)} : ${v3(SEA_ICE_ALBEDO)};
+        mediump vec3 iceAlbedo = mix(${v3(LAKE_ICE_ALBEDO)}, ${v3(SEA_ICE_ALBEDO)}, sea);
         mediump vec3 iceLit = iceAlbedo * (sun * max(dot(ne, uSunDir), 0.0) + ambient);
         col = mix(col, iceLit, ice * smoothstep(0.0, ${f(WATER_EDGE_M)}, path * PLANET_RADIUS_M));
       }
-    }
-    // The ribbon goes on over river water too shallow to read as a river (M3-24): there the clear
-    // water showed its bed, as facets of land in the middle of the ribbon.
-    // At a mouth it ends as the bed drops below sea level, over the sea and river water alike.
-    if (land == 0.0) {
-      highp float depthM = local ? waterDepth * (PLANET_RADIUS_M / uPlanetRadius) : 0.0;
-      col = mix(col, riverAlbedo * groundLight,
-        rib * ribbonOverWater(depthM, local ? vFlow : 1.0, floorDepthM));
     }
   }
   if (uReveal < 1.0) {

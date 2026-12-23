@@ -6,13 +6,12 @@ Task format: `ID - Title` / Goal / Acceptance criteria / Notes.
 
 ## Next up
 The order for "Continue, go ahead with N PRs" (see CLAUDE.md). Remove a task here when it merges and keep at least six listed.
-1. M3-25 - See-through edges of mid-size rivers
-2. M4-08 - Clear first minutes
-3. M5-01 - Resource deposits and fish stocks
-4. M5-02 - Person records and generator
-5. M5-03 - First settlement and stocks
-6. M5-04 - Follower movement and rendering
-7. M5-05 - Needs and daily schedule
+1. M4-08 - Clear first minutes
+2. M5-01 - Resource deposits and fish stocks
+3. M5-02 - Person records and generator
+4. M5-03 - First settlement and stocks
+5. M5-04 - Follower movement and rendering
+6. M5-05 - Needs and daily schedule
 
 Needs the owner and a real phone, so it does not block the list: M1-10, M2-12, and the phone parts of M3-09 and M4-06 (list in "Milestone 4 review", ARCHITECTURE.md).
 
@@ -276,10 +275,12 @@ Design: decisions log entry 2026-12-20 ("Breathtaking world milestone"). Each ta
   Notes: found in the review of M3-16 (2026-12-22); the same with `?ambient=0`, so not caused by it.
   Done (2026-12-22): the facets were not raised ground: they were centimetres-deep river water, drawn at the few vertices a narrow channel touches, hiding the river ribbon around them and showing its grass-coloured bed. The shader now carries the ribbon on over shallow river water. Heights, levels and mesh data are unchanged. Details in ARCHITECTURE.md "Rivers and lakes rendering".
 
-- [ ] **M3-25 - See-through edges of mid-size rivers**
+- [x] **M3-25 - See-through edges of mid-size rivers**
   Goal: rivers of 15-30 m look as whole up close as the narrow ones do since M3-24.
   Acceptance: at ground level no bed-coloured facets along channels 3 or more vertex spacings wide (22-29% of sampled points at 3-4 spacings still show the bed) and no triangle-shaped colour steps where a river meets the sea (`?seed=gaia&view=-4.097,128.014,1.0094&tick=39486&fog=0`), on two seeds; rivers of 6-13 m keep some sky reflection instead of flat blue; tests for the cause; budgets met.
   Notes: found in the review of M3-24 (2026-12-22). Cosmetic, so it comes after the M4 loop.
+  Done (2026-12-23): the drawn depth of a river is a shoreline shape, 0 to ~1 m over most of a channel, and clear, so its ground-coloured bed showed at every width, more so from 3 spacings on, where the ribbon steps back. The shader now gives all river water one river colour under its sky reflection. Mouths fade into the sea by a smooth per-vertex value, and banks lower than the water no longer pull the shoreline into stairs. Details in ARCHITECTURE.md "Rivers and lakes rendering".
+  Left over: from afar painted rivers are wider than the river the game knows, so an effigy can stand on one; small kinks of about a metre at some bank lines of rivers near 2.5 spacings wide.
 
 - [ ] **M3-26 - Faster first ground**
   Goal: the real ground appears sooner after the loading box, above all on phones.
