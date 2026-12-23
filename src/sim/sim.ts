@@ -63,6 +63,8 @@ export interface SimOptions {
   readonly fog?: FogGrid | null;
   /** Faith at the start in `FAITH_UNITS`ths (`FaithView.units`, M4-03). Default `FAITH_PARAMS.start`. */
   readonly faithUnits?: number;
+  /** Effigies at the start (`SimView.effigies` of a saved world, M4-05). Default: none. */
+  readonly effigies?: readonly Effigy[];
   /** Terrain edits at the start (`SimView.terrainEdits` of a saved world, M4-04). Default: none. */
   readonly terrainEdits?: readonly TerrainEdit[];
 }
@@ -121,6 +123,11 @@ export interface Sim {
    */
   setWorld(world: SimWorld | null): void;
   /**
+   * After `setWorld`, for a saved world whose planet other code generated (M4-05): takes away the
+   * effigies that no longer have dry ground, gives their price back and returns them.
+   */
+  recheckEffigies(): readonly Effigy[];
+  /**
    * One fixed step: applies the queued commands (in order), then advances the tick by one and
    * emits the step's events, unless the time speed is 0 (paused: commands are still applied, the
    * tick does not move). How many steps run per real second is the driver's job (`sim/loop.ts`).
@@ -150,7 +157,7 @@ export function createSim(options: SimOptions = {}): Sim {
   const wildlife = options.wildlife ?? null;
   const fog = options.fog ?? null;
   const faith = createFaithStore(options.faithUnits);
-  const effigies = createEffigySystem(fog, faith);
+  const effigies = createEffigySystem(fog, faith, options.effigies);
   const land = createShapeLand({
     fog,
     faith,
@@ -247,6 +254,11 @@ export function createSim(options: SimOptions = {}): Sim {
     setWorld(world) {
       effigies.setWorld(world);
       land.setWorld(world);
+    },
+    recheckEffigies() {
+      const lost = effigies.recheck();
+      if (lost.length > 0) view = null;
+      return lost;
     },
     tick() {
       if (queue.length > 0) {

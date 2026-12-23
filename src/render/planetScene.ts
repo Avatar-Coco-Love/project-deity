@@ -164,6 +164,8 @@ export interface PlanetScene {
   snapToSurface(hit: SurfaceHit): SurfaceHit;
   /** Moves the camera (M4-02, the opening): what `state` leaves out stays as it is. */
   setCamera(state: Partial<OrbitState>): void;
+  /** Where the camera is now, for `setCamera` (saved with the world, M4-05). */
+  readonly cameraState: OrbitState;
   /** The press that is becoming a hold (`GestureTracker.press`), for feedback; null = none. */
   readonly press: { readonly x: number; readonly y: number; readonly progress: number } | null;
   /** Shows the god's effigies (M4-02). Does nothing while the array is the same: call it every frame. */
@@ -802,6 +804,9 @@ export function createPlanetScene(
     setMarker: (hit) => marker.set(hit),
     setCamera(state) {
       orbit.state = { ...orbit.state, ...state };
+    },
+    get cameraState() {
+      return orbit.state;
     },
     get press() {
       return input.controller.tracker.press(performance.now());

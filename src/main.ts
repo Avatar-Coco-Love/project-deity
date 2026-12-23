@@ -7,9 +7,12 @@ import { createEffigyPrompt } from './ui/effigyPrompt';
 import { createFaithReadout } from './ui/faithReadout';
 import { inspectionRows, unexploredRows } from './ui/inspectorFormat';
 import { createInspectorPanel } from './ui/inspectorPanel';
+import { randomWorldSeed, unsavedWorldSearch } from './ui/newWorld';
 import { createOverlayControl } from './ui/overlayControl';
 import { createPerfHud, type PerfHud } from './ui/perfHud';
 import { createPowerControl } from './ui/powerControl';
+import { createSaveControl } from './ui/saveControl';
+import { type SaveNotice, newWorldText, remadeNotice, saveNotice } from './ui/saveText';
 import { ShapeFlow } from './ui/shapeFlow';
 import { FrameStats, parsePerfFlag } from './ui/perfStats';
 import { createTimeControl } from './ui/timeControl';
@@ -17,26 +20,34 @@ import {
   DEFAULT_START_TICK,
   SHAPE_LAND,
   START_GLIMPSE_RAD,
+  type SaveData,
+  type SaveSource,
   createFogGrid,
   createSim,
   createSimDriver,
   findStartSite,
   isRevealedIn,
+  isUnopened,
+  newWorldSave,
   parseStartTick,
   parseTimeSpeed,
+  resumeSpeed,
+  savedSimOptions,
 } from './sim';
 import { type ShapeLandKind, isShapeLand } from './shared/commands';
 import { latLonToVec3, vec3ToLatLon } from './shared/cubeSphere';
 import { radToDeg } from './shared/math';
 import { riverFlowAt, sampleWeather } from './sim/weather/view';
 import { wildlifeOverlayChoices, wildlifeOverlayField } from './sim/wildlife/overlay';
+import { createSaveSlot, usesSaveSlot } from './storage/saveSlot';
+import { createIdbSaveStore } from './storage/saveStore';
 import { weatherRows } from './ui/weatherFormat';
 import { herdRow, wildlifeRows } from './ui/wildlifeFormat';
 import { createWeatherClient } from './workers/weatherClient';
 import { createWildlifeClient } from './workers/wildlifeClient';
 import { inspectPoint } from './world/inspect';
 import { type OverlaySpec, overlayChoices } from './world/overlay';
-import type { PlanetView } from './world/planet';
+import { PLANET_GEN_VERSION, type PlanetView } from './world/planet';
 import type { SurfaceHit } from './world/surfaceRaycast';
 import type { TerrainEdit } from './world/terrainEdits';
 import { createWorld } from './world/worldQuery';
@@ -47,7 +58,16 @@ if (!canvas) {
   throw new Error('Missing #app canvas');
 }
 
-const seed = parseWorldSeed(window.location.search);
+// Up from the first moment: while the saved world is read and while the planet is built.
+const overlay = createCreatingWorldOverlay();
+overlay.setProgress('', 0);
+
+// The saved world (M4-05), unless the address asks for something else (`?seed=`, `?tick=`,
+// `?fog=0`, `?save=0`). Everything below starts from it; what cannot be read is left alone.
+const slot = usesSaveSlot(window.location.search) ? createSaveSlot(createIdbSaveStore()) : null;
+const saved = (await slot?.load()) ?? null;
+if (saved) overlay.setProgress('load', 0);
+const seed = saved?.seed ?? parseWorldSeed(window.location.search);
 
 // World inspector (M2-04): tap a point to see its data; tap empty space (or close) to dismiss.
 let planetView: PlanetView | null = null;
@@ -102,8 +122,9 @@ let perfHud: PerfHud | null = null;
 // The sim (M2-08) runs on the main thread for now (it only keeps the world time); it is stepped at
 // the start of every animation frame and the scene is lit at the interpolated tick. Debug:
 // `?tick=N` start tick, `?speed=0|1|10|100` start speed.
-const startTick = parseStartTick(window.location.search) ?? DEFAULT_START_TICK;
-const startSpeed = parseTimeSpeed(window.location.search);
+const startTick = saved?.tick ?? parseStartTick(window.location.search) ?? DEFAULT_START_TICK;
+const startSpeed =
+  parseTimeSpeed(window.location.search) ?? (saved ? resumeSpeed(saved.timeSpeed) : null);
 // Weather (M2-10) runs in its own worker once the planet exists; the sim advances it every tick
 // and emits its events. Deterministic from the seed, the planet and the start tick.
 const weather = createWeatherClient({
@@ -116,6 +137,8 @@ const weather = createWeatherClient({
   },
   onReady: (ms) => console.info(`[weather] worker ready in ${ms.toFixed(0)} ms`),
 });
+// The clock is still held when the planet arrives: the weather starts at this tick all the same.
+weather.advanceTo(startTick);
 // Wildlife (M3-07), in its own worker too; started once the terrain is on screen (`onReveal`), so
 // it does not compete with the first chunks.
 const wildlife = createWildlifeClient({
@@ -131,8 +154,12 @@ const wildlife = createWildlifeClient({
   },
 });
 // Fog of war (M4-01), owned by the sim. `?fog=0` leaves it out: the whole planet is visible.
-const fog = new URLSearchParams(window.location.search).get('fog') === '0' ? null : createFogGrid();
+const savedOptions = saved && savedSimOptions(saved);
+const fog =
+  savedOptions?.fog ??
+  (new URLSearchParams(window.location.search).get('fog') === '0' ? null : createFogGrid());
 const sim = createSim({
+  ...savedOptions,
   seed,
   startTick,
   weather,
@@ -163,6 +190,8 @@ const faithReadout = createFaithReadout();
 const effigyFlow = new EffigyFlow<SurfaceHit>(() => sim.getView().faith.effigyCost);
 /** True once the player sees the generated planet: until then nothing can be placed. */
 let playing = false;
+/** The clock stands still behind the loading box: no time passes that the player does not see. */
+let clockHeld = true;
 let heldY = 0;
 const placeEffigyAt = (hit: SurfaceHit) =>
   ({ type: 'PlaceEffigy', position: { x: hit.dirX, y: hit.dirY, z: hit.dirZ } }) as const;
@@ -241,6 +270,48 @@ const updateEffigies = (nowMs: number): void => {
   effigyPrompt.setPress(playing ? scene.press : null);
 };
 
+// Saving (M4-05): regularly while playing, and at once when the page is hidden, which on a phone is
+// often the last it hears.
+const saveSource = (): SaveSource => {
+  const { pitch: lat, yaw: lon, distance, heading = 0 } = scene.cameraState;
+  return {
+    view: sim.getView(),
+    camera: { lat, lon, distance: distance / PLANET_RADIUS, heading },
+  };
+};
+const saveNow = (): void => {
+  if (playing) slot?.flush(saveSource());
+};
+document.addEventListener('visibilitychange', () => {
+  if (document.visibilityState === 'hidden') saveNow();
+});
+window.addEventListener('pagehide', saveNow);
+const playUnsaved = (): void => {
+  window.location.search = unsavedWorldSearch(window.location.search, randomWorldSeed());
+};
+const saveControl = createSaveControl({
+  question: () => newWorldText(slot?.state ?? null),
+  onNewWorld: async () => {
+    if (!slot) playUnsaved();
+    else if (await slot.replace(newWorldSave(randomWorldSeed()))) window.location.reload();
+    else return false;
+    return true;
+  },
+  onPlayUnsaved: playUnsaved,
+  onReload: () => window.location.reload(),
+});
+/** How long the news of a remade world stays (ms). */
+const REMADE_MS = 12_000;
+let remade: { notice: SaveNotice; until: number } | null = null;
+const updateSaving = (nowMs: number): void => {
+  if (playing) slot?.update(nowMs, saveSource());
+  if (remade && playing) remade.until = Math.min(remade.until, nowMs + REMADE_MS);
+  if (remade && nowMs > remade.until) remade = null;
+  // Out of the way of a question or refusal, whose card may need the place.
+  const free = !effigyFlow.mark && shapeFlow.view(false).kind === 'none';
+  saveControl.update(playing && free, (slot && saveNotice(slot.state)) ?? remade?.notice ?? null);
+};
+
 // `?wildlife=0` keeps the wildlife off (perf comparisons, debugging).
 const wildlifeOn = new URLSearchParams(window.location.search).get('wildlife') !== '0';
 // `?ambient=0` the same for the insects, small fish, leaves and passing birds (M3-16).
@@ -252,13 +323,14 @@ const scene = createPlanetScene(canvas, {
   startTick: sim.getView().tick,
   beforeFrame: (dt) => {
     const t0 = performance.now();
-    driver.frame(dt);
+    driver.frame(clockHeld ? 0 : dt);
     scene.setTime(driver.renderTick);
     const view = sim.getView();
     scene.setWildlife(view.wildlife);
     scene.setFog(view.fog);
     updateShaping(t0);
     updateEffigies(t0);
+    updateSaving(t0);
     faithReadout.update(playing ? view.faith : null, t0);
     const { lat, lon } = scene.viewCenter;
     timeControl.update(driver.renderTick, view.timeSpeed, lat, lon, t0);
@@ -268,6 +340,7 @@ const scene = createPlanetScene(canvas, {
   // The "Creating world..." overlay stays up until the terrain fades in (M3-01a).
   onReveal: () => {
     overlay.hide();
+    clockHeld = false;
     if (!planetView) return;
     playing = true;
     if (wildlifeOn) wildlife.setPlanet(planetView.data);
@@ -295,13 +368,30 @@ const scene = createPlanetScene(canvas, {
   },
 });
 
+/** Goes on with the saved world: the camera where it was (unless `?view=` says otherwise). */
+const resumeGame = ({ planetGenVersion, camera }: SaveData): void => {
+  if (planetGenVersion !== PLANET_GEN_VERSION) {
+    const lost = sim.recheckEffigies().length;
+    console.info(`[save] planet v${planetGenVersion} remade, ${lost} effigies lost`);
+    remade = { notice: remadeNotice(lost), until: Infinity };
+  }
+  if (!camera || parseViewParam(window.location.search, PLANET_RADIUS)) return;
+  const { lat: pitch, lon: yaw, distance, heading } = camera;
+  scene.setCamera({ pitch, yaw, distance: distance * PLANET_RADIUS, heading });
+};
+
 /**
- * The opening (M4-02), once the planet exists: the camera over the start site (unless `?view=` says
- * where to look) and a glimpse of the ground there, enough to see where to build.
+ * Once the planet exists: goes on with a saved world, or plays the opening (M4-02): the camera
+ * over the start site (unless `?view=` says where to look) and a glimpse of the ground there,
+ * enough to see where to build.
  */
 const openGame = (view: PlanetView): void => {
   const world = createWorld(view, { terrain: scene.terrain });
   sim.setWorld(world);
+  if (saved && !isUnopened(saved)) {
+    resumeGame(saved);
+    return;
+  }
   const site = parseViewParam(window.location.search, PLANET_RADIUS) ? null : findStartSite(world);
   if (site) {
     const { lat, lon } = vec3ToLatLon(site);
@@ -364,6 +454,9 @@ if (perfFlag) {
     fogUploads: () => scene.debug.fogUploads(),
     // M4-02: what is drawn of the effigies, and the sim's own list.
     effigies: () => ({ ...scene.debug.effigies(), all: sim.getView().effigies }),
+    // M4-05: the save slot; and the sim's whole view.
+    slot: () => slot && { state: slot.state, ...slot.stats },
+    view: () => sim.getView(),
     // M4-04: the terrain edits, and whether they are on screen.
     edits: () => ({ all: sim.getView().terrainEdits, settled: scene.settled }),
   };
@@ -381,8 +474,6 @@ overlayControl.setOptions(overlays);
 
 // Planet data (M2-03) is built in a worker; until it arrives (and its first chunks are built) the
 // scene shows a bare ocean globe (M3-01a).
-const overlay = createCreatingWorldOverlay();
-overlay.setProgress('', 0);
 const planet: Promise<PlanetResult> = requestPlanet(seed, {
   onProgress: (stage, _fraction, overall) => overlay.setProgress(stage, overall),
   // `?cache=0` bypasses the planet cache (M2-13): always generate (perf comparisons, debugging).
@@ -401,6 +492,8 @@ planet.then(
     perfHud?.setPlanetTiming(result.workerMs, result.totalMs, result.fromCache);
     planetView = result.view;
     const t0 = performance.now();
+    // The land of a saved world is never shown without the god's edits.
+    scene.setTerrainEdits(sim.getView().terrainEdits);
     scene.setPlanet(result.view, result.detail);
     openGame(result.view);
     const t1 = performance.now();

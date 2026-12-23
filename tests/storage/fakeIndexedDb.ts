@@ -1,0 +1,161 @@
+/**
+ * A small IndexedDB in memory for the save store's tests: databases shared by connections (tabs),
+ * out-of-line keys, transactions that run one after the other in creation order, apply all or
+ * nothing, and finish by themselves once no request is left. Values are cloned like in a browser.
+ */
+
+type Records = Map<string, unknown>;
+
+interface FakeRequest {
+  result: unknown;
+  error: DOMException | null;
+  onsuccess: (() => void) | null;
+}
+
+class FakeTransaction {
+  oncomplete: (() => void) | null = null;
+  onabort: (() => void) | null = null;
+  error: DOMException | null = null;
+  #db: FakeDatabase;
+  #name: string;
+  #todo: { req: FakeRequest; run: (records: Records) => unknown }[] = [];
+  #state: 'active' | 'committing' | 'done' = 'active';
+
+  constructor(db: FakeDatabase, name: string) {
+    this.#db = db;
+    this.#name = name;
+  }
+
+  objectStore() {
+    const ask = (run: (records: Records) => unknown): FakeRequest => {
+      if (this.#state !== 'active') throw new DOMException('', 'TransactionInactiveError');
+      const req: FakeRequest = { result: undefined, error: null, onsuccess: null };
+      this.#todo.push({ req, run });
+      return req;
+    };
+    return {
+      get: (key: string) => ask((r) => structuredClone(r.get(key))),
+      put: (value: unknown, key: string) => {
+        const copy = structuredClone(value);
+        return ask((r) => {
+          if (this.#db.quotaExceeded) throw new DOMException('', 'QuotaExceededError');
+          r.set(key, copy);
+        });
+      },
+      clear: () => ask((r) => r.clear()),
+    };
+  }
+
+  commit(): void {
+    if (this.#state !== 'active') throw new DOMException('', 'InvalidStateError');
+    this.#state = 'committing';
+  }
+
+  abort(): void {
+    if (this.#state !== 'active') throw new DOMException('', 'InvalidStateError');
+    this.#state = 'done';
+    setTimeout(() => this.onabort?.());
+  }
+
+  /** Runs to the end. The database calls it when the transactions before it are through. */
+  async execute(): Promise<void> {
+    const records = new Map(this.#db.stores.get(this.#name));
+    await new Promise((resolve) => setTimeout(resolve));
+    for (let next = this.#todo.shift(); next; next = this.#todo.shift()) {
+      if (this.#state === 'done') return;
+      try {
+        next.req.result = next.run(records);
+      } catch (err) {
+        this.error = err as DOMException;
+        this.#state = 'done';
+        this.onabort?.();
+        return;
+      }
+      next.req.onsuccess?.();
+      await Promise.resolve();
+    }
+    if (this.#state === 'done') return;
+    this.#state = 'done';
+    this.#db.stores.set(this.#name, records);
+    this.oncomplete?.();
+  }
+}
+
+export class FakeDatabase {
+  readonly stores = new Map<string, Records>();
+  quotaExceeded = false;
+  /** While set, transactions wait. */
+  hanging = false;
+  /** Transactions that ran or wait. */
+  transactions = 0;
+  #queue: FakeTransaction[] = [];
+  #running = false;
+
+  begin(name: string): FakeTransaction {
+    const tx = new FakeTransaction(this, name);
+    this.transactions++;
+    this.#queue.push(tx);
+    void this.run();
+    return tx;
+  }
+
+  async run(): Promise<void> {
+    if (this.#running || this.hanging) return;
+    this.#running = true;
+    for (let tx = this.#queue.shift(); tx; tx = this.#queue.shift()) await tx.execute();
+    this.#running = false;
+  }
+}
+
+/** The `indexedDB` of one browser. */
+export class FakeIndexedDb {
+  readonly db = new FakeDatabase();
+  mode: 'works' | 'fails' | 'hangs' = 'works';
+  opened = 0;
+
+  /** As the `IDBFactory` the store expects. */
+  get factory(): IDBFactory {
+    return { open: () => this.#open() } as unknown as IDBFactory;
+  }
+
+  /** The records of the only object store. */
+  get slot(): Records {
+    return [...this.db.stores.values()][0] ?? new Map<string, unknown>();
+  }
+
+  #open() {
+    const { db } = this;
+    let closed = false;
+    const conn = {
+      createObjectStore: (name: string) => db.stores.set(name, new Map()),
+      transaction: (name: string) => {
+        if (closed) throw new DOMException('', 'InvalidStateError');
+        return db.begin(name);
+      },
+      close: () => {
+        closed = true;
+      },
+      onclose: null,
+      onversionchange: null,
+    };
+    const req = {
+      result: conn,
+      error: null as DOMException | null,
+      onsuccess: null as (() => void) | null,
+      onerror: null as (() => void) | null,
+      onupgradeneeded: null as (() => void) | null,
+    };
+    this.opened++;
+    setTimeout(() => {
+      if (this.mode === 'hangs') return;
+      if (this.mode === 'fails') {
+        req.error = new DOMException('', 'InvalidStateError');
+        req.onerror?.();
+        return;
+      }
+      if (db.stores.size === 0) req.onupgradeneeded?.();
+      req.onsuccess?.();
+    });
+    return req;
+  }
+}

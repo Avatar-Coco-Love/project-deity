@@ -38,6 +38,9 @@ export interface FogGrid {
   revealedFraction(): number;
 }
 
+/** Cells of a fog with `n` cells per face side. */
+export const fogCellCount = (n: number): number => 6 * n * n;
+
 const geometries = new Map<number, PlanetGrid>();
 
 /** The (shared, cached) cell geometry of a fog with `n` cells per face side. */

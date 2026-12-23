@@ -18,6 +18,9 @@ export const EFFIGY_MIN_SPACING_M = 80;
 /** Fog-lifting radius of a level 1 effigy (radians; ~1 km). */
 export const EFFIGY_REVEAL_RAD = 0.16;
 
+/** Highest level a saved effigy may claim (all are level 1 so far). */
+export const EFFIGY_MAX_LEVEL = 100;
+
 /** Great-circle radius (radians) an effigy of `level` (>= 1) reveals; the area grows with it. */
 export function effigyRevealRadius(level: number): number {
   return EFFIGY_REVEAL_RAD * Math.sqrt(Math.max(1, level));
@@ -48,6 +51,35 @@ export interface EffigySystem {
    * the fog.
    */
   place(position: SurfacePoint, tick: Tick): Effigy | CommandRejectionReason;
+  /**
+   * For a saved world whose planet was generated anew by other code (M4-05): takes away the
+   * effigies that now stand in water and gives their price back, so whoever loses them all can pay
+   * for a first one again. Returns those lost. A slope alone never takes one: the statue's foot
+   * goes deep. Does nothing before `setWorld`.
+   */
+  recheck(): readonly Effigy[];
+}
+
+/** Checked, frozen copy of a list from outside (a save). Throws on anything malformed. */
+export function effigyList(effigies: readonly Effigy[]): readonly Effigy[] {
+  const ids = new Set<number>();
+  return Object.freeze(
+    effigies.map(({ id, position: { x, y, z }, level, tick }) => {
+      const ok =
+        Number.isSafeInteger(id) &&
+        id > 0 &&
+        !ids.has(id) &&
+        Math.abs(Math.hypot(x, y, z) - 1) < 1e-6 &&
+        Number.isInteger(level) &&
+        level >= 1 &&
+        level <= EFFIGY_MAX_LEVEL &&
+        Number.isSafeInteger(tick) &&
+        tick >= 0;
+      if (!ok) throw new RangeError('malformed effigy');
+      ids.add(id);
+      return Object.freeze({ id, position: Object.freeze({ x, y, z }), level, tick });
+    }),
+  );
 }
 
 /** Why the ground at a unit direction cannot carry an effigy, or null. */
@@ -60,9 +92,14 @@ export function groundRefusal(
   return world.slopeAt(x, y, z) <= EFFIGY_MAX_SLOPE ? null : 'steep';
 }
 
-export function createEffigySystem(fog: FogGrid | null, faith: FaithStore): EffigySystem {
+/** `saved`: the effigies of a saved world. */
+export function createEffigySystem(
+  fog: FogGrid | null,
+  faith: FaithStore,
+  saved: readonly Effigy[] = [],
+): EffigySystem {
   let world: EffigyWorld | null = null;
-  let effigies: readonly Effigy[] = Object.freeze([]);
+  let effigies = effigyList(saved);
   const spacing = 2 * Math.sin(EFFIGY_MIN_SPACING_M / PLANET_RADIUS_M / 2);
 
   const check = (p: SurfacePoint | null): CommandRejectionReason | null => {
@@ -101,6 +138,18 @@ export function createEffigySystem(fog: FogGrid | null, faith: FaithStore): Effi
       });
       effigies = Object.freeze([...effigies, effigy]);
       return effigy;
+    },
+    recheck() {
+      const w = world;
+      if (!w) return [];
+      const dry = ({ position: p }: Effigy): boolean => w.standingWaterAt(p.x, p.y, p.z) === 'none';
+      const lost = effigies.filter((e) => !dry(e));
+      if (lost.length === 0) return lost;
+      const before = effigies.length;
+      effigies = Object.freeze(effigies.filter(dry));
+      // Exactly what raising as many again will cost.
+      for (let n = effigies.length; n < before; n++) faith.refund(effigyCost(n));
+      return lost;
     },
   };
 }
