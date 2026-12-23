@@ -11,7 +11,7 @@ export interface SaveNotice {
 const NOTICES: Partial<Record<SaveSlotState, SaveNotice>> = {
   failing: { text: 'Progress is not being saved. Is the storage full?', reload: false },
   taken: {
-    text: 'This world is open in another tab. Progress here is no longer saved.',
+    text: 'This world is open in another tab. Progress here is no longer saved, and Reload drops it.',
     reload: true,
   },
   unreadable: {

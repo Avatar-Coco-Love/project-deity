@@ -8,15 +8,27 @@
  * the tab that claimed it last, and what others write is never read.
  */
 export interface SaveStore {
-  /** Makes `token` the owner and returns the save (as it is, unchecked), undefined if none. */
-  claim(token: string): Promise<unknown>;
   /**
-   * Writes `save` for `token`; false if the slot belongs to another by now. Writes land in the
-   * order of the calls. Once the store is open the write is handed over before this returns, so it
-   * survives the page.
+   * Returns the save (as it is, unchecked; undefined if none) and makes `token` the owner. Where
+   * nothing can be written, e.g. on full storage, the save is only read: `owner` is then still the
+   * one before (undefined if none).
    */
-  write(token: string, save: unknown): Promise<boolean>;
-  /** Makes `token` the owner of a slot holding `save` instead of whatever is in it, or changes nothing. */
+  claim(token: string): Promise<{ readonly save: unknown; readonly owner: string | undefined }>;
+  /**
+   * Writes `save` under `token` and returns the owner of the slot, for whom alone it counts. Writes
+   * land in the order of the calls. Once the store is open the write is handed over before this
+   * returns, so it survives the page.
+   */
+  write(token: string, save: unknown): Promise<string | undefined>;
+  /**
+   * Makes `token`, which has written, the owner if the slot has none (its database was deleted) or
+   * still the one `from`. False: another tab has it.
+   */
+  take(token: string, from: string | undefined): Promise<boolean>;
+  /**
+   * Makes `token` the owner of a slot holding `save` instead of whatever is in it, or rejects and
+   * changes nothing.
+   */
   replace(token: string, save: unknown): Promise<void>;
 }
 
@@ -72,26 +84,34 @@ export function createIdbSaveStore(factory?: IDBFactory): SaveStore {
       };
     });
 
+  /** One opening at a time, whoever asks. */
+  const connect = (): Promise<IDBDatabase> =>
+    (opening ??= open().finally(() => {
+      opening = null;
+    }));
+
   /**
    * Runs `work` in a transaction of its own; resolves with what its result function says once
-   * everything is stored. `last`: `work` issues all its requests at once.
+   * everything is stored. `last`: `work` issues all its requests at once. A rejection means that
+   * nothing was changed, except for a `last` one that hangs.
    */
-  const run = async <T>(work: (slot: IDBObjectStore) => () => T, last = false): Promise<T> => {
-    const conn =
-      db ??
-      (await (opening ??= open().finally(() => {
-        opening = null;
-      })));
+  const run = async <T>(
+    work: (slot: IDBObjectStore) => () => T,
+    { mode = 'readwrite', last = false }: { mode?: IDBTransactionMode; last?: boolean } = {},
+  ): Promise<T> => {
+    const conn = db ?? (await connect());
     try {
       return await new Promise<T>((resolve, reject) => {
-        const tx = conn.transaction(SLOT, 'readwrite');
+        const tx = conn.transaction(SLOT, mode);
         const giveUp = (err: unknown): void => {
-          reject(err instanceof Error ? err : new Error(String(err)));
           try {
             tx.abort();
           } catch {
-            // Already committing.
+            // Already committing: it may still land, so only its end tells. A regular save need not
+            // wait for that, as a later one holds more.
+            if (!last) return;
           }
+          reject(err instanceof Error ? err : new Error(String(err)));
         };
         const timer = setTimeout(
           () => giveUp(new Error('IndexedDB does not answer')),
@@ -125,29 +145,76 @@ export function createIdbSaveStore(factory?: IDBFactory): SaveStore {
     }
   };
 
+  /** Reads the slot, then lets `then` go on in the same transaction. */
+  const read = (slot: IDBObjectStore, then?: (save: unknown) => void) => {
+    const found = { save: undefined as unknown, owner: undefined as string | undefined };
+    const owner = slot.get(OWNER_KEY);
+    owner.onsuccess = () => {
+      found.owner = owner.result as string | undefined;
+      const save = slot.get(saveKey(String(found.owner)));
+      save.onsuccess = () => {
+        found.save = save.result;
+        then?.(found.save);
+      };
+    };
+    return found;
+  };
+
   return {
-    claim: (token) =>
-      run((slot) => {
-        let save: unknown;
-        const owner = slot.get(OWNER_KEY);
-        owner.onsuccess = () => {
-          const found = slot.get(saveKey(String(owner.result)));
-          found.onsuccess = () => {
-            save = found.result;
+    async claim(token) {
+      // What does not open cannot be read either.
+      if (!db) await connect();
+      try {
+        return await run((slot) => {
+          const found = read(slot, (save) => {
             // Also away with what other tabs wrote after they lost the slot.
             slot.clear();
             if (save !== undefined) slot.put(save, saveKey(token));
             slot.put(token, OWNER_KEY);
+          });
+          return () => ({ save: found.save, owner: token });
+        });
+      } catch (err) {
+        console.warn('[save] the slot can only be read', err);
+        return await run(
+          (slot) => {
+            const found = read(slot);
+            return () => found;
+          },
+          { mode: 'readonly' },
+        );
+      }
+    },
+    write: (token, save) =>
+      run(
+        (slot) => {
+          slot.put(save, saveKey(token));
+          const owner = slot.get(OWNER_KEY);
+          return () => owner.result as string | undefined;
+        },
+        { last: true },
+      ),
+    take: (token, from) =>
+      run((slot) => {
+        let mine = false;
+        const owner = slot.get(OWNER_KEY);
+        owner.onsuccess = () => {
+          const now = owner.result as string | undefined;
+          if (now !== undefined && now !== token && now !== from) return;
+          const written = slot.get(saveKey(token));
+          written.onsuccess = () => {
+            // Deleted again since it was written: an owner without a save would hide the loss.
+            if (written.result === undefined) {
+              slot.transaction.abort();
+              return;
+            }
+            mine = true;
+            slot.put(token, OWNER_KEY);
+            if (now !== undefined && now !== token) slot.delete(saveKey(now));
           };
         };
-        return () => save;
+        return () => mine;
       }),
-    write: (token, save) =>
-      run((slot) => {
-        slot.put(save, saveKey(token));
-        const owner = slot.get(OWNER_KEY);
-        return () => owner.result === token;
-      }, true),
     replace: (token, save) =>
       run((slot) => {
         slot.clear();

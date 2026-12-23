@@ -113,6 +113,11 @@ export function createSaveControl(
     if (e.key === 'Escape' && (step === 'asking' || step === 'failed')) go('closed');
   };
   window.addEventListener('keydown', onKey);
+  // Back from the new world by the browser's back button, the page may be shown as it was left.
+  const onShow = (e: PageTransitionEvent): void => {
+    if (e.persisted) go('closed');
+  };
+  window.addEventListener('pageshow', onShow);
 
   // Faint like the perf button above it.
   const open = button('new\nworld', 'new-world', () => {
@@ -192,6 +197,7 @@ export function createSaveControl(
     },
     dispose() {
       window.removeEventListener('keydown', onKey);
+      window.removeEventListener('pageshow', onShow);
       upright.removeEventListener('change', place);
       open.remove();
       note.remove();

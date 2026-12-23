@@ -18,6 +18,8 @@ export const EFFIGY_MIN_SPACING_M = 80;
 /** Fog-lifting radius of a level 1 effigy (radians; ~1 km). */
 export const EFFIGY_REVEAL_RAD = 0.16;
 
+/** Highest id: far more than can ever be raised, and safe to count up from. */
+export const EFFIGY_MAX_ID = 1e9;
 /** Highest level a saved effigy may claim (all are level 1 so far). */
 export const EFFIGY_MAX_LEVEL = 100;
 
@@ -66,8 +68,9 @@ export function effigyList(effigies: readonly Effigy[]): readonly Effigy[] {
   return Object.freeze(
     effigies.map(({ id, position: { x, y, z }, level, tick }) => {
       const ok =
-        Number.isSafeInteger(id) &&
+        Number.isInteger(id) &&
         id > 0 &&
+        id <= EFFIGY_MAX_ID &&
         !ids.has(id) &&
         Math.abs(Math.hypot(x, y, z) - 1) < 1e-6 &&
         Number.isInteger(level) &&
@@ -80,6 +83,16 @@ export function effigyList(effigies: readonly Effigy[]): readonly Effigy[] {
       return Object.freeze({ id, position: Object.freeze({ x, y, z }), level, tick });
     }),
   );
+}
+
+/** One more than the highest id, or, only after a tampered save, the lowest free one. */
+function nextId(effigies: readonly Effigy[]): EntityId {
+  let id = effigies.reduce((max, e) => Math.max(max, e.id), 0) + 1;
+  if (id > EFFIGY_MAX_ID) {
+    const taken = new Set<number>(effigies.map((e) => e.id));
+    for (id = 1; taken.has(id);) id++;
+  }
+  return entityId(id);
 }
 
 /** Why the ground at a unit direction cannot carry an effigy, or null. */
@@ -131,7 +144,7 @@ export function createEffigySystem(
       if (reason || !p) return reason ?? 'invalid';
       faith.spend(effigyCost(effigies.length));
       const effigy: Effigy = Object.freeze({
-        id: entityId(effigies.reduce((max, e) => Math.max(max, e.id), 0) + 1),
+        id: nextId(effigies),
         position: Object.freeze(p),
         level: 1,
         tick,

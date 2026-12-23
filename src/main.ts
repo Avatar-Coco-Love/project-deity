@@ -286,6 +286,8 @@ document.addEventListener('visibilitychange', () => {
   if (document.visibilityState === 'hidden') saveNow();
 });
 window.addEventListener('pagehide', saveNow);
+// An effigy is too dear to lose with the seconds until the next regular save.
+sim.on('EffigyBuilt', saveNow);
 const playUnsaved = (): void => {
   window.location.search = unsavedWorldSearch(window.location.search, randomWorldSeed());
 };

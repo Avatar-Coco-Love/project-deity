@@ -143,11 +143,83 @@ describe('the save slot', () => {
     expect((await visit(idb)).save?.seed).toBe('here');
   });
 
+  describe('on full storage', () => {
+    /** A visit that finds a world of tick 5 and no room to write. */
+    const crampedVisit = async (): Promise<{ slot: SaveSlot; sim: Sim }> => {
+      await plant({ ...newWorldSave('old'), tick: 5 });
+      idb.db.quotaExceeded = true;
+      const { slot, save } = await visit(idb);
+      expect(save).toMatchObject({ seed: 'old', tick: 5 });
+      expect(slot.state).toBe('failing');
+      const sim = createSim({ seed: 'old', startTick: 6, fog: createFogGrid() });
+      slot.update(0, now(sim));
+      slot.update(AUTOSAVE_MS, now(sim));
+      await settle();
+      expect(slot.state).toBe('failing');
+      return { slot, sim };
+    };
+
+    it('still loads the world, and saves it once there is room', async () => {
+      const { slot, sim } = await crampedVisit();
+      idb.db.quotaExceeded = false;
+      slot.update(2 * AUTOSAVE_MS, now(sim));
+      await settle();
+      expect(slot.state).toBe('saving');
+      sim.tick();
+      slot.flush(now(sim));
+      await settle();
+      expect(slot.state).toBe('saving');
+      expect(idb.slot.size).toBe(2);
+      expect((await visit(idb)).save?.tick).toBe(7);
+    });
+
+    it('leaves it to a tab that claimed it in between', async () => {
+      const { slot, sim } = await crampedVisit();
+      idb.db.quotaExceeded = false;
+      const newer = await visit(idb);
+      const theirs = createSim({ seed: 'old', startTick: 50, fog: createFogGrid() });
+      newer.slot.flush(now(theirs));
+      slot.update(2 * AUTOSAVE_MS, now(sim));
+      await settle();
+      expect(slot.state).toBe('taken');
+      expect(newer.slot.state).toBe('saving');
+      expect((await visit(idb)).save?.tick).toBe(50);
+    });
+  });
+
+  it('goes on saving after its database was deleted', async () => {
+    const { slot } = await visit(idb);
+    const sim = newSim();
+    slot.flush(now(sim));
+    await settle();
+    idb.deleteDatabase();
+    sim.tick();
+    slot.flush(now(sim));
+    sim.tick();
+    slot.flush(now(sim));
+    await settle();
+    expect(slot.state).toBe('saving');
+    expect((await visit(idb)).save?.tick).toBe(2);
+  });
+
+  it('a slot without an owner goes to one of two tabs', async () => {
+    const [a, b] = [await visit(idb), await visit(idb)];
+    const sims = [newSim('a'), newSim('b')] as const;
+    idb.deleteDatabase();
+    b.slot.flush(now(sims[1]));
+    a.slot.flush(now(sims[0]));
+    await settle();
+    expect([a.slot.state, b.slot.state].sort()).toEqual(['saving', 'taken']);
+    const kept = a.slot.state === 'saving' ? 'a' : 'b';
+    expect((await visit(idb)).save?.seed).toBe(kept);
+  });
+
   it('does not pile up writes on storage that hangs', async () => {
-    const answers: ((mine: boolean) => void)[] = [];
+    const answers: (() => void)[] = [];
     const store: SaveStore = {
-      claim: () => Promise.resolve(undefined),
-      write: () => new Promise((resolve) => answers.push(resolve)),
+      claim: (token) => Promise.resolve({ save: undefined, owner: token }),
+      write: (token) => new Promise((resolve) => answers.push(() => resolve(token))),
+      take: () => Promise.resolve(true),
       replace: () => Promise.resolve(),
     };
     const slot = createSaveSlot(store);
@@ -159,7 +231,7 @@ describe('the save slot', () => {
     }
     expect(answers).toHaveLength(1);
     expect(slot.state).toBe('failing');
-    answers[0]?.(true);
+    answers[0]?.();
     await settle();
     expect(slot.state).toBe('saving');
   });

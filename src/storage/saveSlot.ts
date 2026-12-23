@@ -17,7 +17,7 @@ export type SaveSlotState =
   | 'loading'
   /** Progress is saved. */
   | 'saving'
-  /** The last write failed or hangs; it is tried again. */
+  /** Nothing could be written yet, or the last write failed or hangs; it is tried again. */
   | 'failing'
   /** Another tab took the slot over: this one has stopped saving. */
   | 'taken'
@@ -61,6 +61,8 @@ export function createSaveSlot(store: SaveStore): SaveSlot {
   /** What the last write holds, null if it failed. */
   let written: SaveSource | null = null;
   let lastMs: number | null = null;
+  /** The owner found where the slot could only be read: this tab may still take it from that one. */
+  let from: string | undefined;
   let serial = 0;
   let answered = 0;
   const stats = { writes: 0, captureMs: 0, loadMs: 0 };
@@ -70,12 +72,16 @@ export function createSaveSlot(store: SaveStore): SaveSlot {
     written = source;
     const n = ++serial;
     const t0 = performance.now();
-    const done = store.write(token, captureSave(source));
+    const done = store.write(token, captureSave(source)).then((owner) => {
+      if (owner === token) return true;
+      return owner === undefined || owner === from ? store.take(token, from) : false;
+    });
     stats.captureMs = performance.now() - t0;
     done.then(
       (mine) => {
         answered = Math.max(answered, n);
         stats.writes++;
+        from = undefined;
         if (!mine) state = 'taken';
         else if (n === serial && state === 'failing') state = 'saving';
       },
@@ -99,20 +105,22 @@ export function createSaveSlot(store: SaveStore): SaveSlot {
       const t0 = performance.now();
       let timer: ReturnType<typeof setTimeout> | undefined;
       try {
-        const raw = await Promise.race([
+        const { save: raw, owner } = await Promise.race([
           store.claim(token),
           new Promise<never>((_, reject) => {
             timer = setTimeout(() => reject(new Error('loading takes too long')), LOAD_TIMEOUT_MS);
           }),
         ]);
         stats.loadMs = performance.now() - t0;
+        if (owner !== token) from = owner;
+        const usable = owner === token ? 'saving' : 'failing';
         if (raw === undefined) {
-          state = 'saving';
+          state = usable;
           return null;
         }
         const reading = readSave(raw);
         if (reading.kind === 'ok') {
-          state = 'saving';
+          state = usable;
           return reading.save;
         }
         state = reading.kind;

@@ -12,7 +12,7 @@ interface FakeRequest {
   onsuccess: (() => void) | null;
 }
 
-class FakeTransaction {
+export class FakeTransaction {
   oncomplete: (() => void) | null = null;
   onabort: (() => void) | null = null;
   error: DOMException | null = null;
@@ -21,20 +21,24 @@ class FakeTransaction {
   #todo: { req: FakeRequest; run: (records: Records) => unknown }[] = [];
   #state: 'active' | 'committing' | 'done' = 'active';
 
-  constructor(db: FakeDatabase, name: string) {
+  constructor(db: FakeDatabase, name: string, mode: IDBTransactionMode) {
+    this.#readonly = mode === 'readonly';
     this.#db = db;
     this.#name = name;
   }
 
+  readonly #readonly: boolean;
+
   objectStore() {
-    const ask = (run: (records: Records) => unknown): FakeRequest => {
+    const ask = (run: (records: Records) => unknown, write = true): FakeRequest => {
       if (this.#state !== 'active') throw new DOMException('', 'TransactionInactiveError');
+      if (write && this.#readonly) throw new DOMException('', 'ReadOnlyError');
       const req: FakeRequest = { result: undefined, error: null, onsuccess: null };
       this.#todo.push({ req, run });
       return req;
     };
     return {
-      get: (key: string) => ask((r) => structuredClone(r.get(key))),
+      get: (key: string) => ask((r) => structuredClone(r.get(key)), false),
       put: (value: unknown, key: string) => {
         const copy = structuredClone(value);
         return ask((r) => {
@@ -42,7 +46,9 @@ class FakeTransaction {
           r.set(key, copy);
         });
       },
+      delete: (key: string) => ask((r) => r.delete(key)),
       clear: () => ask((r) => r.clear()),
+      transaction: this,
     };
   }
 
@@ -75,8 +81,11 @@ class FakeTransaction {
       await Promise.resolve();
     }
     if (this.#state === 'done') return;
+    this.#state = 'committing';
+    await this.#db.commitGate;
     this.#state = 'done';
-    this.#db.stores.set(this.#name, records);
+    // A database deleted meanwhile takes everything with it.
+    if (this.#db.stores.has(this.#name)) this.#db.stores.set(this.#name, records);
     this.oncomplete?.();
   }
 }
@@ -86,13 +95,15 @@ export class FakeDatabase {
   quotaExceeded = false;
   /** While set, transactions wait. */
   hanging = false;
+  /** A commit under way waits for this. */
+  commitGate: Promise<void> | null = null;
   /** Transactions that ran or wait. */
   transactions = 0;
   #queue: FakeTransaction[] = [];
   #running = false;
 
-  begin(name: string): FakeTransaction {
-    const tx = new FakeTransaction(this, name);
+  begin(name: string, mode: IDBTransactionMode): FakeTransaction {
+    const tx = new FakeTransaction(this, name, mode);
     this.transactions++;
     this.#queue.push(tx);
     void this.run();
@@ -123,20 +134,29 @@ export class FakeIndexedDb {
     return [...this.db.stores.values()][0] ?? new Map<string, unknown>();
   }
 
+  readonly #connections = new Set<{ onversionchange: (() => void) | null }>();
+
+  /** `deleteDatabase`: the open connections hear of it, close, and everything is gone. */
+  deleteDatabase(): void {
+    for (const conn of this.#connections) conn.onversionchange?.();
+    this.#connections.clear();
+    this.db.stores.clear();
+  }
+
   #open() {
     const { db } = this;
     let closed = false;
     const conn = {
       createObjectStore: (name: string) => db.stores.set(name, new Map()),
-      transaction: (name: string) => {
+      transaction: (name: string, mode: IDBTransactionMode) => {
         if (closed) throw new DOMException('', 'InvalidStateError');
-        return db.begin(name);
+        return db.begin(name, mode);
       },
       close: () => {
         closed = true;
       },
       onclose: null,
-      onversionchange: null,
+      onversionchange: null as (() => void) | null,
     };
     const req = {
       result: conn,
@@ -154,6 +174,7 @@ export class FakeIndexedDb {
         return;
       }
       if (db.stores.size === 0) req.onupgradeneeded?.();
+      this.#connections.add(conn);
       req.onsuccess?.();
     });
     return req;

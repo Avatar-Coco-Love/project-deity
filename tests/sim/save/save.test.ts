@@ -2,6 +2,7 @@ import { describe, expect, it } from 'vitest';
 import { latLonToVec3 } from '../../../src/shared/cubeSphere';
 import { PLANET_RADIUS_M } from '../../../src/shared/scale';
 import {
+  EFFIGY_MAX_ID,
   FAITH_UNITS,
   MIGRATIONS,
   SAVE_VERSION,
@@ -243,6 +244,7 @@ describe('data that is not a sound save', () => {
     ['an effigy nowhere', { effigies: [{ ...effigy, position: { x: NaN, y: 0, z: 1 } }] }],
     ['an effigy in the sky', { effigies: [{ ...effigy, position: { x: 0, y: 0, z: 2 } }] }],
     ['effigies of one name', { effigies: [effigy, effigy] }],
+    ['an effigy of a huge name', { effigies: [{ ...effigy, id: Number.MAX_SAFE_INTEGER }] }],
     ['an effigy of level 0', { effigies: [{ ...effigy, level: 0 }] }],
     ['an effigy of a huge level', { effigies: [{ ...effigy, level: 1e9 }] }],
     ['an effigy from the future', { effigies: [{ ...effigy, tick: 1e6 }] }],
@@ -277,6 +279,16 @@ describe('data that is not a sound save', () => {
     const save = stored({ ...saveV1(), camera: bad });
     expect(save.camera).toBeUndefined();
     expect(save.tick).toBe(34567);
+  });
+
+  it('what is accepted can be saved again after the next effigy', () => {
+    const high = { ...effigy, id: EFFIGY_MAX_ID };
+    const fog = { n: 64, cells: new Uint8Array(24576).fill(255) };
+    const sim = resume(stored({ ...saveV1(), fog, effigies: [high], faithUnits: 1e6 }));
+    sim.enqueue({ type: 'PlaceEffigy', position: at(300) });
+    sim.tick();
+    expect(sim.getView().effigies.map((e) => e.id)).toEqual([EFFIGY_MAX_ID, 1]);
+    expect(readSave(captureSave({ view: sim.getView(), camera })).kind).toBe('ok');
   });
 
   it('nothing it does not know gets through', () => {
