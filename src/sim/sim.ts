@@ -2,7 +2,7 @@
  * The simulation (M2-08): the documented `Sim` interface (`enqueue`, `tick`, `on`, `getView`).
  * Pure TypeScript: no three.js, no DOM, no wall-clock time, no `Math.random()`, so it runs
  * headless in tests with a fixed seed and a fixed number of ticks. It owns the world time (tick
- * and time speed) and the effigies (M4-02), emits calendar events and advances the weather (M2-10, a
+ * and time speed), the effigies (M4-02) and the faith (M4-03), emits calendar events and advances the weather (M2-10, a
  * `WeatherSystem`) and the wildlife (M3-07, a `WildlifeSystem`), both worker-backed in the app; later systems (followers M5) become sim systems
  * stepped from {@link Sim.tick}, and heavy ones move to a worker behind the same interface. See docs/ARCHITECTURE.md, "Simulation loop" and "Day/night and seasons".
  */
@@ -16,6 +16,7 @@ import type {
 } from '../shared/events';
 import { DEFAULT_WORLD_SEED } from '../shared/seed';
 import { type Effigy, type EffigyWorld, createEffigySystem, effigyRevealRadius } from './effigies';
+import { FAITH_UNITS, createFaithStore, effigyCost, effigyFaithPerHour } from './faith';
 import type { FogGrid, FogView } from './fog';
 import type { WeatherSystem } from './weather/system';
 import type { WildlifeSystem } from './wildlife/system';
@@ -58,6 +59,20 @@ export interface SimOptions {
   readonly wildlife?: WildlifeSystem | null;
   /** Fog of war (M4-01), lifted by effigies and read by the view. Default: none, the whole planet is revealed. */
   readonly fog?: FogGrid | null;
+  /** Faith at the start in `FAITH_UNITS`ths (`FaithView.units`, M4-03). Default `FAITH_PARAMS.start`. */
+  readonly faithUnits?: number;
+}
+
+/** The god's faith (M4-03). */
+export interface FaithView {
+  /** Exact amount in `FAITH_UNITS`ths of a faith (an integer, for saving). */
+  readonly units: number;
+  /** Amount in faith, with its fraction. */
+  readonly amount: number;
+  /** Income in faith per game hour, at any time speed. */
+  readonly perHour: number;
+  /** What the next effigy costs. */
+  readonly effigyCost: number;
 }
 
 /** Immutable snapshot of the sim state for render and UI (a new object whenever it changes). */
@@ -78,6 +93,7 @@ export interface SimView {
   readonly fog: FogView | null;
   /** The god's effigies in the order they were raised (M4-02). */
   readonly effigies: readonly Effigy[];
+  readonly faith: FaithView;
 }
 
 /** The simulation. Commands go in, events and views come out (data flows sim -> render). */
@@ -123,7 +139,8 @@ export function createSim(options: SimOptions = {}): Sim {
   const weather = options.weather ?? null;
   const wildlife = options.wildlife ?? null;
   const fog = options.fog ?? null;
-  const effigies = createEffigySystem(fog);
+  const faith = createFaithStore(options.faithUnits);
+  const effigies = createEffigySystem(fog, faith);
 
   function apply(command: Command): void {
     switch (command.type) {
@@ -174,6 +191,8 @@ export function createSim(options: SimOptions = {}): Sim {
         tick: next,
       });
     }
+    // An effigy raised at the start of this tick already counts.
+    faith.accrue(effigyFaithPerHour(effigies.effigies.length));
     tick = next;
     view = null;
   }
@@ -231,6 +250,12 @@ export function createSim(options: SimOptions = {}): Sim {
           wildlife: animals,
           fog: revealed,
           effigies: effigies.effigies,
+          faith: Object.freeze({
+            units: faith.units,
+            amount: faith.units / FAITH_UNITS,
+            perHour: effigyFaithPerHour(effigies.effigies.length),
+            effigyCost: effigyCost(effigies.effigies.length),
+          }),
         });
       }
       return view;

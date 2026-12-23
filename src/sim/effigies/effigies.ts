@@ -7,6 +7,7 @@ import type { CommandRejectionReason } from '../../shared/events';
 import { PLANET_RADIUS_M } from '../../shared/scale';
 import { entityId, type EntityId, type SurfacePoint, type Tick } from '../../shared/types';
 import type { World } from '../../world/worldQuery';
+import { type FaithStore, effigyCost } from '../faith';
 import type { FogGrid } from '../fog';
 
 /** Steepest ground (rise over run, `World.slopeAt`) an effigy stands on: ~22 degrees. */
@@ -41,7 +42,10 @@ export interface EffigySystem {
   setWorld(world: EffigyWorld | null): void;
   /** Why no effigy can be raised at `position` now, or null if one can. Changes nothing. */
   refusal(position: SurfacePoint): CommandRejectionReason | null;
-  /** Raises an effigy, or returns why not (and changes nothing). The caller lifts the fog. */
+  /**
+   * Raises an effigy and pays for it, or returns why not (and changes nothing). The caller lifts
+   * the fog.
+   */
   place(position: SurfacePoint, tick: Tick): Effigy | CommandRejectionReason;
 }
 
@@ -61,7 +65,7 @@ function unit(p: SurfacePoint | null | undefined): SurfacePoint | null {
   return p && l > 0 && Number.isFinite(l) ? { x: p.x / l, y: p.y / l, z: p.z / l } : null;
 }
 
-export function createEffigySystem(fog: FogGrid | null): EffigySystem {
+export function createEffigySystem(fog: FogGrid | null, faith: FaithStore): EffigySystem {
   let world: EffigyWorld | null = null;
   let effigies: readonly Effigy[] = Object.freeze([]);
   const spacing = 2 * Math.sin(EFFIGY_MIN_SPACING_M / PLANET_RADIUS_M / 2);
@@ -76,7 +80,9 @@ export function createEffigySystem(fog: FogGrid | null): EffigySystem {
     const near = effigies.some(
       ({ position: q }) => Math.hypot(q.x - p.x, q.y - p.y, q.z - p.z) < spacing,
     );
-    return near ? 'occupied' : null;
+    if (near) return 'occupied';
+    // Last: no use saving up for a place that would be refused anyway.
+    return faith.canAfford(effigyCost(effigies.length)) ? null : 'faith';
   };
 
   return {
@@ -91,6 +97,7 @@ export function createEffigySystem(fog: FogGrid | null): EffigySystem {
       const p = unit(position);
       const reason = check(p);
       if (reason || !p) return reason ?? 'invalid';
+      faith.spend(effigyCost(effigies.length));
       const effigy: Effigy = Object.freeze({
         id: entityId(effigies.reduce((max, e) => Math.max(max, e.id), 0) + 1),
         position: Object.freeze(p),

@@ -5,4 +5,5 @@ export * from './timeParams';
 export * from './clock';
 export * from './fog';
 export * from './effigies';
+export * from './faith';
 export * from './opening';

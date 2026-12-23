@@ -1,0 +1,73 @@
+/**
+ * Faith (M4-03): what the god spends to act. Pure and deterministic, stepped from `Sim.tick()`.
+ * Effigies are its only source until followers worship (M5). See docs/ARCHITECTURE.md, "Faith".
+ */
+
+import { TICKS_PER_HOUR } from '../clock';
+
+/** The economy's tuning, in whole faith. */
+export const FAITH_PARAMS = {
+  /** Faith of a new world: always enough for the first effigy. */
+  start: 100,
+  /** Faith each effigy yields per game hour (40 s at 1x). */
+  effigyPerHour: 15,
+  /** The n-th effigy costs n times this, so that growing income does not speed up expansion. */
+  effigyCostStep: 50,
+} as const;
+
+/**
+ * Faith is counted in whole units of 1 / {@link TICKS_PER_HOUR} faith: a source of N faith per
+ * hour then adds exactly N units per tick, so the sum never drifts, does not depend on how ticks
+ * are batched, and is saved as one integer.
+ */
+export const FAITH_UNITS = TICKS_PER_HOUR;
+
+/** Faith per game hour from `effigies` effigies. */
+export function effigyFaithPerHour(effigies: number): number {
+  return effigies * FAITH_PARAMS.effigyPerHour;
+}
+
+/** Cost in faith of the next effigy when `effigies` already stand. */
+export function effigyCost(effigies: number): number {
+  return (effigies + 1) * FAITH_PARAMS.effigyCostStep;
+}
+
+/** The god's store of faith. Costs and rates are whole numbers of faith. */
+export interface FaithStore {
+  /** The exact amount in {@link FAITH_UNITS}ths, an integer >= 0: all there is to save. */
+  readonly units: number;
+  canAfford(cost: number): boolean;
+  /** Takes `cost`, or returns false and takes nothing when there is too little. */
+  spend(cost: number): boolean;
+  /** One tick of income at `perHour`. */
+  accrue(perHour: number): void;
+}
+
+/** A store holding `units` (default {@link FAITH_PARAMS}`.start`). */
+export function createFaithStore(units: number = FAITH_PARAMS.start * FAITH_UNITS): FaithStore {
+  if (!Number.isSafeInteger(units) || units < 0) {
+    throw new RangeError(`faith units must be an integer >= 0, got ${units}`);
+  }
+  let held = units;
+  const canAfford = (cost: number): boolean => {
+    // A negative cost would create faith, a fraction would end the exact count.
+    if (!Number.isInteger(cost) || cost < 0) {
+      throw new RangeError(`a faith cost must be an integer >= 0, got ${cost}`);
+    }
+    return held >= cost * FAITH_UNITS;
+  };
+  return {
+    get units() {
+      return held;
+    },
+    canAfford,
+    spend(cost) {
+      if (!canAfford(cost)) return false;
+      held -= cost * FAITH_UNITS;
+      return true;
+    },
+    accrue(perHour) {
+      held += perHour;
+    },
+  };
+}

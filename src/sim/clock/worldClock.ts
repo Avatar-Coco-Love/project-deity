@@ -41,6 +41,9 @@ export { AXIAL_TILT_DEG, AXIAL_TILT_RAD };
 /** Sim ticks per solar day (9,600 at 10 ticks/s). */
 export const TICKS_PER_DAY = DAY_LENGTH_S * SIM_TICKS_PER_SECOND;
 
+/** Sim ticks per hour of the world clock (400 at 10 ticks/s; 40 s at 1x). */
+export const TICKS_PER_HOUR = TICKS_PER_DAY / 24;
+
 /** Sim ticks per year (76,800 at 10 ticks/s). */
 export const TICKS_PER_YEAR = TICKS_PER_DAY * YEAR_LENGTH_DAYS;
 

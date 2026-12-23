@@ -33,10 +33,11 @@ export interface FogRevealedEvent {
  * - `fog`: outside the revealed ground;
  * - `ocean`, `lake`, `river`: under water;
  * - `steep`: the ground is too steep;
- * - `occupied`: too close to another effigy.
+ * - `occupied`: too close to another effigy;
+ * - `faith`: the place is good, but it costs more faith than there is (M4-03).
  */
 export type CommandRejectionReason =
-  'invalid' | 'notReady' | 'fog' | 'ocean' | 'lake' | 'river' | 'steep' | 'occupied';
+  'invalid' | 'notReady' | 'fog' | 'ocean' | 'lake' | 'river' | 'steep' | 'occupied' | 'faith';
 
 /** A command was refused; it changed nothing. */
 export interface CommandRejectedEvent {
