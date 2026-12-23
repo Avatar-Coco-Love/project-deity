@@ -12,6 +12,7 @@ import type { PlanetFieldArray } from './planet/planetData';
 import { createPlanetGrid, type PlanetGrid } from './planetGrid';
 import { planetDetailFor } from './planetTerrain';
 import { createTerrain, type Terrain } from './terrain';
+import { createTerrainEditField, unpackTerrainEdits } from './terrainEdits';
 import {
   createTerrainChunkBuild,
   type TerrainChunkConfig,
@@ -33,6 +34,8 @@ import {
  *   detail (correction, lake and colour fields, river index) once per planet.
  * - `seasonTemperature` (M2-08): the planet worker's encoded sea-level seasonal temperatures
  *   (`encodeSeaLevelTemperatures`, Int8, 384 KiB at n = 128), for per-vertex temperatures.
+ * - `terrainEdits` (M4-04): the whole list of terrain edits, packed (`packTerrainEdits`, 40 bytes
+ *   each); updated by {@link ChunkWorkerEdits} instead of `configure`.
  */
 export interface ChunkWorkerSharedData {
   readonly planetGridN?: number;
@@ -40,6 +43,7 @@ export interface ChunkWorkerSharedData {
   readonly overlay?: OverlaySpec | null;
   readonly planetDetail?: boolean;
   readonly seasonTemperature?: Int8Array | null;
+  readonly terrainEdits?: Float64Array;
 }
 
 /** `update` applied over `base`: present keys replace, `fields` merge by name. */
@@ -53,7 +57,9 @@ export function mergeChunkShared(
     overlay?: OverlaySpec | null;
     planetDetail?: boolean;
     seasonTemperature?: Int8Array | null;
+    terrainEdits?: Float64Array;
   } = { ...base };
+  if (update.terrainEdits !== undefined) out.terrainEdits = update.terrainEdits;
   if (update.seasonTemperature !== undefined) out.seasonTemperature = update.seasonTemperature;
   if (update.planetGridN !== undefined) out.planetGridN = update.planetGridN;
   if (update.planetDetail !== undefined) out.planetDetail = update.planetDetail;
@@ -136,6 +142,15 @@ export interface ChunkWorkerConfigure {
   readonly shared: ChunkWorkerSharedData;
 }
 
+/**
+ * Replaces the terrain edits (M4-04) and nothing else: no derived data is rebuilt. Builds after it
+ * use them.
+ */
+export interface ChunkWorkerEdits {
+  readonly type: 'edits';
+  readonly terrainEdits: Float64Array;
+}
+
 /** Build one chunk. `key` is `chunkKey(id)` and identifies the job. */
 export interface ChunkWorkerBuild {
   readonly type: 'build';
@@ -146,7 +161,8 @@ export interface ChunkWorkerBuild {
 }
 
 /** Main thread -> worker. */
-export type ChunkWorkerRequest = ChunkWorkerInit | ChunkWorkerConfigure | ChunkWorkerBuild;
+export type ChunkWorkerRequest =
+  ChunkWorkerInit | ChunkWorkerConfigure | ChunkWorkerEdits | ChunkWorkerBuild;
 
 /** A finished chunk; its buffers were transferred (zero-copy). */
 export interface ChunkWorkerBuilt {
@@ -214,6 +230,10 @@ export function createChunkWorkerHandler(
   let terrain: Terrain | null = null;
   let shared: ChunkWorkerSharedData = {};
   let grid: PlanetGrid | null = null;
+  const terrainEdits = createTerrainEditField();
+  const setEdits = (packed: Float64Array | undefined): void => {
+    if (packed) terrainEdits.set(unpackTerrainEdits(packed));
+  };
   const rebuild = (): void => {
     if (!config) return;
     terrain ??= createTerrain(config.seed);
@@ -222,7 +242,7 @@ export function createChunkWorkerHandler(
       seed: config.seed,
     });
     grid = extras.grid;
-    build = createTerrainChunkBuild(config, terrain, extras);
+    build = createTerrainChunkBuild(config, terrain, { ...extras, terrainEdits });
   };
   return (msg) => {
     switch (msg.type) {
@@ -230,6 +250,7 @@ export function createChunkWorkerHandler(
         try {
           config = msg.config;
           shared = msg.shared ?? {};
+          setEdits(shared.terrainEdits);
           terrain = createTerrain(msg.config.seed);
           rebuild();
         } catch (e) {
@@ -239,10 +260,14 @@ export function createChunkWorkerHandler(
       case 'configure':
         try {
           shared = mergeChunkShared(shared, msg.shared);
+          setEdits(msg.shared.terrainEdits);
           rebuild();
         } catch (e) {
           post({ type: 'error', key: null, message: String(e), epoch: msg.epoch }, []);
         }
+        return;
+      case 'edits':
+        setEdits(msg.terrainEdits);
         return;
       case 'build': {
         const epoch = msg.epoch ?? 0;

@@ -93,3 +93,9 @@ export function normalize(v: Vec3): Vec3 {
 export function distance(a: Vec3, b: Vec3): number {
   return Math.hypot(a.x - b.x, a.y - b.y, a.z - b.z);
 }
+
+/** `p` at unit length, or null if it is no direction (it may come from untyped JSON). */
+export function unitOrNull(p: Vec3 | null | undefined): Vec3 | null {
+  const l = p ? Math.hypot(p.x, p.y, p.z) : 0;
+  return p && l > 0 && Number.isFinite(l) ? { x: p.x / l, y: p.y / l, z: p.z / l } : null;
+}

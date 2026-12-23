@@ -3,7 +3,7 @@
  *
  * Fed with pointer down/move/up/cancel events (id, CSS-pixel position, millisecond timestamp) and
  * a periodic `update(now)`, it emits {@link GestureIntent}s: drags, pinches, releases with a fling
- * velocity, taps, double-taps and holds. Mouse and touch pointers are handled identically, so a
+ * velocity, taps, double-taps and holds (with `holdDrags`, also what the finger does after one). Mouse and touch pointers are handled identically, so a
  * mouse double-click is a double-tap. Game logic never lives here; consumers map intents to camera
  * moves or (later) commands.
  */
@@ -45,7 +45,11 @@ export type GestureIntent =
   | { readonly type: 'tap'; readonly x: number; readonly y: number }
   /** Second tap of a double-tap (fires instead of a second `tap`). */
   | { readonly type: 'doubleTap'; readonly x: number; readonly y: number }
-  | { readonly type: 'hold'; readonly x: number; readonly y: number };
+  | { readonly type: 'hold'; readonly x: number; readonly y: number }
+  /** The held pointer moved (instead of `drag`; only with {@link GestureTracker.holdDrags}). */
+  | { readonly type: 'holdMove'; readonly x: number; readonly y: number }
+  /** That hold is over: lifted, cancelled, or a second pointer came down (a pinch may follow). */
+  | { readonly type: 'holdEnd' };
 
 export type GestureIntentType = GestureIntent['type'];
 
@@ -118,6 +122,13 @@ export class GestureTracker {
   #maxPointers = 0;
   #moved = false;
   #holdFired = false;
+  /** A hold owns the single pointer (see {@link holdDrags}). */
+  #holding = false;
+  /**
+   * Whether a hold that fires from now on takes over its pointer until it ends (M4-04): moves are
+   * `holdMove`, not `drag`, and the lift is no fling. Off: the world can still be dragged on.
+   */
+  holdDrags = false;
   /** Last tap (release time, position), for double-tap; null after a double-tap or a non-tap. */
   #lastTap: PointerSample | null = null;
 
@@ -137,6 +148,7 @@ export class GestureTracker {
    */
   pointerDown(id: number, x: number, y: number, t: number, receivedAt = t): void {
     if (this.#pointers.has(id) || this.#pointers.size >= 2) return;
+    this.#endHold();
     if (this.#pointers.size === 0) {
       this.#gestureStart = t;
       this.#holdStart = Math.max(t, receivedAt);
@@ -165,6 +177,10 @@ export class GestureTracker {
     p.y = y;
     if (Math.hypot(x - p.startX, y - p.startY) > TAP_SLOP_PX) this.#moved = true;
 
+    if (this.#holding) {
+      if (dx !== 0 || dy !== 0) this.#emit({ type: 'holdMove', x, y });
+      return;
+    }
     if (this.#pointers.size === 1) {
       this.#samples.push({ t, x, y });
       // Keep only what the velocity window can use (plus slack for the release sample).
@@ -199,8 +215,11 @@ export class GestureTracker {
     const wasSingle = this.#pointers.size === 1;
     // Velocity must be computed before the samples are cleared by the count change.
     const velocity =
-      wasSingle && this.#moved ? estimateVelocity(this.#samples, t) : { vx: 0, vy: 0 };
+      wasSingle && this.#moved && !this.#holding
+        ? estimateVelocity(this.#samples, t)
+        : { vx: 0, vy: 0 };
     this.#pointers.delete(id);
+    this.#endHold();
     if (!wasSingle) {
       this.#rebaseline(t);
       return;
@@ -229,6 +248,7 @@ export class GestureTracker {
   /** Pointer lost (browser cancel, lost capture): no tap, no fling. */
   pointerCancel(id: number, t: number): void {
     if (!this.#pointers.delete(id)) return;
+    this.#endHold();
     this.#moved = true; // disqualify tap/hold for the rest of this gesture
     this.#lastTap = null;
     if (this.#pointers.size === 0) {
@@ -243,6 +263,7 @@ export class GestureTracker {
   update(now: number): void {
     if (this.#canHold() && now - this.#holdStart >= HOLD_MS) {
       this.#holdFired = true;
+      this.#holding = this.holdDrags;
       this.#lastTap = null;
       const p = this.#pointers.values().next().value as TrackedPointer;
       // Where the finger is now: the ground followed its small moves (up to the slop).
@@ -271,6 +292,13 @@ export class GestureTracker {
     this.#pointers.clear();
     this.#samples = [];
     this.#lastTap = null;
+    this.#holding = false;
+  }
+
+  #endHold(): void {
+    if (!this.#holding) return;
+    this.#holding = false;
+    this.#emit({ type: 'holdEnd' });
   }
 
   #pair(): [TrackedPointer, TrackedPointer] {

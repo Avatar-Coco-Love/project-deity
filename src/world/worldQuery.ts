@@ -17,6 +17,7 @@ import type { PlanetView } from './planet/planetView';
 import type { PlanetGrid } from './planetGrid';
 import { isPlanetTerrain } from './planetTerrain';
 import type { Terrain } from './terrain';
+import { type TerrainEdit, editMetresAt } from './terrainEdits';
 import { PlantType, forageIndex, paletteFor } from './vegetation/palette';
 
 /** Season index 0..3 (Spring, Summer, Autumn, Winter): the `sim/clock` `Season` ids. */
@@ -167,7 +168,7 @@ export interface WorldSample {
 }
 
 /**
- * Read-only world queries. All `(x, y, z)` arguments are **unit** directions from the planet
+ * World queries, read-only but for {@link World.setTerrainEdits}. All `(x, y, z)` arguments are **unit** directions from the planet
  * centre; `lat`/`lon` are radians (shared conventions). Values are interpolated (`sampleField`,
  * seam-free) for continuous fields and the containing cell's value for ids and masks.
  */
@@ -229,6 +230,14 @@ export interface World {
     season?: WorldSeason,
     out?: VegetationSample,
   ): VegetationSample;
+  /**
+   * Replaces the terrain edits (M4-04) of the planet-aware {@link WorldOptions.terrain} this world
+   * reads (nothing without one): elevation, slope, water and fertility follow at once. Only the
+   * sim, which owns the list, calls it.
+   */
+  setTerrainEdits(edits: readonly TerrainEdit[]): void;
+  /** `elevationM` as it would be after one more `edit` (the present one without such a terrain). */
+  elevationAfterEditM(x: number, y: number, z: number, edit: TerrainEdit): number;
   /** Every query at once (allocates the result). */
   sample(x: number, y: number, z: number): WorldSample;
   sampleLatLon(latRad: number, lonRad: number): WorldSample;
@@ -526,6 +535,11 @@ export function createWorld(view: PlanetView, options: WorldOptions = {}): World
     currentAt,
     seaTemperatureAnomalyAt,
     vegetationAt,
+    setTerrainEdits: (edits) => wet?.edits.set(edits),
+    elevationAfterEditM: (x, y, z, edit) =>
+      wet
+        ? elevationToMetres(wet.elevationIfEditedAt(x, y, z, editMetresAt(edit, x, y, z)))
+        : elevationM(x, y, z),
     sample,
     sampleLatLon: (latRad, lonRad) => {
       const p = latLonToVec3(latRad, lonRad);

@@ -185,12 +185,22 @@ export class ChunkLod<R> {
     return n;
   }
 
+  /** Number of chunks drawn now, whole or in parts, that wait to be rebuilt. */
+  get staleDrawnCount(): number {
+    let n = 0;
+    for (const k of this.#stale) if (this.#drawn.has(k) || this.#partial.has(k)) n++;
+    return n;
+  }
+
   /**
-   * Marks every cached chunk outdated (the builder's inputs changed). They stay drawn until their
+   * Marks every cached chunk outdated (the builder's inputs changed), or only those for which
+   * `affects` is true (M4-04: terrain edits). They stay drawn until their
    * rebuilt meshes arrive, and are re-requested in the usual priority order.
    */
-  invalidate(): void {
-    this.#stale = new Set(this.#cache.keys());
+  invalidate(affects?: (id: ChunkId) => boolean): void {
+    for (const k of this.#cache.keys()) {
+      if (!affects || affects(parseChunkKey(k))) this.#stale.add(k);
+    }
   }
 
   /** Runs one frame of LOD management for `view`. */

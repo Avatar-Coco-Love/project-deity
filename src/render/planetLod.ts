@@ -154,8 +154,13 @@ export interface PlanetLod {
   readonly drawnKeys: ReadonlySet<string>;
   /** Keys of the chunks drawn in parts (fallbacks for missing leaves, M3-19). */
   readonly partialKeys: Iterable<string>;
-  /** Rebuilds every chunk (builder inputs changed); old meshes stay drawn until replaced. */
-  invalidate(): void;
+  /**
+   * Rebuilds every chunk (builder inputs changed), or those for which `affects` is true (M4-04);
+   * old meshes stay drawn until replaced.
+   */
+  invalidate(affects?: (id: ChunkId) => boolean): void;
+  /** Drawn chunks that wait to be rebuilt. */
+  readonly staleDrawn: number;
   /**
    * Chunks (drawn whole) that use `plantMaterial` instead of the base material (M3-05); the rest
    * go back to the base material. No-op without `plantMaterial`.
@@ -453,8 +458,11 @@ export function createPlanetLod(options: PlanetLodOptions): PlanetLod {
     get partialKeys() {
       return lod.partialChunks.keys();
     },
-    invalidate() {
-      lod.invalidate();
+    invalidate(affects) {
+      lod.invalidate(affects);
+    },
+    get staleDrawn() {
+      return lod.staleDrawnCount;
     },
     setPlantChunks(keys) {
       if (!plantMaterial) return;

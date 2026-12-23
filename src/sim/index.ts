@@ -6,4 +6,5 @@ export * from './clock';
 export * from './fog';
 export * from './effigies';
 export * from './faith';
+export * from './miracles';
 export * from './opening';

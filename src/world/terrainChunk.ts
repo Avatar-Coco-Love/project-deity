@@ -5,6 +5,7 @@
  */
 
 import type { ChunkId } from '../shared/chunk';
+import { PLANET_RADIUS_M } from '../shared/scale';
 import {
   buildChunkMesh,
   type ChunkMeshData,
@@ -28,6 +29,7 @@ import {
 import { nodeBounds } from './quadtree';
 import { createTemperatureFn } from './seasonalTemperature';
 import { createTerrain, type Terrain } from './terrain';
+import type { TerrainEdit, TerrainEditField } from './terrainEdits';
 import { createPlantScatter, type PlantScatter } from './vegetation/scatter';
 import { snapPlantsToMesh } from './vegetation/snap';
 
@@ -97,6 +99,31 @@ export interface TerrainChunkExtras {
    * Tests pass `{ fastSampling: false }` for the reference build.
    */
   readonly planetTerrain?: PlanetTerrainOptions;
+  /**
+   * Terrain edits (M4-04): read live, so setting its list changes what is built next. Default: none.
+   */
+  readonly terrainEdits?: TerrainEditField;
+}
+
+/** Reach (metres) of what a plant reads beside its place: its slope, within its lattice cells. */
+const PLANT_REACH_M = 25;
+
+/**
+ * Whether a change of `edits` can change the mesh of chunk `id` (M4-04): its cap, widened by the
+ * neighbour vertices its normals and curvature shading read and by the plants' reach, touches one.
+ */
+export function chunkTouchesEdits(
+  id: ChunkId,
+  resolution: number,
+  edits: readonly TerrainEdit[],
+): boolean {
+  if (edits.length === 0) return false;
+  const { cx, cy, cz, angle } = nodeBounds(id);
+  const margin = 2 * chunkVertexSpacing(id.lod, resolution) + PLANT_REACH_M / PLANET_RADIUS_M;
+  return edits.some(({ center: c, radius }) => {
+    const chord = Math.hypot(c.x - cx, c.y - cy, c.z - cz);
+    return 2 * Math.asin(Math.min(1, chord / 2)) < angle + radius + margin;
+  });
 }
 
 /**
@@ -143,7 +170,10 @@ export function createTerrainChunkBuild(
 ): (id: ChunkId) => ChunkMeshData {
   const { radius, resolution } = config;
   const terrain = extras.detail
-    ? createPlanetTerrain(baseTerrain, extras.detail, extras.planetTerrain)
+    ? createPlanetTerrain(baseTerrain, extras.detail, {
+        ...extras.planetTerrain,
+        ...(extras.terrainEdits ? { edits: extras.terrainEdits } : {}),
+      })
     : baseTerrain;
   const heightFn = (x: number, y: number, z: number): number => radius * terrain.heightAt(x, y, z);
   const overlayColor = extras.overlay

@@ -10,20 +10,23 @@ import {
   createSim,
   createSimDriver,
   effigyRevealRadius,
-  type EffigyWorld,
   type FogGrid,
   type Sim,
+  type SimWorld,
 } from '../../../src/sim';
 
 /** Flat land, but for a sea, a lake, a river and a mountain at some longitudes (degrees). */
 const lonOf = (x: number, z: number): number => Math.round((Math.atan2(x, z) * 180) / Math.PI);
-const world: EffigyWorld = {
+const world: SimWorld = {
   standingWaterAt: (x, _y, z) => {
     const lon = lonOf(x, z);
     return lon === 5 ? 'ocean' : lon === 6 ? 'lake' : lon === 7 ? 'river' : 'none';
   },
   slopeAt: (x, _y, z) =>
     lonOf(x, z) === 8 ? EFFIGY_MAX_SLOPE + 0.01 : lonOf(x, z) === -5 ? EFFIGY_MAX_SLOPE : 0,
+  elevationM: () => 100,
+  elevationAfterEditM: () => 100,
+  setTerrainEdits: () => undefined,
 };
 const at = (lonDeg: number) => latLonToVec3(0, (lonDeg * Math.PI) / 180);
 const place = (lonDeg: number) => ({ type: 'PlaceEffigy', position: at(lonDeg) }) as const;

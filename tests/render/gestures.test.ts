@@ -307,3 +307,65 @@ describe('GestureTracker', () => {
     expect(g.pointerCount).toBe(0);
   });
 });
+
+describe('a hold that keeps its pointer (holdDrags, M4-04)', () => {
+  const held = () => {
+    const t = setup();
+    t.g.holdDrags = true;
+    t.g.pointerDown(1, 100, 100, 0);
+    t.g.update(HOLD_MS);
+    return t;
+  };
+
+  it('moves are holdMove, not drag, and the lift is no fling and no tap', () => {
+    const { g, out } = held();
+    drag(g, 1, 100, 100, 160, 0, HOLD_MS, 160);
+    g.pointerUp(1, 260, 100, HOLD_MS + 170);
+    expect(ofType(out, 'drag')).toEqual([]);
+    expect(ofType(out, 'holdMove').at(-1)).toMatchObject({ x: 260, y: 100 });
+    expect(ofType(out, 'holdEnd')).toHaveLength(1);
+    expect(ofType(out, 'tap')).toEqual([]);
+    for (const r of ofType(out, 'release')) expect(r).toMatchObject({ vx: 0, vy: 0 });
+  });
+
+  it('a drag begun before the hold still turns the world', () => {
+    const { g, out } = setup();
+    g.holdDrags = true;
+    g.pointerDown(1, 100, 100, 0);
+    drag(g, 1, 100, 100, 80, 0, 0, 100);
+    g.update(HOLD_MS + 200);
+    expect(ofType(out, 'hold')).toEqual([]);
+    expect(sumDrag(out).dx).toBeGreaterThan(50);
+  });
+
+  it('a second finger ends it and pinches from there', () => {
+    const { g, out } = held();
+    g.pointerDown(2, 200, 100, HOLD_MS + 50);
+    expect(ofType(out, 'holdEnd')).toHaveLength(1);
+    g.pointerMove(2, 300, 100, HOLD_MS + 80);
+    expect(ofType(out, 'pinch').length).toBeGreaterThan(0);
+    expect(ofType(out, 'holdMove')).toEqual([]);
+    g.pointerUp(2, 300, 100, HOLD_MS + 90);
+    g.pointerMove(1, 140, 100, HOLD_MS + 120);
+    expect(ofType(out, 'holdMove')).toEqual([]);
+    expect(ofType(out, 'holdEnd')).toHaveLength(1);
+  });
+
+  it('a cancelled pointer ends it', () => {
+    const { g, out } = held();
+    g.pointerCancel(1, HOLD_MS + 10);
+    expect(ofType(out, 'holdEnd')).toHaveLength(1);
+  });
+
+  it('without it a hold leaves the pointer to the drag, as before', () => {
+    const { g, out } = setup();
+    g.pointerDown(1, 100, 100, 0);
+    g.update(HOLD_MS);
+    drag(g, 1, 100, 100, 80, 0, HOLD_MS, 100);
+    g.pointerUp(1, 180, 100, HOLD_MS + 100);
+    expect(ofType(out, 'hold')).toHaveLength(1);
+    expect(sumDrag(out).dx).toBeGreaterThan(50);
+    expect(ofType(out, 'holdMove')).toEqual([]);
+    expect(ofType(out, 'holdEnd')).toEqual([]);
+  });
+});

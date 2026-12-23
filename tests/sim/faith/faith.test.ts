@@ -12,15 +12,18 @@ import {
   createSimDriver,
   effigyCost,
   effigyFaithPerHour,
-  type EffigyWorld,
   type SimOptions,
+  type SimWorld,
 } from '../../../src/sim';
 
 /** Flat land, with sea at longitude 5 (degrees). */
-const world: EffigyWorld = {
+const world: SimWorld = {
   standingWaterAt: (x, _y, z) =>
     Math.round((Math.atan2(x, z) * 180) / Math.PI) === 5 ? 'ocean' : 'none',
   slopeAt: () => 0,
+  elevationM: () => 100,
+  elevationAfterEditM: () => 100,
+  setTerrainEdits: () => undefined,
 };
 const place = (lonDeg: number) =>
   ({ type: 'PlaceEffigy', position: latLonToVec3(0, (lonDeg * Math.PI) / 180) }) as const;

@@ -86,6 +86,9 @@ describe('effigy flow', () => {
       river: true,
       steep: true,
       occupied: true,
+      noEffigy: true,
+      limit: true,
+      full: true,
       faith: true,
     };
     const texts = Object.keys(all).map((r) => rejectionText(r as CommandRejectionReason, 9950));

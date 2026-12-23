@@ -22,6 +22,7 @@ import {
   shoreFloorColor,
   shoreLandColor,
 } from './coastDetail';
+import { type EditedGround, createEditedGround } from './editedGround';
 import type { ColorFn, RibbonFn, ShoreFn, WaterFn } from './faceMesh';
 import { createFbm, createSimplex3, type Noise3 } from './noise';
 import type { PlanetFieldArray } from './planet/planetData';
@@ -51,6 +52,7 @@ import {
   type Terrain,
   type TerrainSample,
 } from './terrain';
+import { LOWERS, RAISES, type TerrainEditField, createTerrainEditField } from './terrainEdits';
 
 /** PlanetData fields the detail reads (sent to every chunk worker once). */
 export const PLANET_DETAIL_FIELDS = [
@@ -1063,6 +1065,13 @@ export interface PlanetTerrain extends Terrain {
    * spacing, so chunks of one lod share identical seam vertices.
    */
   chunkSurface(spacing: number): PlanetChunkSurface;
+  /**
+   * The edits on top of the generated terrain (M4-04). Set its list to change the ground: every
+   * query sees the new one at once.
+   */
+  readonly edits: TerrainEditField;
+  /** `elevationAt` as it would be with `metres` more of edits at this point. */
+  elevationIfEditedAt(x: number, y: number, z: number, metres: number): number;
 }
 
 /** True for a terrain made by {@link createPlanetTerrain}. */
@@ -1086,6 +1095,8 @@ export interface PlanetTerrainOptions {
    * as the reference for that test.
    */
   readonly fastSampling?: boolean;
+  /** Terrain edits (M4-04), possibly shared with other terrains. Default: a field of its own. */
+  readonly edits?: TerrainEditField;
 }
 
 const coastMasks = new WeakMap<Float32Array, Uint8Array>();
@@ -1150,7 +1161,8 @@ export function coastSupportMask(detail: CoastDetailFields): Uint8Array {
 
 /**
  * The planet-aware terrain. `elevationAt` = clamp(noise detail (M3-01 `createNoiseDetail`, at the
- * sampled `uplift`) + sampled correction (the tectonic base and erosion), lake beds pushed
+ * sampled `uplift`) + sampled correction (the tectonic base and erosion), moved by the terrain
+ * edits (M4-04, before anything that shapes shores and water), lake beds pushed
  * below `lakeLevel - LAKE_BED_MARGIN_M`, then river channels carved on land, [-1, 1]);
  * `heightAt` as M1-04 (land `e * landRelief`, sea floor `e * oceanRelief`; no ice shelf since
  * M2-08: sea ice is seasonal, drawn by the shader); `colorAt` from the climate biome colours
@@ -1264,6 +1276,12 @@ export function createPlanetTerrain(
     wFt = wStencil[1] as number;
   }
 
+  // Terrain edits (M4-04); `extraM` = more metres on trial (`elevationIfEditedAt`).
+  const edits = options.edits ?? createTerrainEditField();
+  let editedGround: EditedGround | null = null;
+  let extraM = 0;
+  let cRevision = -1;
+
   // One-entry cache (mesh building asks for the height, then the colour, of a vertex).
   let cx = NaN;
   let cy = NaN;
@@ -1287,7 +1305,7 @@ export function createPlanetTerrain(
   let cCoast = false;
 
   function evaluate(x: number, y: number, z: number): void {
-    if (x === cx && y === cy && z === cz) return;
+    if (x === cx && y === cy && z === cz && cRevision === edits.revision) return;
     vx = x;
     vy = y;
     vz = z;
@@ -1297,6 +1315,32 @@ export function createPlanetTerrain(
     let e =
       noiseDetail.at(x, y, z, smoothAtVertex(uplift, upliftSlopes)) +
       smoothAtVertex(correction, correctionSlopes);
+    // Lake shore distance (M3-11), only where the stencil touches a cell within reach of a
+    // shoreline (gated like the coasts: elsewhere it is exactly the cap, i.e. no shore).
+    let lakeD = -Infinity;
+    if (
+      vBase < 0 ||
+      shoreMask === null ||
+      (shoreMask[vBase] as number) +
+        (shoreMask[vBase + 1] as number) +
+        (shoreMask[vBase + gridN] as number) +
+        (shoreMask[vBase + gridN + 1] as number) >
+        0
+    ) {
+      const sd = smoothAtVertex(lakeShoreDist, lakeShoreDistSlopes);
+      if (sd > -LAKE_SHORE_DIST_MAX_M) lakeD = sd + LAKE_SHORE_NOISE_M * shoreNoise(x, y, z);
+    }
+    const moves = edits.gatherAt(x, y, z) | (extraM > 0 ? RAISES : extraM < 0 ? LOWERS : 0);
+    if (moves !== 0) {
+      editedGround ??= createEditedGround(detail, params.landRelief, {
+        beachM: LAKE_SHORE_EXACT_M,
+        bankM: LAKE_BANK_RISE_M,
+      });
+      // The limits are looked up only for the ways the edits go.
+      const hi = moves & RAISES ? editedGround.highest(x, y, z, lakeD) : 0;
+      const lo = moves & LOWERS ? editedGround.lowest(x, y, z, e * metresPerE, lakeD) : 0;
+      e += edits.foldGathered(lo, hi, extraM) / metresPerE;
+    }
     const e0 = e;
     // Coast gating (M3-14): every coast weight is exactly 0 unless the stencil touches a cell of
     // their support (near face edges, without a stencil, always sample).
@@ -1313,21 +1357,6 @@ export function createPlanetTerrain(
     if (nearCoast && e0 > -cliffP.topEnd && e0 < cliffP.topEnd) {
       const cw = smoothAtVertex(coastCliff, coastCliffSlopes);
       if (cw > 0) e += cliffOffset(e0, cw, cliffP);
-    }
-    // Lake shore distance (M3-11), only where the stencil touches a cell within reach of a
-    // shoreline (gated like the coasts: elsewhere it is exactly the cap, i.e. no shore).
-    let lakeD = -Infinity;
-    if (
-      vBase < 0 ||
-      shoreMask === null ||
-      (shoreMask[vBase] as number) +
-        (shoreMask[vBase + 1] as number) +
-        (shoreMask[vBase + gridN] as number) +
-        (shoreMask[vBase + gridN + 1] as number) >
-        0
-    ) {
-      const sd = smoothAtVertex(lakeShoreDist, lakeShoreDistSlopes);
-      if (sd > -LAKE_SHORE_DIST_MAX_M) lakeD = sd + LAKE_SHORE_NOISE_M * shoreNoise(x, y, z);
     }
     const w = atVertex(lakeWeight);
     let level = NaN;
@@ -1355,6 +1384,7 @@ export function createPlanetTerrain(
     cx = x;
     cy = y;
     cz = z;
+    cRevision = edits.revision;
     cE0 = e0;
     cCoast = nearCoast && e0 >= cliffP.bandLow && e0 <= cliffP.bandHigh;
     cE = e < -1 ? -1 : e > 1 ? 1 : e;
@@ -1370,6 +1400,15 @@ export function createPlanetTerrain(
 
   function elevationAt(x: number, y: number, z: number): number {
     evaluate(x, y, z);
+    return cE;
+  }
+
+  function elevationIfEditedAt(x: number, y: number, z: number, metres: number): number {
+    cRevision = -1;
+    extraM = metres;
+    evaluate(x, y, z);
+    extraM = 0;
+    cRevision = -1;
     return cE;
   }
 
@@ -1910,5 +1949,7 @@ export function createPlanetTerrain(
       return cLakeD;
     },
     chunkSurface,
+    edits,
+    elevationIfEditedAt,
   };
 }

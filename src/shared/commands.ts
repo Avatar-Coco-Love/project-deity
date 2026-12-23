@@ -8,8 +8,16 @@
 
 import type { SurfacePoint } from './types';
 
-/** Kinds of miracle a god can cast. Placeholder set. */
-export type MiracleKind = 'rain' | 'raiseLand';
+/** The miracles that shape the land (M4-04): one dab of a round brush at the target. */
+export type ShapeLandKind = 'raiseLand' | 'lowerLand';
+
+/** True for the miracles of {@link ShapeLandKind} (commands may arrive as untyped JSON). */
+export function isShapeLand(kind: unknown): kind is ShapeLandKind {
+  return kind === 'raiseLand' || kind === 'lowerLand';
+}
+
+/** Kinds of miracle a god can cast (`rain`: a placeholder, accepted and ignored). */
+export type MiracleKind = 'rain' | ShapeLandKind;
 
 /** Raise an effigy at a surface point (M4-02; any non-zero length). */
 export interface PlaceEffigyCommand {

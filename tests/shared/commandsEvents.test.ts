@@ -31,6 +31,8 @@ function describeEvent(ev: GameEvent): string {
       return `built:${ev.effigyId}@${ev.tick}`;
     case 'FogRevealed':
       return `fog:${ev.radius}@${ev.tick}`;
+    case 'TerrainEdited':
+      return `edited:${ev.metres}@${ev.tick}`;
     case 'CommandRejected':
       return `rejected:${ev.command.type}:${ev.reason}@${ev.tick}`;
     case 'DayStarted':
@@ -71,7 +73,7 @@ describe('commands', () => {
   it('has the expected type-level shape', () => {
     expectTypeOf<CommandType>().toEqualTypeOf<'PlaceEffigy' | 'CastMiracle' | 'SetTimeSpeed'>();
     expectTypeOf<CommandOf<'SetTimeSpeed'>['speed']>().toEqualTypeOf<TimeSpeed>();
-    expectTypeOf<MiracleKind>().toEqualTypeOf<'rain' | 'raiseLand'>();
+    expectTypeOf<MiracleKind>().toEqualTypeOf<'rain' | 'raiseLand' | 'lowerLand'>();
     expectTypeOf<CommandOf<'CastMiracle'>['miracle']>().toEqualTypeOf<MiracleKind>();
   });
 });
@@ -130,6 +132,7 @@ describe('events', () => {
     expectTypeOf<GameEventType>().toEqualTypeOf<
       | 'EffigyBuilt'
       | 'FogRevealed'
+      | 'TerrainEdited'
       | 'CommandRejected'
       | 'DayStarted'
       | 'SeasonChanged'

@@ -204,6 +204,8 @@ export class OrbitController {
         break;
       case 'tap':
       case 'hold':
+      case 'holdMove':
+      case 'holdEnd':
         break;
       default:
         assertNever(intent);

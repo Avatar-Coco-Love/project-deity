@@ -15,6 +15,7 @@ import {
 import type { ChunkMeshData } from '../world/faceMesh';
 import type { PlanetGrid } from '../world/planetGrid';
 import { createTerrain, type Terrain } from '../world/terrain';
+import { createTerrainEditField, unpackTerrainEdits } from '../world/terrainEdits';
 import { createTerrainChunkBuild, type TerrainChunkConfig } from '../world/terrainChunk';
 import {
   chunkWorkerCount,
@@ -76,10 +77,15 @@ export function createConfigurableSyncBuilder(
   planetGrid: () => PlanetGrid | null = () => null,
 ): ConfigurableChunkBuilder {
   let current = shared;
+  const terrainEdits = createTerrainEditField();
+  const setEdits = (packed: Float64Array | undefined): void => {
+    if (packed) terrainEdits.set(unpackTerrainEdits(packed));
+  };
+  setEdits(shared.terrainEdits);
   const makeBuild = (): ((id: ChunkId) => ChunkMeshData) => {
     const grid = planetGrid();
     const extras = resolveChunkShared(current, grid, () => null, { terrain, seed: config.seed });
-    return createTerrainChunkBuild(config, terrain, extras);
+    return createTerrainChunkBuild(config, terrain, { ...extras, terrainEdits });
   };
   let build = makeBuild();
   const inner = createSyncChunkBuilder((id) => build(id));
@@ -89,8 +95,11 @@ export function createConfigurableSyncBuilder(
     dispose: () => inner.dispose(),
     configure(update) {
       current = mergeChunkShared(current, update);
+      setEdits(update.terrainEdits);
       build = makeBuild();
     },
+    // Nothing is in flight between two calls of `poll()`, so nothing has to be dropped.
+    setTerrainEdits: setEdits,
   };
 }
 

@@ -26,6 +26,18 @@ export interface FogRevealedEvent {
   readonly tick: Tick;
 }
 
+/** The god raised or lowered land (M4-04): one dab of the brush. */
+export interface TerrainEditedEvent {
+  readonly type: 'TerrainEdited';
+  /** Unit direction. */
+  readonly center: SurfacePoint;
+  /** Angular (great-circle) radius in radians: nothing farther away changed. */
+  readonly radius: number;
+  /** Height the dab adds at the centre (negative = lowered); near water the ground moves less. */
+  readonly metres: number;
+  readonly tick: Tick;
+}
+
 /**
  * Why the sim refused a command (M4-02):
  * - `invalid`: malformed (no direction);
@@ -33,11 +45,25 @@ export interface FogRevealedEvent {
  * - `fog`: outside the revealed ground;
  * - `ocean`, `lake`, `river`: under water;
  * - `steep`: the ground is too steep;
- * - `occupied`: too close to another effigy;
+ * - `occupied`: too close to an effigy;
+ * - `noEffigy`: no effigy stands yet (M4-04, miracles);
+ * - `limit`: the land there cannot be raised or lowered any further (M4-04);
+ * - `full`: the world holds as many terrain edits as it can (M4-04);
  * - `faith`: the place is good, but it costs more faith than there is (M4-03).
  */
 export type CommandRejectionReason =
-  'invalid' | 'notReady' | 'fog' | 'ocean' | 'lake' | 'river' | 'steep' | 'occupied' | 'faith';
+  | 'invalid'
+  | 'notReady'
+  | 'fog'
+  | 'ocean'
+  | 'lake'
+  | 'river'
+  | 'steep'
+  | 'occupied'
+  | 'noEffigy'
+  | 'limit'
+  | 'full'
+  | 'faith';
 
 /** A command was refused; it changed nothing. */
 export interface CommandRejectedEvent {
@@ -129,6 +155,7 @@ export type WeatherEvent =
 export type GameEvent =
   | EffigyBuiltEvent
   | FogRevealedEvent
+  | TerrainEditedEvent
   | CommandRejectedEvent
   | DayStartedEvent
   | SeasonChangedEvent
