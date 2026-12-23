@@ -8,6 +8,7 @@ import {
   type ChunkWorkerResponse,
 } from '../../src/world/chunkWorkerProtocol';
 import type { ChunkMeshData } from '../../src/world/faceMesh';
+import { packTerrainEdits } from '../../src/world/terrainEdits';
 import { TERRAIN_ELEVATION_OVERLAY } from '../../src/world/overlay';
 import { LodSelector } from '../../src/world/quadtree';
 import { createTerrainChunkBuild } from '../../src/world/terrainChunk';
@@ -338,5 +339,60 @@ describe('createWorkerChunkBuilder', () => {
     expect(seen[1]).toEqual({ planetGridN: 4, overlay: TERRAIN_ELEVATION_OVERLAY });
     // The new fallback keeps the wanted list.
     expect(keys(builder.poll())).toEqual(['0/4/0/0']);
+  });
+
+  it('setTerrainEdits drops only the affected work; the rest stays valid in its older epoch', () => {
+    const { workers, builder } = pool(1, { maxInFlightPerWorker: 2 });
+    const w = workers[0] as FakeWorker;
+    const affects = (id: ChunkId): boolean => id.x === 1 || id.x === 2;
+    builder.setWanted(ids(4));
+    w.step();
+    w.step(); // 0 and 1 are ready, 2 and 3 in flight
+    expect(builder.stats).toMatchObject({ ready: 2, inFlight: 2 });
+    const packed = packTerrainEdits([{ center: { x: 1, y: 0, z: 0 }, radius: 0.01, metres: 8 }]);
+    builder.setTerrainEdits(packed, affects);
+    expect(builder.stats).toMatchObject({ ready: 1, inFlight: 1 });
+    expect(w.inbox.at(-1)).toEqual({ type: 'edits', terrainEdits: packed });
+    w.step(); // 2 comes back from the old ground: too late
+    expect(builder.stats).toMatchObject({ discarded: 1, ready: 1 });
+    w.step(); // 3 comes back: as good as new
+    expect(builder.stats).toMatchObject({ discarded: 1, ready: 2 });
+    expect(keys(builder.poll())).toEqual(['0/4/0/0', '0/4/3/0']);
+    builder.setWanted(ids(4).slice(1, 3));
+    w.drain();
+    expect(keys(builder.poll())).toEqual(['0/4/1/0', '0/4/2/0']);
+    expect(w.built.filter((k) => k === '0/4/3/0')).toHaveLength(1);
+  });
+
+  it('a second edit outdates the rebuild of the first; the fallback starts with the edits', () => {
+    const workers = [new FakeWorker()];
+    const seen: unknown[] = [];
+    const passed: Float64Array[] = [];
+    const builder = createWorkerChunkBuilder({
+      transports: workers,
+      init: { type: 'init', config },
+      onError: () => {},
+      fallback: (shared) => {
+        seen.push(shared);
+        return {
+          ...createSyncChunkBuilder(createTerrainChunkBuild(config), { budgetMs: 1e9 }),
+          setTerrainEdits: (packed: Float64Array) => passed.push(packed),
+        };
+      },
+    });
+    const w = workers[0] as FakeWorker;
+    const [a, b, c] = [new Float64Array(0), new Float64Array(0), new Float64Array(0)];
+    builder.setTerrainEdits(a, () => true);
+    builder.setWanted(ids(1));
+    builder.setTerrainEdits(b, () => true);
+    builder.setWanted(ids(1));
+    w.drain();
+    expect(builder.stats.discarded).toBe(1);
+    expect(builder.poll()).toHaveLength(1);
+    w.crash('gone');
+    expect((seen[0] as { terrainEdits: unknown }).terrainEdits).toBe(b);
+    builder.setTerrainEdits(c, () => true);
+    expect(passed).toEqual([c]);
+    expect(seen).toHaveLength(1);
   });
 });

@@ -16,9 +16,11 @@
  * - Reconfiguration (M2-04): `configure(update)` sends the shared-data update to every worker and
  *   starts a new epoch: results of jobs dispatched before it are dropped on arrival, and ready
  *   and failed results are cleared, so everything returned afterwards uses the new data.
+ * - Terrain edits (M4-04): `setTerrainEdits(packed, affects)` also starts a new epoch, but only the
+ *   jobs and results of the chunks it affects are dropped; the others stay valid.
  */
 
-import { chunkKey, type ChunkId } from '../shared/chunk';
+import { chunkKey, parseChunkKey, type ChunkId } from '../shared/chunk';
 import type { ChunkBuilder } from './chunkBuilder';
 import {
   copySharedForTransfer,
@@ -60,7 +62,7 @@ export interface WorkerChunkBuilderOptions {
    * Builder to switch to if every worker dies (e.g. the sync builder), given the current shared
    * data (`init.shared` merged with every `configure` update).
    */
-  readonly fallback?: (shared: ChunkWorkerSharedData) => ChunkBuilder;
+  readonly fallback?: (shared: ChunkWorkerSharedData) => FallbackBuilder;
   /** Called for each failed job or dead worker. Default: `console.error`. */
   readonly onError?: (message: string) => void;
 }
@@ -94,7 +96,17 @@ export interface ConfigurableChunkBuilder extends ChunkBuilder {
    * already has (e.g. `ChunkLod.invalidate()`).
    */
   configure(update: ChunkWorkerSharedData): void;
+  /**
+   * Replaces the terrain edits (M4-04, `packTerrainEdits`). Every mesh `poll()` returns afterwards
+   * has them; only work on chunks for which `affects` is true is dropped. The caller re-requests
+   * those it already has (`ChunkLod.invalidate(affects)`).
+   */
+  setTerrainEdits(packed: Float64Array, affects: (id: ChunkId) => boolean): void;
 }
+
+/** A builder that is recreated for a `configure`, but must take terrain edits if it is to show them. */
+export type FallbackBuilder = ChunkBuilder &
+  Partial<Pick<ConfigurableChunkBuilder, 'setTerrainEdits'>>;
 
 /** A {@link ConfigurableChunkBuilder} with pool counters. */
 export interface WorkerChunkBuilder extends ConfigurableChunkBuilder {
@@ -143,8 +155,8 @@ export function createWorkerChunkBuilder(options: WorkerChunkBuilderOptions): Wo
   /** Wanted ids, most urgent first, deduped. */
   let wanted: ChunkId[] = [];
   let wantedKeys = new Set<string>();
-  /** Key -> slot building it (current epoch only). */
-  const inFlight = new Map<string, Slot>();
+  /** Key -> the job whose result will be used: its worker and the epoch it was sent in. */
+  const inFlight = new Map<string, { readonly slot: Slot; readonly epoch: number }>();
   let epoch = 0;
   let shared: ChunkWorkerSharedData = options.init.shared ?? {};
   const ready = new Map<string, ChunkMeshData>();
@@ -153,7 +165,7 @@ export function createWorkerChunkBuilder(options: WorkerChunkBuilderOptions): Wo
   let builtCount = 0;
   let buildMsTotal = 0;
   let disposed = false;
-  let fallback: ChunkBuilder | null = null;
+  let fallback: FallbackBuilder | null = null;
 
   const slots: Slot[] = options.transports.map((transport) => ({
     transport,
@@ -175,18 +187,19 @@ export function createWorkerChunkBuilder(options: WorkerChunkBuilderOptions): Wo
       }
       if (!best) return; // every worker is full
       best.jobs.add(jobToken(epoch, key));
-      inFlight.set(key, best);
+      inFlight.set(key, { slot: best, epoch });
       best.transport.post(
         epoch === 0 ? { type: 'build', key, id } : { type: 'build', key, id, epoch },
       );
     }
   };
 
-  /** Frees the job's slot; returns false if it belongs to an older epoch (stale result). */
+  /** Frees the job's slot; returns false if its result was built from outdated data. */
   const finish = (slot: Slot, key: string, jobEpoch: number): boolean => {
     slot.jobs.delete(jobToken(jobEpoch, key));
-    if (jobEpoch !== epoch) return false;
-    if (inFlight.get(key) === slot) inFlight.delete(key);
+    const job = inFlight.get(key);
+    if (job?.slot !== slot || job.epoch !== jobEpoch) return false;
+    inFlight.delete(key);
     return true;
   };
 
@@ -194,7 +207,7 @@ export function createWorkerChunkBuilder(options: WorkerChunkBuilderOptions): Wo
     if (!slot.alive) return;
     slot.alive = false;
     for (const key of inFlight.keys()) {
-      if (inFlight.get(key) === slot) inFlight.delete(key); // re-dispatched to other workers
+      if (inFlight.get(key)?.slot === slot) inFlight.delete(key); // re-dispatched to other workers
     }
     slot.jobs.clear();
     slot.transport.terminate();
@@ -300,6 +313,22 @@ export function createWorkerChunkBuilder(options: WorkerChunkBuilderOptions): Wo
         fallback = options.fallback ? options.fallback(shared) : null;
         fallback?.setWanted(wanted);
       }
+      dispatch();
+    },
+    setTerrainEdits(packed, affects) {
+      if (disposed) return;
+      shared = mergeChunkShared(shared, { terrainEdits: packed });
+      epoch++;
+      for (const key of [...inFlight.keys(), ...ready.keys(), ...failed]) {
+        if (!affects(parseChunkKey(key))) continue;
+        inFlight.delete(key); // the old job stays counted in its slot until it answers
+        ready.delete(key);
+        failed.delete(key);
+      }
+      for (const s of slots) {
+        if (s.alive) s.transport.post({ type: 'edits', terrainEdits: packed });
+      }
+      fallback?.setTerrainEdits?.(packed, affects);
       dispatch();
     },
     dispose() {

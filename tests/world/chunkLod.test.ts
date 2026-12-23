@@ -464,4 +464,29 @@ describe('ChunkLod', () => {
     expect(after.created - before.created).toBe(after.disposed - before.disposed);
     expect(live.size).toBe(lod.cachedCount);
   });
+
+  it('invalidate with a predicate rebuilds only those, and tells when the drawn ones are done', () => {
+    const m = manualBuilder();
+    const { lod, visibleKeys, counts } = harness(m.builder);
+    const v = view(0.3, -0.4, 1.6);
+    for (let i = 0; i < 30; i++) {
+      lod.update(v);
+      m.release(m.wanted());
+    }
+    lod.update(v);
+    const drawn = visibleKeys();
+    const affected = new Set([drawn[0] as string, '5/0/0/0']);
+    const before = counts().created;
+    lod.invalidate((id) => affected.has(chunkKey(id)));
+    lod.invalidate((id) => chunkKey(id) === drawn[0]); // adds to what already waits
+    expect(lod.staleCount).toBe(2);
+    expect(lod.staleDrawnCount).toBe(1);
+    lod.update(v);
+    expect(new Set(m.wanted().map(chunkKey))).toEqual(affected);
+    m.release(m.wanted());
+    lod.update(v);
+    expect(lod.staleDrawnCount).toBe(0);
+    expect(counts().created).toBe(before + 2);
+    expect(new Set(visibleKeys())).toEqual(new Set(drawn));
+  });
 });

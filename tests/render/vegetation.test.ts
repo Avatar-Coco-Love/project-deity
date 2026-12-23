@@ -537,6 +537,58 @@ describe('vegetation layer', () => {
     planet.dispose();
   });
 
+  it('a rebuilt chunk moves its plants with the ground, at the age they had (M4-04)', () => {
+    const camera = makeCamera(1.6);
+    const orbit = new OrbitCamera(camera, 1);
+    orbit.state = { yaw: 0.3, pitch: 0.2, distance: 1.05, tilt: 0 };
+    const layer = createVegetationLayer({
+      radius: 1,
+      uniforms: createPlanetUniforms(1, { x: 0, y: 0, z: 1 }),
+    });
+    let lift = 1;
+    const build = (id: ChunkId): ChunkMeshData => {
+      const mesh = buildWithPlants(id);
+      if (mesh.plants) mesh.plants.positions.forEach((v, i, a) => (a[i] = v * lift));
+      return mesh;
+    };
+    const planet = createPlanetLod({
+      radius: 1,
+      maxHeight: 0.04,
+      builder: createSyncChunkBuilder(build, { maxPerPoll: 64, budgetMs: 1e9 }),
+      material: new THREE.MeshBasicMaterial(),
+      onChunk: {
+        created: (key, data, mesh) => layer.chunkCreated(key, data, mesh),
+        disposed: (key, mesh) => layer.chunkDisposed(key, mesh),
+      },
+    });
+    /** Lowest height of a drawn plant, and the birth times. */
+    const drawn = (): [number, string] => {
+      let low = Infinity;
+      const births = new Set<number>();
+      for (const mesh of layer.object.children) {
+        const g = (mesh as THREE.Mesh).geometry as THREE.InstancedBufferGeometry;
+        const pos = g.getAttribute('iPos').array;
+        for (let k = 0; k < g.instanceCount; k++) {
+          low = Math.min(low, new THREE.Vector3().fromArray(pos, 3 * k).length());
+          births.add(g.getAttribute('iBorn').array[k] as number);
+        }
+      }
+      return [low, [...births].sort().join()];
+    };
+    settle(planet, layer, camera, 0);
+    const [low, births] = drawn();
+    lift = 1.001;
+    planet.invalidate();
+    for (let i = 0; i < 100 && (i < 2 || planet.staleDrawn > 0); i++) planet.update(camera, 800);
+    layer.update(camera, planet.drawnKeys, 0, 20);
+    expect(layer.stats.repacked).toBe(true);
+    const [after, birthsAfter] = drawn();
+    expect(after).toBeCloseTo(low * 1.001, 5);
+    expect(birthsAfter).toBe(births);
+    layer.dispose();
+    planet.dispose();
+  });
+
   it('draws plants only within their fade distance and lets go of disposed chunks', () => {
     const camera = makeCamera(1.6);
     const orbit = new OrbitCamera(camera, 1);

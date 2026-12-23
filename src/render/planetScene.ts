@@ -3,6 +3,7 @@ import { OrbitCamera, parseViewParam, type OrbitState } from './orbitCamera';
 import { attachOrbitInput } from './orbitInput';
 import { LOD_CHUNK_RESOLUTION, createPlanetLod, terrainLeafCap } from './planetLod';
 import { DEFAULT_WORLD_SEED } from '../shared/seed';
+import type { ChunkId } from '../shared/chunk';
 import type { ChunkLodStats } from '../world/chunkLod';
 import type { ChunkWorkerSharedData } from '../world/chunkWorkerProtocol';
 import type { OverlaySpec } from '../world/overlay';
@@ -22,9 +23,11 @@ import {
 import { encodeSeaLevelTemperatures } from '../world/seasonalTemperature';
 import { raycastSurface, type SurfaceHit } from '../world/surfaceRaycast';
 import { createTerrain, type Terrain } from '../world/terrain';
-import { CHUNK_VEGETATION_FIELDS } from '../world/terrainChunk';
+import { type TerrainEdit, changedEdits, packTerrainEdits } from '../world/terrainEdits';
+import { CHUNK_VEGETATION_FIELDS, chunkTouchesEdits } from '../world/terrainChunk';
 import type { WorkerChunkBuilderStats } from '../world/workerChunkBuilder';
 import { createTerrainChunkBuilder, parseChunkWorkers } from '../workers/chunkWorkerClient';
+import { type BrushMark, createBrushRing } from './brushRing';
 import { createSurfaceMarker } from './surfaceMarker';
 import { EFFIGY_CLEARING_M, type EffigyMark, createEffigyLayer } from './effigies';
 import type { Effigy } from '../sim/effigies';
@@ -104,6 +107,9 @@ export interface PlanetSceneOptions {
    * under the finger (null = off the planet) and its client coordinates. No tap follows a hold.
    */
   readonly onHold?: (hit: SurfaceHit | null, clientX: number, clientY: number) => void;
+  /** While {@link PlanetScene.setHoldDrags} is on: the held pointer moved, and the hold ended. */
+  readonly onHoldMove?: (clientX: number, clientY: number) => void;
+  readonly onHoldEnd?: () => void;
   /**
    * Called at the end of every animation frame (perf HUD, M1-08) with the frame's start time and
    * the main-thread time spent in the frame callback, render submit included (ms).
@@ -164,6 +170,18 @@ export interface PlanetScene {
   setEffigies(effigies: readonly Effigy[]): void;
   /** Marks a place the player holds on (M4-02), or none. */
   setEffigyMark(mark: EffigyMark | null): void;
+  /**
+   * Shows the ground with the god's edits (M4-04, `SimView.terrainEdits`): chunks near a changed
+   * edit are rebuilt, the old ones staying drawn meanwhile. Does nothing while the array is the
+   * same: call it every frame, after the sim ran.
+   */
+  setTerrainEdits(edits: readonly TerrainEdit[]): void;
+  /** No drawn chunk waits to be rebuilt: the last edits are on screen. */
+  readonly settled: boolean;
+  /** Whether a hold keeps its pointer for `onHoldMove` / `onHoldEnd` instead of dragging the world. */
+  setHoldDrags(on: boolean): void;
+  /** Shows the footprint of the brush (M4-04), or none. */
+  setBrush(mark: BrushMark | null): void;
   /** Shows the inspected-point marker at `hit`, or hides it (null). */
   setMarker(hit: SurfaceHit | null): void;
   /**
@@ -392,6 +410,8 @@ export function createPlanetScene(
   const input = attachOrbitInput(canvas, orbit, {
     onIntent: (intent) => {
       if (intent.type === 'tap' && onTap) tap(intent.x, intent.y);
+      if (intent.type === 'holdMove') options.onHoldMove?.(intent.x, intent.y);
+      if (intent.type === 'holdEnd') options.onHoldEnd?.();
       if (intent.type === 'hold') options.onHold?.(pick(intent.x, intent.y), intent.x, intent.y);
     },
   });
@@ -591,6 +611,9 @@ export function createPlanetScene(
   scene.add(effigies.object);
   renderer.compile(effigies.object, camera, scene);
   let effigiesShown: readonly Effigy[] = [];
+  const brush = createBrushRing(PLANET_RADIUS, drawnSurfaceFn);
+  scene.add(brush.object);
+  let editsShown: readonly TerrainEdit[] = [];
 
   // What the chunk builders already hold (fields cross to the workers once).
   let sentGridN: number | null = null;
@@ -793,6 +816,24 @@ export function createPlanetScene(
       );
     },
     setEffigyMark: (mark) => effigies.setMark(mark),
+    setTerrainEdits(edits) {
+      if (edits === editsShown) return;
+      const changed = changedEdits(editsShown, edits);
+      editsShown = edits;
+      if (isPlanetTerrain(terrain)) terrain.edits.set(edits);
+      const affects = (id: ChunkId): boolean =>
+        chunkTouchesEdits(id, LOD_CHUNK_RESOLUTION, changed);
+      builder.setTerrainEdits(packTerrainEdits(edits), affects);
+      planet.invalidate(affects);
+      effigies.groundChanged();
+    },
+    get settled() {
+      return planet.staleDrawn === 0;
+    },
+    setHoldDrags(on) {
+      input.controller.tracker.holdDrags = on;
+    },
+    setBrush: (mark) => brush.set(mark),
     setPlanet(view, detailData) {
       planetView = view;
       sentGridN = null;
@@ -813,7 +854,9 @@ export function createPlanetScene(
         revealNow(reveal, performance.now());
         return;
       }
-      terrain = createPlanetTerrain(baseTerrain, detail);
+      const planetTerrain = createPlanetTerrain(baseTerrain, detail);
+      planetTerrain.edits.set(editsShown);
+      terrain = planetTerrain;
       effigies.groundChanged();
       ambient?.setWorld(createWorld(view, { terrain }));
       // Seasonal vertex temperatures (M2-08): encoded by the planet worker, else here.
@@ -921,6 +964,7 @@ export function createPlanetScene(
       (sky.material as THREE.Material).dispose();
       marker.dispose();
       effigies.dispose();
+      brush.dispose();
       arrows.dispose();
       clouds.dispose();
       precipitation.dispose();

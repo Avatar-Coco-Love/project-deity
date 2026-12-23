@@ -2,12 +2,12 @@
  * The simulation (M2-08): the documented `Sim` interface (`enqueue`, `tick`, `on`, `getView`).
  * Pure TypeScript: no three.js, no DOM, no wall-clock time, no `Math.random()`, so it runs
  * headless in tests with a fixed seed and a fixed number of ticks. It owns the world time (tick
- * and time speed), the effigies (M4-02) and the faith (M4-03), emits calendar events and advances the weather (M2-10, a
+ * and time speed), the effigies (M4-02), the faith (M4-03) and the terrain edits (M4-04), emits calendar events and advances the weather (M2-10, a
  * `WeatherSystem`) and the wildlife (M3-07, a `WildlifeSystem`), both worker-backed in the app; later systems (followers M5) become sim systems
  * stepped from {@link Sim.tick}, and heavy ones move to a worker behind the same interface. See docs/ARCHITECTURE.md, "Simulation loop" and "Day/night and seasons".
  */
 
-import { type Command, type TimeSpeed, isTimeSpeed } from '../shared/commands';
+import { type Command, type TimeSpeed, isShapeLand, isTimeSpeed } from '../shared/commands';
 import type {
   CommandRejectionReason,
   EventHandler,
@@ -18,6 +18,8 @@ import { DEFAULT_WORLD_SEED } from '../shared/seed';
 import { type Effigy, type EffigyWorld, createEffigySystem, effigyRevealRadius } from './effigies';
 import { FAITH_UNITS, createFaithStore, effigyCost, effigyFaithPerHour } from './faith';
 import type { FogGrid, FogView } from './fog';
+import { type ShapeableWorld, createShapeLand } from './miracles';
+import type { TerrainEdit } from '../world/terrainEdits';
 import type { WeatherSystem } from './weather/system';
 import type { WildlifeSystem } from './wildlife/system';
 import type { WildlifeView } from './wildlife/view';
@@ -61,7 +63,12 @@ export interface SimOptions {
   readonly fog?: FogGrid | null;
   /** Faith at the start in `FAITH_UNITS`ths (`FaithView.units`, M4-03). Default `FAITH_PARAMS.start`. */
   readonly faithUnits?: number;
+  /** Terrain edits at the start (`SimView.terrainEdits` of a saved world, M4-04). Default: none. */
+  readonly terrainEdits?: readonly TerrainEdit[];
 }
+
+/** What the sim's rules read of the planet, and where it applies the terrain edits. */
+export type SimWorld = EffigyWorld & ShapeableWorld;
 
 /** The god's faith (M4-03). */
 export interface FaithView {
@@ -94,6 +101,8 @@ export interface SimView {
   /** The god's effigies in the order they were raised (M4-02). */
   readonly effigies: readonly Effigy[];
   readonly faith: FaithView;
+  /** The god's changes to the land (M4-04): a new array whenever they change. */
+  readonly terrainEdits: readonly TerrainEdit[];
 }
 
 /** The simulation. Commands go in, events and views come out (data flows sim -> render). */
@@ -107,9 +116,10 @@ export interface Sim {
   check(command: Command): CommandRejectionReason | null;
   /**
    * Gives the sim the generated planet (M4-02). Commands that need it are refused with `notReady`
-   * until then, not kept: they never act on ground the player has not seen.
+   * until then, not kept: they never act on ground the player has not seen. The terrain edits are
+   * applied to it at once and whenever they change (`World.setTerrainEdits`, M4-04).
    */
-  setWorld(world: EffigyWorld | null): void;
+  setWorld(world: SimWorld | null): void;
   /**
    * One fixed step: applies the queued commands (in order), then advances the tick by one and
    * emits the step's events, unless the time speed is 0 (paused: commands are still applied, the
@@ -141,6 +151,12 @@ export function createSim(options: SimOptions = {}): Sim {
   const fog = options.fog ?? null;
   const faith = createFaithStore(options.faithUnits);
   const effigies = createEffigySystem(fog, faith);
+  const land = createShapeLand({
+    fog,
+    faith,
+    effigies: () => effigies.effigies,
+    edits: options.terrainEdits,
+  });
 
   function apply(command: Command): void {
     switch (command.type) {
@@ -168,9 +184,18 @@ export function createSim(options: SimOptions = {}): Sim {
         }
         return;
       }
-      case 'CastMiracle':
-        // No system handles these yet (M4-04); accepted and ignored.
+      case 'CastMiracle': {
+        // No system makes rain yet; accepted and ignored.
+        if (!isShapeLand(command.miracle)) return;
+        const dab = land.cast(command.miracle, command.target);
+        if (typeof dab === 'string') {
+          pending.push({ type: 'CommandRejected', command, reason: dab, tick });
+          return;
+        }
+        pending.push({ type: 'TerrainEdited', ...dab, tick });
+        view = null;
         return;
+      }
       default:
         assertNever(command);
     }
@@ -212,9 +237,17 @@ export function createSim(options: SimOptions = {}): Sim {
     enqueue(command) {
       queue.push(command);
     },
-    check: (command) =>
-      command.type === 'PlaceEffigy' ? effigies.refusal(command.position) : null,
-    setWorld: (world) => effigies.setWorld(world),
+    check(command) {
+      if (command.type === 'PlaceEffigy') return effigies.refusal(command.position);
+      if (command.type === 'CastMiracle' && isShapeLand(command.miracle)) {
+        return land.refusal(command.miracle, command.target);
+      }
+      return null;
+    },
+    setWorld(world) {
+      effigies.setWorld(world);
+      land.setWorld(world);
+    },
     tick() {
       if (queue.length > 0) {
         const commands = queue.splice(0, queue.length);
@@ -250,6 +283,7 @@ export function createSim(options: SimOptions = {}): Sim {
           wildlife: animals,
           fog: revealed,
           effigies: effigies.effigies,
+          terrainEdits: land.edits,
           faith: Object.freeze({
             units: faith.units,
             amount: faith.units / FAITH_UNITS,

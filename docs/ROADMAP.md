@@ -6,13 +6,12 @@ Task format: `ID - Title` / Goal / Acceptance criteria / Notes.
 
 ## Next up
 The order for "Continue, go ahead with N PRs" (see CLAUDE.md). Remove a task here when it merges and keep at least six listed.
-1. M4-04 - First god power: raise/lower land
-2. M4-05 - Save/load
-3. M4-06 - Milestone review
-4. H-02 - Health check / audit (its trigger is the milestone review before it)
-5. M3-25 - See-through edges of mid-size rivers
-6. M5-01 - Resource deposits and fish stocks
-7. M5-02 - Person records and generator
+1. M4-05 - Save/load
+2. M4-06 - Milestone review
+3. H-02 - Health check / audit (its trigger is the milestone review before it)
+4. M3-25 - See-through edges of mid-size rivers
+5. M5-01 - Resource deposits and fish stocks
+6. M5-02 - Person records and generator
 
 Needs the owner and a real phone, so it does not block the list: M1-10, M2-12, and the phone parts of M3-09 and M4-06.
 
@@ -316,9 +315,9 @@ Design: "Fog of war" and "Save system" in ARCHITECTURE.md; followers do not exis
   Acceptance: faith is sim state (`SimView.faith`), starting at a documented value and growing per tick from effigies (rate per effigy, documented; followers replace this source in M5); placing an effigy costs faith (rejected with `CommandRejected { reason: 'faith' }` when short); HUD shows faith and its rate, readable on a phone; tests for accrual over N ticks, cost, rejection and pause (no accrual while paused).
   Depends on: M4-02.
 
-- [ ] **M4-04 - First god power: raise/lower land**
+- [x] **M4-04 - First god power: raise/lower land**
   Goal: the first miracle the god can cast.
-  Acceptance: `CastMiracle { miracle: 'raiseLand' | 'lowerLand', target }` (extend `MiracleKind`) costs faith and only works in revealed area; edits are stored as a sim-owned delta layer (a list of radial brush edits: centre, radius, metres) applied on top of the generated terrain by `elevationAt`, so the generated base stays a pure function of the seed; only chunks overlapping an edit rebuild; the `World` queries see the edited elevation (slope and fertility change), and the `applyTerrainEdit` interface is documented; hold-and-drag on touch (raise) and a toggle for lower; tests: edit is local and continuous at its rim, chunks outside the radius are untouched, cost and fog gating, determinism of the edit list. Rivers, lakes and climate are not re-derived in this task (noted as a follow-up).
+  Acceptance: `CastMiracle { miracle: 'raiseLand' | 'lowerLand', target }` (extend `MiracleKind`) costs faith and only works in revealed area; edits are stored as a sim-owned delta layer (a list of radial brush edits: centre, radius, metres) applied on top of the generated terrain by `elevationAt`, so the generated base stays a pure function of the seed; only chunks overlapping an edit rebuild; the `World` queries see the edited elevation (slope and fertility change), and the `applyTerrainEdit` interface is documented; hold-and-drag on touch (raise) and a toggle for lower; tests: edit is local and continuous at its rim, chunks outside the radius are untouched, cost and fog gating, determinism of the edit list. Rivers, lakes and climate are not re-derived in this task (follow-up: M4-07).
   Depends on: M4-02, M4-03.
 
 - [ ] **M4-05 - Save/load (IndexedDB, versioned)**
@@ -329,6 +328,11 @@ Design: "Fog of war" and "Save system" in ARCHITECTURE.md; followers do not exis
 - [ ] **M4-06 - Milestone review**
   Goal: check the loop on a phone and decide on M5.
   Acceptance: play the M4 loop on a real phone (place effigies, reveal, spend faith, raise land, close and resume); notes and measured costs (fog texture upload, effigy system per tick, save size and save/load time) in ARCHITECTURE.md; M5 tasks refined into concrete tasks.
+
+- [ ] **M4-07 - Water and climate follow edited land**
+  Goal: big changes of the land matter to the water and the weather over them.
+  Acceptance: decide and build what is re-derived from the terrain edits (`SimView.terrainEdits`), off the main thread and without a hitch while shaping: rivers that find a new way or are dammed, lakes that fill or drain, coast and ocean cells (raised sea floor keeps its sea biome, coast fields and lack of plants today), rain shadow, biomes, vegetation cover and wildlife habitat; edits near water no longer held back (`EDITED_GROUND`) where the water can follow; deterministic, and valid for a loaded save.
+  Depends on: M4-04, M4-05. Not urgent: only worth it if playing shows that players miss it.
 
 ## Milestone 5: Followers and settlements
 Depends on: Milestone 4.
@@ -520,6 +524,7 @@ Run one of these when its trigger fires, as its own PR, between milestone tasks.
 - [ ] **H-02 - Health check / audit**
   Trigger: at each milestone review, or when budgets or CI start failing often.
   Acceptance: check the hard rules across the codebase (no `three`/render/ui imports in sim or world, no `Math.random` in sim/world, no heavy main-thread work); docs match the code (interfaces in ARCHITECTURE.md, decisions log up to date); open "Left over" notes in this roadmap collected into tasks; dead code and unused exports removed; bundle sizes recorded.
+  To do then: `startSite.test.ts` (seed `deity`) and `weather/model.test.ts` ("emits snowfall...") can exceed the 5 s default timeout on a loaded machine (seen in M4-04).
 
 ---
 

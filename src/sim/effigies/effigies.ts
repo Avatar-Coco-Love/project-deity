@@ -4,6 +4,7 @@
  */
 
 import type { CommandRejectionReason } from '../../shared/events';
+import { unitOrNull } from '../../shared/math';
 import { PLANET_RADIUS_M } from '../../shared/scale';
 import { entityId, type EntityId, type SurfacePoint, type Tick } from '../../shared/types';
 import type { World } from '../../world/worldQuery';
@@ -59,12 +60,6 @@ export function groundRefusal(
   return world.slopeAt(x, y, z) <= EFFIGY_MAX_SLOPE ? null : 'steep';
 }
 
-/** `p` at unit length, or null if it is no direction (commands may arrive as untyped JSON). */
-function unit(p: SurfacePoint | null | undefined): SurfacePoint | null {
-  const l = p ? Math.hypot(p.x, p.y, p.z) : 0;
-  return p && l > 0 && Number.isFinite(l) ? { x: p.x / l, y: p.y / l, z: p.z / l } : null;
-}
-
 export function createEffigySystem(fog: FogGrid | null, faith: FaithStore): EffigySystem {
   let world: EffigyWorld | null = null;
   let effigies: readonly Effigy[] = Object.freeze([]);
@@ -92,9 +87,9 @@ export function createEffigySystem(fog: FogGrid | null, faith: FaithStore): Effi
     setWorld(next) {
       world = next;
     },
-    refusal: (position) => check(unit(position)),
+    refusal: (position) => check(unitOrNull(position)),
     place(position, tick) {
-      const p = unit(position);
+      const p = unitOrNull(position);
       const reason = check(p);
       if (reason || !p) return reason ?? 'invalid';
       faith.spend(effigyCost(effigies.length));

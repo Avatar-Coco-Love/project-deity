@@ -9,10 +9,13 @@ import { inspectionRows, unexploredRows } from './ui/inspectorFormat';
 import { createInspectorPanel } from './ui/inspectorPanel';
 import { createOverlayControl } from './ui/overlayControl';
 import { createPerfHud, type PerfHud } from './ui/perfHud';
+import { createPowerControl } from './ui/powerControl';
+import { ShapeFlow } from './ui/shapeFlow';
 import { FrameStats, parsePerfFlag } from './ui/perfStats';
 import { createTimeControl } from './ui/timeControl';
 import {
   DEFAULT_START_TICK,
+  SHAPE_LAND,
   START_GLIMPSE_RAD,
   createFogGrid,
   createSim,
@@ -22,6 +25,7 @@ import {
   parseStartTick,
   parseTimeSpeed,
 } from './sim';
+import { type ShapeLandKind, isShapeLand } from './shared/commands';
 import { latLonToVec3, vec3ToLatLon } from './shared/cubeSphere';
 import { radToDeg } from './shared/math';
 import { riverFlowAt, sampleWeather } from './sim/weather/view';
@@ -34,6 +38,7 @@ import { inspectPoint } from './world/inspect';
 import { type OverlaySpec, overlayChoices } from './world/overlay';
 import type { PlanetView } from './world/planet';
 import type { SurfaceHit } from './world/surfaceRaycast';
+import type { TerrainEdit } from './world/terrainEdits';
 import { createWorld } from './world/worldQuery';
 import { type PlanetResult, requestPlanet } from './workers/planetClient';
 
@@ -169,7 +174,60 @@ const effigyPrompt = createEffigyPrompt({
   onCancel: () => effigyFlow.cancel(),
 });
 sim.on('EffigyBuilt', () => effigyFlow.answered(null, performance.now()));
-sim.on('CommandRejected', (e) => effigyFlow.answered(e.reason, performance.now()));
+
+// Shaping land (M4-04): with a power on, hold on land and drag.
+const shapeDab = (miracle: ShapeLandKind, { dirX: x, dirY: y, dirZ: z }: SurfaceHit) =>
+  ({ type: 'CastMiracle', miracle, target: { x, y, z } }) as const;
+const shapeFlow = new ShapeFlow<SurfaceHit>({
+  cost: SHAPE_LAND.cost,
+  pick: (x, y) => scene.pick(x, y),
+  check: (kind, hit) => sim.check(shapeDab(kind, hit)),
+  cast: (kind, hit) => sim.enqueue(shapeDab(kind, hit)),
+});
+const powers = createPowerControl({
+  cost: SHAPE_LAND.cost,
+  onToggle: (power) => {
+    effigyFlow.tap();
+    shapeFlow.toggle(power);
+    scene.setHoldDrags(shapeFlow.power !== null);
+  },
+});
+sim.on('TerrainEdited', (e) => {
+  shapeFlow.answered(e.metres > 0 ? 'raiseLand' : 'lowerLand', null, performance.now());
+});
+sim.on('CommandRejected', ({ command, reason }) => {
+  const now = performance.now();
+  if (command.type !== 'CastMiracle') effigyFlow.answered(reason, now);
+  else if (isShapeLand(command.miracle)) shapeFlow.answered(command.miracle, reason, now);
+});
+let editsShown: readonly TerrainEdit[] | null = null;
+const updateShaping = (nowMs: number): void => {
+  const { effigies, terrainEdits } = sim.getView();
+  if (terrainEdits !== editsShown) {
+    editsShown = terrainEdits;
+    scene.setTerrainEdits(terrainEdits);
+    // An open inspector and its pin follow the ground.
+    if (inspected) {
+      inspected = scene.snapToSurface(inspected);
+      scene.setMarker(inspected);
+      refreshInspector();
+    }
+  }
+  shapeFlow.update(nowMs, scene.settled);
+  const { brush } = shapeFlow;
+  scene.setBrush(
+    brush && {
+      at: { x: brush.place.dirX, y: brush.place.dirY, z: brush.place.dirZ },
+      radiusM: SHAPE_LAND.radiusM,
+      kind: brush.kind,
+      refused: brush.refused,
+    },
+  );
+  // Not beside the effigy question, whose card may need the place.
+  const asking = effigyFlow.view(false).kind === 'confirm';
+  powers.update(playing && effigies.length > 0 && !asking, shapeFlow.power);
+};
+
 const updateEffigies = (nowMs: number): void => {
   const { effigies } = sim.getView();
   scene.setEffigies(effigies);
@@ -177,7 +235,9 @@ const updateEffigies = (nowMs: number): void => {
   const { mark } = effigyFlow;
   scene.setEffigyMark(mark && { ...mark.place, refused: mark.refused });
   const hint = playing && effigies.length === 0 && !panel.visible;
-  effigyPrompt.update(effigyFlow.view(hint), mark ? heldY : null);
+  const shaping = shapeFlow.view(!panel.visible);
+  if (shaping.kind !== 'none') effigyPrompt.update(shaping, shapeFlow.fingerY);
+  else effigyPrompt.update(effigyFlow.view(hint), mark ? heldY : null);
   effigyPrompt.setPress(playing ? scene.press : null);
 };
 
@@ -197,6 +257,7 @@ const scene = createPlanetScene(canvas, {
     const view = sim.getView();
     scene.setWildlife(view.wildlife);
     scene.setFog(view.fog);
+    updateShaping(t0);
     updateEffigies(t0);
     faithReadout.update(playing ? view.faith : null, t0);
     const { lat, lon } = scene.viewCenter;
@@ -220,9 +281,15 @@ const scene = createPlanetScene(canvas, {
     if (hit) refreshInspector();
     else panel.hide();
   },
-  onHold: (hit, _x, y) => {
+  onHoldMove: (x, y) => shapeFlow.move(x, y),
+  onHoldEnd: () => shapeFlow.end(),
+  onHold: (hit, x, y) => {
     if (!playing) return;
     closeInspector();
+    if (shapeFlow.power) {
+      shapeFlow.start(x, y, performance.now());
+      return;
+    }
     heldY = y;
     effigyFlow.hold(hit, hit && sim.check(placeEffigyAt(hit)), performance.now());
   },
@@ -297,6 +364,8 @@ if (perfFlag) {
     fogUploads: () => scene.debug.fogUploads(),
     // M4-02: what is drawn of the effigies, and the sim's own list.
     effigies: () => ({ ...scene.debug.effigies(), all: sim.getView().effigies }),
+    // M4-04: the terrain edits, and whether they are on screen.
+    edits: () => ({ all: sim.getView().terrainEdits, settled: scene.settled }),
   };
 }
 

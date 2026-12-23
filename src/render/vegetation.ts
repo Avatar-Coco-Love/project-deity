@@ -630,7 +630,14 @@ export function createVegetationLayer(options: VegetationLayerOptions): Vegetati
     chunkCreated(key, data, token) {
       if (!data.plants) return;
       const c = splitPlants(key, token, data.plants);
-      if (c) chunks.set(key, c);
+      if (!c) return;
+      const old = chunks.get(key);
+      chunks.set(key, c);
+      if (!old?.born.some((t) => !Number.isNaN(t))) return;
+      // A rebuilt chunk (M4-04, terrain edits): its plants move with the ground, they do not grow
+      // in again.
+      c.born = [...old.born];
+      drawnOrder = [];
     },
     chunkDisposed(key, token) {
       if (chunks.get(key)?.token === token) chunks.delete(key);

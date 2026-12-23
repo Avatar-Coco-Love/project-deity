@@ -1,5 +1,6 @@
 /** What the player reads when the sim refuses a command (M4-02). Pure, tested. */
 
+import type { ShapeLandKind } from '../shared/commands';
 import type { CommandRejectionReason } from '../shared/events';
 import { formatFaith } from './faithFormat';
 
@@ -12,10 +13,35 @@ const TEXT: Readonly<Record<Exclude<CommandRejectionReason, 'faith'>, string>> =
   river: 'An effigy cannot stand in a river.',
   steep: 'Too steep for an effigy. Find flatter ground.',
   occupied: 'Too close to another effigy.',
+  noEffigy: 'Raise an effigy first.',
+  limit: 'The land here can change no further.',
+  full: 'The world can bear no more changes to its land.',
+};
+
+/** Where shaping land (M4-04) needs other words. */
+const SHAPE_TEXT: Partial<typeof TEXT> = {
+  fog: 'Shape only land you can see.',
+  ocean: 'The sea does not obey. Start on land.',
+  lake: 'The lake does not obey. Start on land.',
+  river: 'The river does not obey. Start on land.',
+  occupied: 'Too close to an effigy. It must stand firm.',
 };
 
 /** `cost`: what the refused effigy costs (M4-03). */
 export function rejectionText(reason: CommandRejectionReason, cost: number): string {
   if (reason === 'faith') return `Not enough faith. An effigy costs ${formatFaith(cost)}.`;
   return TEXT[reason];
+}
+
+/** The same for a dab of raised or lowered land (M4-04). */
+export function shapeRejectionText(
+  kind: ShapeLandKind,
+  reason: CommandRejectionReason,
+  cost: number,
+): string {
+  if (reason === 'faith') return `Not enough faith. Shaping land costs ${formatFaith(cost)}.`;
+  if (reason === 'limit') {
+    return `The land here can go no ${kind === 'raiseLand' ? 'higher' : 'lower'}.`;
+  }
+  return SHAPE_TEXT[reason] ?? TEXT[reason];
 }
