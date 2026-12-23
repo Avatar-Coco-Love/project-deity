@@ -30,7 +30,7 @@ export interface SurfaceSample {
   seaDepthM: number;
   /** Depth of drawn lake or river water, metres; <= 0 where none is drawn. */
   localDepthM: number;
-  /** Flow there: 0 lake, open sea or dry land away from rivers, 1 river; fades out at mouths. */
+  /** Vertex flow there: -1 lake, 1 river, down to 0 where it ends in the sea; 0 elsewhere. */
   flow: number;
   /** Opacity of a painted river ribbon, 0..1. */
   ribbon: number;
@@ -132,7 +132,10 @@ export function sampleChunkSurface(
       wa * (w[2 * a] as number) +
       wo * (w[2 * o] as number) +
       we * (w[2 * e] as number) +
-      riverRise * flow;
+      riverRise *
+        (wa * Math.max(0, w[2 * a + 1] as number) +
+          wo * Math.max(0, w[2 * o + 1] as number) +
+          we * Math.max(0, w[2 * e + 1] as number));
     out.flow = flow;
     if (level > 0) {
       const ro = Math.sqrt(ox * ox + oy * oy + oz * oz);

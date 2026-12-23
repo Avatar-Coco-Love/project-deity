@@ -771,8 +771,8 @@ const MOUTH_FADE_M = 3;
  * channel width (M3-25): where the ribbon is painted or river water is drawn. Drawn water is only
  * centimetres to a metre or two deep over most of a channel, and clear: without the cover it shows
  * its bed, coloured per vertex, as facets of land. `ribbon` is the ribbon's opacity, `localDepthM`
- * the depth of drawn lake / river water (<= 0: none), `flow` the vertex flow (0 in a lake, which
- * keeps its bed, and in the open sea), `seaDepthM` the ground's depth below sea level (<= 0 above
+ * the depth of drawn lake / river water (<= 0: none), `flow` the vertex flow (-1 in a lake,
+ * which keeps its bed, 0 in the open sea), `seaDepthM` the ground's depth below sea level (<= 0 above
  * it). River water and the sea alternate from triangle to triangle at a mouth: the switch is where
  * both depths are equal, so the cover has no step there. Mirrored by the terrain shader.
  */
@@ -783,8 +783,9 @@ export function riverCover(
   seaDepthM: number,
 ): number {
   const depth = localDepthM > 0 ? localDepthM : seaDepthM;
-  const painted = ribbon * (1 + (flow - 1) * smooth(0, RIBBON_SEA_M, depth));
-  return Math.max(painted, flow * smooth(0, RIVER_EDGE_M, depth));
+  const moving = Math.max(0, flow);
+  const painted = ribbon * (1 + (moving - 1) * smooth(0, RIBBON_SEA_M, depth));
+  return Math.max(painted, moving * smooth(0, RIVER_EDGE_M, depth));
 }
 
 /** Ribbon opacity for a channel `width / spacing` (see {@link RIBBON_RAMP_SPACINGS}). */
@@ -1045,7 +1046,7 @@ export interface PlanetChunkSurface {
   /**
    * The water attribute (M2-09): `out[offset]` = the water surface level as a render height
    * (`heightAt` units for radius 1: `level * landRelief` above sea level), `out[offset + 1]` =
-   * flow (0 still lake water, 1 river, fading out at the coast, M3-25). Where there is no water the level is
+   * flow (-1 still lake water, 1 river, down to 0 where it ends in the sea, M3-25; 0 elsewhere). Where there is no water the level is
    * {@link DRY_WATER_MARGIN_M} below the ground, so interpolation toward a dry vertex never
    * floods it.
    */
@@ -1467,6 +1468,8 @@ export function createPlanetTerrain(
     wLevel = dry + (level - dry) * presence;
     // Below sea level the flow also fades out over the channel's banks: there the sea goes on.
     wFlow = flow * smooth(0, mouthFade, cE0) * (cE < 0 && lakeP <= 0 ? cRiverP : 1);
+    // Lakes are below 0, so a river that ends in the sea is not taken for one.
+    if (lakeP > 0) wFlow -= riverP > 0 ? smooth(LAKE_CORE_START, LAKE_CORE_FULL, cLakeW) : 1;
     shapeShore(spacing, riverP);
   }
 

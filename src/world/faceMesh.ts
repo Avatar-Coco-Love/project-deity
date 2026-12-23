@@ -49,7 +49,7 @@ export type TemperatureFn = (
 
 /**
  * Per-vertex water hook (M2-09): writes the water surface height (world units, like
- * {@link HeightFn}: a radial offset from the radius) and the flow (0 still water, 1 river) for a
+ * {@link HeightFn}: a radial offset from the radius) and the flow (-1 lake, 1 river, 0 neither) for a
  * unit direction into `out[offset..offset+1]`. Like {@link HeightFn} it must depend only on the
  * direction. Called after the colour hook and before the temperature hook.
  */
@@ -145,7 +145,7 @@ export interface ChunkMeshData {
   readonly temperatures?: Int16Array;
   /**
    * Water per vertex (M2-09): surface height (world units, radial offset from the radius; below
-   * the vertex where it is dry) and flow (0 lake, 1 river), 2 floats; present only when a
+   * the vertex where it is dry) and flow (-1 lake, 1 river), 2 floats; present only when a
    * `waterFn` was given. 8 bytes per vertex.
    */
   readonly water?: Float32Array;
@@ -440,7 +440,7 @@ export function vertexWaterDepth(
   if (!water) return NaN;
   const p = mesh.positions;
   const r = Math.hypot(p[3 * v] as number, p[3 * v + 1] as number, p[3 * v + 2] as number);
-  const level = (water[2 * v] as number) + riverRise * (water[2 * v + 1] as number);
+  const level = (water[2 * v] as number) + riverRise * Math.max(0, water[2 * v + 1] as number);
   return radius + level - r;
 }
 
@@ -465,7 +465,7 @@ export function drawnLocalWaterAt(
   const water = mesh.water;
   if (!water) return false;
   const level = (k: number): number =>
-    (water[2 * k] as number) + riverRise * (water[2 * k + 1] as number);
+    (water[2 * k] as number) + riverRise * Math.max(0, water[2 * k + 1] as number);
   const l = wa * level(a) + wb * level(b) + wc * level(c);
   const d =
     wa * vertexWaterDepth(mesh, a, radius, riverRise) +

@@ -188,7 +188,7 @@ describe('planet materials', () => {
     expect(u.values.uRiverRise.value).toBe(0);
     const m = createTerrainMaterial(u);
     expect(m.vertexShader).toContain('attribute vec2 water;');
-    expect(m.fragmentShader).toContain('freshIceCover(vClimate.x, local ? vFlow : 1.0)');
+    expect(m.fragmentShader).toContain('freshIceCover(vClimate.x, local ? vFlow : 0.0)');
   });
 
   it('tests lake water by the interpolated signed depth, as world/faceMesh vertexWaterDepth (M3-20)', () => {

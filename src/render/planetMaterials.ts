@@ -232,7 +232,7 @@ void main() {
   }
   vWorldPos = wp.xyz;
   vRel = wp.xyz - cameraPosition;
-  vWaterLevel = water.x + uRiverRise * water.y;
+  vWaterLevel = water.x + uRiverRise * max(0.0, water.y);
   // Mirrored by world/faceMesh vertexWaterDepth; linear across the flat triangle, so its sign
   // never floods a triangle whose vertices are all dry (M3-20).
   vWaterDepth = uPlanetRadius + vWaterLevel - r;
@@ -259,8 +259,9 @@ const MOUTH_LEVEL_M = 0.5;
 const RIVER_GLSL = /* glsl */ `
 mediump float riverCover(mediump float ribbon, highp float localDepthM, mediump float flow, highp float seaDepthM) {
   highp float depth = localDepthM > 0.0 ? localDepthM : seaDepthM;
-  mediump float painted = ribbon * (1.0 + (flow - 1.0) * smoothstep(0.0, ${f(RIBBON_SEA_M)}, depth));
-  return max(painted, flow * smoothstep(0.0, ${f(RIVER_EDGE_M)}, depth));
+  mediump float moving = max(0.0, flow);
+  mediump float painted = ribbon * (1.0 + (moving - 1.0) * smoothstep(0.0, ${f(RIBBON_SEA_M)}, depth));
+  return max(painted, moving * smoothstep(0.0, ${f(RIVER_EDGE_M)}, depth));
 }
 `;
 
@@ -422,7 +423,7 @@ void main() {
       // switch between the two does not show; the river's own colour covers either shore.
       mediump float sea = land > 0.0 ? 0.0 : !local ? 1.0 : floorDepthM > 0.0
         ? 1.0 - smoothstep(0.0, ${f(MOUTH_LEVEL_M)}, localDepthM - floorDepthM) : 0.0;
-      mediump float still = local ? (1.0 - vFlow) * (1.0 - sea) : 0.0;
+      mediump float still = local ? stillWater(vFlow) * (1.0 - sea) : 0.0;
       mediump float surf = sea * (1.0 - river);
       if (still > 0.0) {
         // Lake shores (M3-11): the shallow tint and a calm swash line (no surf bands) along the
@@ -445,7 +446,7 @@ void main() {
       }
       // Seasonal ice on the water surface, from the floor vertex's temperature: sea ice on the
       // ocean, fresh-water ice (sooner on still lakes than on rivers) on lakes and rivers.
-      mediump float ice = mix(freshIceCover(vClimate.x, local ? vFlow : 1.0),
+      mediump float ice = mix(freshIceCover(vClimate.x, local ? vFlow : 0.0),
         seaIceCover(vClimate.x), sea);
       if (ice > 0.0) {
         mediump vec3 iceAlbedo = mix(${v3(LAKE_ICE_ALBEDO)}, ${v3(SEA_ICE_ALBEDO)}, sea);

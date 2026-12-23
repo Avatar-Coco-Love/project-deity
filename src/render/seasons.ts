@@ -40,10 +40,10 @@ export const SEA_ICE_START_C = -5;
 export const SEA_ICE_FULL_C = -11;
 
 /**
- * Fresh-water ice (M2-09) on drawn lakes and rivers: still water (flow 0) freezes as the seasonal
+ * Fresh-water ice (M2-09) on drawn lakes and rivers: still water ({@link stillWater}) freezes as the seasonal
  * temperature falls from {@link LAKE_ICE_START_C} to {@link LAKE_ICE_FULL_C}; flowing water
  * (flow 1) needs it colder, {@link RIVER_ICE_START_C} to {@link RIVER_ICE_FULL_C}; in between
- * the thresholds blend with the flow.
+ * the thresholds blend.
  */
 export const LAKE_ICE_START_C = -1;
 export const LAKE_ICE_FULL_C = -6;
@@ -85,6 +85,9 @@ function smoothstep(e0: number, e1: number, x: number): number {
   return t * t * (3 - 2 * t);
 }
 
+/** Interpolated vertex flow (negated, inverse) from which water is all lake. */
+const STILL_GAIN = 2;
+
 /** Snow cover in [0, 1] at temperature `t` (C) on a surface with `nUp` = n . up. */
 export function snowCover(t: number, nUp: number): number {
   const cold = 1 - smoothstep(SNOW_FULL_C, SNOW_START_C, t);
@@ -97,9 +100,18 @@ export function seaIceCover(t: number): number {
   return 1 - smoothstep(SEA_ICE_FULL_C, SEA_ICE_START_C, t);
 }
 
-/** Fresh-water ice cover in [0, 1] at temperature `t` (C) on water with `flow` (0 lake, 1 river). */
+/**
+ * Lake share in [0, 1] of water with the interpolated vertex `flow` (M3-25): only lakes are below
+ * 0, so a river whose flow ends at the sea (1 to 0) is not taken for one. The gain keeps lakes whole
+ * up to their shore, where the flow is interpolated to the 0 of dry vertices.
+ */
+export function stillWater(flow: number): number {
+  return Math.min(1, Math.max(0, -STILL_GAIN * flow));
+}
+
+/** Fresh-water ice cover in [0, 1] at temperature `t` (C) on water with `flow` (-1 lake, 1 river). */
 export function freshIceCover(t: number, flow: number): number {
-  const k = Math.min(1, Math.max(0, flow));
+  const k = 1 - stillWater(flow);
   const start = LAKE_ICE_START_C + (RIVER_ICE_START_C - LAKE_ICE_START_C) * k;
   const full = LAKE_ICE_FULL_C + (RIVER_ICE_FULL_C - LAKE_ICE_FULL_C) * k;
   return 1 - smoothstep(full, start, t);
@@ -156,7 +168,7 @@ export function seasonalAlbedo(
 }
 
 /**
- * GLSL mirror: `snowCover(t, nUp)`, `seaIceCover(t)`, `freshIceCover(t, flow)`, `seasonalAlbedo(c, climate, nUp, land)` with
+ * GLSL mirror: `stillWater(flow)`, `snowCover(t, nUp)`, `seaIceCover(t)`, `freshIceCover(t, flow)`, `seasonalAlbedo(c, climate, nUp, land)` with
  * `climate = vec3(t, trend, amp)`. GLSL `smoothstep` needs edge0 < edge1, hence the `1.0 -` forms.
  */
 export const SEASONS_GLSL = /* glsl */ `
@@ -169,8 +181,11 @@ mediump float snowCover(mediump float t, mediump float nUp) {
 mediump float seaIceCover(mediump float t) {
   return 1.0 - smoothstep(${f(SEA_ICE_FULL_C)}, ${f(SEA_ICE_START_C)}, t);
 }
+mediump float stillWater(mediump float flow) {
+  return clamp(${f(-STILL_GAIN)} * flow, 0.0, 1.0);
+}
 mediump float freshIceCover(mediump float t, mediump float flow) {
-  mediump float k = clamp(flow, 0.0, 1.0);
+  mediump float k = 1.0 - stillWater(flow);
   mediump float start = mix(${f(LAKE_ICE_START_C)}, ${f(RIVER_ICE_START_C)}, k);
   mediump float full = mix(${f(LAKE_ICE_FULL_C)}, ${f(RIVER_ICE_FULL_C)}, k);
   return 1.0 - smoothstep(full, start, t);
