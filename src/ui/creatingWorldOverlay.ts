@@ -4,6 +4,8 @@
  * Plain DOM, no framework; pointer-transparent so the planet stays rotatable underneath.
  */
 
+import { TIME_CONTROL_CLEARANCE_PX } from './timeControl';
+
 /** Player-facing text per generation stage name; unknown stages show their name. */
 export const STAGE_LABELS: Readonly<Record<string, string>> = {
   grid: 'Laying out the world',
@@ -49,7 +51,8 @@ export function createCreatingWorldOverlay(
   Object.assign(root.style, {
     position: 'fixed',
     left: '50%',
-    bottom: 'calc(env(safe-area-inset-bottom, 0px) + 24px)',
+    // Above the time widget, which is there from the start.
+    bottom: `calc(env(safe-area-inset-bottom, 0px) + ${10 + TIME_CONTROL_CLEARANCE_PX}px)`,
     transform: 'translateX(-50%)',
     width: 'min(80vw, 320px)',
     padding: '12px 16px',

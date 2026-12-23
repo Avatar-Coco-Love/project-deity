@@ -6,14 +6,16 @@ Task format: `ID - Title` / Goal / Acceptance criteria / Notes.
 
 ## Next up
 The order for "Continue, go ahead with N PRs" (see CLAUDE.md). Remove a task here when it merges and keep at least six listed.
-1. M4-06 - Milestone review
-2. H-02 - Health check / audit (its trigger is the milestone review before it)
-3. M3-25 - See-through edges of mid-size rivers
+1. H-02 - Health check / audit (its trigger, the review of milestone 4, has fired)
+2. M3-25 - See-through edges of mid-size rivers
+3. M4-08 - Clear first minutes
 4. M5-01 - Resource deposits and fish stocks
 5. M5-02 - Person records and generator
 6. M5-03 - First settlement and stocks
+7. M5-04 - Follower movement and rendering
+8. M5-05 - Needs and daily schedule
 
-Needs the owner and a real phone, so it does not block the list: M1-10, M2-12, and the phone parts of M3-09 and M4-06.
+Needs the owner and a real phone, so it does not block the list: M1-10, M2-12, and the phone parts of M3-09 and M4-06 (list in "Milestone 4 review", ARCHITECTURE.md).
 
 ---
 
@@ -328,11 +330,24 @@ Design: "Fog of war" and "Save system" in ARCHITECTURE.md; followers do not exis
 - [ ] **M4-06 - Milestone review**
   Goal: check the loop on a phone and decide on M5.
   Acceptance: play the M4 loop on a real phone (place effigies, reveal, spend faith, raise land, close and resume); notes and measured costs (fog texture upload, effigy system per tick, save size and save/load time) in ARCHITECTURE.md; M5 tasks refined into concrete tasks.
+  Done (2026-12-23): everything but the phone. The loop played in headless Chromium, measured, three small bugs fixed, M5-01 to M5-07 sharpened. See "Milestone 4 review" in ARCHITECTURE.md.
+  Still open: the owner's check on a real phone (the list is in that section). It does not block M5; what it finds becomes tasks.
 
 - [ ] **M4-07 - Water and climate follow edited land**
   Goal: big changes of the land matter to the water and the weather over them.
   Acceptance: decide and build what is re-derived from the terrain edits (`SimView.terrainEdits`), off the main thread and without a hitch while shaping: rivers that find a new way or are dammed, lakes that fill or drain, coast and ocean cells (raised sea floor keeps its sea biome, coast fields and lack of plants today), rain shadow, biomes, vegetation cover and wildlife habitat; edits near water no longer held back (`EDITED_GROUND`) where the water can follow; deterministic, and valid for a loaded save.
   Depends on: M4-04, M4-05. Not urgent: only worth it if playing shows that players miss it.
+
+- [ ] **M4-08 - Clear first minutes**
+  Goal: a new player knows what they see and what to do next, without instructions.
+  Acceptance: a tap on land shows a short card in plain words (place, height, biome, water, weather, animals); the raw planet fields only with `?perf`; the faith readout shows what the next effigy costs and when it can be paid; at ground level the player can see how far the brush reaches; the overlay selector and the perf button no longer take the best places on the screen; the opening is not hidden by rain and cloud, without breaking determinism. Tests for the texts and rows; screenshots at 412 x 860.
+  Notes: found in M4-06. M5-01 adds rows to this card, M5-09 a card for people.
+  Depends on: M4-06 (its phone check does not block this).
+
+- [ ] **M4-09 - Nights the player can read**
+  Goal: night looks like night, and one can still play.
+  Acceptance: land, water, fog and effigies can be told apart at midnight from orbit and at ground level on a phone screen; day, dusk and dawn unchanged; no extra draw calls. Before/after screenshots.
+  Notes: found in M4-06, on screenshots only. Wait for the owner's look at a real phone.
 
 ## Milestone 5: Followers and settlements
 Depends on: Milestone 4.
@@ -345,37 +360,39 @@ Rules for every task here: state the cost (worker ms, main-thread ms, draw calls
 
 - [ ] **M5-01 - Resource deposits and fish stocks**
   Goal: settlement placement and gathering have something to read.
-  Acceptance: stone, clay, ore and salt deposits as a deterministic planet stage that follows geology and hydrology (`PLANET_GEN_VERSION` bumped); fish stock per water body, consistent with the wildlife numbers; both in the `World`/`SimView` queries, the inspector and an overlay; generation time before/after.
-  Depends on: M4-06.
+  Acceptance: stone, clay, ore and salt deposits as a deterministic planet stage that follows geology and hydrology (`PLANET_GEN_VERSION` bumped; heights, water and climate bit-identical, so saved worlds keep every effigy and the player is not told of a loss); how much fish each sea region and lake can hold, a function of the planet that agrees with the habitat of the fish in M3-07; both in the `World` queries, the inspector and an overlay (nothing told under the fog); generation time and planet cache size before/after (20.6 MiB per planet now).
+  Notes: these are the amounts at the start. What is left after mining and fishing is sim state and comes with M5-06. Terrain edits do not move deposits.
+  Depends on: M4-06, whose open phone check does not block this.
 
 - [ ] **M5-02 - Person records and generator**
   Goal: every follower is somebody.
-  Acceptance: pure `sim/people/` with the versioned person record (name, birth, family, body parts all healthy, traits, skills, likes, dislikes, relationships, three feelings, history facts); registries for traits and likes in which every entry names its effect; a seeded generator for a founding group with ancestors, kinship and feuds; bytes per person measured. Tests: determinism, consistent family trees, registry validation, cap on minor facts.
+  Acceptance: pure `sim/people/` with the versioned person record (name, birth, family, body parts all healthy, traits, skills, likes, dislikes, relationships, three feelings, history facts); registries for traits and likes in which every entry names its effect; a seeded generator for a founding group with ancestors, kinship and feuds; bytes per person measured. Records are plain data with a check that believes nothing (types, ranges, caps, links to existing ids), ready for `readSave`; they enter the save with M5-03. Tests: determinism, consistent family trees, registry validation, cap on minor facts, broken records refused.
   Depends on: M4-05.
 
 - [ ] **M5-03 - First settlement and stocks**
   Goal: a founding group arrives and lives somewhere.
-  Acceptance: `sim/settlements/` group model (stage, home, members, stocks and flows for food, water and wood); the first group settles near the first effigy on a site valid for the `World` queries; it counts as controlled until M5-15 brings belief (M5-21 replaces this start); stocks and members in `SimView`. Tests: site rules, conservation of stocks, determinism.
+  Acceptance: `sim/settlements/` group model (stage, home, members, stocks and flows for food, water and wood); the first group settles near the first effigy on a site valid for the `World` queries; it counts as controlled until M5-15 brings belief (M5-21 replaces this start); stocks and members in `SimView`. The group comes once an effigy stands and there is none yet, so saved worlds of M4 get one too. The site is inside the revealed area, clear of effigies, and land under it cannot be shaped (`occupied`, as for effigies). First new save fields: `SAVE_VERSION` 2 with a migration and a v1 fixture, people included; save size with 150 people measured (28 KB without). `recheckEffigies` gets its counterpart for a site that another planet version put in water. Effigies stay the source of faith until M5-15. Tests: site rules, conservation of stocks, determinism, a v1 save gets its group.
   Depends on: M5-01, M5-02.
 
 - [ ] **M5-04 - Follower movement and rendering**
   Goal: people are seen walking the world.
-  Acceptance: paths that respect water, slope and terrain edits; positions interpolated between ticks; instanced low-poly people that vary by age and look; hidden in fog; 150 people inside the triangle, draw-call and frame budgets, with a sim budget per tier added to ARCHITECTURE.md. Tests: paths avoid water, determinism at all time speeds.
+  Acceptance: paths that respect water, slope and terrain edits; positions interpolated between ticks; instanced low-poly people that vary by age and look; hidden in fog; 150 people inside the triangle, draw-call and frame budgets, with a sim budget per tier added to ARCHITECTURE.md. People get a fixed share in "Triangle budget split", ahead of the plants (views reach 141k of 150k triangles now). Tests: paths avoid water, follow new edits, determinism at all time speeds.
+  Notes: the sim runs on the main thread, up to 1,000 ticks per second at 100x, and one tick costs 0.15 us today: step people at a fixed coarse interval, and plan paths on a coarse grid, since one exact height costs 1-2 us. Measure turning and shaping close up before and after ("Milestone 4 review").
   Depends on: M5-03.
 
 - [ ] **M5-05 - Needs and daily schedule**
   Goal: people have a day.
-  Acceptance: hunger, thirst, rest, warmth and company; blocks for work, worship, free time and sleep following local dawn and dusk, with the clock-time fallback; needs can break the schedule, with the reason in `SimView`. Tests: winter and summer days, polar day and night, 100x agrees with 1x.
+  Acceptance: hunger, thirst, rest, warmth and company; blocks for work, worship, free time and sleep following local dawn and dusk, with the clock-time fallback; needs can break the schedule, with the reason in `SimView`. Needs are saved with the person. Tests: winter and summer days, polar day and night, 100x agrees with 1x, save and resume in the middle of a day.
   Depends on: M5-04.
 
 - [ ] **M5-06 - Activities, job choice and priorities**
   Goal: people choose sensible work.
-  Acceptance: activity registry (forage, hunt, fish, cut wood, collect water, haul first) with yields, capacities used, skill, depletion and regrowth; job scoring by urgency, priority, skill, capacities and distance; one urgent target; `WildlifeModel.adjust` through a worker message applied at a fixed step. Tests: no idle worker while reachable work exists, reduced capacity changes output and job choice, determinism.
+  Acceptance: activity registry (forage, hunt, fish, cut wood, collect water, haul first) with yields, capacities used, skill, depletion and regrowth; job scoring by urgency, priority, skill, capacities and distance; one urgent target; `WildlifeModel.adjust` through a worker message applied at a fixed step. What was taken (animals, fish, wood) is saved: today wildlife starts again from the seed at every load, so hunted herds would be back after a reload. Tests: depletion survives save and resume, no idle worker while reachable work exists, reduced capacity changes output and job choice, determinism.
   Depends on: M5-05.
 
 - [ ] **M5-07 - Building catalog, homes and construction**
   Goal: people build and live in houses.
-  Acceptance: building registry (footprint, cost, era, needs, effects) with shelter, storage, water collector and woodcutter's camp; player placement with refusal reasons; construction as an activity; families assigned to homes, by default and by the player; home quality computed. Tests: placement rules, assignment, cost accounting.
+  Acceptance: building registry (footprint, cost, era, needs, effects) with shelter, storage, water collector and woodcutter's camp; player placement with refusal reasons, by the rules of effigies (`check` before the command, fog before the ground, cost last); no shaping under buildings; construction as an activity; families assigned to homes, by default and by the player; home quality computed. Tests: placement rules, assignment, cost accounting.
   Depends on: M5-06.
 
 - [ ] **M5-08 - Zones, presets and settlement controls**
@@ -527,6 +544,7 @@ Run one of these when its trigger fires, as its own PR, between milestone tasks.
   To do then: `startSite.test.ts` (seed `deity`), `weather/model.test.ts` ("emits snowfall...") and `wildlifeShipped.test.ts` can exceed the 5 s default timeout on a loaded machine (seen in M4-04).
   Also then (M4-05): no test covers the `now.top === seen.top` check in `enter` (`saveStore.ts`); a load that times out can still take the save slot later, so an older open tab stops saving although the timed-out one saves nothing (the save itself is kept).
   Also: every change of direction on one spot adds a permanent terrain edit, so flipping powers there slows its chunk builds (300 alternating edits on one spot: 7-12 ms per finest chunk, 2,000: 17-38 ms, in workers) and uses up the 2,048 cap.
+  Also (M4-06), out of date in ARCHITECTURE.md: "Simulation loop" and a comment in `main.ts` say the sim only keeps the time; "Planned systems" lists god powers as not built; "Initial load" under the budgets says ~176 KB (359 KB now). The build warns that the main bundle is over 800 KB minified (897 KB). `startSite.test.ts` got slower with the reach.
 
 ---
 
