@@ -86,8 +86,8 @@ export function createPerfHud(options: PerfHudOptions): PerfHud {
   Object.assign(panel.style, {
     position: 'fixed',
     left: 'calc(env(safe-area-inset-left, 0px) + 10px)',
-    // Below the faith readout (M4-03).
-    top: 'calc(env(safe-area-inset-top, 0px) + 60px)',
+    // Below the "new world" button (M4-05).
+    top: 'calc(env(safe-area-inset-top, 0px) + 102px)',
     // Leaves room for the 180 px overlay selector at the top right on a 360 px phone.
     maxWidth: 'calc(100vw - 210px)',
     minWidth: '150px',

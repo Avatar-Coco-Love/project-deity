@@ -119,21 +119,25 @@ export function changedEdits(
   return [...before.filter((e) => !b.has(e)), ...after.filter((e) => !a.has(e))];
 }
 
-const STRIDE = 5;
+/** Numbers per edit in a packed list. */
+export const TERRAIN_EDIT_STRIDE = 5;
 
 /** The list as numbers (x, y, z, radius, metres per edit): what goes to the chunk workers. */
 export function packTerrainEdits(edits: readonly TerrainEdit[]): Float64Array {
-  const out = new Float64Array(STRIDE * edits.length);
+  const out = new Float64Array(TERRAIN_EDIT_STRIDE * edits.length);
   edits.forEach(({ center: c, radius, metres }, i) =>
-    out.set([c.x, c.y, c.z, radius, metres], STRIDE * i),
+    out.set([c.x, c.y, c.z, radius, metres], TERRAIN_EDIT_STRIDE * i),
   );
   return out;
 }
 
 export function unpackTerrainEdits(packed: Float64Array): TerrainEdit[] {
   const out: TerrainEdit[] = [];
-  for (let i = 0; i < packed.length; i += STRIDE) {
-    const [x, y, z, radius, metres] = packed.subarray(i, i + STRIDE) as unknown as number[];
+  for (let i = 0; i < packed.length; i += TERRAIN_EDIT_STRIDE) {
+    const [x, y, z, radius, metres] = packed.subarray(
+      i,
+      i + TERRAIN_EDIT_STRIDE,
+    ) as unknown as number[];
     out.push({
       center: { x: x as number, y: y as number, z: z as number },
       radius: radius as number,
@@ -213,7 +217,7 @@ export function createTerrainEditField(): TerrainEditField {
       const bin = bins?.get((binOf(x) * 256 + binOf(y)) * 256 + binOf(z));
       if (!bin) return 0;
       let bits = 0;
-      for (let o = 0; o < bin.length; o += STRIDE) {
+      for (let o = 0; o < bin.length; o += TERRAIN_EDIT_STRIDE) {
         const dx = x - (bin[o] as number);
         const dy = y - (bin[o + 1] as number);
         const dz = z - (bin[o + 2] as number);

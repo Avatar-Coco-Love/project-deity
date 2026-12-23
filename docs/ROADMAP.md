@@ -6,12 +6,12 @@ Task format: `ID - Title` / Goal / Acceptance criteria / Notes.
 
 ## Next up
 The order for "Continue, go ahead with N PRs" (see CLAUDE.md). Remove a task here when it merges and keep at least six listed.
-1. M4-05 - Save/load
-2. M4-06 - Milestone review
-3. H-02 - Health check / audit (its trigger is the milestone review before it)
-4. M3-25 - See-through edges of mid-size rivers
-5. M5-01 - Resource deposits and fish stocks
-6. M5-02 - Person records and generator
+1. M4-06 - Milestone review
+2. H-02 - Health check / audit (its trigger is the milestone review before it)
+3. M3-25 - See-through edges of mid-size rivers
+4. M5-01 - Resource deposits and fish stocks
+5. M5-02 - Person records and generator
+6. M5-03 - First settlement and stocks
 
 Needs the owner and a real phone, so it does not block the list: M1-10, M2-12, and the phone parts of M3-09 and M4-06.
 
@@ -320,7 +320,7 @@ Design: "Fog of war" and "Save system" in ARCHITECTURE.md; followers do not exis
   Acceptance: `CastMiracle { miracle: 'raiseLand' | 'lowerLand', target }` (extend `MiracleKind`) costs faith and only works in revealed area; edits are stored as a sim-owned delta layer (a list of radial brush edits: centre, radius, metres) applied on top of the generated terrain by `elevationAt`, so the generated base stays a pure function of the seed; only chunks overlapping an edit rebuild; the `World` queries see the edited elevation (slope and fertility change), and the `applyTerrainEdit` interface is documented; hold-and-drag on touch (raise) and a toggle for lower; tests: edit is local and continuous at its rim, chunks outside the radius are untouched, cost and fog gating, determinism of the edit list. Rivers, lakes and climate are not re-derived in this task (follow-up: M4-07).
   Depends on: M4-02, M4-03.
 
-- [ ] **M4-05 - Save/load (IndexedDB, versioned)**
+- [x] **M4-05 - Save/load (IndexedDB, versioned)**
   Goal: leave and come back to the same world.
   Acceptance: save = seed + `PLANET_GEN_VERSION` + sim tick + time speed + faith + effigies + fog grid + terrain edit list, as plain versioned JSON + typed arrays (`SAVE_VERSION` with a migration table from version 1); stored in IndexedDB (autosave every N seconds of real time and on `visibilitychange` to hidden; one slot plus "new world"); load regenerates the planet from the seed and reapplies the deltas; a stale `PLANET_GEN_VERSION` is reported (world regenerated, deltas kept where valid); tests: save -> load round trip gives an identical `SimView` and fog, migration from a v1 fixture, corrupt data is rejected without crashing (fake IndexedDB in tests, no new dependency unless justified).
   Depends on: M4-02, M4-03, M4-04.
@@ -524,7 +524,9 @@ Run one of these when its trigger fires, as its own PR, between milestone tasks.
 - [ ] **H-02 - Health check / audit**
   Trigger: at each milestone review, or when budgets or CI start failing often.
   Acceptance: check the hard rules across the codebase (no `three`/render/ui imports in sim or world, no `Math.random` in sim/world, no heavy main-thread work); docs match the code (interfaces in ARCHITECTURE.md, decisions log up to date); open "Left over" notes in this roadmap collected into tasks; dead code and unused exports removed; bundle sizes recorded.
-  To do then: `startSite.test.ts` (seed `deity`) and `weather/model.test.ts` ("emits snowfall...") can exceed the 5 s default timeout on a loaded machine (seen in M4-04).
+  To do then: `startSite.test.ts` (seed `deity`), `weather/model.test.ts` ("emits snowfall...") and `wildlifeShipped.test.ts` can exceed the 5 s default timeout on a loaded machine (seen in M4-04).
+  Also then (M4-05): no test covers the `now.top === seen.top` check in `enter` (`saveStore.ts`); a load that times out can still take the save slot later, so an older open tab stops saving although the timed-out one saves nothing (the save itself is kept).
+  Also: every change of direction on one spot adds a permanent terrain edit, so flipping powers there slows its chunk builds (300 alternating edits on one spot: 7-12 ms per finest chunk, 2,000: 17-38 ms, in workers) and uses up the 2,048 cap.
 
 ---
 

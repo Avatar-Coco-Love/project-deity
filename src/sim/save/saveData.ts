@@ -1,0 +1,240 @@
+/**
+ * What a saved world holds (M4-05), how it is taken from the running sim and how one from storage
+ * is checked. Pure, no DOM. See docs/ARCHITECTURE.md, "Save system".
+ */
+
+import { type TimeSpeed, isTimeSpeed } from '../../shared/commands';
+import { MAX_SEED_LENGTH } from '../../shared/seed';
+import type { Tick } from '../../shared/types';
+import { PLANET_GEN_VERSION } from '../../world/planet';
+import {
+  TERRAIN_EDIT_STRIDE,
+  packTerrainEdits,
+  terrainEditList,
+  unpackTerrainEdits,
+} from '../../world/terrainEdits';
+import { type Effigy, effigyList } from '../effigies';
+import { FAITH_UNITS, effigyCost } from '../faith';
+import { FOG_GRID_N, FOG_HIDDEN, FOG_REVEALED, createFogGrid, fogCellCount } from '../fog';
+import { SHAPE_LAND } from '../miracles';
+import { type SimOptions, type SimView, createSim } from '../sim';
+import { type RawSave, SAVE_VERSION, migrateSave } from './migrations';
+
+/** Where the player was looking: view state beside the sim's, never needed to resume. */
+export interface SavedCamera {
+  /** The point looked at, radians. */
+  readonly lat: number;
+  readonly lon: number;
+  /** Planet radii: 1 + the camera's range to that point. */
+  readonly distance: number;
+  /** Radians, 0 = north. */
+  readonly heading: number;
+}
+
+/** A saved world of version {@link SAVE_VERSION}: plain data and typed arrays. */
+export interface SaveData {
+  readonly version: number;
+  readonly seed: number | string;
+  /** `PLANET_GEN_VERSION` of the planet it was played on. */
+  readonly planetGenVersion: number;
+  readonly tick: Tick;
+  readonly timeSpeed: TimeSpeed;
+  /** `FaithView.units`. */
+  readonly faithUnits: number;
+  readonly effigies: readonly Effigy[];
+  /** `FogView` without its version, which only counts changes. */
+  readonly fog: { readonly n: number; readonly cells: Uint8Array };
+  /** `packTerrainEdits(SimView.terrainEdits)`. */
+  readonly terrainEdits: Float64Array;
+  readonly camera?: SavedCamera;
+}
+
+/** What a save is taken from. `view` is an immutable snapshot, so always one whole tick. */
+export interface SaveSource {
+  readonly view: SimView;
+  readonly camera: SavedCamera | null;
+}
+
+/** Whether saves of both would be the same. Compares references and a few numbers: free. */
+export function sameSave(a: SaveSource, b: SaveSource): boolean {
+  const { view: v, camera: c } = a;
+  const { view: w, camera: d } = b;
+  return (
+    v.seed === w.seed &&
+    v.tick === w.tick &&
+    v.timeSpeed === w.timeSpeed &&
+    v.faith.units === w.faith.units &&
+    v.effigies === w.effigies &&
+    v.fog === w.fog &&
+    v.terrainEdits === w.terrainEdits &&
+    c?.lat === d?.lat &&
+    c?.lon === d?.lon &&
+    c?.distance === d?.distance &&
+    c?.heading === d?.heading
+  );
+}
+
+/** The save of a moment of the game. It shares the view's (immutable) arrays. */
+export function captureSave({ view, camera }: SaveSource): SaveData {
+  if (!view.fog) throw new RangeError('a world without fog of war is not saved');
+  return {
+    version: SAVE_VERSION,
+    seed: view.seed,
+    planetGenVersion: PLANET_GEN_VERSION,
+    tick: view.tick,
+    timeSpeed: view.timeSpeed,
+    faithUnits: view.faith.units,
+    effigies: view.effigies,
+    fog: { n: view.fog.n, cells: view.fog.cells },
+    terrainEdits: packTerrainEdits(view.terrainEdits),
+    ...(camera ? { camera } : {}),
+  };
+}
+
+/** The save of a world nobody has seen yet: loading it plays the opening. */
+export function newWorldSave(seed: number | string): SaveData {
+  return captureSave({ view: createSim({ seed, fog: createFogGrid() }).getView(), camera: null });
+}
+
+/** Whether the opening of this world is still to come (see {@link newWorldSave}). */
+export function isUnopened(save: SaveData): boolean {
+  return save.effigies.length === 0 && save.fog.cells.every((c) => c === FOG_HIDDEN);
+}
+
+/** The options that make a sim go on from `save`. */
+export function savedSimOptions(save: SaveData): SimOptions {
+  // Without an effigy there is no income, so there is always enough for the first one.
+  const least = save.effigies.length > 0 ? 0 : effigyCost(0) * FAITH_UNITS;
+  return {
+    seed: save.seed,
+    startTick: save.tick,
+    timeSpeed: save.timeSpeed,
+    fog: createFogGrid(save.fog.n, save.fog.cells),
+    faithUnits: Math.max(least, save.faithUnits),
+    effigies: save.effigies,
+    terrainEdits: unpackTerrainEdits(save.terrainEdits),
+  };
+}
+
+/**
+ * The time speed to go on at: as saved, but not faster than 1x. Whoever comes back first looks
+ * around, and at 100x a day of the world would pass in the meantime.
+ */
+export function resumeSpeed(saved: TimeSpeed): TimeSpeed {
+  return saved > 1 ? 1 : saved;
+}
+
+export type SaveReading =
+  | { readonly kind: 'ok'; readonly save: SaveData }
+  /** Written by a later version of the game. */
+  | { readonly kind: 'newer' }
+  | { readonly kind: 'unreadable'; readonly why: string };
+
+/** Far more than anyone can reach, and still exact with fractions of a tick. */
+const MAX_TICK = 1e12;
+const MAX_FAITH_UNITS = 1e15;
+/** More effigies than fit on the planet at their least spacing. */
+const MAX_EFFIGIES = 100_000;
+/** Smallest radius (radians, ~1 m) and largest height (metres) believed of an edit. */
+const MIN_EDIT_RADIUS = 1.6e-4;
+const MAX_EDIT_METRES = 1e6;
+
+const isObject = (x: unknown): x is RawSave => typeof x === 'object' && x !== null;
+
+function fail(what: string): never {
+  throw new RangeError(what);
+}
+
+function whole(x: unknown, min: number, max: number, what: string): number {
+  return typeof x === 'number' && Number.isInteger(x) && x >= min && x <= max ? x : fail(what);
+}
+
+function readSeed(x: unknown): number | string {
+  if (typeof x === 'string') return x !== '' && x.length <= MAX_SEED_LENGTH ? x : fail('seed');
+  return whole(x, 0, Number.MAX_SAFE_INTEGER, 'seed');
+}
+
+function readEffigies(x: unknown, tick: Tick): readonly Effigy[] {
+  if (!Array.isArray(x) || x.length > MAX_EFFIGIES) return fail('effigies');
+  const list = effigyList(x as Effigy[]);
+  return list.every((e) => e.tick <= tick) ? list : fail('effigy from the future');
+}
+
+function readFog(x: unknown): SaveData['fog'] {
+  if (!isObject(x)) return fail('fog');
+  const { n, cells } = x;
+  const ok =
+    n === FOG_GRID_N &&
+    cells instanceof Uint8Array &&
+    cells.length === fogCellCount(n) &&
+    cells.every((c) => c === FOG_HIDDEN || c === FOG_REVEALED);
+  return ok ? { n, cells } : fail('fog');
+}
+
+function readEdits(x: unknown): Float64Array {
+  const ok =
+    x instanceof Float64Array &&
+    x.length % TERRAIN_EDIT_STRIDE === 0 &&
+    x.length <= SHAPE_LAND.maxEdits * TERRAIN_EDIT_STRIDE;
+  if (!ok) return fail('terrain edits');
+  const list = terrainEditList(unpackTerrainEdits(x));
+  const believable = list.every(
+    (e) => e.radius >= MIN_EDIT_RADIUS && Math.abs(e.metres) <= MAX_EDIT_METRES,
+  );
+  return believable ? x : fail('terrain edits');
+}
+
+/** Any fault only loses the view, not the world. */
+function readCamera(x: unknown): SavedCamera | null {
+  if (!isObject(x)) return null;
+  const { lat, lon, distance, heading } = x;
+  const within = (v: unknown, min: number, max: number): v is number =>
+    typeof v === 'number' && v >= min && v <= max;
+  return within(lat, -Math.PI / 2, Math.PI / 2) &&
+    within(lon, -4, 4) &&
+    within(distance, 1, 100) &&
+    within(heading, -4, 4)
+    ? { lat, lon, distance, heading }
+    : null;
+}
+
+/**
+ * Checks everything about a save from storage, whatever it is, and brings it up to
+ * {@link SAVE_VERSION}. Never throws.
+ */
+export function readSave(raw: unknown): SaveReading {
+  try {
+    if (!isObject(raw)) return fail('not a save');
+    const version = whole(raw['version'], 1, Number.MAX_SAFE_INTEGER, 'version');
+    if (version > SAVE_VERSION) return { kind: 'newer' };
+    const s = migrateSave(raw);
+    const planetGenVersion = whole(
+      s['planetGenVersion'],
+      1,
+      Number.MAX_SAFE_INTEGER,
+      'planet version',
+    );
+    // Going back to an older planet could cost effigies that the newer game would still have.
+    if (planetGenVersion > PLANET_GEN_VERSION) return { kind: 'newer' };
+    const tick = whole(s['tick'], 0, MAX_TICK, 'tick');
+    const timeSpeed = s['timeSpeed'];
+    const camera = readCamera(s['camera']);
+    return {
+      kind: 'ok',
+      save: {
+        version: SAVE_VERSION,
+        seed: readSeed(s['seed']),
+        planetGenVersion,
+        tick,
+        timeSpeed: isTimeSpeed(timeSpeed) ? timeSpeed : fail('time speed'),
+        faithUnits: whole(s['faithUnits'], 0, MAX_FAITH_UNITS, 'faith'),
+        effigies: readEffigies(s['effigies'], tick),
+        fog: readFog(s['fog']),
+        terrainEdits: readEdits(s['terrainEdits']),
+        ...(camera ? { camera } : {}),
+      },
+    };
+  } catch (err) {
+    return { kind: 'unreadable', why: err instanceof Error ? err.message : String(err) };
+  }
+}

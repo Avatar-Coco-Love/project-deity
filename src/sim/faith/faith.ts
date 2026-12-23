@@ -39,6 +39,8 @@ export interface FaithStore {
   canAfford(cost: number): boolean;
   /** Takes `cost`, or returns false and takes nothing when there is too little. */
   spend(cost: number): boolean;
+  /** Adds `amount` faith at once, e.g. a price given back. */
+  refund(amount: number): void;
   /** One tick of income at `perHour`. */
   accrue(perHour: number): void;
 }
@@ -49,13 +51,14 @@ export function createFaithStore(units: number = FAITH_PARAMS.start * FAITH_UNIT
     throw new RangeError(`faith units must be an integer >= 0, got ${units}`);
   }
   let held = units;
-  const canAfford = (cost: number): boolean => {
+  const unitsOf = (cost: number): number => {
     // A negative cost would create faith, a fraction would end the exact count.
     if (!Number.isInteger(cost) || cost < 0) {
       throw new RangeError(`a faith cost must be an integer >= 0, got ${cost}`);
     }
-    return held >= cost * FAITH_UNITS;
+    return cost * FAITH_UNITS;
   };
+  const canAfford = (cost: number): boolean => held >= unitsOf(cost);
   return {
     get units() {
       return held;
@@ -65,6 +68,9 @@ export function createFaithStore(units: number = FAITH_PARAMS.start * FAITH_UNIT
       if (!canAfford(cost)) return false;
       held -= cost * FAITH_UNITS;
       return true;
+    },
+    refund(amount) {
+      held += unitsOf(amount);
     },
     accrue(perHour) {
       held += perHour;

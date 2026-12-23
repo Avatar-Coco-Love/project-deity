@@ -1,0 +1,303 @@
+import { describe, expect, it } from 'vitest';
+import { latLonToVec3 } from '../../../src/shared/cubeSphere';
+import { PLANET_RADIUS_M } from '../../../src/shared/scale';
+import {
+  EFFIGY_MAX_ID,
+  FAITH_UNITS,
+  MIGRATIONS,
+  SAVE_VERSION,
+  SHAPE_LAND,
+  type SaveData,
+  type Sim,
+  type SimView,
+  type SimWorld,
+  captureSave,
+  createFogGrid,
+  createSim,
+  effigyCost,
+  isUnopened,
+  migrateSave,
+  newWorldSave,
+  readSave,
+  resumeSpeed,
+  sameSave,
+  savedSimOptions,
+} from '../../../src/sim';
+import { PLANET_GEN_VERSION } from '../../../src/world/planet';
+import { createTerrainEditField, editMetresAt } from '../../../src/world/terrainEdits';
+import { saveV1 } from './v1';
+
+const at = (eastM: number, northM = 0) =>
+  latLonToVec3(northM / PLANET_RADIUS_M, eastM / PLANET_RADIUS_M);
+
+/** A plain 100 m high that can move by 48 m; `wet`: from this many metres east on it is sea. */
+function plain(wet = Infinity): SimWorld {
+  const field = createTerrainEditField();
+  const height = (x: number, y: number, z: number, extra = 0): number => {
+    field.gatherAt(x, y, z);
+    return 100 + field.foldGathered(-48, 48, extra);
+  };
+  return {
+    standingWaterAt: (x, _y, z) => (Math.atan2(x, z) * PLANET_RADIUS_M > wet ? 'ocean' : 'none'),
+    slopeAt: () => 0,
+    elevationM: (x, y, z) => height(x, y, z),
+    elevationAfterEditM: (x, y, z, e) => height(x, y, z, editMetresAt(e, x, y, z)),
+    setTerrainEdits: (edits) => field.set(edits),
+  };
+}
+
+const camera = { lat: 0.3, lon: -2, distance: 1.02, heading: 1 };
+
+/** A world with some history: three effigies, hills and hollows, an odd amount of faith. */
+function played(): Sim {
+  const sim = createSim({
+    seed: 'atlantis',
+    startTick: 500,
+    fog: createFogGrid(),
+    faithUnits: 1000 * FAITH_UNITS,
+  });
+  sim.setWorld(plain());
+  for (const east of [0, 400, 800]) {
+    sim.enqueue({ type: 'PlaceEffigy', position: at(east) });
+    for (let i = 0; i < 7; i++) sim.tick();
+  }
+  for (const [miracle, east] of [
+    ['raiseLand', 200],
+    ['raiseLand', 210],
+    ['lowerLand', 230],
+    ['raiseLand', 600],
+  ] as const) {
+    sim.enqueue({ type: 'CastMiracle', miracle, target: at(east, 150) });
+    sim.tick();
+  }
+  sim.enqueue({ type: 'SetTimeSpeed', speed: 100 });
+  sim.tick();
+  return sim;
+}
+
+/** Without the fog's version, which counts changes since the sim was made. */
+const state = (v: SimView) => ({ ...v, fog: { ...v.fog, version: 0 } });
+
+/** Through storage and the checks. */
+function stored(save: unknown): SaveData {
+  const reading = readSave(structuredClone(save));
+  if (reading.kind !== 'ok') throw new Error(JSON.stringify(reading));
+  return reading.save;
+}
+
+function resume(save: SaveData, world = plain()): Sim {
+  const sim = createSim(savedSimOptions(save));
+  sim.setWorld(world);
+  return sim;
+}
+
+describe('a saved world', () => {
+  it('comes back identical and goes on identically', () => {
+    const before = played();
+    const save = stored(captureSave({ view: before.getView(), camera }));
+    expect(save.camera).toEqual(camera);
+    expect(save.planetGenVersion).toBe(PLANET_GEN_VERSION);
+    const after = resume(save);
+    expect(before.getView().terrainEdits.length).toBeGreaterThan(2);
+    expect(state(after.getView())).toEqual(state(before.getView()));
+    for (const sim of [before, after]) {
+      sim.enqueue({ type: 'PlaceEffigy', position: at(1200) });
+      sim.enqueue({ type: 'CastMiracle', miracle: 'raiseLand', target: at(205, 150) });
+      for (let i = 0; i < 1000; i++) sim.tick();
+    }
+    expect(after.getView().effigies.map((e) => e.id)).toEqual([1, 2, 3, 4]);
+    expect(state(after.getView())).toEqual(state(before.getView()));
+  });
+
+  it('is a moment of its own: what happens later does not reach it', () => {
+    const sim = played();
+    const save = captureSave({ view: sim.getView(), camera });
+    const copy = structuredClone(save);
+    sim.enqueue({ type: 'PlaceEffigy', position: at(1200) });
+    for (let i = 0; i < 5; i++) sim.tick();
+    expect(save).toEqual(copy);
+  });
+
+  it('knows when nothing changed', () => {
+    const sim = played();
+    sim.enqueue({ type: 'SetTimeSpeed', speed: 0 });
+    sim.tick();
+    const a = { view: sim.getView(), camera };
+    sim.tick();
+    expect(sameSave(a, { view: sim.getView(), camera: { ...camera } })).toBe(true);
+    expect(sameSave(a, { view: sim.getView(), camera: { ...camera, lat: 0.31 } })).toBe(false);
+    expect(sameSave(a, { view: sim.getView(), camera: null })).toBe(false);
+    sim.enqueue({ type: 'PlaceEffigy', position: at(1200) });
+    sim.tick();
+    expect(sim.getView().tick).toBe(a.view.tick);
+    expect(sameSave(a, { view: sim.getView(), camera })).toBe(false);
+  });
+
+  it('can be one that nobody has opened yet', () => {
+    const save = stored(newWorldSave(7));
+    expect(isUnopened(save)).toBe(true);
+    expect(save.camera).toBeUndefined();
+    expect(state(resume(save).getView())).toEqual(
+      state(createSim({ seed: 7, fog: createFogGrid() }).getView()),
+    );
+    expect(isUnopened(captureSave({ view: played().getView(), camera }))).toBe(false);
+  });
+
+  it('goes on at 1x if it ran faster', () => {
+    expect([0, 1, 10, 100].map((s) => resumeSpeed(s as 0 | 1 | 10 | 100))).toEqual([0, 1, 1, 1]);
+  });
+
+  it('is not made without a fog', () => {
+    expect(() => captureSave({ view: createSim().getView(), camera: null })).toThrow(RangeError);
+  });
+});
+
+describe('the planet generated anew', () => {
+  it('takes effigies that stand in water, gives back their price and keeps the rest', () => {
+    const save = stored(captureSave({ view: played().getView(), camera }));
+    const sim = resume(save, plain(300));
+    const before = sim.getView();
+    expect(sim.recheckEffigies().map((e) => e.id)).toEqual([2, 3]);
+    const { effigies, faith, fog, terrainEdits } = sim.getView();
+    expect(effigies.map((e) => e.id)).toEqual([1]);
+    expect(faith.amount - before.faith.amount).toBe(effigyCost(1) + effigyCost(2));
+    expect(faith.effigyCost).toBe(effigyCost(1));
+    expect(fog).toBe(before.fog);
+    expect(terrainEdits).toBe(before.terrainEdits);
+    expect(sim.recheckEffigies()).toEqual([]);
+    expect(resume(save).recheckEffigies()).toEqual([]);
+  });
+
+  it('never leaves a player without an effigy and the faith for one', () => {
+    const { view } = { view: played().getView() };
+    const broke = { ...stored(captureSave({ view, camera })), faithUnits: 0 };
+    const sim = resume(broke, plain(-1));
+    expect(sim.recheckEffigies()).toHaveLength(3);
+    expect(sim.getView().faith.amount).toBe(effigyCost(0) + effigyCost(1) + effigyCost(2));
+    // Nor does a save that says so.
+    const none = resume({ ...broke, effigies: [] });
+    expect(none.check({ type: 'PlaceEffigy', position: at(0) })).toBeNull();
+  });
+});
+
+describe('versions', () => {
+  it('reads a save of version 1', () => {
+    const v1 = saveV1();
+    const save = stored(v1);
+    expect(save).toEqual({ ...v1, version: SAVE_VERSION });
+    const view = resume(save).getView();
+    expect(view).toMatchObject({ seed: 'atlantis', tick: 34567, timeSpeed: 10 });
+    expect(view.faith.units).toBe(12345);
+    expect(view.effigies).toEqual(v1['effigies']);
+    expect(view.terrainEdits.map((e) => e.metres)).toEqual([24, -8]);
+    expect(view.fog?.cells).toEqual((v1['fog'] as SaveData['fog']).cells);
+  });
+
+  it('has a migration from every older version', () => {
+    expect(Object.keys(MIGRATIONS)).toEqual(
+      Array.from({ length: SAVE_VERSION - 1 }, (_, i) => String(i + 1)),
+    );
+  });
+
+  it('migrates step by step', () => {
+    const table = {
+      1: (s: Readonly<Record<string, unknown>>) => ({ ...s, people: [] }),
+      2: (s: Readonly<Record<string, unknown>>) => ({ ...s, people: [...(s['people'] as []), 1] }),
+    };
+    expect(migrateSave({ version: 1, a: 1 }, table, 3)).toEqual({ version: 3, a: 1, people: [1] });
+    expect(migrateSave({ version: 3 }, table, 3)).toEqual({ version: 3 });
+    expect(() => migrateSave({ version: 1 }, {}, 2)).toThrow(RangeError);
+  });
+
+  it('leaves saves of a newer game or planet alone', () => {
+    expect(readSave({ version: SAVE_VERSION + 1 })).toEqual({ kind: 'newer' });
+    const planetGenVersion = PLANET_GEN_VERSION + 1;
+    expect(readSave({ ...saveV1(), planetGenVersion })).toEqual({ kind: 'newer' });
+  });
+});
+
+describe('data that is not a sound save', () => {
+  const effigy = { id: 1, position: { x: 0, y: 0, z: 1 }, level: 1, tick: 0 };
+  const edits = (...n: number[]) => ({ terrainEdits: new Float64Array(n) });
+  const fogWith = (value: number) => {
+    const cells = new Uint8Array(24576);
+    cells[5] = value;
+    return { fog: { n: 64, cells } };
+  };
+  it.each<[string, Record<string, unknown>]>([
+    ['no version', { version: undefined }],
+    ['version 0', { version: 0 }],
+    ['a version in text', { version: '1' }],
+    ['an empty seed', { seed: '' }],
+    ['a long seed', { seed: 'x'.repeat(65) }],
+    ['a seed that is no number', { seed: NaN }],
+    ['no planet version', { planetGenVersion: null }],
+    ['a negative tick', { tick: -1 }],
+    ['half a tick', { tick: 1.5 }],
+    ['an endless tick', { tick: Infinity }],
+    ['an unknown speed', { timeSpeed: 3 }],
+    ['negative faith', { faithUnits: -1 }],
+    ['fractional faith', { faithUnits: 0.5 }],
+    ['faith beyond counting', { faithUnits: 1e300 }],
+    ['effigies that are no list', { effigies: { length: 1 } }],
+    ['an empty effigy', { effigies: [null] }],
+    ['an effigy nowhere', { effigies: [{ ...effigy, position: { x: NaN, y: 0, z: 1 } }] }],
+    ['an effigy in the sky', { effigies: [{ ...effigy, position: { x: 0, y: 0, z: 2 } }] }],
+    ['effigies of one name', { effigies: [effigy, effigy] }],
+    ['an effigy of a huge name', { effigies: [{ ...effigy, id: Number.MAX_SAFE_INTEGER }] }],
+    ['an effigy of level 0', { effigies: [{ ...effigy, level: 0 }] }],
+    ['an effigy of a huge level', { effigies: [{ ...effigy, level: 1e9 }] }],
+    ['an effigy from the future', { effigies: [{ ...effigy, tick: 1e6 }] }],
+    ['no fog', { fog: null }],
+    ['a fog of another size', { fog: { n: 32, cells: new Uint8Array(6 * 32 * 32) } }],
+    ['a short fog', { fog: { n: 64, cells: new Uint8Array(10) } }],
+    ['a fog in a plain list', { fog: { n: 64, cells: new Array(24576).fill(0) } }],
+    ['half revealed fog', fogWith(100)],
+    ['edits in a plain list', { terrainEdits: [0, 0, 1, 0.01, 8] }],
+    ['part of an edit', edits(0, 0, 1, 0.01)],
+    ['an edit nowhere', edits(0, 0, 0, 0.01, 8)],
+    ['an edit without a radius', edits(0, 0, 1, NaN, 8)],
+    ['a pinprick of an edit', edits(0, 0, 1, 1e-200, 8)],
+    ['an edit of a continent', edits(0, 0, 1, 1, 8)],
+    ['an endless edit', edits(0, 0, 1, 0.01, Infinity)],
+    ['too many edits', { terrainEdits: new Float64Array(5 * (SHAPE_LAND.maxEdits + 1)).fill(0.5) }],
+  ])('is refused: %s', (_, wrong) => {
+    expect(readSave({ ...saveV1(), ...wrong })).toMatchObject({ kind: 'unreadable' });
+  });
+
+  it.each([undefined, null, 0, '', 'save', [], {}, new Uint8Array(4)])('is refused: %o', (raw) => {
+    expect(readSave(raw)).toMatchObject({ kind: 'unreadable' });
+  });
+
+  it.each([
+    'here',
+    { lat: 0 },
+    { ...camera, lat: NaN },
+    { ...camera, distance: 0 },
+    { ...camera, lon: '1' },
+  ])('but a bad camera only loses the view: %o', (bad) => {
+    const save = stored({ ...saveV1(), camera: bad });
+    expect(save.camera).toBeUndefined();
+    expect(save.tick).toBe(34567);
+  });
+
+  it('what is accepted can be saved again after the next effigy', () => {
+    const high = { ...effigy, id: EFFIGY_MAX_ID };
+    const fog = { n: 64, cells: new Uint8Array(24576).fill(255) };
+    const sim = resume(stored({ ...saveV1(), fog, effigies: [high], faithUnits: 1e6 }));
+    sim.enqueue({ type: 'PlaceEffigy', position: at(300) });
+    sim.tick();
+    expect(sim.getView().effigies.map((e) => e.id)).toEqual([EFFIGY_MAX_ID, 1]);
+    expect(readSave(captureSave({ view: sim.getView(), camera })).kind).toBe('ok');
+  });
+
+  it('nothing it does not know gets through', () => {
+    expect(stored({ ...saveV1(), extra: 1 })).not.toHaveProperty('extra');
+  });
+
+  it('a full world of edits is within the limits', () => {
+    const one = [0, 0.6, 0.8, SHAPE_LAND.radiusM / PLANET_RADIUS_M, 8];
+    const full = Array.from({ length: SHAPE_LAND.maxEdits }, () => one).flat();
+    expect(stored({ ...saveV1(), ...edits(...full) }).terrainEdits).toHaveLength(full.length);
+  });
+});

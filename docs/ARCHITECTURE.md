@@ -11,6 +11,7 @@ UI (src/ui)  <--  Render (src/render)  <--  World + Sim (src/world, src/sim)
 - **Render** reads sim/world state and draws it. It never mutates game state directly; it sends commands.
 - **UI** displays state and issues commands (e.g. "cast miracle X at point P").
 - **Workers** run heavy, parallelizable jobs (planet generation, terrain chunk generation, later pathfinding or climate). A worker entry binds `self` and delegates to a testable handler; its main-thread client also lives in `src/workers/`.
+- **Storage** (`src/storage/`, M4-05) keeps the saved world in IndexedDB. It uses the sim's save format; no other layer but `main.ts` uses it (the UI reads its state type). See "Save system".
 
 ## Command / state flow
 - Player input becomes a **Command** object (`shared/commands.ts`), e.g. `CastMiracle`, `PlaceEffigy`.
@@ -57,7 +58,7 @@ The planet starts hidden; effigies (M4-02) reveal discs of it. **`?fog=0`** leav
 **State** (M4-01, `src/sim/fog/`, pure): `createFogGrid(n = 64, savedCells?) -> FogGrid { view, reveal(center, radiusRad), isRevealed(x, y, z), revealedFraction() }` on a `PlanetGrid` of its own (24,576 cells of ~160 m).
 - `FogView { n, cells: Uint8Array (0 hidden / 255 revealed), version }` is an immutable snapshot: a reveal that changes something makes a new one (a 24 KB copy) with the next version. `isRevealedIn(view | null, x, y, z)` reads it; null = no fog, all revealed.
 - `reveal` marks the cells whose **centre** is within the great-circle radius and returns how many were hidden. Below about 3 cells (0.07 rad) a disc hardly shows once blurred.
-- The sim gets it as `createSim({ fog })` and exposes `SimView.fog` (null without one). Save `view.cells` (M4-05); pass them back as `savedCells`.
+- The sim gets it as `createSim({ fog })` and exposes `SimView.fog` (null without one). A save keeps `view.cells` and passes them back as `savedCells`.
 - Effigies lift it; a glimpse is open from the start (see "Effigies").
 
 **Drawing** (`src/render/fog.ts`): `createFogMap(uniforms) -> { setView(view), update(nowMs), valueAt(x, y, z), uploads }`; `PlanetScene.setFog(view)` is called every frame and does nothing while the view is the same.
@@ -83,7 +84,7 @@ Still visible: time of day and season, the overlay legend's range, and the perf 
 ## Effigies
 An effigy lifts the fog around it (M4-02).
 
-**State** (`src/sim/effigies/`, pure): `createEffigySystem(fog)`, made by `createSim`. `SimView.effigies` is a list of plain `Effigy { id, position, level, tick }` in the order they were raised, a new array when it changes (M4-05 saves it).
+**State** (`src/sim/effigies/`, pure): `createEffigySystem(fog)`, made by `createSim`. `SimView.effigies` is a list of plain `Effigy { id, position, level, tick }` in the order they were raised, a new array when it changes; `createSim({ effigies })` restores it.
 - `PlaceEffigy` is applied at the start of a tick. Accepted: `EffigyBuilt`, then `FogRevealed { center, radius }` (none without a fog), radius `effigyRevealRadius(level)` = 0.16 rad (~1 km) x sqrt(level). Refused: `CommandRejected { command, reason, tick }` and nothing changes.
 - Reasons, in the order checked: `invalid`, `notReady` (no planet yet), `fog` (all but the first effigy; before the ground, so a refusal tells nothing of what is hidden), `ocean` / `lake` / `river` (`World.standingWaterAt`: water at that very point, banks are fine), `steep` (`World.slopeAt` > `EFFIGY_MAX_SLOPE` 0.4; ~5% of the land), `occupied` (within `EFFIGY_MIN_SPACING_M` 80 m of another), `faith` (M4-03: too little for the cost, see "Faith"). Player texts: `ui/rejectionText.ts`.
 - `Sim.check(command) -> reason | null` answers without applying; `Sim.setWorld(world)` hands the planet over. Both paths share one rule (`check` in `effigies.ts`), the cost included.
@@ -101,7 +102,7 @@ An effigy lifts the fog around it (M4-02).
 ## Faith
 What the god spends to act (M4-03). Effigies are its only source until followers worship (M5-15).
 
-**State** (`src/sim/faith/`, pure): `createFaithStore(units?) -> { units, canAfford(cost), spend(cost), accrue(perHour) }`, made by `createSim`. Everything the god pays for goes through `canAfford` / `spend` (miracles too, M4-04). Costs are whole faith; a negative or fractional cost throws.
+**State** (`src/sim/faith/`, pure): `createFaithStore(units?) -> { units, canAfford(cost), spend(cost), refund(amount), accrue(perHour) }`, made by `createSim`. Everything the god pays for goes through `canAfford` / `spend` (miracles too, M4-04). Costs are whole faith; a negative or fractional cost throws.
 - **Tuning** (`FAITH_PARAMS`): start 100; each effigy yields 15 per game hour (400 ticks, 40 s at 1x); the n-th effigy costs 50 x n. From the second effigy on, the income pays for the next one in 3.3-6.7 game hours (2.2-4.4 minutes at 1x), at any size of the realm.
 - **Exact amount**: an integer count of `FAITH_UNITS`ths (1/400 faith, one per tick of an hour), so N faith per hour is N units per tick: no drift, no dependence on how ticks are batched. `units` is all there is to save (M4-05), restored with `createSim({ faithUnits })`. A change of the tick rate or the day length changes the unit, so it needs a save migration.
 - **Order in a tick**: commands (and their cost), then, if not paused, one tick of income. An effigy raised at tick t yields from the step t -> t+1 on; two raised in one tick are paid one after the other. A paused tick charges but accrues nothing.
@@ -131,7 +132,7 @@ The god raises and lowers land (M4-04), a miracle that costs faith.
 
 **Shaping** (`ui/shapeFlow.ts` pure, `ui/powerControl.ts` DOM, `render/brushRing.ts`, 1 draw call while shown): Raise / Lower at the right edge once an effigy stands; a tap on the active one leaves it. With a power on, `GestureTracker.holdDrags` makes a hold keep its pointer (`holdMove`, `holdEnd` instead of `drag`): a stroke. A drag begun before the hold fires still turns the world; a second finger ends the stroke and pinches. One dab is out at a time: the next waits for the sim's answer, for 250 ms, and up to 1 s more until the last one is drawn. A still finger keeps its place though the ground rises under it. Refusals are checked with `Sim.check` and shown once while the finger rests.
 
-**Measured** (2026-12-23, headless, 4-core VM). `elevationAt` in the edited area with 0 / 100 / 2,048 edits, raising and lowering mixed: 1.3-2.0 / 1.9-2.2 / 2.5-3.5 us; elsewhere unchanged within noise (0.8-1.2 us). A finest chunk 4.2 / 5.7 / 5.8 ms, 5-7 ms with 200 edits on one spot. Setting the list: 0.03 ms at 100 edits, 0.7 ms at 2,048, plus 0.1 ms to pack. A dab touches 7.7 finest chunks (max 10) and 17 with their ancestors, of which only drawn and wanted ones are rebuilt; dab to fully drawn 175-223 ms (software GL, 92 ms per frame, 390 x 844). Main bundle 255.9 -> 260.7 KB gzip. Not measured on a phone.
+**Measured** (2026-12-23, headless, 4-core VM). `elevationAt` in the edited area with 0 / 100 / 2,048 edits, raising and lowering mixed: 1.3-2.0 / 1.9-2.2 / 2.5-3.5 us; elsewhere unchanged within noise (0.8-1.2 us). A finest chunk 4.2 / 5.7 / 5.8 ms. Dabs the same way on one spot merge; each change of direction there adds an edit, and a finest chunk then takes 5-7 ms with 200 of them, 7-12 ms with 300 and 17-38 ms with 2,000. Setting the list: 0.03 ms at 100 edits, 0.7 ms at 2,048, plus 0.1 ms to pack. A dab touches 7.7 finest chunks (max 10) and 17 with their ancestors, of which only drawn and wanted ones are rebuilt; dab to fully drawn 175-223 ms (software GL, 92 ms per frame, 390 x 844). Main bundle 255.9 -> 260.7 KB gzip. Not measured on a phone.
 
 ## Module interfaces (initial)
 Keep these stable; change them only with a doc update in the same PR.
@@ -141,9 +142,10 @@ Keep these stable; change them only with a doc update in the same PR.
 - LOD: `LodSelector.select(view) -> LodSelection`, `ChunkLod.update(view) -> ChunkLodStats` (see "Quadtree LOD")
 - `World` (M2-11, `src/world/worldQuery.ts`): `createWorld(view, { terrain?, slopeStepRad? }) -> World { cellAt, elevationM, waterAt, isOcean, dischargeAt, freshWaterDistanceM, temperatureC(dir, season?), precipitationMm(dir, season?), biomeAt, slopeAt, fertilityAt, standingWaterAt (M4-02), coastAt, coastExposureAt (M3-02), currentAt(dir, out?), seaTemperatureAnomalyAt (M3-03), vegetationAt(dir, season?, out?) (M3-04), sample(dir) -> WorldSample, sampleLatLon(lat, lon) }`, read-only (see "World queries") but for `setTerrainEdits(edits)`, with `elevationAfterEditM(dir, edit)` (M4-04). Chunk data stays behind `ChunkBuilder`; `Terrain.getHeightAt(lat, lon)` is the render height.
 - `FogGrid` / `FogView` (M4-01, `src/sim/fog/`): `reveal(center, radiusRad) -> newly revealed cells`, `isRevealed`, `revealedFraction`, `view`; passed to `createSim({ fog })`, read as `SimView.fog` (see "Fog of war")
-- `FaithStore` / `FaithView` (M4-03, `src/sim/faith/`, `src/sim/sim.ts`): `units`, `canAfford(cost)`, `spend(cost)`, `accrue(perHour)`; read as `SimView.faith` (see "Faith")
+- `FaithStore` / `FaithView` (M4-03, `src/sim/faith/`, `src/sim/sim.ts`): `units`, `canAfford(cost)`, `spend(cost)`, `refund(amount)`, `accrue(perHour)`; read as `SimView.faith` (see "Faith")
 - Terrain edits (M4-04, `src/world/terrainEdits.ts`): `applyTerrainEdit(edits, edit) -> edits`, `TerrainEditField`; read as `SimView.terrainEdits` (see "Terrain edits")
-- `Sim`: `enqueue(command)`, `check(command) -> CommandRejectionReason | null` and `setWorld(world)` (M4-02), `tick()`, `on(type, handler) -> unsubscribe`, `getView() -> SimView` (implemented in M2-08, `src/sim/sim.ts`; see "Simulation loop"); driver `createSimDriver(sim) -> { frame(dtSeconds), renderTick, alpha }` (`src/sim/loop.ts`)
+- `Sim`: `enqueue(command)`, `check(command) -> CommandRejectionReason | null` and `setWorld(world)` (M4-02), `recheckEffigies() -> lost effigies` (M4-05), `tick()`, `on(type, handler) -> unsubscribe`, `getView() -> SimView` (implemented in M2-08, `src/sim/sim.ts`; see "Simulation loop"); driver `createSimDriver(sim) -> { frame(dtSeconds), renderTick, alpha }` (`src/sim/loop.ts`)
+- Saves (M4-05, `src/sim/save/`, `src/storage/`): `captureSave(source) -> SaveData`, `readSave(raw) -> SaveReading`, `savedSimOptions(save) -> SimOptions`; `SaveSlot { load, update, flush, replace, state }` over a `SaveStore { claim, write, replace }` (see "Save system")
 - `WeatherSystem`: `advanceTo(tick) -> WeatherEvent[]`, `getView() -> WeatherView | null`, `stats`, `dispose()`; passed to `createSim({ weather })` (M2-10; implementations `createInProcessWeather`, `createWeatherClient`; see "Weather")
 - `WildlifeSystem` (M3-07): `advanceTo(tick)`, `getView() -> WildlifeView | null`, `stats`, `dispose()`; passed to `createSim({ wildlife })`, its view is `SimView.wildlife`; implementations `createInProcessWildlife`, `createWildlifeClient` (see "Wildlife")
 - Weather worker protocol: `WeatherWorkerRequest` (`init`, `advance`) / `WeatherWorkerResponse` (`ready`, `update`, `error`) (see "Weather")
@@ -920,10 +922,50 @@ The perf HUD (M1-08, see "Perf HUD") shows these live and highlights violations;
 - `perfHud.ts` (thin DOM): `createPerfHud({ counters, visible?, parent? }) -> PerfHud { frame(startMs, workMs), setPlanetTiming(workerMs, totalMs, fromCache?), snapshot(), toggle(visible?), visible, dispose() }`. Every frame is recorded (also while hidden, so the windows are full when opened); the DOM is rewritten at most every `PERF_HUD_REFRESH_MS` 250 ms and only while visible, by updating fixed text spans (no element churn). Layout: a faint "perf" button (44 px target) at the top left, the panel below it (monospace, `pointer-events: none`, wraps within `100vw - 210px` so it never reaches the 180 px overlay selector at the top right) and clear of the inspector bottom sheet. Toggles: the button, the backquote key (desktop), `?perf=1` to start visible. Values over budget are red, below target yellow.
 - `main.ts` wires it: `onFrame -> hud.frame`, `counters: () => scene.perf`, planet timings from `requestPlanet`. **Debug hook**: with `?perf` only, `window.__deityPerf()` returns `hud.snapshot()` (read-only, a fresh object), for automated measurement (headless Playwright). M3-19 adds `window.__deityDebug` (also only with `?perf`): `orbit` (get/set the orbit state `{ yaw, pitch, distance, heading?, tilt? }`, to script rotations; heading / tilt M3-06), `camera()` (M3-06: `{ position, tilt, ground, clearanceM, near, far, leafCap }`) and `chunks() -> { stats, drawn, partial }` (the LOD stats and the keys drawn whole / in parts), through `PlanetScene.debug { orbitState, drawnChunkKeys(), partialChunkKeys() }`; nothing else is global. The Chunks row shows `+N parts` and `N holes` when non-zero (`PerfChunkStats.parts?`, `holes?`).
 
-## Save system (design note)
-- Save = world seed + delta layers (terrain edits, entity state, fog grid) + sim tick.
-- Versioned format with migrations from the first save.
-- Storage: IndexedDB.
+## Save system
+Leave and come back to the same world (M4-05). One slot, saved by itself.
+
+**What is saved** (`src/sim/save/`, pure): `SaveData { version, seed, planetGenVersion, tick, timeSpeed, faithUnits, effigies, fog { n, cells }, terrainEdits (packed), camera? }`, plain data and typed arrays. The planet is not in it: it is generated from the seed (or comes from the planet cache) and the rest is laid over it.
+- `captureSave({ view, camera }) -> SaveData` takes it from one immutable `SimView`, so it is always one whole tick. Commands still waiting for a tick are not in it. It shares the view's arrays; storing clones them. `sameSave(a, b)` tells for free whether anything changed.
+- `readSave(raw) -> { kind: 'ok', save } | 'newer' | 'unreadable'` believes nothing: types, ranges, lengths, caps, unit vectors, unique ids. One fault refuses the whole save; only a bad `camera` is dropped alone. It never throws.
+- `savedSimOptions(save)` are the `createSim` options to go on from. `newWorldSave(seed)` is a world nobody has seen: `isUnopened(save)`, so it gets the opening.
+- **Not saved:** weather and wildlife. They start again from the seed and the saved tick, always the same for that tick, but not as they were before closing (a storm may be gone, a herd elsewhere). Nor an open question, a selected power or overlay, or the fraction of a tick.
+
+**To add a field** (every M5 system with state):
+1. Add it to `SaveData`, `captureSave`, `sameSave` and `savedSimOptions` (with a `SimOptions` entry that restores it).
+2. Check it in `readSave`, with a cap that no honest world can reach: a refused save is a lost world.
+3. Raise `SAVE_VERSION` by one and add `MIGRATIONS[<old version>]` (`migrations.ts`): it returns the old save with the field set as for a world that never had it. The same goes for a change of meaning (tick rate, `FAITH_UNITS`, `FOG_GRID_N`). Steps run one after the other and the result is checked like any save.
+4. Keep `tests/sim/save/v1.ts` as it is, add a fixture of the version you leave behind, and extend the round trip in `save.test.ts`.
+
+**Storing** (`src/storage/`, no DOM): `saveStore.ts` is the thin IndexedDB part (database `deity-save`), `saveSlot.ts` the rules.
+- `SaveSlot.load()` waits at most 5 s and never rejects. `update(now, source)` every frame writes every 10 s of real time if something changed; `flush(source)` writes at once on `visibilitychange` to hidden and on `pagehide`. The write is handed to the browser within that call, so it survives the page.
+- Nothing is written before the slot was read, nor before the player sees the world (`playing` in `main.ts`).
+- **Order:** transactions of one store run in the order they were made. While a regular write is unanswered no other is added.
+- **Effigies** are saved the moment they are raised.
+- **Two tabs:** loading a save draws a **turn**, a number higher than any before (`max(highest + 1, clock)`), and the tab writes one record under that key: `{ rev, save }`. The highest turn counts, whatever the order of the writes, so nothing has to be asked before a write. The older tab learns at its next write that there is a higher turn, says so and stops. If the later tab leaves before it saved any world, the older one's is found.
+- **Deleted database** (cleared site data during play): the tab goes on writing under its turn, and the same rule holds; the clock makes sure that a tab opened afterwards outranks it. A paused, untouched world is written again only when something changes.
+- **Full storage at the start:** taking the save over is a write, so it fails; the save is then only read and played, in the state `failing`. The first write that succeeds draws the turn, in one transaction that checks that the record read is still the one that counts and that its `rev` (raised by every write) is the same. If not, another tab has gone on with the world and keeps it (`taken`).
+- **Slow storage:** a write that hangs for 5 s is given up. A new world whose transaction is already being committed is waited for instead, so the player is never told it failed when it may still land.
+
+| State | Slot | Player reads |
+|---|---|---|
+| `saving` | written | nothing |
+| `failing` (full, also at the start; cut off; hangs) | last good save stays, tried again | progress is not being saved |
+| `taken` (opened in a later tab) | left to that tab | no longer saved, and Reload drops it |
+| `unreadable`, `newer` (later `SAVE_VERSION` or `PLANET_GEN_VERSION`) | kept as it is, never written | it is kept, this world is not saved |
+| `unavailable` (none, refused, no answer in 5 s) | may hold a save: never written | saved worlds cannot be reached |
+
+In the last three the default world starts instead.
+
+**Going on** (`main.ts`): the slot is read before the scene and the sim are made. The edits reach the chunk workers before the first chunk is asked for, so the ground never shows without them. No glimpse is opened and the camera is where it was. The clock is held behind the loading box, for every world (a time button pressed there acts when the box goes): no time passes unseen. The world goes on paused if it was paused, else at 1x (`resumeSpeed`): at 100x a day would pass while the player looks around.
+
+**Another `PLANET_GEN_VERSION`:** the planet is generated anew. Fog and edits stay (an edit is relative to the ground and has its limits everywhere). `Sim.recheckEffigies()` takes away the effigies that now stand in water and gives their price back; a slope alone takes none, as the statue's foot goes 12 m deep. The player is told for 12 s. The refund always pays for a first effigy, and `savedSimOptions` sees to that for any save without one.
+
+**New world** (`ui/saveControl.ts`; texts in `saveText.ts`): a small button under "perf", hidden while a question or refusal is shown; it asks first. On yes `SaveSlot.replace(newWorldSave(seed))` stops all saving of this session, swaps the slot in one transaction under a new turn, and the page loads again; a late write of the old world has a lower one. If it fails, nothing was changed and the player may play a new world unsaved (`?seed=`).
+
+**Addresses:** `?seed=`, `?tick=`, `?fog=0` and `?save=0` neither read nor write the slot. `?view=` and `?speed=` override the saved ones, and what is played then is saved.
+
+**Measured** (2026-12-23, headless Chromium / node 22, 4-core VM; 0 -> 2,048 edits): capture 0.001 -> 0.13 ms, with handing it to IndexedDB 0.7-1.0 ms at 2,048, on one frame in 10 s; size 28 -> 110 KB, of which 24 KB fog; reading the slot 5 ms (26 ms when the database is new), checking it 0.7 -> 1.1 ms, making the sim 0.1 -> 0.5 ms. Main bundle 260.7 -> 265.7 KB gzip. Not measured on a phone.
 
 ## Testing strategy
 - Unit tests for sim and world logic (headless, seeded).
@@ -1146,3 +1188,14 @@ Record decisions here as they are made. Format: `YYYY-MM-DD - decision - reason`
 - 2026-12-23 - M4-04 edits apply in order and saturate at the limits, instead of a clamped sum - a sum hid metres past the limits (overlapping dabs, water nearby), so a new hill refused to be lowered; saturating each edit needs no correction dabs that would jump the ground around.
 - 2026-12-23 - M4-04 dabs close together merge into one edit and the list is capped at 2,048 - a stroke stays a few edits, saves stay small and the per-height cost bounded.
 - 2026-12-23 - M4-04 an edit list goes to the workers whole and discards only the affected builds - 80 KB at the cap is cheaper than keeping lists in step, and shaping does not starve the chunks still loading elsewhere.
+- 2026-12-23 - M4-05 saves are read as untrusted and refused whole on any fault, except the camera - half a world would be saved over the good one ten seconds later.
+- 2026-12-23 - M4-05 a save that cannot be read, is newer or did not arrive in time is never written over; the default world starts unsaved until the player asks for a new one - losing a world must be the player's decision.
+- 2026-12-23 - M4-05 a save of a later `PLANET_GEN_VERSION` counts as newer - an old copy of the game would regenerate the planet backwards and could cost effigies.
+- 2026-12-23 - M4-05 the tab opened last owns the slot: every tab writes its own record under a turn that only grows, and the highest counts - no owner to look up, to lose or to race for, the write needs no answer first (so it works while the page is closing), and an old tab cannot overwrite.
+- 2026-12-23 - M4-05 a new world is stored as a fresh save and the page loads again - one way to start a world, and nothing of the old one can leak into it.
+- 2026-12-23 - M4-05 a world goes on at 1x at most, paused if it was paused - the player first looks around, and at 100x a day would pass meanwhile.
+- 2026-12-23 - M4-05 the clock is held until the loading box goes, for new worlds too - time the player cannot see does not pass, and every world starts exactly at its start tick.
+- 2026-12-23 - M4-05 on a planet generated by other code only effigies in water are lost, with their price back; fog and all edits stay - steepness would take effigies over small changes, and the refund means no player is left without an effigy and unable to pay for one.
+- 2026-12-23 - M4-05 weather and wildlife are not saved - they follow from seed and tick, and their state would be many times the rest of the save.
+- 2026-12-23 - M4-05 `?seed=`, `?tick=`, `?fog=0` and `?save=0` leave the slot alone - trying something out must not cost a world.
+- 2026-12-23 - M4-05 a save that can be read but not claimed (full storage) is played, and the slot taken at the first write that succeeds, if nothing was written to it since - full storage must not hide a world, nor cost another tab its progress.
