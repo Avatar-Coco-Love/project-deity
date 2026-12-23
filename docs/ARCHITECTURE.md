@@ -91,7 +91,7 @@ An effigy lifts the fog around it (M4-02).
 - **Paused:** the driver runs one `tick()` per frame at speed 0, which applies commands without moving the clock, so a placement is answered in the next frame. The result does not depend on how long the pause lasts.
 - **Before the planet exists** commands are refused, not kept: they never act on ground the player has not seen. Rendering plays no part in the answer.
 
-**Opening** (`src/sim/opening/`): `findStartSite(world) -> SurfacePoint | null`, a function of the planet alone: 3,000 spread points scored on the planet fields (living conditions, land around, flatness, a river, morning at the default start tick), the best checked on the detailed terrain (slope <= 0.12). `openGame` in `main.ts` puts the camera over it at 1.3R and reveals `START_GLIMPSE_RAD` (0.09). `?view=` keeps its camera and gets the glimpse there.
+**Opening** (`src/sim/opening/`): `findStartSite(world) -> SurfacePoint | null`, a function of the planet alone: 3,000 spread points scored on the planet fields (living conditions, land around, flatness, a river, morning at the default start tick), the best checked on the detailed terrain (slope <= 0.12). Since M4-06 the score also counts how much land a chain of effigies can reach from there (`effigyReach`; full marks from half of the planet's land on), so a game does not open on an island it cannot leave. `openGame` in `main.ts` puts the camera over it at 1.3R and reveals `START_GLIMPSE_RAD` (0.09). `?view=` keeps its camera and gets the glimpse there.
 
 **Placing** (`ui/effigyFlow.ts` pure, `ui/effigyPrompt.ts` DOM): hold 500 ms (a ring fills at the finger) -> `Sim.check` -> a card with the cost and Cancel / Raise effigy, or the refusal for 4 s; the place is marked in the world meanwhile. A tap elsewhere closes the question and does nothing else. The hint shows until the first effigy stands. The hold is `GestureTracker`'s: a move over 10 px, a second finger, a cancel or a lift ends it, and it counts from when the page *received* the press (on slow frames the lift may still be queued).
 
@@ -967,6 +967,59 @@ In the last three the default world starts instead.
 
 **Measured** (2026-12-23, headless Chromium / node 22, 4-core VM; 0 -> 2,048 edits): capture 0.001 -> 0.13 ms, with handing it to IndexedDB 0.7-1.0 ms at 2,048, on one frame in 10 s; size 28 -> 110 KB, of which 24 KB fog; reading the slot 5 ms (26 ms when the database is new), checking it 0.7 -> 1.1 ms, making the sim 0.1 -> 0.5 ms. Main bundle 260.7 -> 265.7 KB gzip. Not measured on a phone.
 
+## Milestone 4 review (M4-06, 2026-12-23)
+Played in headless Chromium (SwiftShader, 4-core VM, production build) at 412 x 860 with touch on five planets, and briefly at 1280 x 800 with a mouse. No real phone yet.
+
+**Verdict:** the loop works from the opening to resume, and the save brings back the same world. It is enough to build M5 on. It is still thin: after the first effigy a player has little to do but wait.
+
+**Works:** the hint, the question and the refusals explain themselves; the buttons used while playing are 44 px or more, and all but the three at the top are in reach of a thumb; shaping shows at once; pause holds the clock and the faith; reload goes on at the same tick, faith and camera.
+
+**Fixed here:**
+- Some planets opened on an island that effigies could not leave: one reveal is 0.16 rad, and nothing can be built or raised in the sea. On 40 planets the reachable share of the land was under half on 5 (worst 1%); now on 1 (29%). `findStartSite` takes up to 40 ms, was 16.
+- The loading box lay under the time widget. A new world is no longer announced as "Loading world...".
+- "perf" and "new world" could not be read against a bright sky.
+
+**Open** (tasks M4-08 and M4-09):
+- A tap on land opens a list of raw planet fields (`elevationBase`, `plateId`, ...).
+- Nothing says what the next effigy costs, or that it can be paid, until the player holds on land.
+- At ground level the 80 m brush is wider than the view: only a line of its ring shows.
+- Nights are very dark, close up almost black, and last half the time.
+- All five openings seen were in rain, under cloud that hides part of the glimpse.
+- At 1.3R a place drawn as river was not refused as river: rivers are drawn coarser from afar than they are.
+
+**Pacing:** first to second effigy 131 s at 1x (measured; 133 s by the numbers), then about the same for every next one. At 10x that is 13 s and at 100x 1.3 s, so faith limits nobody who speeds up time. Left as it is: M5-15 replaces the source of faith and has to solve it. 20 dabs of land cost as much as the second effigy.
+
+| Measured on the finished loop | |
+|---|---|
+| Sim tick, effigies, faith, fog and edits (node 22) | 0.12-0.15 us with 1 to 300 effigies; 0.4-0.5 us with a new view |
+| Placing an effigy / one dab, in the sim (median) | 0.17-0.23 ms / 0.03-0.04 ms |
+| Sim, scene and UI updates per frame in the app, 1x / 100x | 0.13 / 0.45 ms |
+| Fog upload | 48 KB per reveal in 6 calls, 0.1 ms or less on the main thread; GPU time not measured |
+| Save | 24 KB fog + 40 bytes per edit + ~110 bytes per effigy; 0.1-0.5 ms on the frame that writes |
+| Reading a save with 300 effigies: check / make the sim | 1.4 / 0.8 ms |
+| Reload to playing, planet cached | 2.1 s |
+| JS heap of the page (workers not included) | 55-76 MB; 114 MB just after a reload |
+| Load, gzip | 359 KB in all, of which 262 KB main bundle |
+
+| Phone viewport, one effigy | Triangles / draw calls | Main thread, mean (max) | The same with the CPU slowed 4x |
+|---|---|---|---|
+| 3R | 73,960 / 36 | 1.4 (2.3) ms | 5.8 (12.2) ms |
+| 1.5R | 131,432 / 61 | 1.9 (4.3) ms | 7.7 (13.4) ms |
+| Start, 1.3R, while the fog lifts | 115,281 / 55 | 1.8 (2.5) ms | 7.3 (9.9) ms |
+| 1.06R, turning | not settled | 3.7 (8.4) ms | 11.9 (23.7) ms |
+| 1.06R, shaping | 140,847 / 45 | 3.9 (11.8) ms | 14.7 (26.3) ms |
+| Ground view | 101,566 / 30 | 1.8 (2.5) ms | 8.4 (21.0) ms |
+
+Triangles, draw calls, heap and load are within budget. The slowed CPU is only a hint of a phone, but turning and shaping close up are then over the 10 ms: check them first, before M5 adds people. The first frames after a load take up to 104 ms, behind or just after the loading box. Frame rates say nothing here (software GL).
+
+**To check on a real phone (owner):**
+1. Frame rate with "perf" on: while turning low over a forest, and during a long stroke with Raise.
+2. Hold on land: does the effigy question come when meant, and never when turning the world?
+3. Can you see enough at night, outdoors and indoors?
+4. Is the wait for the second effigy at 1x too long, and do you reach for 100x?
+5. Close the app in the middle of play, also by swiping it away, and open it again: same place, same land?
+6. Can Raise and Lower be used with one thumb, in the hand you hold the phone in?
+
 ## Testing strategy
 - Unit tests for sim and world logic (headless, seeded).
 - Snapshot tests for generation determinism (same seed -> same heights).
@@ -1199,3 +1252,5 @@ Record decisions here as they are made. Format: `YYYY-MM-DD - decision - reason`
 - 2026-12-23 - M4-05 weather and wildlife are not saved - they follow from seed and tick, and their state would be many times the rest of the save.
 - 2026-12-23 - M4-05 `?seed=`, `?tick=`, `?fog=0` and `?save=0` leave the slot alone - trying something out must not cost a world.
 - 2026-12-23 - M4-05 a save that can be read but not claimed (full storage) is played, and the slot taken at the first write that succeeds, if nothing was written to it since - full storage must not hide a world, nor cost another tab its progress.
+- 2026-12-23 - M4-06 the opening counts how much land effigies can reach from there - an island that cannot be left ends the game after a few effigies, and a wider reveal or effigies at sea would change the balance everywhere. Saved worlds keep their place.
+- 2026-12-23 - M4-06 the pace of faith stays as it is although 100x makes it free - followers replace the source in M5-15, and tuning it twice is wasted.
