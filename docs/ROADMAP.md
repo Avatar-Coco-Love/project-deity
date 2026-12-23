@@ -12,6 +12,8 @@ The order for "Continue, go ahead with N PRs" (see CLAUDE.md). Remove a task her
 4. M4-06 - Milestone review
 5. H-02 - Health check / audit (its trigger is the milestone review before it)
 6. M3-25 - See-through edges of mid-size rivers
+7. M5-01 - Resource deposits and fish stocks
+8. M5-02 - Person records and generator
 
 Needs the owner and a real phone, so it does not block the list: M1-10, M2-12, and the phone parts of M3-09 and M4-06.
 
@@ -329,16 +331,163 @@ Design: "Fog of war" and "Save system" in ARCHITECTURE.md; followers do not exis
   Goal: check the loop on a phone and decide on M5.
   Acceptance: play the M4 loop on a real phone (place effigies, reveal, spend faith, raise land, close and resume); notes and measured costs (fog texture upload, effigy system per tick, save size and save/load time) in ARCHITECTURE.md; M5 tasks refined into concrete tasks.
 
-## Milestone 5: Followers and settlements (outline)
-Design: "Settlements: control, planning and survival" in `docs/DESIGN.md` (steward / autonomous toggle with player overrides, one data-driven site planner, stocks and urgency, catchments and relocation, nomads on the same model).
-- Before M5: resource deposits (stone, clay, ores) as a planet stage, and fish stocks per water body
-- Follower entities with needs and simple behavior, reading climate, water and fertility from the `World` queries
-- Gathering activities as a registry (hunt, fish, farm, herd, forage, collect water, cut wood, mine, harvest), with depletion and regrowth at the region tier
-- Settlement stocks, days of supply and urgency driving labour, building priority, risk and prayer
-- Building catalog and site planner (autonomous placement and player placement hints); catchment-driven relocation
-- Settlements that build effigies
-- Faith generation and belief model
-- Weather and seasons affect followers (crops, shelter, floods)
+## Milestone 5: Followers and settlements
+Depends on: Milestone 4.
+Goal: a small settlement of named people whose days, bodies, beliefs and histories make stories, ruled through love, fear or awe.
+Design: "Settlements: control, planning and survival" and "People, daily life and the god's character" in `docs/DESIGN.md`.
+
+Rules for every task here: state the cost (worker ms, main-thread ms, draw calls, memory) and measure it; extend the save format with a migration; add the module's interface to ARCHITECTURE.md; tune numbers in params modules.
+
+### Phase A: people and their day
+
+- [ ] **M5-01 - Resource deposits and fish stocks**
+  Goal: settlement placement and gathering have something to read.
+  Acceptance: stone, clay, ore and salt deposits as a deterministic planet stage that follows geology and hydrology (`PLANET_GEN_VERSION` bumped); fish stock per water body, consistent with the wildlife numbers; both in the `World`/`SimView` queries, the inspector and an overlay; generation time before/after.
+  Depends on: M4-06.
+
+- [ ] **M5-02 - Person records and generator**
+  Goal: every follower is somebody.
+  Acceptance: pure `sim/people/` with the versioned person record (name, birth, family, body parts all healthy, traits, skills, likes, dislikes, relationships, three feelings, history facts); registries for traits and likes in which every entry names its effect; a seeded generator for a founding group with ancestors, kinship and feuds; bytes per person measured. Tests: determinism, consistent family trees, registry validation, cap on minor facts.
+  Depends on: M4-05.
+
+- [ ] **M5-03 - First settlement and stocks**
+  Goal: a founding group arrives and lives somewhere.
+  Acceptance: `sim/settlements/` group model (stage, home, members, stocks and flows for food, water and wood); the first group settles near the first effigy on a site valid for the `World` queries; stocks and members in `SimView`. Tests: site rules, conservation of stocks, determinism.
+  Depends on: M5-01, M5-02.
+
+- [ ] **M5-04 - Follower movement and rendering**
+  Goal: people are seen walking the world.
+  Acceptance: paths that respect water, slope and terrain edits; positions interpolated between ticks; instanced low-poly people that vary by age and look; hidden in fog; 150 people inside the triangle, draw-call and frame budgets, with a sim budget per tier added to ARCHITECTURE.md. Tests: paths avoid water, determinism at all time speeds.
+  Depends on: M5-03.
+
+- [ ] **M5-05 - Needs and daily schedule**
+  Goal: people have a day.
+  Acceptance: hunger, thirst, rest, warmth and company; blocks for work, worship, free time and sleep following local dawn and dusk, with the clock-time fallback; needs can break the schedule, with the reason in `SimView`. Tests: winter and summer days, polar day and night, 100x agrees with 1x.
+  Depends on: M5-04.
+
+- [ ] **M5-06 - Activities, job choice and priorities**
+  Goal: people choose sensible work.
+  Acceptance: activity registry (forage, hunt, fish, cut wood, collect water, haul first) with yields, capacities used, skill, depletion and regrowth; job scoring by urgency, priority, skill, capacities and distance; one urgent target; `WildlifeModel.adjust` through a worker message applied at a fixed step. Tests: no idle worker while reachable work exists, reduced capacity changes output and job choice, determinism.
+  Depends on: M5-05.
+
+- [ ] **M5-07 - Building catalog, homes and construction**
+  Goal: people build and live in houses.
+  Acceptance: building registry (footprint, cost, era, needs, effects) with shelter, storage, water collector and woodcutter's camp; player placement with refusal reasons; construction as an activity; families assigned to homes, by default and by the player; home quality computed. Tests: placement rules, assignment, cost accounting.
+  Depends on: M5-06.
+
+- [ ] **M5-08 - Zones, presets and settlement controls**
+  Goal: rule a settlement with one thumb.
+  Acceptance: painted zones (farming, woodcutting, grazing, storage, no-go) respected by job choice; schedule and priority presets with overrides per person; controls shown by zoom level; every action works by touch at 412 x 860. Tests: zone rules, presets, a settlement whose menus are never opened stays fed in a normal year.
+  Depends on: M5-07.
+
+- [ ] **M5-09 - Person card, sheet and history**
+  Goal: tap anyone and read their life.
+  Acceptance: tap picks a person before the ground; card with name, age, job and current reason; swipe up for the full sheet described in DESIGN.md; facts turned into sentences only when shown; names are links; favourites. Tests: picking, sentence for every fact kind, readable on a phone.
+  Depends on: M5-05; shows more as later tasks land.
+
+- [ ] **M5-10 - Farming, herding, mining and weather**
+  Goal: the remaining livelihoods exist and weather matters to people.
+  Acceptance: farm building and crops from seasonal temperature, rain and fertility; herding, mining/quarrying and harvesting (reeds, clay) as registry entries; cold, storms and floods affect needs, work and buildings; winter needs stores. Tests: crop response by climate, flood damage, a year in three climates.
+  Depends on: M5-08.
+
+- [ ] **M5-11 - Phase A review**
+  Goal: check that daily life is fun and affordable.
+  Acceptance: phone test by the owner, measured costs, tuning, tasks for phase B adjusted.
+  Depends on: M5-09, M5-10.
+
+### Phase B: bodies, belief and the hand
+
+- [ ] **M5-12 - Wounds, infection and healing**
+  Goal: injuries change lives.
+  Acceptance: wounds with severity, bleeding, cleanliness and infection; causes from work, animals and weather; healer activity and building; limb loss and prosthetics by era; capacities drive jobs. Tests: care improves survival, a lost limb changes job choice, rates over long runs match the design (common injuries, rare loss).
+  Depends on: M5-11.
+
+- [ ] **M5-13 - Mood, stress and relationships**
+  Goal: people care about each other.
+  Acceptance: mood from the listed sources with reasons; stress outbreaks by trait; friendships, grudges, births, deaths and grief; all shown in the sheet. Tests: every like and dislike has a measurable effect, no runaway stress spiral in a well-run settlement.
+  Depends on: M5-11.
+
+- [ ] **M5-14 - Notices and event slowdown**
+  Goal: nothing important happens unseen.
+  Acceptance: notices that jump to the place; serious events lower the time speed through the sim, with a setting to turn it off; favourites raise more notices; no flood of notices at 100x. Tests: which events trigger, rate limit, setting saved.
+  Depends on: M5-12.
+
+- [ ] **M5-15 - Love, fear, awe and faith**
+  Goal: the god is known by deeds.
+  Acceptance: feelings change through witnessed deeds and rumour, each change with a fact behind it; devotion derived as in DESIGN.md and used for control (60 / 40 rule); worship produces faith and replaces the M4-03 effigy rate; repeated miracles lose awe. Tests: loving, fearsome and awesome play each sustain faith, hysteresis of control, neglect creates doubters.
+  Depends on: M5-13.
+
+- [ ] **M5-16 - God identity**
+  Goal: choose who you are.
+  Acceptance: name and god, goddess or neither when a world is created; used in effigies, forms of address, prayers and history sentences; no effect on powers; saved. Tests: sentences for all three, migration of saves without an identity.
+  Depends on: M5-15.
+
+- [ ] **M5-17 - Healing and rain miracles**
+  Goal: answer a prayer.
+  Acceptance: heal and rain miracles that cost faith; prayers from urgent needs appear as notices; restoring a limb is very expensive; the feelings of witnesses follow. Tests: costs, reach and fog gating, effect on wounds and weather.
+  Depends on: M5-12, M5-15.
+
+- [ ] **M5-18 - The hand: lift, place and throw**
+  Goal: pick people up and decide what happens.
+  Acceptance: hold on a person lifts, as described in DESIGN.md, and never conflicts with holding on land for effigies; gentle set-down, job by workplace, throw with sim-computed flight and landing (damage, drowning, swimming home); children cannot be thrown; commands are plain data. Tests: gesture arbitration, deterministic flight, landing outcomes, child rule enforced in the sim.
+  Depends on: M5-12, M5-15.
+
+- [ ] **M5-19 - Altar and sacrifice**
+  Goal: power at a price.
+  Acceptance: altar building; sacrifice through the hand; faith burst with diminishing returns, fear in witnesses, grief and grudges in the family, permanent facts; refused for children in the sim. Tests: diminishing returns, reactions, child rule.
+  Depends on: M5-18.
+
+- [ ] **M5-20 - Doubt, flight and revolt**
+  Goal: followers can turn on the god.
+  Acceptance: visible warning signs, then hiding, fleeing, refusing worship and tearing down an effigy; each stage can be calmed by more than one kind of play. Tests: no revolt without earlier warnings, recovery paths, a well-run fearful settlement can last.
+  Depends on: M5-15, M5-19.
+
+- [ ] **M5-21 - Phase B review**
+  Goal: check that love and fear are both worth playing.
+  Acceptance: phone test by the owner, measured costs, balance runs for each style, tasks for phase C adjusted.
+  Depends on: M5-14, M5-16, M5-17, M5-20.
+
+### Phase C: settlements that run themselves
+
+- [ ] **M5-22 - Days of supply and urgency**
+  Goal: settlements know what they lack.
+  Acceptance: urgency levels from days of supply and lost production, driving labour, risk, building order and prayer as in DESIGN.md. Tests: levels, reaction to a lost farm by its share of production.
+  Depends on: M5-21.
+
+- [ ] **M5-23 - Site planner and placement hints**
+  Goal: one planner for the people and the player.
+  Acceptance: site scores from the building registry; planner runs about once per game day; hints while placing; inspector row with the score terms. Tests: determinism, avoidance rules, cost per run.
+  Depends on: M5-22.
+
+- [ ] **M5-24 - Steward and autonomous settlements**
+  Goal: the player chooses how much to run.
+  Acceptance: toggle per settlement; overrides become directives the planner respects; autonomous settlements survive a normal year in each habitable climate. Tests: directives persist, survival runs over several seeds.
+  Depends on: M5-23.
+
+- [ ] **M5-25 - Catchments, relocation and nomads**
+  Goal: people follow resources.
+  Acceptance: catchment yields, moving with cost and hysteresis, notices for steward settlements, nomad bands on the same model. Tests: no flip-flopping, depletion leads to a move.
+  Depends on: M5-24.
+
+- [ ] **M5-26 - Many settlements and simulation LOD**
+  Goal: a peopled planet that a phone can run.
+  Acceptance: neutral settlements as aggregates with notable persons; records generated when control is gained; permanent records for controlled ones; far movement simplified; planning in a worker if measurements ask for it. Tests: promotion agrees with the aggregate, no person changes by leaving the view, budgets hold.
+  Depends on: M5-24.
+
+- [ ] **M5-27 - Settlements build effigies**
+  Goal: the people extend the god's reach.
+  Acceptance: devoted settlements plan and build effigies as buildings with labour and materials; the player can suggest a site; direct placement becomes the first effigy only. Tests: fog lifts on completion, devotion gate.
+  Depends on: M5-24.
+
+- [ ] **M5-28 - Waterborne disease**
+  Goal: a village upstream can sicken one downstream.
+  Acceptance: contamination from settlements carried along the river network; illness uses the body system; wells, distance and healers help. Tests: only downstream is affected, recovery.
+  Depends on: M5-12, M5-26.
+
+- [ ] **M5-29 - Milestone review**
+  Goal: decide on M6.
+  Acceptance: full loop played on a real phone; measured costs, save size and load time; M6 refined into concrete tasks.
+  Depends on: all of M5.
 
 ## Milestone 6: Threats and disasters (outline)
 - Volcano and terrain-affecting disasters (ash cools climate locally, lava edits terrain and rivers)
@@ -347,6 +496,7 @@ Design: "Settlements: control, planning and survival" in `docs/DESIGN.md` (stewa
 - Optional offline simulation setting
 
 ## Later layers (designed for, not scheduled)
+- Trade, recruitable specialists, artifacts
 Direction and structural decisions for these are in `docs/DESIGN.md` (societies from nomadic bands to civilizations, a data-driven building catalog, simulation LOD).
 - Rival gods
 - Eras and buildings beyond v1 (e.g. solar panels), from a data-driven catalog
