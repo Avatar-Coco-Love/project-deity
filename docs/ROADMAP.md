@@ -6,10 +6,10 @@ Task format: `ID - Title` / Goal / Acceptance criteria / Notes.
 
 ## Next up
 The order for "Continue, go ahead with N PRs" (see CLAUDE.md). Remove a task here when it merges and keep at least six listed.
-1. M3-25 - See-through edges of mid-size rivers
-2. M4-08 - Clear first minutes
-3. M5-01 - Resource deposits and fish stocks
-4. M5-02 - Person records and generator
+1. M4-08 - Clear first minutes
+2. M5-01 - Resource deposits and fish stocks
+3. M5-02 - Person records and generator
+4. M3-30 - Water the player sees is the water the game knows
 5. M5-03 - First settlement and stocks
 6. M5-04 - Follower movement and rendering
 7. M5-05 - Needs and daily schedule
@@ -276,10 +276,12 @@ Design: decisions log entry 2026-12-20 ("Breathtaking world milestone"). Each ta
   Notes: found in the review of M3-16 (2026-12-22); the same with `?ambient=0`, so not caused by it.
   Done (2026-12-22): the facets were not raised ground: they were centimetres-deep river water, drawn at the few vertices a narrow channel touches, hiding the river ribbon around them and showing its grass-coloured bed. The shader now carries the ribbon on over shallow river water. Heights, levels and mesh data are unchanged. Details in ARCHITECTURE.md "Rivers and lakes rendering".
 
-- [ ] **M3-25 - See-through edges of mid-size rivers**
+- [x] **M3-25 - See-through edges of mid-size rivers**
   Goal: rivers of 15-30 m look as whole up close as the narrow ones do since M3-24.
   Acceptance: at ground level no bed-coloured facets along channels 3 or more vertex spacings wide (22-29% of sampled points at 3-4 spacings still show the bed) and no triangle-shaped colour steps where a river meets the sea (`?seed=gaia&view=-4.097,128.014,1.0094&tick=39486&fog=0`), on two seeds; rivers of 6-13 m keep some sky reflection instead of flat blue; tests for the cause; budgets met.
   Notes: found in the review of M3-24 (2026-12-22). Cosmetic, so it comes after the M4 loop.
+  Done (2026-12-23): the drawn depth of a river is a shoreline shape, 0 to ~1 m over most of a channel, and clear, so its ground-coloured bed showed at every width, more so from 3 spacings on, where the ribbon steps back. The shader now gives all river water one river colour under its sky reflection. Mouths fade into the sea by a smooth per-vertex value, and banks lower than the water no longer pull the shoreline into stairs. Details in ARCHITECTURE.md "Rivers and lakes rendering".
+  Left over: painted rivers and low banks do not match the river the game knows (M3-30); faint colour wedges and foam along the channel edge at some mouths; small kinks of about a metre at some bank lines of rivers near 2.5 spacings wide.
 
 - [ ] **M3-26 - Faster first ground**
   Goal: the real ground appears sooner after the loading box, above all on phones.
@@ -300,6 +302,11 @@ Design: decisions log entry 2026-12-20 ("Breathtaking world milestone"). Each ta
   Goal: the game plays well with a keyboard, and nobody loses north.
   Acceptance: arrow keys / WASD turn or move, keys for zoom, tilt and pause; typing in a field or a dialog is not taken; a small heading indicator when the view is turned away from north, a tap on it turns back to north, also in orbit, where the heading stays after zooming out; touch unchanged. Tests for the key mapping and the heading reset.
   Notes: collected in H-02 from M3-06. Phone first: not urgent.
+
+- [ ] **M3-30 - Water the player sees is the water the game knows**
+  Goal: ground that looks dry is dry for the game, and water that looks like water is water, before people settle and walk beside rivers.
+  Acceptance: one rule for "wet here" shared by effigy placement, paths, settlement sites, animals and the inspector (`waterLevelAt`, `standingWaterAt`), which matches the close-up picture: low banks beside a channel that are drawn dry count as dry (today ~45% of the river area of `waterLevelAt` at lod 6). From afar (lods 2-4), where 22-68% of a painted river is dry ground for the queries, either the ribbon is no wider than needed to be seen, or placing something there shows or uses the true river, so nothing ends up standing on painted water by surprise. A test samples drawn chunks against the queries along rivers, lakes and mouths on two seeds, with a stated tolerance; saved effigies stay where they are; planet data unchanged; budgets met.
+  Notes: measured in M3-25 and its review (2026-12-23). Before M5-03 and M5-04, which choose sites and paths with these queries.
 
 - [x] **M3-16 - Ambient life (close-up detail)**
   Goal: the close-up view feels alive: insects over meadows and water, small fish in clear shallows, birds crossing the sky, falling leaves in autumn forests.
@@ -396,13 +403,13 @@ Rules for every task here: state the cost (worker ms, main-thread ms, draw calls
 - [ ] **M5-03 - First settlement and stocks**
   Goal: a founding group arrives and lives somewhere.
   Acceptance: `sim/settlements/` group model (stage, home, members, stocks and flows for food, water and wood); the first group settles near the first effigy on a site valid for the `World` queries; it counts as controlled until M5-15 brings belief (M5-21 replaces this start); stocks and members in `SimView`. The group comes once an effigy stands and there is none yet, so saved worlds of M4 get one too. The site is inside the revealed area, clear of effigies, and land under it cannot be shaped (`occupied`, as for effigies). First new save fields: `SAVE_VERSION` 2 with a migration and a v1 fixture, people included; save size with 150 people measured (28 KB without). `recheckEffigies` gets its counterpart for a site that another planet version put in water. Effigies stay the source of faith until M5-15. Tests: site rules, conservation of stocks, determinism, a v1 save gets its group.
-  Depends on: M5-01, M5-02.
+  Depends on: M5-01, M5-02, M3-30.
 
 - [ ] **M5-04 - Follower movement and rendering**
   Goal: people are seen walking the world.
   Acceptance: paths that respect water, slope and terrain edits; positions interpolated between ticks; instanced low-poly people that vary by age and look; hidden in fog; 150 people inside the triangle, draw-call and frame budgets, with a sim budget per tier added to ARCHITECTURE.md. People get a fixed share in "Triangle budget split", ahead of the plants (views reach 141k of 150k triangles now). Tests: paths avoid water, follow new edits, determinism at all time speeds.
   Notes: the sim runs on the main thread, up to 1,000 ticks per second at 100x, and one tick costs 0.15 us today: step people at a fixed coarse interval, and plan paths on a coarse grid, since one exact height costs 1-2 us. Measure turning and shaping close up before and after ("Milestone 4 review").
-  Depends on: M5-03.
+  Depends on: M5-03, M3-30.
 
 - [ ] **M5-05 - Needs and daily schedule**
   Goal: people have a day.

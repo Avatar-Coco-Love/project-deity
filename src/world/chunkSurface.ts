@@ -7,6 +7,7 @@
 
 import { PLANET_RADIUS_M } from '../shared/scale';
 import { TEMPERATURE_SCALE } from './faceMesh';
+import { riverShare } from './waterFlow';
 import { RIBBON_EDGE_END, RIBBON_EDGE_START } from './planetTerrain';
 
 /** The vertex buffers of one chunk (`ChunkMeshData`, or the uploaded geometry's arrays). */
@@ -30,7 +31,7 @@ export interface SurfaceSample {
   seaDepthM: number;
   /** Depth of drawn lake or river water, metres; <= 0 where none is drawn. */
   localDepthM: number;
-  /** Flow of that water: 0 lake, 1 river. */
+  /** Vertex flow there, on the scale of waterFlow.ts: 0 lake, 1 river, 2 sea. */
   flow: number;
   /** Opacity of a painted river ribbon, 0..1. */
   ribbon: number;
@@ -132,12 +133,15 @@ export function sampleChunkSurface(
       wa * (w[2 * a] as number) +
       wo * (w[2 * o] as number) +
       we * (w[2 * e] as number) +
-      riverRise * flow;
+      riverRise *
+        (wa * riverShare(w[2 * a + 1] as number) +
+          wo * riverShare(w[2 * o + 1] as number) +
+          we * riverShare(w[2 * e + 1] as number));
+    out.flow = flow;
     if (level > 0) {
       const ro = Math.sqrt(ox * ox + oy * oy + oz * oz);
       const re = Math.sqrt(ex * ex + ey * ey + ez * ez);
       out.localDepthM = (radius + level - (wa * ra + wo * ro + we * re)) * metres;
-      out.flow = flow;
     }
   }
   out.ribbon = 0;

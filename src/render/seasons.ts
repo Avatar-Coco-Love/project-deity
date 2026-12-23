@@ -13,6 +13,7 @@
  */
 
 import { hexToLinearRgb } from '../world/biomes';
+import { lakeShare } from '../world/waterFlow';
 import { glslFloat as f, glslVec3 as v3, type Rgb } from './atmosphere';
 
 /** Snow albedo (sRGB #f1f4f6, the climate Snow biome colour). */
@@ -40,10 +41,10 @@ export const SEA_ICE_START_C = -5;
 export const SEA_ICE_FULL_C = -11;
 
 /**
- * Fresh-water ice (M2-09) on drawn lakes and rivers: still water (flow 0) freezes as the seasonal
+ * Fresh-water ice (M2-09) on drawn lakes and rivers: still water ({@link lakeShare}) freezes as the seasonal
  * temperature falls from {@link LAKE_ICE_START_C} to {@link LAKE_ICE_FULL_C}; flowing water
- * (flow 1) needs it colder, {@link RIVER_ICE_START_C} to {@link RIVER_ICE_FULL_C}; in between
- * the thresholds blend with the flow.
+ * needs it colder, {@link RIVER_ICE_START_C} to {@link RIVER_ICE_FULL_C}; in between
+ * the thresholds blend. A river on its way into the sea still freezes like one.
  */
 export const LAKE_ICE_START_C = -1;
 export const LAKE_ICE_FULL_C = -6;
@@ -97,9 +98,9 @@ export function seaIceCover(t: number): number {
   return 1 - smoothstep(SEA_ICE_FULL_C, SEA_ICE_START_C, t);
 }
 
-/** Fresh-water ice cover in [0, 1] at temperature `t` (C) on water with `flow` (0 lake, 1 river). */
+/** Fresh-water ice cover in [0, 1] at temperature `t` (C) on water with the vertex `flow` (world/waterFlow). */
 export function freshIceCover(t: number, flow: number): number {
-  const k = Math.min(1, Math.max(0, flow));
+  const k = 1 - lakeShare(flow);
   const start = LAKE_ICE_START_C + (RIVER_ICE_START_C - LAKE_ICE_START_C) * k;
   const full = LAKE_ICE_FULL_C + (RIVER_ICE_FULL_C - LAKE_ICE_FULL_C) * k;
   return 1 - smoothstep(full, start, t);
@@ -157,7 +158,7 @@ export function seasonalAlbedo(
 
 /**
  * GLSL mirror: `snowCover(t, nUp)`, `seaIceCover(t)`, `freshIceCover(t, flow)`, `seasonalAlbedo(c, climate, nUp, land)` with
- * `climate = vec3(t, trend, amp)`. GLSL `smoothstep` needs edge0 < edge1, hence the `1.0 -` forms.
+ * `climate = vec3(t, trend, amp)`. Needs `WATER_FLOW_GLSL` before it. GLSL `smoothstep` needs edge0 < edge1, hence the `1.0 -` forms.
  */
 export const SEASONS_GLSL = /* glsl */ `
 mediump float snowCover(mediump float t, mediump float nUp) {
@@ -170,7 +171,7 @@ mediump float seaIceCover(mediump float t) {
   return 1.0 - smoothstep(${f(SEA_ICE_FULL_C)}, ${f(SEA_ICE_START_C)}, t);
 }
 mediump float freshIceCover(mediump float t, mediump float flow) {
-  mediump float k = clamp(flow, 0.0, 1.0);
+  mediump float k = 1.0 - lakeShare(flow);
   mediump float start = mix(${f(LAKE_ICE_START_C)}, ${f(RIVER_ICE_START_C)}, k);
   mediump float full = mix(${f(LAKE_ICE_FULL_C)}, ${f(RIVER_ICE_FULL_C)}, k);
   return 1.0 - smoothstep(full, start, t);

@@ -61,6 +61,8 @@ describe('seasonal look', () => {
       expect(freshIceCover(t, 0.5)).toBeGreaterThanOrEqual(freshIceCover(t, 1));
       expect(freshIceCover(t, 0)).toBeGreaterThanOrEqual(freshIceCover(t + 0.5, 0));
     }
+    // On its way into the sea (flow 1 to 2) a river is no lake (M3-25).
+    expect(freshIceCover(RIVER_ICE_START_C, 1.9)).toBe(0);
     expect(freshIceCover(NO_CLIMATE_TEMPERATURE, 0)).toBe(0);
     expect(SEASONS_GLSL).toContain('freshIceCover');
   });

@@ -17,6 +17,7 @@
 import { chunkUvBounds, isValidChunkId, type ChunkId } from '../shared/chunk';
 import { cubeToSphere, faceBasis, faceUvToSphere, type Face } from '../shared/cubeSphere';
 import type { PlantInstances } from './vegetation/scatter';
+import { riverShare } from './waterFlow';
 
 /** Default vertices per chunk side (docs/ARCHITECTURE.md, "Planet representation"). */
 export const DEFAULT_CHUNK_RESOLUTION = 33;
@@ -49,7 +50,7 @@ export type TemperatureFn = (
 
 /**
  * Per-vertex water hook (M2-09): writes the water surface height (world units, like
- * {@link HeightFn}: a radial offset from the radius) and the flow (0 still water, 1 river) for a
+ * {@link HeightFn}: a radial offset from the radius) and the flow (waterFlow.ts) for a
  * unit direction into `out[offset..offset+1]`. Like {@link HeightFn} it must depend only on the
  * direction. Called after the colour hook and before the temperature hook.
  */
@@ -145,7 +146,7 @@ export interface ChunkMeshData {
   readonly temperatures?: Int16Array;
   /**
    * Water per vertex (M2-09): surface height (world units, radial offset from the radius; below
-   * the vertex where it is dry) and flow (0 lake, 1 river), 2 floats; present only when a
+   * the vertex where it is dry) and flow (0 lake, 1 river, 2 sea: waterFlow.ts), 2 floats; present only when a
    * `waterFn` was given. 8 bytes per vertex.
    */
   readonly water?: Float32Array;
@@ -422,7 +423,7 @@ export function buildChunkMesh(id: ChunkId, options: ChunkMeshOptions = {}): Chu
 /**
  * Signed depth (world units) of the drawn lake / river water at vertex `v` of `mesh` (M3-20):
  * `radius + level - |position|` with `level` = the water attribute's surface height plus
- * `riverRise * flow` (the shader's rain-swollen rivers, world units); > 0 under water, about
+ * `riverRise * riverShare(flow)` (the shader's rain-swollen rivers, world units); > 0 under water, about
  * `-DRY_WATER_MARGIN_M` on dry land. The terrain vertex shader computes the same value
  * (`vWaterDepth`, render/planetMaterials) and the fragment shader tests the sign of its linear
  * interpolation across the triangle, so a triangle whose three vertices are dry is dry everywhere
@@ -440,7 +441,7 @@ export function vertexWaterDepth(
   if (!water) return NaN;
   const p = mesh.positions;
   const r = Math.hypot(p[3 * v] as number, p[3 * v + 1] as number, p[3 * v + 2] as number);
-  const level = (water[2 * v] as number) + riverRise * (water[2 * v + 1] as number);
+  const level = (water[2 * v] as number) + riverRise * riverShare(water[2 * v + 1] as number);
   return radius + level - r;
 }
 
@@ -465,7 +466,7 @@ export function drawnLocalWaterAt(
   const water = mesh.water;
   if (!water) return false;
   const level = (k: number): number =>
-    (water[2 * k] as number) + riverRise * (water[2 * k + 1] as number);
+    (water[2 * k] as number) + riverRise * riverShare(water[2 * k + 1] as number);
   const l = wa * level(a) + wb * level(b) + wc * level(c);
   const d =
     wa * vertexWaterDepth(mesh, a, radius, riverRise) +

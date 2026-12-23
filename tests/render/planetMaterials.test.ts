@@ -16,7 +16,8 @@ import {
 import { chunkMeshToGeometry } from '../../src/render/planetMesh';
 import { seasonBlendWeights, seasonTrendWeights } from '../../src/shared/solar';
 import { TEMPERATURE_SCALE, buildChunkMesh, skirtDrops } from '../../src/world/faceMesh';
-import { ribbonOverWater } from '../../src/world/planetTerrain';
+import { riverCover } from '../../src/world/planetTerrain';
+import { lakeShare, riverShare } from '../../src/world/waterFlow';
 import { NO_CLIMATE_TEMPERATURE } from '../../src/world/terrainChunk';
 
 describe('planet materials', () => {
@@ -188,7 +189,7 @@ describe('planet materials', () => {
     expect(u.values.uRiverRise.value).toBe(0);
     const m = createTerrainMaterial(u);
     expect(m.vertexShader).toContain('attribute vec2 water;');
-    expect(m.fragmentShader).toContain('freshIceCover(vClimate.x, vFlow)');
+    expect(m.fragmentShader).toContain('freshIceCover(vClimate.x, local ? vFlow : 1.0)');
   });
 
   it('tests lake water by the interpolated signed depth, as world/faceMesh vertexWaterDepth (M3-20)', () => {
@@ -230,30 +231,49 @@ describe('planet materials', () => {
     expect(m.fragmentShader).toContain('dFdx(vRel)');
   });
 
-  it('paints the ribbon over shallow river water, not only on dry land (M3-24)', () => {
+  it('covers the ground with the river colour before it shades the water (M3-25)', () => {
     const src = createTerrainMaterial(createPlanetUniforms(1, { x: 0, y: 0, z: 1 })).fragmentShader;
-    // The GLSL function is a plain expression: run it as JavaScript against its TS twin.
-    const body = /float ribbonOverWater\([^)]*\) \{\s*return ([^;]+);/.exec(src)?.[1] ?? '';
-    const glsl = new Function('depthM', 'flow', 'seaDepthM', 'smoothstep', `return ${body};`) as (
-      depthM: number,
-      flow: number,
-      seaDepthM: number,
-      smoothstep: typeof THREE.MathUtils.smoothstep,
-    ) => number;
+    // The GLSL function without its types is JavaScript: run it against its TS twin.
+    const js = (name: string): string =>
+      (new RegExp(`float ${name}\\([^)]*\\) \\{([^}]*)\\}`).exec(src)?.[1] ?? '').replace(
+        /(highp|mediump) float/g,
+        'const',
+      );
+    const clamp = THREE.MathUtils.clamp;
     const step = (e0: number, e1: number, x: number): number =>
       THREE.MathUtils.smoothstep(x, e0, e1);
-    for (const flow of [0, 0.4, 1]) {
-      for (let d = 0; d < 4; d += 0.1) {
-        for (const sea of [-3, 0, 0.2, 0.4, 2]) {
-          expect(glsl(d, flow, sea, step)).toBeCloseTo(ribbonOverWater(d, flow, sea), 12);
+    const share = (name: string): ((flow: number) => number) => {
+      const make = new Function('max', 'abs', 'clamp', `return (flow) => {${js(name)}};`);
+      return make(Math.max, Math.abs, clamp) as (flow: number) => number;
+    };
+    const glslRiver = share('riverShare');
+    const glslLake = share('lakeShare');
+    const glsl = new Function(
+      'smoothstep',
+      'max',
+      'riverShare',
+      `return (ribbon, localDepthM, flow, seaDepthM) => {${js('riverCover')}};`,
+    )(step, Math.max, glslRiver) as typeof riverCover;
+    for (let flow = 0; flow <= 2; flow += 0.125) {
+      expect(glslRiver(flow)).toBeCloseTo(riverShare(flow), 12);
+      expect(glslLake(flow)).toBeCloseTo(lakeShare(flow), 12);
+    }
+    for (const ribbon of [0, 0.3, 1]) {
+      for (const flow of [0, 0.4, 1, 1.7, 2]) {
+        for (let d = -1; d < 1; d += 0.05) {
+          for (const sea of [-3, 0, 0.1, 0.4, 2]) {
+            expect(glsl(ribbon, d, flow, sea)).toBeCloseTo(riverCover(ribbon, d, flow, sea), 12);
+          }
         }
       }
     }
-    // Applied to the water's final colour, and the ribbon itself does not depend on `land`.
-    expect(src).toMatch(/float rib = [^;]*vRibbon\.x\) \* vRibbon\.y;/);
-    expect(
-      src.indexOf('rib * ribbonOverWater(depthM, local ? vFlow : 1.0, floorDepthM)'),
-    ).toBeGreaterThan(src.lastIndexOf('waterShade(col'));
+    // Under the water's shading, so rivers of every width keep its sky reflection and glint; where
+    // only the ribbon is painted the path is made deep enough for them.
+    const cover = src.indexOf('float river = riverCover(');
+    const deepen = src.indexOf('path = max(path, river * ');
+    expect(cover).toBeGreaterThan(0);
+    expect(deepen).toBeGreaterThan(cover);
+    expect(src.indexOf('col = waterShade(col, path')).toBeGreaterThan(deepen);
   });
 
   it('shades skirt fragments at the chunk edge above them, also outside the skirt (M3-21)', () => {

@@ -52,6 +52,7 @@ import {
   type Terrain,
   type TerrainSample,
 } from './terrain';
+import { FLOW_LAKE, FLOW_RIVER, FLOW_SEA, riverShare } from './waterFlow';
 import { LOWERS, RAISES, type TerrainEditField, createTerrainEditField } from './terrainEdits';
 
 /** PlanetData fields the detail reads (sent to every chunk worker once). */
@@ -740,8 +741,8 @@ const RIVER_DRAW_FULL_SPACINGS = 2.2;
  * per-vertex paint showed dashes. Opacity: `smoothstep(RIBBON_ALPHA_START, RIBBON_ALPHA_FULL,
  * width / spacing)`, so rivers much thinner than the vertex spacing fade out with distance
  * instead of drawing as fat lines, times `1 - smoothstep(RIBBON_DRAWN_START, RIBBON_DRAWN_FULL,
- * width / spacing)`: where the drawn water is reliably resolved the ribbon steps back. Drawn river
- * water hides it with depth ({@link ribbonOverWater}).
+ * width / spacing)`: where the drawn water is reliably resolved the ribbon steps back. On
+ * screen ribbon and drawn river water are one river ({@link riverCover}).
  */
 const RIBBON_RAMP_SPACINGS = 1.5;
 export const RIBBON_EDGE_START = 0.4;
@@ -751,25 +752,47 @@ const RIBBON_ALPHA_FULL = 0.25;
 const RIBBON_DRAWN_START = 2.5;
 const RIBBON_DRAWN_FULL = 4;
 /**
- * Drawn river water shallower than this (metres) still shows the ribbon (M3-24). A channel only a
- * few spacings wide has just centimetres of drawn depth over much of its width: clear water over a
- * ground-coloured bed, which read as land facets poking through the ribbon around it.
+ * Drawn depth (metres) over which river water takes its own colour at its edge (M3-25): a soft bank
+ * line of about a metre, as the drawn depth starts at {@link LAKE_SHORE_SLOPE}.
  */
-export const RIBBON_COVER_M = 2;
+export const RIVER_EDGE_M = 0.15;
 
 /** Depth of the ground below sea level (metres) over which the ribbon ends at a mouth (M3-24). */
 export const RIBBON_SEA_M = 0.5;
 
 /**
- * Share of the ribbon painted over drawn water of `depthM` metres and `flow` (0 lake, 1 river),
- * whose bed lies `seaDepthM` below sea level (<= 0 above it): 1 at a river's edge, so it continues
- * the ribbon on the bank, 0 from {@link RIBBON_COVER_M}, where the water itself reads as a river,
- * and 0 from {@link RIBBON_SEA_M} below sea level. At a mouth river water and the sea alternate
- * from triangle to triangle, so the sea takes the same fade: `ribbonOverWater(0, 1, seaDepthM)`.
- * Mirrored by the terrain shader.
+ * Height of the ground before carving (metres above the sea) over which a river's flow, and with it
+ * its colour, starts at the coast (M3-25). A smooth function of the place, unlike the carved bed or
+ * the water depth, so a mouth turns into the sea without the shapes of the triangles.
  */
-export function ribbonOverWater(depthM: number, flow: number, seaDepthM: number): number {
-  return flow * (1 - smooth(0, RIBBON_COVER_M, depthM)) * (1 - smooth(0, RIBBON_SEA_M, seaDepthM));
+const MOUTH_FADE_M = 3;
+/**
+ * Vertices without lake or river water count as the sea's side up to this height (m, before
+ * carving) and as lake shore above it, so a river's banks near its mouth never look like a lake's.
+ * Only the banks' interpolation depends on it, not the water itself, at any height.
+ */
+const SEA_SIDE_M = 12;
+
+/**
+ * How much of the ground is covered by the river's own colour (0..1), the same rule for every
+ * channel width (M3-25): where the ribbon is painted or river water is drawn. Drawn water is only
+ * centimetres to a metre or two deep over most of a channel, and clear: without the cover it shows
+ * its bed, coloured per vertex, as facets of land. `ribbon` is the ribbon's opacity, `localDepthM`
+ * the depth of drawn lake / river water (<= 0: none), `flow` the vertex flow (waterFlow.ts; lakes
+ * keep their bed, and so does the open sea), `seaDepthM` the ground's depth below sea level (<= 0 above
+ * it). River water and the sea alternate from triangle to triangle at a mouth: the switch is where
+ * both depths are equal, so the cover has no step there. Mirrored by the terrain shader.
+ */
+export function riverCover(
+  ribbon: number,
+  localDepthM: number,
+  flow: number,
+  seaDepthM: number,
+): number {
+  const depth = localDepthM > 0 ? localDepthM : seaDepthM;
+  const share = riverShare(flow);
+  const painted = ribbon * (1 + (share - 1) * smooth(0, RIBBON_SEA_M, depth));
+  return Math.max(painted, share * smooth(0, RIVER_EDGE_M, depth));
 }
 
 /** Ribbon opacity for a channel `width / spacing` (see {@link RIBBON_RAMP_SPACINGS}). */
@@ -984,9 +1007,11 @@ export function computeLakeShoreDistance(
  * Drawn water depth at a vertex (M3-11) from the smooth signed distance `dd` (metres, > 0 under
  * water) to the drawn water's edge and the true depth `trueDepth` (level - ground), both in the
  * same units via `slope` (depth per metre): `slope * dd` within `band` of the edge, the true depth
- * from `2 band` (or a tiny depth of `dd`'s sign where the true depth has the other sign), blended
- * in between. Its sign is always `dd`'s, and it is linear in `dd` near the edge, so the
- * interpolated shoreline is the zero set of the (smooth) interpolated distance.
+ * from `2 band`, blended in between. Its sign is always `dd`'s, and it is linear in `dd` near the
+ * edge, so the interpolated shoreline is the zero set of the (smooth) interpolated distance. Under
+ * water a true depth of the other sign becomes a tiny one; on a bank lower than the water the depth
+ * is at least that of the ramp over {@link LAKE_SHORE_EXACT_M} (M3-25: a tiny one pulled the
+ * shoreline out to each such vertex, as stairs along the grid).
  */
 export function shapedWaterDepth(
   dd: number,
@@ -998,8 +1023,8 @@ export function shapedWaterDepth(
   const a = dd < 0 ? -dd : dd;
   const kd = slope * dd;
   if (a <= band) return kd;
-  const target =
-    dd > 0 ? (trueDepth > tiny ? trueDepth : tiny) : trueDepth < -tiny ? trueDepth : -tiny;
+  const dry = -slope * (a < LAKE_SHORE_EXACT_M ? a : LAKE_SHORE_EXACT_M);
+  const target = dd > 0 ? (trueDepth > tiny ? trueDepth : tiny) : trueDepth < dry ? trueDepth : dry;
   if (a >= 2 * band) return target;
   return kd + (target - kd) * smooth(band, 2 * band, a);
 }
@@ -1028,7 +1053,7 @@ export interface PlanetChunkSurface {
   /**
    * The water attribute (M2-09): `out[offset]` = the water surface level as a render height
    * (`heightAt` units for radius 1: `level * landRelief` above sea level), `out[offset + 1]` =
-   * flow (0 still lake water, 1 river). Where there is no water the level is
+   * flow (0 lake, 1 river, 2 sea: waterFlow.ts, M3-25). Where there is no water the level is
    * {@link DRY_WATER_MARGIN_M} below the ground, so interpolation toward a dry vertex never
    * floods it.
    */
@@ -1211,6 +1236,8 @@ export function createPlanetTerrain(
   const coastFade = metresToElevation(COAST_CARVE_FADE_M, params.landRelief);
   const sandDepth = metresToElevation(SEABED_SAND_M, params.landRelief);
   const dryMargin = metresToElevation(DRY_WATER_MARGIN_M, params.landRelief);
+  const mouthFade = metresToElevation(MOUTH_FADE_M, params.landRelief);
+  const seaSide = metresToElevation(SEA_SIDE_M, params.landRelief);
   const bedFade = metresToElevation(BED_FADE_M, params.landRelief);
   const wetBand = metresToElevation(WET_BAND_M, params.landRelief);
   const carve = createRiverCarveInfo();
@@ -1429,7 +1456,7 @@ export function createPlanetTerrain(
     const lakeP = cLakeW > 0 ? smooth(0, LAKE_WATER_FADE, cLakeW) : 0;
     if (riverP <= 0 && lakeP <= 0) {
       wLevel = dry;
-      wFlow = 0;
+      wFlow = cE0 < seaSide ? FLOW_SEA : FLOW_LAKE;
       return;
     }
     let level: number;
@@ -1447,7 +1474,9 @@ export function createPlanetTerrain(
       presence = riverP;
     }
     wLevel = dry + (level - dry) * presence;
-    wFlow = flow;
+    // From river to sea at the coast, below sea level also over the channel's banks.
+    const river = smooth(0, mouthFade, cE0) * (cE < 0 && lakeP <= 0 ? cRiverP : 1);
+    wFlow = flow * (FLOW_SEA + (FLOW_RIVER - FLOW_SEA) * river);
     shapeShore(spacing, riverP);
   }
 
@@ -1465,8 +1494,9 @@ export function createPlanetTerrain(
     // The lake shoreline rules inside the lake region; outside it (the distance reaches further)
     // it only shapes dry vertices, never another water's (a river's, a mouth's).
     const lake = cLakeD !== -Infinity && (cLakeW > 0 || trueDepth <= 0);
-    // River edges only on land (below sea level a mouth's water meets the sea's own coast).
-    const river = riverP > 0 && cRiverEdge === cRiverEdge && cE > 0;
+    // River edges also below sea level (M3-25): beside a mouth's channel the level is then under the
+    // sea's, which takes over; its true level there cut the banks into stairs along the grid.
+    const river = riverP > 0 && cRiverEdge === cRiverEdge;
     if (!lake && !river) return;
     // Lake banks are exactly the linear beach ramp within LAKE_SHORE_EXACT_M of the shoreline, so
     // where the band fits inside it (fine lods, full detail) the true depth is already linear in
