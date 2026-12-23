@@ -5,7 +5,8 @@
  */
 
 import type { CommandRejectionReason } from '../shared/events';
-import { REJECTION_TEXT } from './rejectionText';
+import { formatFaith } from './faithFormat';
+import { rejectionText } from './rejectionText';
 
 /** How long a refusal stays (ms). */
 export const REFUSAL_MS = 4000;
@@ -21,18 +22,27 @@ export type EffigyPromptView =
 type Step<P> =
   | { readonly at: 'idle' }
   /** Waiting for the player's answer, or (sent) for the sim's. */
-  | { readonly at: 'confirm' | 'sent'; readonly place: P }
+  | { readonly at: 'confirm' | 'sent'; readonly place: P; readonly text: string }
   | { readonly at: 'refused'; readonly place: P | null; readonly text: string; until: number };
 
 export class EffigyFlow<P> {
   #step: Step<P> = { at: 'idle' };
+  readonly #cost: () => number;
+
+  /** `cost`: what the next effigy costs now, in faith (`SimView.faith.effigyCost`). */
+  constructor(cost: () => number) {
+    this.#cost = cost;
+  }
 
   /** The player held on `place` (null = off the planet); `refusal`: what `Sim.check` says of it. */
   hold(place: P | null, refusal: CommandRejectionReason | null, nowMs: number): void {
     if (this.#step.at === 'sent') return;
     if (place === null) this.#step = { at: 'idle' };
     else if (refusal) this.#refuse(place, refusal, nowMs);
-    else this.#step = { at: 'confirm', place };
+    else {
+      const text = `Raise an effigy here for ${formatFaith(this.#cost())} faith?`;
+      this.#step = { at: 'confirm', place, text };
+    }
   }
 
   /** The player tapped the world; true if that only closed the question. */
@@ -49,8 +59,8 @@ export class EffigyFlow<P> {
   /** The player confirmed: the place to send to the sim (once), or null. */
   confirm(): P | null {
     if (this.#step.at !== 'confirm') return null;
-    const { place } = this.#step;
-    this.#step = { at: 'sent', place };
+    const { place, text } = this.#step;
+    this.#step = { at: 'sent', place, text };
     return place;
   }
 
@@ -76,7 +86,7 @@ export class EffigyFlow<P> {
   /** `hint`: the player has no effigy yet and nothing else is in the way. */
   view(hint: boolean): EffigyPromptView {
     const s = this.#step;
-    if (s.at === 'confirm') return { kind: 'confirm', text: 'Raise an effigy here?' };
+    if (s.at === 'confirm') return { kind: 'confirm', text: s.text };
     if (s.at === 'refused') return { kind: 'refusal', text: s.text };
     return hint && s.at === 'idle' ? { kind: 'hint', text: HINT_TEXT } : { kind: 'none' };
   }
@@ -85,7 +95,7 @@ export class EffigyFlow<P> {
     this.#step = {
       at: 'refused',
       place,
-      text: REJECTION_TEXT[reason],
+      text: rejectionText(reason, this.#cost()),
       until: nowMs + REFUSAL_MS,
     };
   }

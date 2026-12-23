@@ -9,8 +9,8 @@ import { TIME_CONTROL_CLEARANCE_PX } from './timeControl';
 
 /** The card keeps this far (CSS px) from the held place. */
 const CLEAR_OF_MARK_PX = 52;
-/** The card keeps at least this far (CSS px) from the top of the screen. */
-const EDGE_PX = 8;
+/** The card stays this far (CSS px) from the top of the screen: below the faith readout (M4-03). */
+const EDGE_PX = 60;
 /** Share of the hold time after which the ring appears, so a tap shows none. */
 const RING_FROM = 0.3;
 

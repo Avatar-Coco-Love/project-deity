@@ -5,6 +5,7 @@ import { PLANET_RADIUS_M } from '../../../src/shared/scale';
 import {
   EFFIGY_MAX_SLOPE,
   EFFIGY_MIN_SPACING_M,
+  FAITH_UNITS,
   createFogGrid,
   createSim,
   createSimDriver,
@@ -27,9 +28,12 @@ const world: EffigyWorld = {
 const at = (lonDeg: number) => latLonToVec3(0, (lonDeg * Math.PI) / 180);
 const place = (lonDeg: number) => ({ type: 'PlaceEffigy', position: at(lonDeg) }) as const;
 
+/** Enough faith (M4-03) that only the place decides; the cost is tested in tests/sim/faith. */
+const faithUnits = 10_000 * FAITH_UNITS;
+
 function start(ready = true): { sim: Sim; fog: FogGrid; log: GameEvent[] } {
   const fog = createFogGrid();
-  const sim = createSim({ startTick: 100, fog });
+  const sim = createSim({ startTick: 100, fog, faithUnits });
   if (ready) sim.setWorld(world);
   const log: GameEvent[] = [];
   for (const type of ['EffigyBuilt', 'FogRevealed', 'CommandRejected'] as const) {
@@ -147,7 +151,7 @@ describe('refusals', () => {
 
   it('the steepest allowed ground is allowed; without a fog everything is in reach', () => {
     expect(start().sim.check(place(-5))).toBeNull();
-    const sim = createSim({ startTick: 0 });
+    const sim = createSim({ startTick: 0, faithUnits });
     sim.setWorld(world);
     sim.enqueue(place(0));
     sim.enqueue(place(120));

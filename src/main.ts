@@ -4,6 +4,7 @@ import { parseWorldSeed } from './shared/seed';
 import { createCreatingWorldOverlay } from './ui/creatingWorldOverlay';
 import { EffigyFlow } from './ui/effigyFlow';
 import { createEffigyPrompt } from './ui/effigyPrompt';
+import { createFaithReadout } from './ui/faithReadout';
 import { inspectionRows, unexploredRows } from './ui/inspectorFormat';
 import { createInspectorPanel } from './ui/inspectorPanel';
 import { createOverlayControl } from './ui/overlayControl';
@@ -149,10 +150,12 @@ const timeControl = createTimeControl({
   onSpeed: (speed) => sim.enqueue({ type: 'SetTimeSpeed', speed }),
 });
 
+const faithReadout = createFaithReadout();
+
 // Raising effigies (M4-02): hold on a place, confirm. The sim says at once whether it would refuse
 // the place, and decides when the command is applied (also while paused: a paused tick applies
 // commands without moving the clock).
-const effigyFlow = new EffigyFlow<SurfaceHit>();
+const effigyFlow = new EffigyFlow<SurfaceHit>(() => sim.getView().faith.effigyCost);
 /** True once the player sees the generated planet: until then nothing can be placed. */
 let playing = false;
 let heldY = 0;
@@ -195,6 +198,7 @@ const scene = createPlanetScene(canvas, {
     scene.setWildlife(view.wildlife);
     scene.setFog(view.fog);
     updateEffigies(t0);
+    faithReadout.update(playing ? view.faith : null, t0);
     const { lat, lon } = scene.viewCenter;
     timeControl.update(driver.renderTick, view.timeSpeed, lat, lon, t0);
     simStats.record(t0, performance.now() - t0);
