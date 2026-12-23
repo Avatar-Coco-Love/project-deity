@@ -47,13 +47,13 @@ import { AMBIENT_TRIANGLES_EACH, AMBIENT_VERTICES_EACH } from './shapes';
 const M = PLANET_RADIUS_M;
 
 /** Individuals at most: on the ground (insects, fish, leaves) and in the sky. */
-export const GROUND_LIMIT = 270;
-export const SKY_LIMIT = 50;
+const GROUND_LIMIT = 270;
+const SKY_LIMIT = 50;
 /** The layer's fixed share of the frame's triangles (docs/ARCHITECTURE.md, "Performance budgets"). */
 export const AMBIENT_TRIANGLES = (GROUND_LIMIT + SKY_LIMIT) * AMBIENT_TRIANGLES_EACH;
 /** Camera range (m) over which ground life and birds fade in as the camera comes down. */
-export const GROUND_RANGE_M: readonly [number, number] = [150, 260];
-export const SKY_RANGE_M: readonly [number, number] = [320, 480];
+const GROUND_RANGE_M: readonly [number, number] = [150, 260];
+const SKY_RANGE_M: readonly [number, number] = [320, 480];
 /** Above this range the layer draws nothing, does nothing and reserves nothing. */
 export const AMBIENT_RANGE_M = SKY_RANGE_M[1];
 

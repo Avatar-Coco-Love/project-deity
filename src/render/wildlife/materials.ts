@@ -214,7 +214,7 @@ export const MARKER_ATTRIBUTES: readonly InstanceAttributeSpec[] = [
 ];
 
 /** Longest trail on screen, CSS px. */
-export const TRAIL_MAX_PX = 16;
+const TRAIL_MAX_PX = 16;
 /** Markers are drawn as if this much (m) nearer, so the ground they stand on does not hide them. */
 const MARKER_LIFT_M = 90;
 

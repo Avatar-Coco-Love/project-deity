@@ -14,15 +14,15 @@ import { type WildlifeSnapshot, type WildlifeView, wildlifeBlend } from '../../s
 /** Seconds a group takes to fade in or out. */
 export const GROUP_FADE_S = 1.2;
 /** Time constant (s) of a changing size. */
-export const SIZE_TAU_S = 1.2;
+const SIZE_TAU_S = 1.2;
 /** Spring time (s) of the displayed position. */
-export const POSITION_SMOOTH_S = 0.35;
+const POSITION_SMOOTH_S = 0.35;
 /** Time constant (s) of the direction a group faces. */
 const TURN_TAU_S = 0.8;
 /** A group farther than this from where it should be (m) starts afresh instead of racing there. */
 const LOST_M = 2500;
 /** Sim seconds of the way behind a group that its trail covers. */
-export const TRAIL_SIM_S = 140;
+const TRAIL_SIM_S = 140;
 /**
  * New groups taken over per update: the first snapshot brings hundreds, spread over some frames
  * (they fade in, so nobody sees the order).

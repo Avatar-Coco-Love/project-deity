@@ -19,7 +19,7 @@ import type { WildlifeWorkerRequest, WildlifeWorkerResponse } from './wildlifePr
 /** Longest run of steps before yielding to the message queue (ms). */
 const SLICE_MS = 12;
 /** States are posted at most this often (ms of real time). */
-export const WILDLIFE_SNAPSHOT_INTERVAL_MS = 200;
+const WILDLIFE_SNAPSHOT_INTERVAL_MS = 200;
 
 export function createWildlifeWorkerHandler(
   post: (message: WildlifeWorkerResponse, transfer?: Transferable[]) => void,

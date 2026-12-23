@@ -27,11 +27,11 @@ import type {
 } from './weatherProtocol';
 
 /** Longest run of steps before yielding to the message queue (ms). */
-export const SLICE_MS = 12;
+const SLICE_MS = 12;
 /** Snapshots are posted at most this often (ms of real time). */
 export const SNAPSHOT_INTERVAL_MS = 200;
 /** River snapshots (98k cells) are posted at most this often (ms). */
-export const RIVER_INTERVAL_MS = 1000;
+const RIVER_INTERVAL_MS = 1000;
 
 export interface WeatherHandlerDeps {
   now(): number;

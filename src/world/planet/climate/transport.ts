@@ -24,9 +24,9 @@ import { localEastNorth } from '../../../shared/cubeSphere';
 import { NO_NEIGHBOUR, type PlanetGrid } from '../../planetGrid';
 
 /** Upper limit on Gauss-Seidel sweeps (each sweep carries a value once around a loop). */
-export const TRANSPORT_MAX_SWEEPS = 24;
+const TRANSPORT_MAX_SWEEPS = 24;
 /** Sweeps stop when the largest change is below this fraction of the largest value. */
-export const TRANSPORT_TOLERANCE = 1e-6;
+const TRANSPORT_TOLERANCE = 1e-6;
 /** Buckets of the counting sort by `UpwindStencil.key` (cycle-cutting order). */
 const KEY_BUCKETS = 4096;
 

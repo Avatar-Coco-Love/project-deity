@@ -78,8 +78,9 @@ describe('planet LOD constants', () => {
 });
 
 describe('createPlanetLod', () => {
-  it('stays within budget at every sampled camera state once settled', () => {
-    for (const aspect of [0.46, 1.6]) {
+  it.each([0.46, 1.6])(
+    'stays within budget at every sampled camera state once settled (aspect %s)',
+    (aspect) => {
       const camera = makeCamera(aspect);
       const orbit = new OrbitCamera(camera, 1);
       // The app's bounds (sea floor at -oceanRelief, M1-09) and a custom shared material.
@@ -103,8 +104,8 @@ describe('createPlanetLod', () => {
         }
       }
       planet.dispose();
-    }
-  });
+    },
+  );
 
   it('ground views (M3-06): settled within the camera-dependent leaf cap', () => {
     for (const aspect of [0.46, 1.6]) {
@@ -338,7 +339,8 @@ describe('createPlanetLod', () => {
     expect(planet.object.children).toHaveLength(0);
     expect(materialDisposed).toBe(true);
     expect(LOD_CACHE_CAPACITY).toBeGreaterThanOrEqual(LOD_MAX_LEAVES);
-  });
+    // 1,500 frames that really build chunks: ~1.4 s alone, over 5 s seen on a loaded machine.
+  }, 30_000);
 });
 
 describe('culling bounds under the fog of war (M4-01)', () => {

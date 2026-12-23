@@ -33,7 +33,7 @@ export const FOG_SINK_START = 0.4;
 export const FOG_SINK_FULL = 0.08;
 /** Value at which plants, animals, weather and arrows are gone / fully there. */
 export const FOG_LIFE_NONE = 0.45;
-export const FOG_LIFE_FULL = 0.8;
+const FOG_LIFE_FULL = 0.8;
 /** Time (ms, real time) the fog takes to lift after a reveal. */
 export const FOG_LIFT_MS = 1400;
 

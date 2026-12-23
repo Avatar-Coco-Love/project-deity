@@ -11,9 +11,9 @@ import type { FloodResult } from './fillDepressions';
 import { M2_PER_SR } from './geometry';
 
 /** Smallest lake surface kept, in m^2 (~4 cells at n = 128); smaller pits are filled as land. */
-export const LAKE_MIN_AREA_M2 = 20_000;
+const LAKE_MIN_AREA_M2 = 20_000;
 /** Smallest maximum depth kept, in metres; shallower depressions are filled as land. */
-export const LAKE_MIN_DEPTH_M = 2;
+const LAKE_MIN_DEPTH_M = 2;
 
 /** `lakeId` value of cells that are not lake. */
 export const NO_LAKE = -1;

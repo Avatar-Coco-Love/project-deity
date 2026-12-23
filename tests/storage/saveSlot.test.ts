@@ -127,6 +127,30 @@ describe('the save slot', () => {
     expect((await visit(idb)).save?.seed).toBe('old');
   });
 
+  it('a load that was given up does not take the slot from an older tab later', async () => {
+    const older = await visit(idb);
+    const sim = newSim();
+    older.slot.flush(now(sim));
+    await settle();
+    // Slow to open, then slow to answer: longer than the player is kept waiting.
+    idb.openMs = LOAD_TIMEOUT_MS - 1000;
+    const slot = createSaveSlot(createIdbSaveStore(idb.factory));
+    const loading = slot.load();
+    idb.db.hanging = true;
+    await settle(LOAD_TIMEOUT_MS + 500);
+    expect(await loading).toBeNull();
+    expect(slot.state).toBe('unavailable');
+    idb.openMs = 0;
+    idb.db.hanging = false;
+    void idb.db.run();
+    await settle();
+    sim.tick();
+    older.slot.flush(now(sim));
+    await settle();
+    expect(older.slot.state).toBe('saving');
+    expect((await visit(idb)).save?.tick).toBe(1);
+  });
+
   it('tells of a failed write and tries again', async () => {
     const { slot } = await visit(idb);
     const sim = newSim();

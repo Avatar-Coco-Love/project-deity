@@ -24,9 +24,9 @@ export const SNOW_FULL_C = -1.5;
  * Steep slopes hold less snow: full cover where the surface normal's `n . up` is above
  * {@link SNOW_FLAT}, down to {@link SNOW_STEEP_SHARE} of it at {@link SNOW_STEEP} and steeper.
  */
-export const SNOW_FLAT = 0.9;
-export const SNOW_STEEP = 0.6;
-export const SNOW_STEEP_SHARE = 0.35;
+const SNOW_FLAT = 0.9;
+const SNOW_STEEP = 0.6;
+const SNOW_STEEP_SHARE = 0.35;
 
 /** Sea-ice albedo (sRGB #d8e6ef, the SeaIce biome colour). */
 export const SEA_ICE_ALBEDO: Rgb = hexToLinearRgb(0xd8e6ef);
@@ -56,12 +56,12 @@ export const LAKE_ICE_ALBEDO: Rgb = hexToLinearRgb(0xc9d9e3);
  * Vegetation weight from the vertex colour's greenness `(g - max(r, b)) / g` (linear RGB): 0 for
  * desert, sand, rock, snow and water, ~0.45 taiga, ~0.5 grassland, ~0.75 forest.
  */
-export const GREEN_START = 0.05;
-export const GREEN_FULL = 0.45;
+const GREEN_START = 0.05;
+const GREEN_FULL = 0.45;
 
 /** Autumn foliage colour (sRGB #ac6a2c) and the most of it mixed in. */
 export const AUTUMN_COLOR: Rgb = hexToLinearRgb(0xac6a2c);
-export const AUTUMN_STRENGTH = 0.65;
+const AUTUMN_STRENGTH = 0.65;
 /** Autumn needs cooling of at least {@link AUTUMN_TREND_START} C per quarter year (full at FULL). */
 export const AUTUMN_TREND_START = 1;
 export const AUTUMN_TREND_FULL = 4;
@@ -72,13 +72,13 @@ export const AUTUMN_COLD_C = -1;
 export const AUTUMN_COLD_FULL_C = 4;
 
 /** Winter dullness: vegetation turns toward a dry brownish grey as it gets cold. */
-export const WINTER_TINT: Rgb = [0.95, 0.82, 0.62];
-export const WINTER_STRENGTH = 0.6;
-export const WINTER_START_C = 7;
-export const WINTER_FULL_C = 0;
+const WINTER_TINT: Rgb = [0.95, 0.82, 0.62];
+const WINTER_STRENGTH = 0.6;
+const WINTER_START_C = 7;
+const WINTER_FULL_C = 0;
 /** Only where the seasons are marked: amplitude from START (none) to FULL (full) C. */
-export const SEASONAL_AMP_START = 4;
-export const SEASONAL_AMP_FULL = 10;
+const SEASONAL_AMP_START = 4;
+const SEASONAL_AMP_FULL = 10;
 
 function smoothstep(e0: number, e1: number, x: number): number {
   const t = Math.min(1, Math.max(0, (x - e0) / (e1 - e0)));

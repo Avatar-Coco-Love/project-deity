@@ -30,7 +30,7 @@ export type WaterKind = 'ocean' | 'lake' | 'river' | 'none';
 export const FRESH_WATER_MAX_DISTANCE_M = 2000;
 
 /** Fertility formula constants (documented in ARCHITECTURE.md, "World queries"). */
-export const FERTILITY_PARAMS = {
+const FERTILITY_PARAMS = {
   /** Warmest-season temperature (C) ramp: no growing season below `warmMin`, full at `warmFull`. */
   warmMin: 4,
   warmFull: 16,

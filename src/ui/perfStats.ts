@@ -28,7 +28,7 @@ export const FPS_WINDOW_MS = 1000;
 /** Window (ms) of the 1% low, worst frame and frame-work figures. */
 export const LOW_WINDOW_MS = 5000;
 /** Frames kept: 5 s at 240 Hz fits. */
-export const FRAME_STATS_CAPACITY = 1200;
+const FRAME_STATS_CAPACITY = 1200;
 
 /** Frame-time figures over the recent past (see {@link FrameStats.summary}). */
 export interface FrameSummary {
@@ -229,7 +229,7 @@ export const PERF_ROW_LABELS = [
 ] as const;
 
 /** Smoothed FPS this far under the target still counts as on target. */
-export const FPS_TARGET_SLACK = 5;
+const FPS_TARGET_SLACK = 5;
 
 const fixed = (x: number, digits: number): string => (Number.isFinite(x) ? x.toFixed(digits) : '-');
 const thousands = (x: number): string => Math.round(x).toLocaleString('en-US');

@@ -7,7 +7,7 @@ import type { FaithView } from '../sim/sim';
 import { formatFaith, formatFaithRate } from './faithFormat';
 
 /** The amount is rewritten at most this often (ms), as it changes every frame at 100x. */
-export const FAITH_TEXT_REFRESH_MS = 200;
+const FAITH_TEXT_REFRESH_MS = 200;
 
 export interface FaithReadout {
   /** Shows `faith`, or hides (null: the player is not in the game yet). `nowMs` = frame time. */

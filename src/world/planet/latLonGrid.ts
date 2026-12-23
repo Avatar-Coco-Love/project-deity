@@ -55,34 +55,3 @@ export function cellLatLons(grid: PlanetGrid): Float64Array {
   }
   return out;
 }
-
-/**
- * Bilinear interpolation of the coarse `values` between cell centres at (`lat`, `lon`) radians:
- * periodic in longitude; rows beyond the polar limit read 0 (the value fades out over half a
- * row there).
- */
-export function sampleLatLonGrid(
-  shape: LatLonGridShape,
-  values: ArrayLike<number>,
-  lat: number,
-  lon: number,
-): number {
-  const { lonCells: ni, latCells: nj, dLon, dLat, maxLat } = shape;
-  const y = (lat + maxLat) / dLat - 0.5;
-  if (y <= -1 || y >= nj) return 0;
-  const x = (lon + Math.PI) / dLon - 0.5;
-  const j0 = Math.floor(y);
-  const i0f = Math.floor(x);
-  const ty = y - j0;
-  const tx = x - i0f;
-  const i0 = ((i0f % ni) + ni) % ni;
-  const i1 = i0 === ni - 1 ? 0 : i0 + 1;
-  let v = 0;
-  for (let dj = 0; dj < 2; dj++) {
-    const j = j0 + dj;
-    if (j < 0 || j >= nj) continue;
-    const wy = dj === 0 ? 1 - ty : ty;
-    v += wy * ((1 - tx) * (values[j * ni + i0] as number) + tx * (values[j * ni + i1] as number));
-  }
-  return v;
-}

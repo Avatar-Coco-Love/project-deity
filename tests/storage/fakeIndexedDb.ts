@@ -125,6 +125,8 @@ export class FakeIndexedDb {
   readonly db = new FakeDatabase();
   mode: 'works' | 'fails' | 'hangs' = 'works';
   opened = 0;
+  /** Opening takes this long (ms). */
+  openMs = 0;
 
   /** As the `IDBFactory` the store expects. */
   get factory(): IDBFactory {
@@ -178,7 +180,7 @@ export class FakeIndexedDb {
       if (db.stores.size === 0) req.onupgradeneeded?.();
       this.#connections.add(conn);
       req.onsuccess?.();
-    });
+    }, this.openMs);
     return req;
   }
 }

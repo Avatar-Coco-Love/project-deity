@@ -20,7 +20,7 @@ import { createPlanetGrid } from '../world/planetGrid';
 import type { PlanetDetailCacheRecord } from './planetDetailCache';
 
 /** Record layout version (bump when {@link PlanetCacheRecord} changes shape). */
-export const PLANET_CACHE_FORMAT = 1;
+const PLANET_CACHE_FORMAT = 1;
 /** Planets kept at most (least recently used evicted first). */
 export const PLANET_CACHE_MAX_PLANETS = 3;
 

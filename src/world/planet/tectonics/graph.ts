@@ -45,7 +45,7 @@ export interface DistanceOptions {
  * Angle (radians) of a chord of the unit sphere, `2 asin(chord / 2)`; below 0.6 by its series
  * `chord (1 + chord^2 / 24 + 3 chord^4 / 640)` (relative error < 2e-6, no `asin`).
  */
-export function chordToAngle(chord: number): number {
+function chordToAngle(chord: number): number {
   if (chord < 0.6) {
     const c2 = chord * chord;
     return chord * (1 + c2 / 24 + (3 * c2 * c2) / 640);

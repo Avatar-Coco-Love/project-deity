@@ -20,7 +20,7 @@ import { type WeatherParams, RAD_PER_SIM_SECOND_PER_MPS } from './params';
 import type { WeatherStencils } from './stencils';
 
 /** Eastward angular drift (rad of longitude per sim second) of the steering flow at `lat`. */
-export function zonalDrift(lat: number, params: WeatherParams): number {
+function zonalDrift(lat: number, params: WeatherParams): number {
   const w = [0, 0];
   prevailingWind((lat * 180) / Math.PI, w);
   return (

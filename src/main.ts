@@ -119,8 +119,9 @@ const refreshInspector = (): void => {
 // Perf HUD (M1-08): toggle with the corner button or backquote; `?perf=1` starts it visible.
 let perfHud: PerfHud | null = null;
 
-// The sim (M2-08) runs on the main thread for now (it only keeps the world time); it is stepped at
-// the start of every animation frame and the scene is lit at the interpolated tick. Debug:
+// The sim (M2-08) runs on the main thread: world time, faith, effigies, fog and terrain edits, all
+// cheap per tick (weather and wildlife have workers of their own). It is stepped at the start of
+// every animation frame and the scene is lit at the interpolated tick. Debug:
 // `?tick=N` start tick, `?speed=0|1|10|100` start speed.
 const startTick = saved?.tick ?? parseStartTick(window.location.search) ?? DEFAULT_START_TICK;
 const startSpeed =

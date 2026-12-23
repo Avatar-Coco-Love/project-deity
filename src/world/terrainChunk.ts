@@ -140,7 +140,7 @@ const noClimate: TemperatureFn = (_x, _y, _z, out, offset) => {
  * Curvature shading gain of planet-aware chunks (M3-10, `ChunkMeshOptions.curvatureShade`): valley
  * floors darken and crests lighten at each lod's own vertex spacing. Not used under overlays.
  */
-export const CHUNK_CURVATURE_SHADE = 1.5;
+const CHUNK_CURVATURE_SHADE = 1.5;
 
 /** Skirt depth = this many grid cells of the chunk's own lod (world units), capped at 0.05 R. */
 const SKIRT_CELLS = 8;

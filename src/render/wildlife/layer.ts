@@ -42,26 +42,26 @@ export const WILDLIFE_TRIANGLE_CAP = 14_000;
  * The frame's triangles reserved for animals are handed to the vegetation in steps of this, so a
  * member more or less does not make plants come and go.
  */
-export const WILDLIFE_BUDGET_STEP = 1_000;
+const WILDLIFE_BUDGET_STEP = 1_000;
 /** Triangles per marker; those of every group (`MAX_HERDS`) fit the frame's reserve. */
 export const MARKER_TRIANGLES = 2;
 /** Animals are drawn at least this many px long, by drawing them up to MAX_BOOST times larger. */
-export const MIN_ANIMAL_PX = 14;
-export const MAX_BOOST = 2.2;
+const MIN_ANIMAL_PX = 14;
+const MAX_BOOST = 2.2;
 /** Animals give way to a dot where they would be shorter than this (px)... */
-export const HANDOVER_PX = 5;
+const HANDOVER_PX = 5;
 /** ...but always within the first and never beyond the second distance (m). */
-export const ANIMAL_RANGE_M: readonly [number, number] = [450, 1000];
+const ANIMAL_RANGE_M: readonly [number, number] = [450, 1000];
 /** Seconds of the crossfade between a dot and the animals. */
-export const HANDOVER_S = 0.7;
+const HANDOVER_S = 0.7;
 /** A group is drawn as animals only if the budget has room for this share of them. */
 const MIN_SHARE = 0.3;
 /** Lowest flight over the ground or water under a bird, m. */
 export const BIRD_CLEARANCE_M = 12;
 /** Water a fish needs, m. */
-export const FISH_DEPTH_M = 1;
+const FISH_DEPTH_M = 1;
 /** Taps within this distance (CSS px) of an animal or dot select its group: a thumb. */
-export const PICK_TOLERANCE_PX = 24;
+const PICK_TOLERANCE_PX = 24;
 
 /** Group centres whose ground height is looked up again per frame (~2 us each). */
 const GROUND_LOOKUPS = 12;
@@ -72,7 +72,7 @@ const NEW_MEMBERS = 10;
 /** Updates per medium in the warm-up. */
 const WARM_UP_FRAMES = 10;
 /** Main-thread time (ms) the warm-up takes per frame before it leaves the rest for the next. */
-export const WARM_UP_SLICE_MS = 6;
+const WARM_UP_SLICE_MS = 6;
 /** How far toward the group's centre a member moves when its place is in water. */
 const PULLS = [1, 0.7, 0.4, 0.15] as const;
 const FLOOR_PROBES = 9;

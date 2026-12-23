@@ -27,7 +27,8 @@ function worldOf(seed: number | string, gridN: number): World {
 }
 
 describe('findStartSite', () => {
-  // Small planets, and the default one at its real size.
+  // Small planets, and the default one at its real size (hence the time limit: ~2 s alone, more on
+  // a loaded machine).
   it.each([
     ['deity', 128],
     ['atlas', 48],
@@ -35,38 +36,42 @@ describe('findStartSite', () => {
     [1, 48],
     ['ocean', 48],
     [42, 48],
-  ])('seed %s: gentle, habitable, sunlit land with land around it', (seed, gridN) => {
-    const world = worldOf(seed, gridN);
-    const p = findStartSite(world);
-    expect(p).not.toBeNull();
-    if (!p) return;
-    const { x, y, z } = p;
-    expect(Math.hypot(x, y, z)).toBeCloseTo(1, 12);
-    expect(findStartSite(world)).toEqual(p);
-    expect(groundRefusal(world, p)).toBeNull();
-    const s = world.sample(x, y, z);
-    expect(s.water).toBe('none');
-    expect(s.slope).toBeLessThanOrEqual(START_MAX_SLOPE);
-    expect([Biome.Snow, Biome.SeaIce]).not.toContain(s.biome);
-    expect(s.fertility).toBeGreaterThan(0.3);
-    expect(solarElevation(DEFAULT_START_TICK, x, y, z)).toBeGreaterThan(0.3);
-    // Most of the glimpse is land the player can build on.
-    let land = 0;
-    for (let k = 0; k < 40; k++) {
-      const r = START_GLIMPSE_RAD * Math.sqrt((k + 0.5) / 40);
-      const a = 2.4 * k;
-      const { lat, lon } = vec3ToLatLon(p);
-      const la = lat + r * Math.cos(a);
-      const lo = lon + (r * Math.sin(a)) / Math.cos(lat);
-      const q = [Math.cos(la) * Math.sin(lo), Math.sin(la), Math.cos(la) * Math.cos(lo)] as const;
-      if (world.standingWaterAt(...q) !== 'ocean') land++;
-    }
-    expect(land).toBeGreaterThan(24);
-    // The sim takes the first effigy there.
-    const sim = createSim({ seed });
-    sim.setWorld(world);
-    expect(sim.check({ type: 'PlaceEffigy', position: p })).toBeNull();
-  });
+  ])(
+    'seed %s: gentle, habitable, sunlit land with land around it',
+    (seed, gridN) => {
+      const world = worldOf(seed, gridN);
+      const p = findStartSite(world);
+      expect(p).not.toBeNull();
+      if (!p) return;
+      const { x, y, z } = p;
+      expect(Math.hypot(x, y, z)).toBeCloseTo(1, 12);
+      expect(findStartSite(world)).toEqual(p);
+      expect(groundRefusal(world, p)).toBeNull();
+      const s = world.sample(x, y, z);
+      expect(s.water).toBe('none');
+      expect(s.slope).toBeLessThanOrEqual(START_MAX_SLOPE);
+      expect([Biome.Snow, Biome.SeaIce]).not.toContain(s.biome);
+      expect(s.fertility).toBeGreaterThan(0.3);
+      expect(solarElevation(DEFAULT_START_TICK, x, y, z)).toBeGreaterThan(0.3);
+      // Most of the glimpse is land the player can build on.
+      let land = 0;
+      for (let k = 0; k < 40; k++) {
+        const r = START_GLIMPSE_RAD * Math.sqrt((k + 0.5) / 40);
+        const a = 2.4 * k;
+        const { lat, lon } = vec3ToLatLon(p);
+        const la = lat + r * Math.cos(a);
+        const lo = lon + (r * Math.sin(a)) / Math.cos(lat);
+        const q = [Math.cos(la) * Math.sin(lo), Math.sin(la), Math.cos(la) * Math.cos(lo)] as const;
+        if (world.standingWaterAt(...q) !== 'ocean') land++;
+      }
+      expect(land).toBeGreaterThan(24);
+      // The sim takes the first effigy there.
+      const sim = createSim({ seed });
+      sim.setWorld(world);
+      expect(sim.check({ type: 'PlaceEffigy', position: p })).toBeNull();
+    },
+    30_000,
+  );
 
   it('does not open on an island that effigies cannot leave (M4-06)', () => {
     // Without the reach in the score this planet opens on one with 1% of the land.

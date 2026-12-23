@@ -25,11 +25,6 @@ export interface FloodResult {
   readonly order: Int32Array;
 }
 
-/** True for ocean cells: normalized elevation below sea level 0. */
-export function isOcean(elevation: ArrayLike<number>, cell: number): boolean {
-  return (elevation[cell] as number) < 0;
-}
-
 /**
  * Priority-flood over `elevation` (normalized, sea level 0). Seeds: every ocean cell next to land,
  * at level 0. A planet with no ocean cell uses its lowest cell as the single sink. O(N log N),

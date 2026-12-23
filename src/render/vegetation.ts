@@ -44,14 +44,14 @@ import {
 } from './seasons';
 
 /** The three pools: index = {@link PlantKind} (tree, shrub, grass). */
-export const VEGETATION_POOLS = ['trees', 'shrubs', 'grass'] as const;
+const VEGETATION_POOLS = ['trees', 'shrubs', 'grass'] as const;
 
 /** Frame triangle budget ("Performance budgets"). */
 export const FRAME_TRIANGLE_BUDGET = 150_000;
 /** Triangles kept for the other passes (sky 2, clouds 2, rain 1, marker, arrows off with plants). */
 export const VEGETATION_TRIANGLE_RESERVE = 2_000;
 /** Most triangles the vegetation may draw even when the terrain leaves more. */
-export const VEGETATION_TRIANGLE_CAP = 90_000;
+const VEGETATION_TRIANGLE_CAP = 90_000;
 
 /**
  * Distance (metres from the camera) where each kind has faded out completely (trees, shrubs,
@@ -61,26 +61,26 @@ export const VEGETATION_TRIANGLE_CAP = 90_000;
  */
 export const VEGETATION_FADE_FAR_M: readonly [number, number, number] = [1500, 800, 520];
 /** Fraction of the fade distance over which plants are drawn at full size. */
-export const VEGETATION_FADE_NEAR = 0.6;
+const VEGETATION_FADE_NEAR = 0.6;
 /** Time constant (s) of the fade distance following the budget. */
-export const VEGETATION_FADE_TAU_S = 0.35;
+const VEGETATION_FADE_TAU_S = 0.35;
 /** Seconds a newly drawn chunk's plants take to grow in (no popping as chunks split). */
-export const VEGETATION_GROW_S = 0.6;
+const VEGETATION_GROW_S = 0.6;
 /**
  * Stylized size per kind (pillar: readable from the god's view): shrubs and grass tufts are drawn
  * larger than life so they read from the lowest orbit (~200-450 m above the ground).
  */
-export const VEGETATION_KIND_SCALE: readonly [number, number, number] = [1, 1.6, 3.2];
+const VEGETATION_KIND_SCALE: readonly [number, number, number] = [1, 1.6, 3.2];
 /**
  * Size multiplier per kind at the full ground view (M3-06; 1 at orbit, smoothly by the camera's
  * ground blend): shrubs x1.6 -> x1.2 and grass x3.2 -> x1.6, so tufts read as grass rather than
  * bushes from ~15 m eye height; trees keep their true size.
  */
-export const VEGETATION_GROUND_SCALE: readonly [number, number, number] = [1, 0.75, 0.5];
+const VEGETATION_GROUND_SCALE: readonly [number, number, number] = [1, 0.75, 0.5];
 /** Wind sway: fraction of the plant height per m/s of wind at the top (trees; grass x3). */
-export const VEGETATION_SWAY_PER_MPS = 0.004;
+const VEGETATION_SWAY_PER_MPS = 0.004;
 /** Wind used when there is no weather (m/s): a light breeze. */
-export const VEGETATION_DEFAULT_WIND_MPS = 3;
+const VEGETATION_DEFAULT_WIND_MPS = 3;
 
 /**
  * Shape of a plant type, as fractions of its height: crown (bottom apex, ring height, top apex,

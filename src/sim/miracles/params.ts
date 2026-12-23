@@ -8,7 +8,7 @@ export const SHAPE_LAND = {
   stepM: 8,
   /** Whole faith per dab. */
   cost: 5,
-  /** A dab this near an earlier edit of the same direction may be added to it (metres). */
+  /** A dab this near an earlier edit moves onto its centre, to be added to it or folded (metres). */
   mergeM: 27,
   /** Most edits kept: enough to reshape ~1.5 km^2 completely, at 40 bytes each. */
   maxEdits: 2048,

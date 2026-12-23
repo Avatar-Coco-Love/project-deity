@@ -20,16 +20,16 @@ import { placeViewQuad, type PlanetUniforms } from './planetMaterials';
 import { PLANET_RADIUS_M } from '../shared/scale';
 
 /** Cloud shell altitude (planet radii): above the highest terrain (`landRelief` 0.04). */
-export const CLOUD_ALTITUDE = 0.045;
+const CLOUD_ALTITUDE = 0.045;
 /** Camera distance (radii) below which the clouds are gone, and above which they are full. */
 export const CLOUD_FADE_NEAR = 1.12;
 export const CLOUD_FADE_FAR = 1.45;
 /** Spatial frequency of the cloud detail noise on the unit sphere. */
-export const CLOUD_DETAIL_FREQUENCY = 13;
+const CLOUD_DETAIL_FREQUENCY = 13;
 /** Half-width of the soft cover threshold on the detail noise (wider = softer edges). */
-export const CLOUD_EDGE = 0.22;
+const CLOUD_EDGE = 0.22;
 /** Opacity of a fully covered pixel before the storm and rain bonus (at most 0.95 in all). */
-export const CLOUD_BASE_ALPHA = 0.8;
+const CLOUD_BASE_ALPHA = 0.8;
 
 const smoothstep = (e0: number, e1: number, x: number): number => {
   const t = Math.min(1, Math.max(0, (x - e0) / (e1 - e0)));

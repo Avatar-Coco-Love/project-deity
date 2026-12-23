@@ -217,7 +217,7 @@ export function arrowLevelFor(distance: number, fovYDeg: number, heightPx: numbe
 }
 
 /** Main-thread time (ms) spent on building arrows per frame, give or take one lattice row. */
-export const ARROW_BUILD_MS = 2;
+const ARROW_BUILD_MS = 2;
 
 /** The vector field an arrow layer draws, and how (the zoom picks the spacing). */
 export interface VectorArrowSource {
@@ -251,7 +251,7 @@ export interface VectorArrows {
 }
 
 /** Arrow colour: dark, so it reads on the light centre of the diverging ramp too. */
-export const VECTOR_ARROW_COLOR = 0x10141c;
+const VECTOR_ARROW_COLOR = 0x10141c;
 
 /** One zoom level of a source: under construction, or finished (`geometry`). */
 interface ArrowLevel {

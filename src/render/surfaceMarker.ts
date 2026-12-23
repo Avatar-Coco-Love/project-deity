@@ -8,7 +8,7 @@ import * as THREE from 'three';
 import type { SurfaceHit } from '../world/surfaceRaycast';
 
 /** Pin height as a fraction of the camera-to-marker distance (~constant screen size). */
-export const MARKER_SCREEN_SCALE = 0.05;
+const MARKER_SCREEN_SCALE = 0.05;
 
 export interface SurfaceMarker {
   readonly object: THREE.Object3D;

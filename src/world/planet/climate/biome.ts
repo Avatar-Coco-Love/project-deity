@@ -8,22 +8,22 @@ import { BEACH_ELEVATION, Biome, DEEP_OCEAN_ELEVATION, MOUNTAIN_ELEVATION } from
 import { NO_NEIGHBOUR, type PlanetGrid } from '../../planetGrid';
 
 /** Ocean freezes over (sea ice) below this annual mean temperature (C). */
-export const SEA_ICE_MEAN_C = -10;
+const SEA_ICE_MEAN_C = -10;
 /** Land with a warmest season below this (C) is ice cap (Snow). */
-export const ICE_CAP_WARMEST_C = 0;
+const ICE_CAP_WARMEST_C = 0;
 /** Land with a warmest season below this (C) is treeless (Tundra; Koppen ET). */
-export const TREELINE_WARMEST_C = 8;
+const TREELINE_WARMEST_C = 8;
 /** Beaches: low coastal land with an annual mean above this (C). */
-export const BEACH_MIN_MEAN_C = 10;
+const BEACH_MIN_MEAN_C = 10;
 /** Annual mean (C) above which the climate is tropical (Savanna / Rainforest). */
-export const TROPICAL_MEAN_C = 20;
+const TROPICAL_MEAN_C = 20;
 /** Annual mean (C) below which humid land is boreal (Taiga). */
-export const BOREAL_MEAN_C = 3;
+const BOREAL_MEAN_C = 3;
 /** Tropical land wetter than this (mm/year) is Rainforest. */
-export const RAINFOREST_MM = 1600;
+const RAINFOREST_MM = 1600;
 
 /** Temperate humid land is Forest above this multiple of the aridity threshold, else Grassland. */
-export const FOREST_ARIDITY_FACTOR = 1.3;
+const FOREST_ARIDITY_FACTOR = 1.3;
 
 /**
  * Koppen aridity threshold (mm/year) for an annual mean temperature (C): `20 T + 140`, at least

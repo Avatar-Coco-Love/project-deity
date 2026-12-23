@@ -16,7 +16,7 @@ import { PLANT_TYPES, foliage } from './palette';
 import type { PlantInstances } from './scatter';
 
 /** Step of the encoded season rain: byte = round(mm per season / step), clamped to 255. */
-export const SEASON_RAIN_STEP_MM = 4;
+const SEASON_RAIN_STEP_MM = 4;
 
 /**
  * Encodes the 4 seasonal precipitation fields (mm per season; Spring, Summer, Autumn, Winter) as

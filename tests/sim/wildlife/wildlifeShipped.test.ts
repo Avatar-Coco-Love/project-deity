@@ -290,7 +290,8 @@ describe('wildlife at the shipped resolution', () => {
     expect(swing(1)).toBeGreaterThan(1);
     expect(swing(0)).toBeGreaterThan(swing(1) / 3);
     expect(swing(0)).toBeLessThan(2 * swing(1));
-  });
+    // 12 model years: ~2 s alone, more on a loaded machine.
+  }, 30_000);
 
   it('starts near the yearly balance', () => {
     SPECIES.forEach((s, i) => {

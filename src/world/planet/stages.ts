@@ -70,7 +70,7 @@ export const gridStage: PlanetStage = {
 const REPORT_EVERY_CELLS = 4096;
 
 /** Share of a closed land depression's depth filled by sediment (M3-01, tectonics stage). */
-export const SEDIMENT_FILL = 0.8;
+const SEDIMENT_FILL = 0.8;
 
 /**
  * Tectonics + elevation (M3-01): samples the M1-04 noise at every cell centre, runs the tectonics
@@ -78,7 +78,7 @@ export const SEDIMENT_FILL = 0.8;
  * its crust noise, and writes `elevation` = tectonic base + noise detail (`noiseDetail`), clamped
  * to [-1, 1], plus the tectonic fields.
  */
-export const tectonicsStage: PlanetStage = {
+const tectonicsStage: PlanetStage = {
   name: 'tectonics',
   weight: 260,
   run(ctx, report) {
@@ -151,7 +151,7 @@ export const tectonicsStage: PlanetStage = {
  * Lakes, flow routing, discharge, rivers and stream-power erosion (`hydrology/`). Erodes
  * `elevation` in place and keeps the pre-erosion copy in `elevationBase`. Deterministic, no RNG.
  */
-export const hydrologyStage: PlanetStage = {
+const hydrologyStage: PlanetStage = {
   name: 'hydrology',
   weight: 150,
   run(ctx, report) {
@@ -174,7 +174,7 @@ export const hydrologyStage: PlanetStage = {
  * change, so hydrology and climate (which read `< 0` = ocean) are unaffected. See
  * docs/ARCHITECTURE.md, "Coasts".
  */
-export const shelfStage: PlanetStage = {
+const shelfStage: PlanetStage = {
   name: 'shelf',
   weight: 25,
   run(ctx) {
@@ -198,7 +198,7 @@ function requireElevation(ctx: PlanetBuildContext): Float32Array {
  * and the summer / winter pressure; keeps the full result in `ctx.transient` for the currents and
  * the climate. See docs/ARCHITECTURE.md, "Winds".
  */
-export const windsStage: PlanetStage = {
+const windsStage: PlanetStage = {
   name: 'winds',
   weight: 30,
   run(ctx, report) {
@@ -219,7 +219,7 @@ export const windsStage: PlanetStage = {
  * the sea-surface temperature anomaly they and coastal upwelling cause, interpolated to the
  * planet cells. See docs/ARCHITECTURE.md, "Ocean currents".
  */
-export const currentsStage: PlanetStage = {
+const currentsStage: PlanetStage = {
   name: 'currents',
   weight: 30,
   run(ctx, report) {
@@ -243,7 +243,7 @@ export const currentsStage: PlanetStage = {
  * (possibly eroded) `elevation`; elevation < 0 is ocean. M3-03: coupled to the ocean currents
  * through `sstAnomaly` when the currents stage ran. See docs/ARCHITECTURE.md, "Climate".
  */
-export const climateStage: PlanetStage = {
+const climateStage: PlanetStage = {
   name: 'climate',
   weight: 120,
   run(ctx, report) {
@@ -269,7 +269,7 @@ export const climateStage: PlanetStage = {
 };
 
 /** Biomes (M2-06) from annual temperature and precipitation. */
-export const biomeStage: PlanetStage = {
+const biomeStage: PlanetStage = {
   name: 'biomes',
   weight: 10,
   run(ctx) {
@@ -299,7 +299,7 @@ export const biomeStage: PlanetStage = {
  * (threshold `CLIMATE_RIVER_MIN_DISCHARGE`).
  * Flow routing, lakes and erosion are not redone (they used uniform rain).
  */
-export const dischargeStage: PlanetStage = {
+const dischargeStage: PlanetStage = {
   name: 'discharge',
   weight: 15,
   run(ctx) {
@@ -330,7 +330,7 @@ function seasonalWinds(
  * `coastExposure` of shore cells from slope, wave exposure (fetch along the prevailing wind),
  * temperature and river mouths. See docs/ARCHITECTURE.md, "Coasts".
  */
-export const coastStage: PlanetStage = {
+const coastStage: PlanetStage = {
   name: 'coasts',
   weight: 40,
   run(ctx, report) {
@@ -380,7 +380,7 @@ export const coastStage: PlanetStage = {
  * palettes, climate fertility (with irrigation from rivers and lakes), slope and altitude. See
  * docs/ARCHITECTURE.md, "Vegetation".
  */
-export const vegetationStage: PlanetStage = {
+const vegetationStage: PlanetStage = {
   name: 'vegetation',
   weight: 40,
   run(ctx) {

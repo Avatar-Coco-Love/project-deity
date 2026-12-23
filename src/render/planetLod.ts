@@ -44,9 +44,9 @@ export const LOD_CHUNK_RESOLUTION = DEFAULT_CHUNK_RESOLUTION;
 /** Deepest chunk lod (lod 6: ~1.4 degrees per chunk, ~0.044 degrees between vertices). */
 export const LOD_MAX_LEVEL = DRAWN_MAX_LOD;
 /** Split a chunk when one of its grid cells projects larger than this many CSS pixels. */
-export const LOD_SPLIT_ERROR_PX = 10;
+const LOD_SPLIT_ERROR_PX = 10;
 /** Merge back only below this error (hysteresis band 10 -> 7 px). */
-export const LOD_MERGE_ERROR_PX = 7;
+const LOD_MERGE_ERROR_PX = 7;
 /** Triangle budget for the terrain (docs/ARCHITECTURE.md, "Performance budgets": 150k total). */
 export const TERRAIN_TRIANGLE_BUDGET = 150_000;
 /** Draw-call budget (one per chunk). */
@@ -78,9 +78,9 @@ export function terrainLeafCap(ground: number): number {
  * Build-ahead (M3-19): a second selection with the horizon limit and view cone widened by this
  * factor; its leaves just outside the view are built (after every visible chunk) but not drawn.
  */
-export const LOD_PREFETCH_CULL_SCALE = 1.2;
+const LOD_PREFETCH_CULL_SCALE = 1.2;
 /** Leaf cap of the build-ahead selection (1.5x the drawn cap, for the wider area). */
-export const LOD_PREFETCH_MAX_LEAVES = 96;
+const LOD_PREFETCH_MAX_LEAVES = 96;
 /**
  * Chunks whose LOD edge morph (M3-21) is applied per frame at most; the rest wait for the next
  * frames (each costs a partial re-upload of the chunk's vertex buffers).
@@ -91,7 +91,7 @@ export const LOD_MORPH_MAX_PER_FRAME = 6;
  * along the rows' ends is one small range per row and attribute, and many calls cost more than
  * their bytes.
  */
-export const LOD_MORPH_MAX_UPLOADS_PER_FRAME = 200;
+const LOD_MORPH_MAX_UPLOADS_PER_FRAME = 200;
 /** LRU capacity (chunks); ~45 KB of buffers each, so ~9 MB. */
 export const LOD_CACHE_CAPACITY = 192;
 // Moved to `world/terrainChunk.ts` (M1-07: shared with the chunk workers); re-exported here.
@@ -207,7 +207,7 @@ const PROJ = new THREE.Matrix4();
 const FRUSTUM = new THREE.Frustum();
 
 /** Converts a camera to the selector's plain {@link LodView}. */
-export function lodViewForCamera(
+function lodViewForCamera(
   camera: THREE.PerspectiveCamera,
   viewportHeightCss: number,
   maxLeaves?: number,

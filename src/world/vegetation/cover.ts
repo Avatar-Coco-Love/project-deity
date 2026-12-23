@@ -24,7 +24,7 @@ import {
 } from './palette';
 
 /** Cover formula constants (documented in ARCHITECTURE.md, "Vegetation"). */
-export const VEGETATION_PARAMS = {
+const VEGETATION_PARAMS = {
   /** Cell slope (rise over run) ramp: full cover below `slopeStart`, bare rock at `slopeEnd`. */
   slopeStart: 0.6,
   slopeEnd: 1.5,
@@ -78,7 +78,7 @@ export interface VegetationCover {
 }
 
 /** A zeroed {@link VegetationCover}. */
-export function emptyVegetationCover(): VegetationCover {
+function emptyVegetationCover(): VegetationCover {
   return { cover: 0, treeCover: 0, shrubCover: 0, grassCover: 0, dominant: PlantType.None };
 }
 

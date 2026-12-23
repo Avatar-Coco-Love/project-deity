@@ -22,14 +22,14 @@ import { glslFloat as f, glslVec3 as v3, type Rgb } from './atmosphere';
  */
 export const WATER_EXTINCTION: Rgb = [0.45, 0.17, 0.11];
 /** Colour of light scattered inside the water (multiplied by the light at the surface). */
-export const WATER_BODY: Rgb = [0.012, 0.055, 0.13];
+const WATER_BODY: Rgb = [0.012, 0.055, 0.13];
 /** Fresnel reflectance at normal incidence (water ~0.02). */
 export const WATER_F0 = 0.02;
 /** Share of the sky colour that the surface reflects (stylized; < 1 keeps the sea dark-blue). */
-export const WATER_SKY_REFLECT = 0.75;
+const WATER_SKY_REFLECT = 0.75;
 /** Sun glint exponent (Blinn-Phong) and strength: broad, so it reads from orbit. */
-export const WATER_SHININESS = 160;
-export const WATER_SPECULAR = 0.45;
+const WATER_SHININESS = 160;
+const WATER_SPECULAR = 0.45;
 /** Path length (metres) over which the surface terms fade in at the shoreline. */
 export const WATER_EDGE_M = 0.6;
 

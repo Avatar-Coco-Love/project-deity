@@ -49,7 +49,7 @@ interface Paint {
 }
 
 /** Added to the part of a vertex in the coat colour: members of a group vary in it. */
-export const COAT = 0.5;
+const COAT = 0.5;
 
 class Builder {
   readonly out: number[] = [];

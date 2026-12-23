@@ -114,12 +114,12 @@ export interface WorkerChunkBuilder extends ConfigurableChunkBuilder {
 }
 
 /** Default jobs in flight per worker: one building, one waiting, so a worker never idles. */
-export const WORKER_MAX_IN_FLIGHT = 2;
+const WORKER_MAX_IN_FLIGHT = 2;
 /** Default meshes handed to the LOD manager per `poll()` (per frame). */
-export const WORKER_MAX_RESULTS_PER_POLL = 6;
+const WORKER_MAX_RESULTS_PER_POLL = 6;
 /** Pool size limits for {@link chunkWorkerCount}. */
-export const MIN_CHUNK_WORKERS = 1;
-export const MAX_CHUNK_WORKERS = 4;
+const MIN_CHUNK_WORKERS = 1;
+const MAX_CHUNK_WORKERS = 4;
 
 /**
  * Pool size: `hardwareConcurrency - 1` (leave a core for the main thread), clamped to

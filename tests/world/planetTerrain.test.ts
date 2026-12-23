@@ -1120,7 +1120,8 @@ describe('lake shorelines (M3-11)', () => {
       }
       expect(near).toBeGreaterThan(30);
     }
-  });
+    // Close to 5 s with four suites at once on one machine.
+  }, 30_000);
 
   it('gates the shore distance by its support mask exactly (the M3-14 pattern)', () => {
     const mask = lakeShoreSupportMask(detail);

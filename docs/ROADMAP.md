@@ -6,14 +6,13 @@ Task format: `ID - Title` / Goal / Acceptance criteria / Notes.
 
 ## Next up
 The order for "Continue, go ahead with N PRs" (see CLAUDE.md). Remove a task here when it merges and keep at least six listed.
-1. H-02 - Health check / audit (its trigger, the review of milestone 4, has fired)
-2. M3-25 - See-through edges of mid-size rivers
-3. M4-08 - Clear first minutes
-4. M5-01 - Resource deposits and fish stocks
-5. M5-02 - Person records and generator
-6. M5-03 - First settlement and stocks
-7. M5-04 - Follower movement and rendering
-8. M5-05 - Needs and daily schedule
+1. M3-25 - See-through edges of mid-size rivers
+2. M4-08 - Clear first minutes
+3. M5-01 - Resource deposits and fish stocks
+4. M5-02 - Person records and generator
+5. M5-03 - First settlement and stocks
+6. M5-04 - Follower movement and rendering
+7. M5-05 - Needs and daily schedule
 
 Needs the owner and a real phone, so it does not block the list: M1-10, M2-12, and the phone parts of M3-09 and M4-06 (list in "Milestone 4 review", ARCHITECTURE.md).
 
@@ -282,6 +281,26 @@ Design: decisions log entry 2026-12-20 ("Breathtaking world milestone"). Each ta
   Acceptance: at ground level no bed-coloured facets along channels 3 or more vertex spacings wide (22-29% of sampled points at 3-4 spacings still show the bed) and no triangle-shaped colour steps where a river meets the sea (`?seed=gaia&view=-4.097,128.014,1.0094&tick=39486&fog=0`), on two seeds; rivers of 6-13 m keep some sky reflection instead of flat blue; tests for the cause; budgets met.
   Notes: found in the review of M3-24 (2026-12-22). Cosmetic, so it comes after the M4 loop.
 
+- [ ] **M3-26 - Faster first ground**
+  Goal: the real ground appears sooner after the loading box, above all on phones.
+  Acceptance: chunk workers no longer each build their own grid (~65 ms) and derive the terrain detail (~95 ms cold) when the planet cache already holds both (read them from IndexedDB in the worker, no copies through the main thread); chunks bit-identical; time from planet result to first planet chunk before/after; find out why `setPlanet` holds the main thread for 95-195 ms after a fresh generation (~11 ms from the cache) and bring it down; the detail record loses its mostly-zero coast fields if that is simple.
+  Notes: collected in H-02 from M3-14. Worth doing once a phone shows the wait (M2-12).
+
+- [ ] **M3-27 - Rivers that reach the sea and follow the rain**
+  Goal: no river ends in a puddle behind the beach, and floods and droughts can be seen.
+  Acceptance: rivers that end in a one-cell sea pocket cut off by fine noise are carved on to open water (two seeds; `PLANET_GEN_VERSION` bumped only if planet data changes); drawn river levels follow the weather's `riverFlowAt` within the banks, with nothing (effigies, herds, plants) put under water by surprise; tests; budgets met.
+  Notes: collected in H-02 from M3-02, M2-10 and "Rivers and lakes rendering" (`setRiverRise` exists, the app does not call it). Before the floods of M6.
+
+- [ ] **M3-28 - Plants next to the ground camera**
+  Goal: standing in a meadow or a wood looks right once followers are watched from there (M5-04).
+  Acceptance: a crown within a few metres of the eye no longer fills the screen (faded or thinned); grass near the camera at true scale and density, inside its own triangle share taken from the vegetation's; frame budget test extended; before/after screenshots at the ground view.
+  Notes: collected in H-02 from M3-05, M3-06 and M3-16.
+
+- [ ] **M3-29 - Desktop controls and heading**
+  Goal: the game plays well with a keyboard, and nobody loses north.
+  Acceptance: arrow keys / WASD turn or move, keys for zoom, tilt and pause; typing in a field or a dialog is not taken; a small heading indicator when the view is turned away from north, a tap on it turns back to north, also in orbit, where the heading stays after zooming out; touch unchanged. Tests for the key mapping and the heading reset.
+  Notes: collected in H-02 from M3-06. Phone first: not urgent.
+
 - [x] **M3-16 - Ambient life (close-up detail)**
   Goal: the close-up view feels alive: insects over meadows and water, small fish in clear shallows, birds crossing the sky, falling leaves in autumn forests.
   Acceptance: render-only "ambient tier" (see DESIGN.md): effects spawned deterministically from seed + cell + time out of the `World` queries (vegetation, coast, climate, season, time of day, weather), only within a short distance of the camera, with no sim state; a small data registry of ambient kinds (biome, season, time-of-day and weather conditions, density); pooled instancing with a fixed draw-call and triangle cost (measured numbers in ARCHITECTURE.md); fades in with altitude so orbit views pay nothing; tests for determinism and condition rules (no insects in snow or rain, fish only in shallow, clear water, no birds at night).
@@ -348,6 +367,11 @@ Design: "Fog of war" and "Save system" in ARCHITECTURE.md; followers do not exis
   Goal: night looks like night, and one can still play.
   Acceptance: land, water, fog and effigies can be told apart at midnight from orbit and at ground level on a phone screen; day, dusk and dawn unchanged; no extra draw calls. Before/after screenshots.
   Notes: found in M4-06, on screenshots only. Wait for the owner's look at a real phone.
+
+- [ ] **M4-10 - Long shaping does not pile up edits**
+  Goal: a player can shape a coast for an hour without reaching the cap or slowing the chunks there.
+  Acceptance: strokes that go back and forth over an area no longer grow the edit list without end (H-02 fixed this for one spot only); the ground the player sees never jumps when edits are merged; old saves load; chunk build time and edit count for a scripted long session before/after.
+  Notes: found in M4-05 and H-02. The cap is 2,048 edits.
 
 ## Milestone 5: Followers and settlements
 Depends on: Milestone 4.
@@ -535,16 +559,19 @@ Direction and structural decisions for these are in `docs/DESIGN.md` (societies 
 Run one of these when its trigger fires, as its own PR, between milestone tasks.
 
 - [ ] **H-01 - Test suite audit**
-  Trigger: `npm test` takes more than ~60 s locally or CI takes more than ~10 min (2026-12-20, after M3-02: 642 tests in 68 files, ~17.6 s).
+  Trigger: `npm test` takes more than ~60 s locally or CI takes more than ~10 min (2026-12-23, H-02: 1,228 tests in 108 files, ~41 s locally, CI 1.2-2.1 min: not fired).
   Acceptance: profile the slowest test files; share full-planet generations between tests through cached fixtures; replace duplicate full-planet tests with small synthetic fixtures; drop tests that only repeat others; keep coverage of every acceptance criterion; before/after wall time and test count in the PR.
 
-- [ ] **H-02 - Health check / audit**
-  Trigger: at each milestone review, or when budgets or CI start failing often.
-  Acceptance: check the hard rules across the codebase (no `three`/render/ui imports in sim or world, no `Math.random` in sim/world, no heavy main-thread work); docs match the code (interfaces in ARCHITECTURE.md, decisions log up to date); open "Left over" notes in this roadmap collected into tasks; dead code and unused exports removed; bundle sizes recorded.
-  To do then: `startSite.test.ts` (seed `deity`), `weather/model.test.ts` ("emits snowfall...") and `wildlifeShipped.test.ts` can exceed the 5 s default timeout on a loaded machine (seen in M4-04).
-  Also then (M4-05): no test covers the `now.top === seen.top` check in `enter` (`saveStore.ts`); a load that times out can still take the save slot later, so an older open tab stops saving although the timed-out one saves nothing (the save itself is kept).
-  Also: every change of direction on one spot adds a permanent terrain edit, so flipping powers there slows its chunk builds (300 alternating edits on one spot: 7-12 ms per finest chunk, 2,000: 17-38 ms, in workers) and uses up the 2,048 cap.
-  Also (M4-06), out of date in ARCHITECTURE.md: "Simulation loop" and a comment in `main.ts` say the sim only keeps the time; "Planned systems" lists god powers as not built; "Initial load" under the budgets says ~176 KB (359 KB now). The build warns that the main bundle is over 800 KB minified (897 KB). `startSite.test.ts` got slower with the reach.
+- [x] **H-02 - Health check / audit**
+  Trigger: the review of milestone 4.
+  Acceptance: check the hard rules across the codebase; docs match the code; open "Left over" notes collected into tasks; dead code and unused exports removed; bundle sizes recorded.
+  Done (2026-12-23): no hard rule was broken; ESLint now also covers `src/shared` and wall-clock and DOM globals. Unused code and ~290 needless exports removed. Repeated edits on one spot fold together; a load that times out no longer takes the save slot; heavy tests have a 30 s limit. ARCHITECTURE.md was brought up to date and cut from 407 to ~330 KB (measurement history is in the PRs and git). Bundle ~360 KB gzip, warning limit 1,000 KB.
+  Collected from the notes up to M4-06: M3-26, M3-27, M3-28, M4-10. Phone measurements are in M1-10, M2-12 and M3-09; hunting's worker message is part of M5-06; snow and wet ground from the weather stay noted in "Weather".
+  Dropped on purpose (too small to see, or realism beyond what play needs; add a task if it shows in play): foam seams where a river cuts a lake bank or two lakes meet; faint colour lines and the colour sawtooth on steep coasts; shore-tint squares around small islands at lod 0; straight stretches of plate-boundary coasts; winter-dry subtropics, monsoon strength and mountains that block wind; swell and currents of enclosed straits; lakes as a source of rain; cover that changes with the seasons; the one-time copy of the weather input at planet arrival; tree impostors and crown shapes per type; animals walking through trunks, their shadows and faint trails; leaves not falling from drawn crowns; pans stopping at 85 degrees; the 9-13 ms frame when an arrow overlay is first chosen; wind arrows dipping into high ground; ranking the plant budget by `plantDistanceBound`.
+
+- [ ] **H-03 - Next health check / audit**
+  Trigger: the next milestone review (M5 phase A), or when budgets or CI start failing often.
+  Acceptance: as H-02: hard rules (what ESLint cannot see: heavy main-thread work), docs match the code and ARCHITECTURE.md has not grown back into a history, "Left over" notes newer than M4-06 collected into tasks, unused exports removed, bundle sizes recorded, H-01's trigger checked.
 
 ---
 

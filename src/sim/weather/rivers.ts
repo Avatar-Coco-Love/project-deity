@@ -22,7 +22,7 @@ import { parentCells, type WeatherPlanetInputs } from './climate';
 
 /** Flood starts above this multiple of the seasonal normal flow, ends below `FLOOD_OFF`. */
 export const FLOOD_ON = 2.5;
-export const FLOOD_OFF = 1.8;
+const FLOOD_OFF = 1.8;
 
 export interface RiverResponse {
   /** Planet-grid flow factor (1 = annual mean flow; 1 on the ocean). */

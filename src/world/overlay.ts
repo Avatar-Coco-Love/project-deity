@@ -265,7 +265,7 @@ function srgbHexToLinear(hex: number): [number, number, number] {
  * normalized weight margin between the two strongest categories (0 = on the edge, 1 = one
  * category alone): small, so edges stay sharp but antialiased (~0.1 cell wide).
  */
-export const CATEGORY_EDGE_SOFTNESS = 0.25;
+const CATEGORY_EDGE_SOFTNESS = 0.25;
 
 /**
  * Categorical overlay edges are drawn at a direction displaced by a 2-octave fbm warp of this
@@ -273,7 +273,7 @@ export const CATEGORY_EDGE_SOFTNESS = 0.25;
  * cell rows (M3-01a). Below half a cell, so the shown category is always the cell's own or a
  * neighbour's; at > 95% of cell centres it is the cell's own (tested).
  */
-export const CATEGORY_WARP_CELLS = 0.4;
+const CATEGORY_WARP_CELLS = 0.4;
 const CATEGORY_WARP_WAVELENGTH_CELLS = 2.5;
 
 /**
@@ -406,7 +406,7 @@ export const CATEGORY_PALETTE: readonly number[] = [
 ];
 
 /** Fixed colours of named categorical fields (null = terrain colour). */
-export const CATEGORY_COLORS: Readonly<Record<string, readonly (number | null)[]>> = {
+const CATEGORY_COLORS: Readonly<Record<string, readonly (number | null)[]>> = {
   crust: [0x2166ac, 0xa6761d],
   boundary: [null, 0xd7301f, 0x2b8cbe, 0xfec44f],
   landform: [null, 0x8c2d04, 0xe6550d, 0x08306b, 0xc51b8a, 0x41b6c4, 0x31a354, 0xfec44f],
@@ -440,7 +440,7 @@ export const CATEGORY_COLORS: Readonly<Record<string, readonly (number | null)[]
  * colours from {@link CATEGORY_COLORS}, else the qualitative palette for ids 0..max; category
  * names from the registry (or the ids).
  */
-export function categoricalOverlay(
+function categoricalOverlay(
   name: string,
   info: PlanetFieldInfo,
   field: PlanetFieldArray,
@@ -473,9 +473,9 @@ export function categoricalOverlay(
 }
 
 /** Values sampled (strided) to estimate a field overlay's range. */
-export const OVERLAY_RANGE_SAMPLES = 8192;
+const OVERLAY_RANGE_SAMPLES = 8192;
 /** Linear field overlays span this percentile to its complement (values beyond clamp). */
-export const OVERLAY_RANGE_PERCENTILE = 0.01;
+const OVERLAY_RANGE_PERCENTILE = 0.01;
 
 /** Decades shown by a log-scale field overlay (smaller values get the lowest color). */
 export const LOG_OVERLAY_DECADES = 4;

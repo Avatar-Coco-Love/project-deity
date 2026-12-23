@@ -15,7 +15,7 @@ export const TIME_CONTROL_CLEARANCE_PX = 64;
  * The clock text is rewritten at most this often (ms): at 100x the minutes change every frame,
  * and repainting the DOM every frame cost ~0.3 ms of main-thread frame time in measurements.
  */
-export const TIME_TEXT_REFRESH_MS = 200;
+const TIME_TEXT_REFRESH_MS = 200;
 
 export interface TimeControl {
   /**

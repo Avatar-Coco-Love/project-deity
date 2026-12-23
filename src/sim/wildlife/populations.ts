@@ -10,7 +10,7 @@ import type { WildlifeParams } from './params';
 import type { SpeciesInfo } from './species';
 
 /** Below this many animals a region counts as empty (neighbours can recolonise it). */
-export const EMPTY_BELOW = 1e-4;
+const EMPTY_BELOW = 1e-4;
 
 /**
  * Exact logistic growth over a step (`growth` = e^(r dt)) toward capacity `k`, never losing more

@@ -59,7 +59,7 @@ const WARP_STRETCH = 1.28;
  * Crease rounding of the ridged mountains, in finest vertex spacings on the sphere (M3-13): the
  * `w` of `sqrt(n^2 + w^2) - w` corresponds to this distance from the crest.
  */
-export const RIDGE_CREASE_SPACINGS = 2;
+const RIDGE_CREASE_SPACINGS = 2;
 
 /**
  * `creaseWidth` of the mountains' `createBandLimitedRidged` (warped-point units): every octave's
@@ -179,7 +179,7 @@ export const SEA_ICE_FREEBOARD = metresToRenderUnits(1);
 /** Sea-floor depth (metres) down to which the floor is bare sand (seen through shallow water). */
 export const SEABED_SAND_M = 4;
 /** Sea-floor depth (metres) where the floor has faded from sand to the ocean-floor gradient. */
-export const SEABED_SILT_M = 20;
+const SEABED_SILT_M = 20;
 const SAND_ELEVATION = metresToElevation(SEABED_SAND_M);
 const SILT_ELEVATION = metresToElevation(SEABED_SILT_M);
 
@@ -306,7 +306,7 @@ export function createTerrainNoise(
  * The M1-04 elevation from its noise components: continents (land slope `landSlope`, ocean
  * `oceanSlope`), ridged mountains masked to land inland of the coast, detail; clamped to [-1, 1].
  */
-export function noiseElevation(s: TerrainNoiseSample, params: TerrainParams): number {
+function noiseElevation(s: TerrainNoiseSample, params: TerrainParams): number {
   const c = s.continent;
   let e = c > 0 ? c * params.landSlope : c * params.oceanSlope;
   if (c > 0) {

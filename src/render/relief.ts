@@ -19,13 +19,13 @@ export const RELIEF_ORBIT_TILT = 3;
 export const RELIEF_NEAR = 1.15;
 export const RELIEF_FAR = 2.2;
 /** Steepness `1 - n.up` (true normal) where rock starts to show and where it is full. */
-export const ROCK_SLOPE_START = 0.06;
-export const ROCK_SLOPE_FULL = 0.22;
+const ROCK_SLOPE_START = 0.06;
+const ROCK_SLOPE_FULL = 0.22;
 /** Most of the colour that slope rock replaces. */
 export const ROCK_SLOPE_STRENGTH = 0.75;
 
 /** Linear-RGB rock colour (the Mountain biome's). */
-export const ROCK_LINEAR: readonly [number, number, number] = [
+const ROCK_LINEAR: readonly [number, number, number] = [
   BIOME_COLORS_LINEAR[3 * Biome.Mountain] as number,
   BIOME_COLORS_LINEAR[3 * Biome.Mountain + 1] as number,
   BIOME_COLORS_LINEAR[3 * Biome.Mountain + 2] as number,
@@ -41,8 +41,8 @@ function smoothstep(a: number, b: number, x: number): number {
  * {@link RELIEF_LIMB_FULL}): there foreshortening already exaggerates slopes, and coarse chunk
  * normals would turn into streaks.
  */
-export const RELIEF_LIMB_START = 0.15;
-export const RELIEF_LIMB_FULL = 0.45;
+const RELIEF_LIMB_START = 0.15;
+const RELIEF_LIMB_FULL = 0.45;
 
 /**
  * Lighting-normal tilt factor for a camera at `distance` planet radii from the centre, at a point
@@ -97,9 +97,9 @@ export const FACET_FAR = 1.8;
  * where it would be finer than {@link GRAIN_MIN_PIXELS} pixels (screen derivatives, no shimmer)
  * and with the facets' distance fade; the branch is skipped from orbit.
  */
-export const GRAIN_WAVELENGTH_M = 9;
-export const GRAIN_STRENGTH = 0.1;
-export const GRAIN_MIN_PIXELS = 3;
+const GRAIN_WAVELENGTH_M = 9;
+const GRAIN_STRENGTH = 0.1;
+const GRAIN_MIN_PIXELS = 3;
 
 /**
  * Ground detail by biome (M3-06, ground view): a procedural micro-relief (2 octaves of value noise
@@ -110,17 +110,17 @@ export const GRAIN_MIN_PIXELS = 3;
  * ground) and cracks (rock). Each octave fades out below {@link GRAIN_MIN_PIXELS} pixels per
  * wavelength, and the whole term with the facet fade (skipped from orbit and under overlays).
  */
-export const DETAIL_WAVELENGTH_M = 2.4;
+const DETAIL_WAVELENGTH_M = 2.4;
 /** Micro-relief amplitude (metres): base, plus bare rock, sparse cover and forest floor. */
 export const DETAIL_BASE_M = 0.06;
-export const DETAIL_ROCK_M = 0.3;
-export const DETAIL_SPARSE_M = 0.12;
-export const DETAIL_FOREST_M = 0.08;
+const DETAIL_ROCK_M = 0.3;
+const DETAIL_SPARSE_M = 0.12;
+const DETAIL_FOREST_M = 0.08;
 /** Albedo pattern strengths: meadow patches, leaf litter, pebbles, rock cracks. */
-export const DETAIL_MEADOW = 0.14;
-export const DETAIL_LITTER = 0.22;
-export const DETAIL_PEBBLES = 0.16;
-export const DETAIL_CRACKS = 0.25;
+const DETAIL_MEADOW = 0.14;
+const DETAIL_LITTER = 0.22;
+const DETAIL_PEBBLES = 0.16;
+const DETAIL_CRACKS = 0.25;
 
 /**
  * Micro-relief amplitude (metres) of land with plant cover `cover`, tree cover `canopy` (both

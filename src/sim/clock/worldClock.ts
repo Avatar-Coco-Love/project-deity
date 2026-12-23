@@ -23,7 +23,7 @@
 import { latLonToVec3 } from '../../shared/cubeSphere';
 import { SIM_TICKS_PER_SECOND } from '../../shared/constants';
 import type { Vec3 } from '../../shared/math';
-import { AXIAL_TILT_DEG, AXIAL_TILT_RAD, declinationAt } from '../../shared/solar';
+import { AXIAL_TILT_RAD, declinationAt } from '../../shared/solar';
 import type { Tick } from '../../shared/types';
 
 /** Length of one solar day in seconds at 1x time speed. */
@@ -36,7 +36,7 @@ export const YEAR_LENGTH_DAYS = 8;
 export const SEASON_LENGTH_DAYS = YEAR_LENGTH_DAYS / 4;
 
 /** Axial tilt (re-exported from `shared/solar`, where climate generation can use it too). */
-export { AXIAL_TILT_DEG, AXIAL_TILT_RAD };
+export { AXIAL_TILT_RAD };
 
 /** Sim ticks per solar day (9,600 at 10 ticks/s). */
 export const TICKS_PER_DAY = DAY_LENGTH_S * SIM_TICKS_PER_SECOND;

@@ -9,7 +9,7 @@
 import type { PlanetCacheMeta, PlanetCacheRecord, PlanetCacheStore } from './planetCache';
 import type { PlanetDetailCacheRecord } from './planetDetailCache';
 
-export const PLANET_CACHE_DB = 'deity-planet-cache';
+const PLANET_CACHE_DB = 'deity-planet-cache';
 /** 2 since M3-14 (adds `details`; an upgrade from 1 keeps the stored planets). */
 const DB_VERSION = 2;
 const RECORDS = 'planets';

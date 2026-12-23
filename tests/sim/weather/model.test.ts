@@ -100,6 +100,21 @@ describe('stored seasonal winds (M3-15)', () => {
 });
 
 describe('weather model', () => {
+  const STEPS_PER_YEAR = 960;
+  /** The default model run once for all tests that need years of weather. */
+  const years = (() => {
+    const m = model();
+    const events: WeatherEvent[][] = [];
+    return (n: number): { events: readonly WeatherEvent[]; model: WeatherModel } => {
+      while (events.length < n) {
+        const year: WeatherEvent[] = [];
+        for (let k = 0; k < STEPS_PER_YEAR; k++) year.push(...m.advance());
+        events.push(year);
+      }
+      return { events: events.slice(0, n).flat(), model: m };
+    };
+  })();
+
   it('is deterministic: same seed and steps give identical state and events', () => {
     const a = model();
     const b = model();
@@ -162,9 +177,7 @@ describe('weather model', () => {
   });
 
   it('emits storm events in pairs with JSON-serializable payloads', () => {
-    const m = model();
-    const events: WeatherEvent[] = [];
-    for (let k = 0; k < 3 * 960; k++) events.push(...m.advance());
+    const { events } = years(3);
     const started = events.filter((e) => e.type === 'StormStarted');
     const ended = events.filter((e) => e.type === 'StormEnded');
     expect(started.length).toBeGreaterThan(0);
@@ -186,26 +199,27 @@ describe('weather model', () => {
     }
   });
 
-  it('emits snowfall on a frozen planet and droughts on wet land', () => {
+  it('emits snowfall on a frozen planet', () => {
     const frozen = syntheticPlanet({ temperatureOffset: -40 });
     const m = model(2400, TEST_PARAMS, 'deity', grid16, frozen);
     const events: WeatherEvent[] = [];
-    for (let k = 0; k < 2 * 960; k++) events.push(...m.advance());
+    for (let k = 0; k < 2 * STEPS_PER_YEAR; k++) events.push(...m.advance());
     const snow = events.filter((e) => e.type === 'SnowfallStarted');
     expect(snow.length).toBeGreaterThan(0);
     // At most `maxEventsPerStep` per type and step.
     const perStep = new Map<number, number>();
     for (const e of snow) perStep.set(e.tick, (perStep.get(e.tick) ?? 0) + 1);
     expect(Math.max(...perStep.values())).toBeLessThanOrEqual(TEST_PARAMS.maxEventsPerStep);
+  });
 
-    const w = model();
-    const ev: WeatherEvent[] = [];
-    for (let k = 0; k < 6 * 960; k++) ev.push(...w.advance());
-    expect(ev.some((e) => e.type === 'DroughtStarted')).toBe(true);
+  it('emits droughts on wet land', () => {
+    const { events, model: w } = years(6);
+    expect(events.some((e) => e.type === 'DroughtStarted')).toBe(true);
     for (let c = 0; c < grid16.cellCount; c++) {
       if (w.drought[c] === 1) expect(w.droughtEma[c]).toBeLessThan(0.6);
     }
-  });
+    // Close to 5 s with four suites at once on one machine.
+  }, 30_000);
 
   it('starts from the forcing with no events at the cold start', () => {
     const m = model(1000);

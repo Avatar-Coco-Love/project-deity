@@ -2,8 +2,6 @@
 export { computeWinds, type WindsResult } from './computeWinds';
 export {
   coarseLandFraction,
-  landSeaContrast,
-  smoothLatLon,
   solvePressureWinds,
   windsGridShape,
   zonalPressure,

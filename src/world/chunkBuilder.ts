@@ -33,9 +33,9 @@ export interface SyncBuilderOptions {
 }
 
 /** Default chunks per `poll()` for the synchronous builder. */
-export const SYNC_BUILD_MAX_PER_POLL = 4;
+const SYNC_BUILD_MAX_PER_POLL = 4;
 /** Default time budget (ms) per `poll()` for the synchronous builder. */
-export const SYNC_BUILD_BUDGET_MS = 6;
+const SYNC_BUILD_BUDGET_MS = 6;
 
 /**
  * Builds chunks on the calling thread inside `poll()`: in queue order, at least one per call when
@@ -47,6 +47,7 @@ export function createSyncChunkBuilder(
 ): ChunkBuilder {
   const maxPerPoll = options.maxPerPoll ?? SYNC_BUILD_MAX_PER_POLL;
   const budgetMs = options.budgetMs ?? SYNC_BUILD_BUDGET_MS;
+  // eslint-disable-next-line no-restricted-globals -- how much is built per call, never what
   const now = options.now ?? (() => performance.now());
   let queue: ChunkId[] = [];
   return {

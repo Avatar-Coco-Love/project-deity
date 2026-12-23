@@ -223,6 +223,7 @@ export function meshTransferables(mesh: ChunkMeshData): ArrayBuffer[] {
  */
 export function createChunkWorkerHandler(
   post: ChunkWorkerPost,
+  // eslint-disable-next-line no-restricted-globals -- only reported
   now: () => number = () => performance.now(),
 ): (msg: ChunkWorkerRequest) => void {
   let build: ((id: ChunkId) => ChunkMeshData) | null = null;

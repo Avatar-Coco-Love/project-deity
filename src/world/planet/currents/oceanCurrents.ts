@@ -55,7 +55,7 @@ export interface SeasonalGridWinds {
  * The M2-06 prevailing wind bands (shifted with the thermal equator per season) on the ocean
  * grid: the winds of an all-ocean planet, used when no pressure-driven winds are given.
  */
-export function bandGridWinds(
+function bandGridWinds(
   shape: OceanGridShape,
   climate: ClimateParams = DEFAULT_CLIMATE_PARAMS,
 ): SeasonalGridWinds {

@@ -371,11 +371,13 @@ describe('ChunkLod', () => {
       expect(pieces.length).toBe(stats.drawn + stats.parts);
       expect(pieces.length).toBeLessThanOrEqual(OPTIONS.maxLeaves);
       expect(stats.selected).toBe(sel.leaves.length);
+      let overlapping = 0; // one `expect` per frame: per pair they take most of the time
       for (let i = 0; i < pieces.length; i++) {
         for (let j = i + 1; j < pieces.length; j++) {
-          expect(overlaps(pieces[i] as ChunkId, pieces[j] as ChunkId)).toBe(false);
+          if (overlaps(pieces[i] as ChunkId, pieces[j] as ChunkId)) overlapping++;
         }
       }
+      expect(overlapping).toBe(0);
       // Every selected leaf that is built is drawn whole.
       const whole = new Set(visibleKeys());
       const cached = new Set([...live].map((r) => r.key));
@@ -430,7 +432,8 @@ describe('ChunkLod', () => {
     lod.dispose();
     expect(live.size).toBe(0);
     expect(counts().disposed).toBe(created);
-  });
+    // Close to 5 s with four suites at once on one machine.
+  }, 30_000);
 
   it('invalidate rebuilds every cached chunk in place without holes', () => {
     const m = manualBuilder();

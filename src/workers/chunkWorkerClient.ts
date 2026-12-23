@@ -25,7 +25,7 @@ import {
 } from '../world/workerChunkBuilder';
 
 /** Wraps one module worker running `chunkWorker.ts` as a {@link ChunkWorkerTransport}. */
-export function createChunkWorkerTransport(): ChunkWorkerTransport {
+function createChunkWorkerTransport(): ChunkWorkerTransport {
   const worker = new Worker(new URL('./chunkWorker.ts', import.meta.url), {
     type: 'module',
     name: 'chunk-worker',

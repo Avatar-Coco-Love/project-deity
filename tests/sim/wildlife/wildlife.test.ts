@@ -379,10 +379,11 @@ describe('migration', () => {
 });
 
 describe('long-run stability', () => {
-  it('populations stay bounded, without extinction, for 15 years on several planets', () => {
-    const grid = createPlanetGrid(8);
-    const dt = populationStepYears(TEST_PARAMS);
-    for (const seed of ['deity', 'atlas', 7]) {
+  it.each(['deity', 'atlas', 7])(
+    'populations stay bounded, without extinction, for 15 years: planet %s',
+    (seed) => {
+      const grid = createPlanetGrid(8);
+      const dt = populationStepYears(TEST_PARAMS);
       const planet = seed === 'deity' ? deity : planetInputs(seed);
       const p = createPopulations(buildHabitat(planet, grid, SPECIES), TEST_PARAMS, dt, 0, () => 1);
       const sums = () => p.counts.map((n) => n.reduce((a, b) => a + b, 0));
@@ -404,8 +405,8 @@ describe('long-run stability', () => {
         const drift = (years[14]?.[i] as number) / (years[9]?.[i] as number) - 1;
         expect(Math.abs(drift), `${seed} ${s.key}`).toBeLessThan(0.05);
       });
-    }
-  });
+    },
+  );
 
   it('recovers after a crash, and over-hunted regions refill from their neighbours', () => {
     const m = createWildlifeModel({ seed: 'deity', planet: deity, startStep: STEPS_PER_YEAR / 4 });
@@ -435,7 +436,8 @@ describe('long-run stability', () => {
     const c = planetGrid.centers.subarray(3 * sea, 3 * sea + 3) as unknown as number[];
     const region = m.grid.cellOf(c[0] as number, c[1] as number, c[2] as number);
     expect(m.adjust(deer, region, 10)).toBe(0);
-  });
+    // Close to 5 s with four suites at once on one machine.
+  }, 30_000);
 });
 
 describe('queries, overlays and cost', () => {

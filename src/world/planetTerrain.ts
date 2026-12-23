@@ -93,7 +93,7 @@ export const LAKE_BED_MARGIN_M = 1.5;
  * Lake weight (sampled lake mask) above which a point counts as lake for colours (sea-floor vs
  * lake-bed colouring below sea level).
  */
-export const LAKE_WEIGHT_START = 0.25;
+const LAKE_WEIGHT_START = 0.25;
 /**
  * Lake shore indicator terms (M2-09 push weights; since M3-11 the per-cell indicator of
  * {@link lakeShoreIndicator}): a *shape* term from the smoothed lake mask (`lakeShape`, see
@@ -102,13 +102,13 @@ export const LAKE_WEIGHT_START = 0.25;
  * {@link LAKE_WEIGHT_FULL_START} and {@link LAKE_WEIGHT_SURE}, which keeps every lake cell (also
  * one-cell-wide parts) under water.
  */
-export const LAKE_SHAPE_START = 0.3;
-export const LAKE_SHAPE_FULL = 0.55;
-export const LAKE_WEIGHT_FULL_START = 0.7;
+const LAKE_SHAPE_START = 0.3;
+const LAKE_SHAPE_FULL = 0.55;
+const LAKE_WEIGHT_FULL_START = 0.7;
 /** Lake weight from which beds are always below the level. */
 export const LAKE_WEIGHT_SURE = 0.95;
 /** Smoothing passes of the lake mask into `lakeShape` (as the colour fields). */
-export const LAKE_SHAPE_SMOOTH_PASSES = 2;
+const LAKE_SHAPE_SMOOTH_PASSES = 2;
 /**
  * Lake shorelines (M3-11). Per cell, a lake indicator `lambda = smax(a, b)` (smooth maximum,
  * width {@link LAKE_SHORE_SMAX}) of the shape term `a` (`lakeShape` scaled so
@@ -125,15 +125,15 @@ export const LAKE_SHAPE_SMOOTH_PASSES = 2;
  * water's edge is interpolated from it, so shorelines are smooth curves and the shallows follow
  * them (see docs/ARCHITECTURE.md, "Rivers and lakes rendering").
  */
-export const LAKE_SHORE_LEVEL = 0.6;
-export const LAKE_SHORE_SMAX = 0.2;
-export const LAKE_SHORE_DRY_MARGIN = 0.3;
+const LAKE_SHORE_LEVEL = 0.6;
+const LAKE_SHORE_SMAX = 0.2;
+const LAKE_SHORE_DRY_MARGIN = 0.3;
 export const LAKE_SHORE_DIST_MAX_M = 240;
 /** Shore noise (metres, the 2-octave `shoreNoise` fbm) added to the shore distance. */
-export const LAKE_SHORE_NOISE_M = 8;
+const LAKE_SHORE_NOISE_M = 8;
 export const LAKE_SHORE_SLOPE = 0.12;
 export const LAKE_SHORE_EXACT_M = 8;
-export const LAKE_SHORE_BLEND_M = 24;
+const LAKE_SHORE_BLEND_M = 24;
 /**
  * Shelf: lake beds are at least `LAKE_SHELF_DEPTH_M * (1 - (1 - d / W)^2)` below the level,
  * `W = 2 * LAKE_SHELF_DEPTH_M / LAKE_SHORE_SLOPE` (the same slope at the shoreline, full depth
@@ -148,13 +148,13 @@ export const LAKE_BANK_RISE_M = 1;
  * signed distance), so the shoreline the shader interpolates is a smooth curve at every lod;
  * blended to the true depth (same sign) over as much again.
  */
-export const SHORE_BAND_SPACINGS = 1.5;
+const SHORE_BAND_SPACINGS = 1.5;
 /**
  * Colour-sampling domain warp: biome colours are sampled at the direction displaced by up to this
  * many cells (2-octave fbm with a wavelength of `COLOR_WARP_WAVELENGTH_CELLS`), so biome borders
  * do not trace the cell grid. Heights are never warped.
  */
-export const COLOR_WARP_CELLS = 0.6;
+const COLOR_WARP_CELLS = 0.6;
 const COLOR_WARP_WAVELENGTH_CELLS = 3;
 /**
  * Smoothing passes (3 x 3 binomial kernel on the cell grid, M1-09) over the per-cell colour and
@@ -167,7 +167,7 @@ export const COLOR_SMOOTH_PASSES = 2;
  * Land height (metres above sea level) over which the painted river colour fades in from the
  * coast (M1-09; until M2-09 carving faded in the same way).
  */
-export const COAST_CARVE_FADE_M = 3;
+const COAST_CARVE_FADE_M = 3;
 /**
  * Coast clamp of the carving (M2-09): within a channel, the carved height is at least
  * `-COAST_CARVE_SLOPE * e` (e = the uncarved height above sea level), so heights stay continuous
@@ -175,12 +175,8 @@ export const COAST_CARVE_FADE_M = 3;
  * carved from 0.5 m above sea level: the drawn river meets the sea without a dry sill. The
  * waterline of a mouth is the original coastline.
  */
-export const COAST_CARVE_SLOPE = 3;
-/**
- * Lake shore noise (M2-09): the shape weight is perturbed by up to this much (2-octave fbm,
- * wavelength {@link LAKE_SHORE_WAVELENGTH_CELLS} cells), so shorelines wander a little.
- */
-export const LAKE_SHORE_NOISE = 0.12;
+const COAST_CARVE_SLOPE = 3;
+/** Wavelength (cells) of the 2-octave noise that lets lake shorelines wander a little. */
 const LAKE_SHORE_WAVELENGTH_CELLS = 1.5;
 /**
  * Colour detail (M3-10): per-vertex tints so close-up ground is not one smooth blend of cell
@@ -196,21 +192,21 @@ const LAKE_SHORE_WAVELENGTH_CELLS = 1.5;
  */
 export const COLOR_DETAIL_OCTAVES = 7;
 export const COLOR_DETAIL_WAVELENGTH_M = 1280;
-export const COLOR_DETAIL_GAIN = 0.8;
+const COLOR_DETAIL_GAIN = 0.8;
 export const COLOR_DETAIL_MIN_SPACINGS = 2;
-export const COLOR_DETAIL_FULL_SPACINGS = 4;
-export const COLOR_DETAIL_BRIGHTNESS = 0.4;
-export const COLOR_DETAIL_SOIL = 0.4;
-export const COLOR_DETAIL_LUSH = 0.5;
+const COLOR_DETAIL_FULL_SPACINGS = 4;
+const COLOR_DETAIL_BRIGHTNESS = 0.4;
+const COLOR_DETAIL_SOIL = 0.4;
+const COLOR_DETAIL_LUSH = 0.5;
 /** Noise B range over which a soil or lush patch fades in (sharp edges). */
 const PATCH_START = 0.12;
 const PATCH_FULL = 0.3;
 /** Multiplier toward which negative noise B shifts colours (deeper, greener: lush patches). */
-export const LUSH_TINT: readonly [number, number, number] = [0.7, 0.9, 0.6];
+const LUSH_TINT: readonly [number, number, number] = [0.7, 0.9, 0.6];
 /** Dry soil / bare ground (linear RGB) mixed in by the colour detail. */
-export const SOIL_LINEAR: readonly [number, number, number] = [0.25, 0.16, 0.08];
+const SOIL_LINEAR: readonly [number, number, number] = [0.25, 0.16, 0.08];
 /** Relative variation of the beach sand band's height (shore noise, M3-02). */
-export const SAND_BAND_NOISE = 0.35;
+const SAND_BAND_NOISE = 0.35;
 /** Reef patch wavelength (unit-sphere units: 60 m, M3-02). */
 const REEF_WAVELENGTH = 60 / PLANET_RADIUS_M;
 /** Water depth (metres) over which lake/river colour fades in at the waterline. */
@@ -714,7 +710,7 @@ const ROCK = color(Biome.Mountain);
  */
 export const RIVER_WATER_LINEAR: readonly [number, number, number] = [0.03, 0.1, 0.19];
 /** Lake and river bed sediment (linear RGB, dark silt), seen through the drawn water (M2-09). */
-export const WATER_BED_LINEAR: readonly [number, number, number] = [0.09, 0.075, 0.05];
+const WATER_BED_LINEAR: readonly [number, number, number] = [0.09, 0.075, 0.05];
 /** Elevation where land colours start fading toward rock (as in M1-04 `terrain.colorAt`). */
 const ROCK_START = 0.35;
 
@@ -722,18 +718,18 @@ const ROCK_START = 0.35;
 // below the vertex-interpolated water level (see docs/ARCHITECTURE.md, "Rivers and lakes
 // rendering"). These constants shape that per-vertex level.
 /** Margin (metres) below the ground of the level written where there is no water. */
-export const DRY_WATER_MARGIN_M = 1;
+const DRY_WATER_MARGIN_M = 1;
 /** Lake weight over which the lake level fades in at the edge of the lake region. */
-export const LAKE_WATER_FADE = 0.05;
+const LAKE_WATER_FADE = 0.05;
 /** Lake weight band where a river's level hands over to the lake's (inlets and outlets). */
-export const LAKE_CORE_START = 0.4;
-export const LAKE_CORE_FULL = 0.6;
+const LAKE_CORE_START = 0.4;
+const LAKE_CORE_FULL = 0.6;
 /**
  * River water is drawn where the channel is at least this many vertex spacings wide (fully from
  * the second value); narrower channels keep the painted water colour (coarse lods, orbit).
  */
-export const RIVER_DRAW_MIN_SPACINGS = 1.2;
-export const RIVER_DRAW_FULL_SPACINGS = 2.2;
+const RIVER_DRAW_MIN_SPACINGS = 1.2;
+const RIVER_DRAW_FULL_SPACINGS = 2.2;
 /**
  * River ribbons (M3-10): every vertex gets a ribbon weight `max(0, 1 - d / L)` (d = distance to
  * the river centreline, `L = RIBBON_RAMP_SPACINGS * spacing + half width`, max over the rivers
@@ -747,13 +743,13 @@ export const RIVER_DRAW_FULL_SPACINGS = 2.2;
  * width / spacing)`: where the drawn water is reliably resolved the ribbon steps back. Drawn river
  * water hides it with depth ({@link ribbonOverWater}).
  */
-export const RIBBON_RAMP_SPACINGS = 1.5;
+const RIBBON_RAMP_SPACINGS = 1.5;
 export const RIBBON_EDGE_START = 0.4;
 export const RIBBON_EDGE_END = 0.6;
-export const RIBBON_ALPHA_START = 0.05;
-export const RIBBON_ALPHA_FULL = 0.25;
-export const RIBBON_DRAWN_START = 2.5;
-export const RIBBON_DRAWN_FULL = 4;
+const RIBBON_ALPHA_START = 0.05;
+const RIBBON_ALPHA_FULL = 0.25;
+const RIBBON_DRAWN_START = 2.5;
+const RIBBON_DRAWN_FULL = 4;
 /**
  * Drawn river water shallower than this (metres) still shows the ribbon (M3-24). A channel only a
  * few spacings wide has just centimetres of drawn depth over much of its width: clear water over a
@@ -866,13 +862,13 @@ export function lakeShelfDepth(d: number): number {
 }
 
 /** Smooth maximum of `a` and `b` (>= both, C-infinity, `width` wide; {@link LAKE_SHORE_SMAX}). */
-export function smoothMax(a: number, b: number, width: number): number {
+function smoothMax(a: number, b: number, width: number): number {
   const d = a - b;
   return 0.5 * (a + b + Math.sqrt(d * d + width * width));
 }
 
 /** The lake indicator of a cell from its lake mask `w` (0 / 1) and `lakeShape` (M3-11). */
-export function lakeShoreIndicator(w: number, shape: number): number {
+function lakeShoreIndicator(w: number, shape: number): number {
   const a = (shape - LAKE_SHAPE_START) / (LAKE_SHAPE_FULL - LAKE_SHAPE_START);
   const b = (w - LAKE_WEIGHT_FULL_START) / (LAKE_WEIGHT_SURE - LAKE_WEIGHT_FULL_START);
   const l = smoothMax(a, b, LAKE_SHORE_SMAX);

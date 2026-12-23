@@ -118,11 +118,7 @@ export function coarseLandFraction(
  * row with the row's own cell width, periodic; then along columns, truncated at the polar limit
  * with renormalized weights). Kernels are cut at 3 sigma (at most half the row).
  */
-export function smoothLatLon(
-  values: Float32Array,
-  shape: LatLonGridShape,
-  sigmaKm: number,
-): Float32Array {
+function smoothLatLon(values: Float32Array, shape: LatLonGridShape, sigmaKm: number): Float32Array {
   const { lonCells: ni, latCells: nj, dLon, dLat } = shape;
   const R = EARTH_RADIUS_M / 1000;
   const tmp = new Float64Array(ni * nj);
@@ -174,7 +170,7 @@ export function smoothLatLon(
  * the climate's seasonal response of a deep interior (`seasonalGainLand`, `lagLand`) minus that
  * of the open ocean (`seasonalGainOcean`, `lagOcean`), each against its own 4-season mean.
  */
-export function landSeaContrast(lat: number, s: number, climate: ClimateParams): number {
+function landSeaContrast(lat: number, s: number, climate: ClimateParams): number {
   const anomaly = (lag: number): number => {
     let mean = 0;
     let own = 0;

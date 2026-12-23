@@ -11,7 +11,7 @@ import type { InspectorRow } from './inspectorFormat';
 /** Species listed in the density row. */
 const SHOWN = 2;
 /** Groups farther than this (m) are not mentioned. */
-export const NEAREST_HERD_M = 1500;
+const NEAREST_HERD_M = 1500;
 
 const animals = (s: SpeciesInfo, size: number): string => {
   const n = Math.max(1, Math.round(size));

@@ -12,7 +12,7 @@ import { CoastType } from './planet/coasts/params';
 import type { PlanetGrid } from './planetGrid';
 
 /** Smoothing passes of the class weights (3 x 3 binomial kernel, as the colour fields). */
-export const COAST_SMOOTH_PASSES = 2;
+const COAST_SMOOTH_PASSES = 2;
 /**
  * Cliffs: land within a cliff weight rises by up to `CLIFF_RISE_M` over the first
  * `CLIFF_FOOT_M` above the waterline (a steep face), and the sea floor drops by up to
@@ -21,32 +21,32 @@ export const COAST_SMOOTH_PASSES = 2;
  * monotone in it), so far inland nothing changes. Continuous: 0 at the waterline.
  */
 export const CLIFF_RISE_M = 12;
-export const CLIFF_FOOT_M = 2;
-export const CLIFF_DROP_M = 5;
-export const CLIFF_TOP_START_M = 40;
-export const CLIFF_TOP_END_M = 60;
+const CLIFF_FOOT_M = 2;
+const CLIFF_DROP_M = 5;
+const CLIFF_TOP_START_M = 40;
+const CLIFF_TOP_END_M = 60;
 /** Height band (metres above sea level) of beach sand, shore rock and marsh. */
-export const SAND_TOP_M = 3;
-export const ROCK_TOP_M = 4;
-export const MARSH_TOP_M = 2.5;
+const SAND_TOP_M = 3;
+const ROCK_TOP_M = 4;
+const MARSH_TOP_M = 2.5;
 /** Sea-floor depth (metres) to which each class tints the floor seen through the water. */
-export const REEF_DEPTH_M = 10;
-export const ROCK_FLOOR_DEPTH_M = 6;
-export const MUD_DEPTH_M = 3;
+const REEF_DEPTH_M = 10;
+const ROCK_FLOOR_DEPTH_M = 6;
+const MUD_DEPTH_M = 3;
 /**
  * Only points between these heights (metres; the original height before the cliff) read the
  * coast weights for colours and the shore attribute: everything farther from the waterline is
  * unaffected, and inland and deep-sea vertices skip the samples.
  */
-export const COAST_BAND_LOW_M = -16;
-export const COAST_BAND_HIGH_M = 24;
+const COAST_BAND_LOW_M = -16;
+const COAST_BAND_HIGH_M = 24;
 /**
  * Surf strength (the shore attribute's first channel) of a shore cell:
  * `SURF_BASE + (1 - SURF_BASE) * exposure`, times `SURF_CLASS[coast]` (marshes and deltas are
  * calm, reefs break most waves offshore).
  */
-export const SURF_BASE = 0.3;
-export const SURF_CLASS: readonly number[] = [0, 1, 1, 1, 0.25, 0.7];
+const SURF_BASE = 0.3;
+const SURF_CLASS: readonly number[] = [0, 1, 1, 1, 0.25, 0.7];
 
 /** Linear-RGB shore colours. */
 export const BEACH_SAND_LINEAR = BIOME_COLORS_LINEAR.slice(Biome.Beach * 3, Biome.Beach * 3 + 3);
@@ -54,11 +54,11 @@ export const CORAL_SAND_LINEAR = hexToLinearRgb(0xf3ead2);
 export const SHORE_ROCK_LINEAR = hexToLinearRgb(0x5e5852);
 export const CLIFF_FACE_LINEAR = hexToLinearRgb(0x9c9182);
 export const MARSH_LINEAR = hexToLinearRgb(0x56662f);
-export const MUD_LINEAR = hexToLinearRgb(0x5a4a33);
-export const CORAL_FLOOR_LINEAR = hexToLinearRgb(0xd6cfae);
-export const REEF_LINEAR = hexToLinearRgb(0x7d6a52);
+const MUD_LINEAR = hexToLinearRgb(0x5a4a33);
+const CORAL_FLOOR_LINEAR = hexToLinearRgb(0xd6cfae);
+const REEF_LINEAR = hexToLinearRgb(0x7d6a52);
 /** Most of the floor colour that reef patches replace. */
-export const REEF_PATCH_STRENGTH = 0.6;
+const REEF_PATCH_STRENGTH = 0.6;
 
 /** Per-cell coast weights for chunks (each in [0, 1], smoothed). */
 export interface CoastDetailFields {

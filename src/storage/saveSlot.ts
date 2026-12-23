@@ -93,11 +93,16 @@ export function createSaveSlot(store: SaveStore): SaveSlot {
     async load() {
       const t0 = performance.now();
       let timer: ReturnType<typeof setTimeout> | undefined;
+      const patience = new AbortController();
       try {
         const { save: raw, mine } = await Promise.race([
-          store.claim(),
+          store.claim(patience.signal),
           new Promise<never>((_, reject) => {
-            timer = setTimeout(() => reject(new Error('loading takes too long')), LOAD_TIMEOUT_MS);
+            timer = setTimeout(() => {
+              reject(new Error('loading takes too long'));
+              // This session saves nothing, so it must not take the slot from one that does.
+              patience.abort();
+            }, LOAD_TIMEOUT_MS);
           }),
         ]);
         stats.loadMs = performance.now() - t0;

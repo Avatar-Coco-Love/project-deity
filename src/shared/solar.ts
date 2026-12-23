@@ -7,7 +7,7 @@
 import { degToRad } from './math';
 
 /** Axial tilt (obliquity) in degrees. */
-export const AXIAL_TILT_DEG = 23.44;
+const AXIAL_TILT_DEG = 23.44;
 
 /** Axial tilt in radians. */
 export const AXIAL_TILT_RAD = degToRad(AXIAL_TILT_DEG);

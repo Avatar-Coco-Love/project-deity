@@ -42,7 +42,7 @@ import {
 export const DEFAULT_START_TICK: Tick = Math.round(0.25 * TICKS_PER_YEAR + 0.32 * TICKS_PER_DAY);
 
 /** Default time speed (1x: a 960 s day). */
-export const DEFAULT_TIME_SPEED: TimeSpeed = 1;
+const DEFAULT_TIME_SPEED: TimeSpeed = 1;
 
 /** Options for {@link createSim}. */
 export interface SimOptions {

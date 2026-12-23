@@ -56,11 +56,11 @@ export type SurfaceAt = (
  */
 export const STRIDE = 21;
 export const AT_POS = 0;
-export const AT_SEED = 4;
+const AT_SEED = 4;
 export const AT_STATE = 8;
 export const AT_VECTOR = 12;
-export const AT_COLOR = 16;
-export const AT_MEMBER = 19;
+const AT_COLOR = 16;
+const AT_MEMBER = 19;
 
 /** Most individuals one cell can hold (asserted against the registry by a test). */
 export const MAX_PER_CELL = 48;
@@ -105,7 +105,7 @@ export interface AmbientSeason {
   readonly trend: ArrayLike<number>;
 }
 
-export function createSite(): AmbientSite {
+function createSite(): AmbientSite {
   return {
     biome: 0,
     grass: 0,
@@ -131,7 +131,7 @@ const VEGETATION: VegetationSample = {
 };
 
 /** Reads a place out of the world. */
-export function readSite(
+function readSite(
   world: AmbientWorld,
   d: Vec3,
   season: AmbientSeason,

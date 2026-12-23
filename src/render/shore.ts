@@ -16,20 +16,20 @@
 import { glslFloat as f, glslVec3 as v3, type Rgb } from './atmosphere';
 
 /** Depth (m) over which the shallow-water tint fades out, and its colour (x the surface light). */
-export const SHALLOW_TINT_DEPTH_M = 10;
-export const SHALLOW_TINT: Rgb = [0.012, 0.05, 0.045];
+const SHALLOW_TINT_DEPTH_M = 10;
+const SHALLOW_TINT: Rgb = [0.012, 0.05, 0.045];
 /** Murky water colour (x the surface light) and the most of the water it replaces. */
-export const MURK_COLOR: Rgb = [0.05, 0.05, 0.025];
+const MURK_COLOR: Rgb = [0.05, 0.05, 0.025];
 export const MURK_STRENGTH = 0.45;
 /** Foam albedo. */
 export const FOAM_ALBEDO = 0.8;
 /** Depth (m) of the surf band at surf strength 1 (0.4 of it at 0), wave spacing in depth (m). */
-export const FOAM_DEPTH_M = 1.6;
-export const FOAM_SPACING_M = 0.55;
+const FOAM_DEPTH_M = 1.6;
+const FOAM_SPACING_M = 0.55;
 /** Seconds between wave crests at one place. */
 export const FOAM_PERIOD_S = 6;
 /** Swash line: depth (m) of the always-on foam at the waterline. */
-export const SWASH_DEPTH_M = 0.18;
+const SWASH_DEPTH_M = 0.18;
 /** Foam fades out from orbit between these camera distances (planet radii). */
 export const FOAM_NEAR = 1.3;
 export const FOAM_FAR = 2.0;
@@ -80,7 +80,7 @@ export function shoreFoam(
  * (lakes are shallower than shelves: their beds reach ~5 m within ~80 m of the shore), and the
  * calm swash line (no surf bands: small sheltered water) has this strength.
  */
-export const LAKE_TINT_DEPTH_M = 4;
+const LAKE_TINT_DEPTH_M = 4;
 export const LAKE_FOAM = 0.55;
 
 /** Shallow tint weight at lake water depth `depthM` (M3-11). */

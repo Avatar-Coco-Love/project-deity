@@ -16,12 +16,12 @@ export const EFFIGY_MAX_SLOPE = 0.4;
 /** Two effigies stand at least this far apart (metres, great circle). */
 export const EFFIGY_MIN_SPACING_M = 80;
 /** Fog-lifting radius of a level 1 effigy (radians; ~1 km). */
-export const EFFIGY_REVEAL_RAD = 0.16;
+const EFFIGY_REVEAL_RAD = 0.16;
 
 /** Highest id: far more than can ever be raised, and safe to count up from. */
 export const EFFIGY_MAX_ID = 1e9;
 /** Highest level a saved effigy may claim (all are level 1 so far). */
-export const EFFIGY_MAX_LEVEL = 100;
+const EFFIGY_MAX_LEVEL = 100;
 
 /** Great-circle radius (radians) an effigy of `level` (>= 1) reveals; the area grows with it. */
 export function effigyRevealRadius(level: number): number {

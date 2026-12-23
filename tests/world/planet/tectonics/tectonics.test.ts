@@ -247,16 +247,14 @@ describe('elevation', () => {
 });
 
 describe('planet ocean/land fraction (documented range 30-50% land)', () => {
-  it('stays in range across seeds', () => {
-    for (const seed of ['deity', 'atlas', 42, 'pangaea', 'thalassa']) {
-      const data = generatePlanet(seed, { gridN: 48 });
-      const e = data.fields.elevation;
-      let land = 0;
-      for (const v of e) if (v > 0) land++;
-      const frac = land / data.cellCount;
-      expect(frac).toBeGreaterThan(0.3);
-      expect(frac).toBeLessThan(0.5);
-    }
+  it.each(['deity', 'atlas', 42, 'pangaea', 'thalassa'])('stays in range: seed %s', (seed) => {
+    const data = generatePlanet(seed, { gridN: 48 });
+    const e = data.fields.elevation;
+    let land = 0;
+    for (const v of e) if (v > 0) land++;
+    const frac = land / data.cellCount;
+    expect(frac).toBeGreaterThan(0.3);
+    expect(frac).toBeLessThan(0.5);
   });
 });
 

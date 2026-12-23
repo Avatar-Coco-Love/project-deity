@@ -26,8 +26,8 @@ export const AMBIENT_ATTRIBUTES: readonly InstanceAttributeSpec[] = [
 ];
 
 /** Camera distance (m) over which ground life and birds fade out. */
-export const GROUND_FADE_M: readonly [number, number] = [75, 125];
-export const SKY_FADE_M: readonly [number, number] = [330, 470];
+const GROUND_FADE_M: readonly [number, number] = [75, 125];
+const SKY_FADE_M: readonly [number, number] = [330, 470];
 /** Individuals come and go one by one: each over this share of its kind's activity. */
 const SPREAD = 0.3;
 

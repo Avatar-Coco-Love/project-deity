@@ -253,7 +253,7 @@ void main() {
 `;
 
 /** GLSL mirror of `ribbonOverWater` (world/planetTerrain). */
-export const RIBBON_GLSL = /* glsl */ `
+const RIBBON_GLSL = /* glsl */ `
 mediump float ribbonOverWater(highp float depthM, mediump float flow, highp float seaDepthM) {
   return flow * (1.0 - smoothstep(0.0, ${f(RIBBON_COVER_M)}, depthM)) * (1.0 - smoothstep(0.0, ${f(RIBBON_SEA_M)}, seaDepthM));
 }

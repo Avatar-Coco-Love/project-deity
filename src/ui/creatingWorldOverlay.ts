@@ -26,8 +26,8 @@ export const STAGE_LABELS: Readonly<Record<string, string>> = {
 };
 
 /** Overlay titles: generating vs loading from the planet cache (M2-13, stage `load`). */
-export const CREATING_TITLE = 'Creating world...';
-export const LOADING_TITLE = 'Loading world...';
+const CREATING_TITLE = 'Creating world...';
+const LOADING_TITLE = 'Loading world...';
 
 export function stageLabel(stage: string): string {
   return STAGE_LABELS[stage] ?? stage;

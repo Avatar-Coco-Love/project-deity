@@ -24,9 +24,9 @@ export interface SurfaceRaycastOptions {
 }
 
 /** Default march steps (a grazing ray crosses ~0.57 R of shell: ~0.004 R per step). */
-export const RAYCAST_STEPS = 128;
+const RAYCAST_STEPS = 128;
 /** Default bisection iterations (step / 2^20: far below a metre). */
-export const RAYCAST_REFINE = 20;
+const RAYCAST_REFINE = 20;
 
 /** A ray hit on the terrain surface. */
 export interface SurfaceHit {

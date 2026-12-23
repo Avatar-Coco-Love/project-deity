@@ -19,7 +19,7 @@ import {
 } from './perfStats';
 
 /** Minimum time between DOM updates (ms): at most 4 per second. */
-export const PERF_HUD_REFRESH_MS = 250;
+const PERF_HUD_REFRESH_MS = 250;
 
 export interface PerfHudOptions {
   /** Renderer and chunk counters, read when the HUD refreshes (and by `snapshot()`). */

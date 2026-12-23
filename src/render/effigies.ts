@@ -17,14 +17,14 @@ import { InstancePool } from './instancing';
 import type { PlanetUniforms } from './planetMaterials';
 
 /** Height of the flame above the ground (metres); trees reach 25 m, rainforest 40 m. */
-export const EFFIGY_FLAME_M = 40;
+const EFFIGY_FLAME_M = 40;
 /** Plants are kept this far (metres) from the middle of an effigy. */
 export const EFFIGY_CLEARING_M = 22;
 /** Statues are drawn nearer than this (metres); farther only the beacon is. */
 export const EFFIGY_STATUE_RANGE_M = 1200;
 /** Most statues (the nearest) and beacons drawn at once. */
 export const EFFIGY_MAX_STATUES = 16;
-export const EFFIGY_MAX_BEACONS = 256;
+const EFFIGY_MAX_BEACONS = 256;
 /** Beacon radius: this many CSS px, or this many metres (the glow of the flame) if larger. */
 const BEACON_PX = 13;
 const BEACON_M = 6;

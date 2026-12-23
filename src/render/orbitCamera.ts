@@ -66,7 +66,7 @@ export const MIN_RANGE_M = 60;
  */
 export const MIN_DISTANCE_FACTOR = 1 + MIN_RANGE_M / PLANET_RADIUS_M;
 /** Default max distance as a multiple of the planet radius. */
-export const MAX_DISTANCE_FACTOR = 6;
+const MAX_DISTANCE_FACTOR = 6;
 /** Default pitch limit: 85 degrees. */
 export const DEFAULT_MAX_PITCH = degToRad(85);
 
@@ -78,9 +78,9 @@ export const HOME_DISTANCE_FACTOR = 3;
 export const START_DISTANCE_FACTOR = 1.3;
 
 /** Default highest terrain above the radius, as a multiple of it (terrain `landRelief`). */
-export const DEFAULT_MAX_SURFACE_HEIGHT_FACTOR = 0.04;
+const DEFAULT_MAX_SURFACE_HEIGHT_FACTOR = 0.04;
 /** Near plane = this fraction of the camera's height above the highest possible terrain. */
-export const NEAR_PLANE_FRACTION = 0.8;
+const NEAR_PLANE_FRACTION = 0.8;
 
 /**
  * Ground view (M3-06). The camera looks straight down at ranges >= {@link TILT_START_RANGE} radii
@@ -94,11 +94,11 @@ export const MAX_TILT = degToRad(76);
 /** Least height of the camera above the ground or water under it and around it (metres). */
 export const GROUND_CLEARANCE_M = 6;
 /** Near plane = this fraction of the camera's height above the local ground (ground view). */
-export const GROUND_NEAR_FRACTION = 0.4;
+const GROUND_NEAR_FRACTION = 0.4;
 /** Smallest near plane, metres (depth precision near the ground; plants closer are clipped). */
-export const MIN_NEAR_M = 0.3;
+const MIN_NEAR_M = 0.3;
 /** Time constant (s) with which the view target follows the ground height (no jolts). */
-export const TARGET_HEIGHT_TAU_S = 0.12;
+const TARGET_HEIGHT_TAU_S = 0.12;
 /**
  * How fast the height held while turning (see `OrbitCamera.turn`) returns to the ground per
  * e-fold of zoom; by moving, it falls by a factor e per camera range travelled.
@@ -424,7 +424,7 @@ function rotateAbout(v: Vec3, k: Vec3, angle: number): Vec3 {
  * the pitch limit may stay at its latitude or leave the pole, not go nearer to it, so it does not
  * jump back to the limit.
  */
-export function limitsFrom(state: OrbitState, limits: OrbitLimits): OrbitLimits {
+function limitsFrom(state: OrbitState, limits: OrbitLimits): OrbitLimits {
   const pitch = Math.abs(state.pitch);
   return pitch > limits.maxPitch ? { ...limits, maxPitch: pitch } : limits;
 }

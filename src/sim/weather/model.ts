@@ -40,22 +40,22 @@ import { seasonFieldBlend } from './season';
 import { buildWeatherStencils, type WeatherStencils } from './stencils';
 
 /** Storm intensity thresholds for StormStarted / StormEnded. */
-export const STORM_START = 0.5;
-export const STORM_END = 0.15;
+const STORM_START = 0.5;
+const STORM_END = 0.15;
 /** Storm intensity = smoothstep over the anomaly x a wetness factor (dry air makes no storm). */
-export const STORM_ANOMALY_LOW = 1;
-export const STORM_ANOMALY_HIGH = 2.2;
+const STORM_ANOMALY_LOW = 1;
+const STORM_ANOMALY_HIGH = 2.2;
 /** Snowfall flag: on at >= 0.5 mm/day below 0 C; off below 0.2 mm/day or above 1 C. */
-export const SNOW_ON_MM = 0.5;
-export const SNOW_OFF_MM = 0.2;
+const SNOW_ON_MM = 0.5;
+const SNOW_OFF_MM = 0.2;
 /** Drought flag on eligible land (land share >= 0.5, annual rate >= 0.8 mm/day). */
-export const DROUGHT_ON = 0.25;
-export const DROUGHT_OFF = 0.6;
-export const DROUGHT_MIN_RATE = 0.8;
+const DROUGHT_ON = 0.25;
+const DROUGHT_OFF = 0.6;
+const DROUGHT_MIN_RATE = 0.8;
 /** Drought flags are updated every this many steps. */
-export const DROUGHT_CHECK_STEPS = 10;
+const DROUGHT_CHECK_STEPS = 10;
 /** An area that had snow or drought within this time (s) does not report a new start. */
-export const EVENT_COOLDOWN_S = 960;
+const EVENT_COOLDOWN_S = 960;
 
 /** Diagnosed weather fields (n = 32 cells each). */
 export interface WeatherFields {
@@ -129,7 +129,7 @@ export interface WeatherModelOptions {
  * Latitude bands (10 degrees) whose climate-weighted precipitation is normalised to the climate's
  * at every step: weather only redistributes rain within a band in space and time.
  */
-export const RAIN_BANDS = 18;
+const RAIN_BANDS = 18;
 
 /** Period (s) at which the seasonal climate and base winds are refreshed. */
 const SEASON_REFRESH_S = 60;

@@ -103,7 +103,7 @@ export interface WeatherSample {
 /** Precipitation (mm/day) above which the display shows rain or snow falling. */
 export const VISIBLE_PRECIP_MM = 1;
 /** Temperature (C) at or below which precipitation falls as snow. */
-export const SNOW_TEMPERATURE_C = 0.5;
+const SNOW_TEMPERATURE_C = 0.5;
 
 /**
  * The displayed weather at a unit direction: the interpolated fields of both snapshots blended

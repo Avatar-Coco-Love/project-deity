@@ -11,22 +11,22 @@
 /** Max movement (CSS px) from the press position for a press to still count as a tap or hold. */
 export const TAP_SLOP_PX = 10;
 /** Max press duration (ms) for a tap. */
-export const TAP_MAX_DURATION_MS = 300;
+const TAP_MAX_DURATION_MS = 300;
 /** Max time (ms) from the first tap's release to the second tap's press for a double-tap. */
 export const DOUBLE_TAP_INTERVAL_MS = 300;
 /** Max distance (CSS px) between the two taps of a double-tap. */
-export const DOUBLE_TAP_SLOP_PX = 40;
+const DOUBLE_TAP_SLOP_PX = 40;
 /** Press duration (ms) without moving after which a hold fires. */
 export const HOLD_MS = 500;
 /** Only pointer samples from the last this-many ms before release count toward fling velocity. */
-export const VELOCITY_WINDOW_MS = 100;
+const VELOCITY_WINDOW_MS = 100;
 /**
  * A pointer that has not moved for this long (ms) before lift-off counts as stopped: no fling.
  * pointermove is frame-aligned, so this also tolerates main-thread frames of up to ~60 ms.
  */
 export const POINTER_STOPPED_MS = 60;
 /** Release speeds (px/s) below this give no fling. */
-export const FLING_MIN_SPEED = 60;
+const FLING_MIN_SPEED = 60;
 /** Fling speeds are capped to this (px/s) to tame noisy samples. */
 export const FLING_MAX_SPEED = 6000;
 /** Pinches with fingers closer than this (px) are ignored (scale would be unstable). */

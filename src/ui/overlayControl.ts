@@ -8,7 +8,7 @@ import type { OverlayChoice, OverlaySpec } from '../world/overlay';
 import { legendModel } from './inspectorFormat';
 
 /** Id of the "no overlay" choice (biome colors). */
-export const OVERLAY_OFF = 'off';
+const OVERLAY_OFF = 'off';
 
 export interface OverlayControl {
   /** Replaces the choices (e.g. when the planet data arrives); keeps the selection if still offered. */

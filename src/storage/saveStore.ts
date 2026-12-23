@@ -12,9 +12,10 @@ export interface SaveStore {
   /**
    * Reads the save (as it is, unchecked; undefined if none) and takes it over for this tab. Where
    * nothing can be written, e.g. on full storage, it is only read (`mine` false), and the first
-   * {@link write} takes the slot over, if nothing was written to it in between.
+   * {@link write} takes the slot over, if nothing was written to it in between. Once `signal` is
+   * aborted it rejects and leaves the slot to the tab that has it, unless it is just being stored.
    */
-  claim(): Promise<{ readonly save: unknown; readonly mine: boolean }>;
+  claim(signal?: AbortSignal): Promise<{ readonly save: unknown; readonly mine: boolean }>;
   /**
    * Writes `save`; false if the slot belongs to another tab by now. Writes land in the order of the
    * calls. Once the slot is claimed and open the write is handed over before this returns, so it
@@ -36,7 +37,7 @@ export interface SaveRecord {
   readonly save: unknown;
 }
 
-export const SAVE_DB = 'deity-save';
+const SAVE_DB = 'deity-save';
 const DB_VERSION = 1;
 const SLOT = 'slot';
 
@@ -104,9 +105,14 @@ export function createIdbSaveStore(factory?: IDBFactory): SaveStore {
    */
   const run = async <T>(
     work: (slot: IDBObjectStore) => () => T,
-    { mode = 'readwrite', last = false }: { mode?: IDBTransactionMode; last?: boolean } = {},
+    {
+      mode = 'readwrite',
+      last = false,
+      signal,
+    }: { mode?: IDBTransactionMode; last?: boolean; signal?: AbortSignal | undefined } = {},
   ): Promise<T> => {
     const conn = db ?? (await connect());
+    if (signal?.aborted) throw new Error('given up');
     try {
       return await new Promise<T>((resolve, reject) => {
         const tx = conn.transaction(SLOT, mode);
@@ -124,6 +130,7 @@ export function createIdbSaveStore(factory?: IDBFactory): SaveStore {
           () => giveUp(new Error('IndexedDB does not answer')),
           STORE_TIMEOUT_MS,
         );
+        signal?.addEventListener('abort', () => giveUp(new Error('given up')), { once: true });
         let result: () => T;
         try {
           result = work(tx.objectStore(SLOT));
@@ -205,20 +212,24 @@ export function createIdbSaveStore(factory?: IDBFactory): SaveStore {
   };
 
   return {
-    async claim() {
+    async claim(signal) {
       // What does not open cannot be read either.
       if (!db) await connect();
       try {
-        const [save, mine] = await run((slot) => {
-          let next = 0;
-          const found = read(slot, ({ top, save }) => {
-            next = settle(slot, top, save);
-          });
-          return () => [found().save, next] as const;
-        });
+        const [save, mine] = await run(
+          (slot) => {
+            let next = 0;
+            const found = read(slot, ({ top, save }) => {
+              next = settle(slot, top, save);
+            });
+            return () => [found().save, next] as const;
+          },
+          { signal },
+        );
         turn = mine;
         return { save, mine: true };
       } catch (err) {
+        if (signal?.aborted) throw err;
         console.warn('[save] the slot can only be read', err);
         seen = await run((slot) => read(slot), { mode: 'readonly' });
         return { save: seen.save, mine: false };

@@ -108,6 +108,17 @@ describe('raising and lowering land', () => {
     expect(world.elevationM(x, y, z)).toBeCloseTo(100, 3);
   });
 
+  it('changing direction over and over on one spot does not pile up edits', () => {
+    const { sim, world } = start();
+    for (let i = 0; i < 100; i++) {
+      sim.enqueue(shape(i % 2 ? 'lowerLand' : 'raiseLand', 200 + (i % 5)));
+      sim.tick();
+      expect(sim.getView().terrainEdits.length).toBeLessThanOrEqual(2);
+    }
+    const { x, y, z } = at(200);
+    expect(world.elevationM(x, y, z)).toBeCloseTo(100, 6);
+  });
+
   it.each([
     ['fog', 1900, {}],
     ['occupied', 85, {}],
@@ -163,6 +174,24 @@ describe('raising and lowering land', () => {
     expect(sim.getView().effigies).toHaveLength(2);
     expect(sim.check(shape('raiseLand', 200))).toBe('occupied');
   });
+
+  it.each(['raiseLand', 'lowerLand'] as const)(
+    '%s beside an edit that a later effigy stands close to stays where it was asked',
+    (kind) => {
+      const { sim } = start({ faithUnits: 1000 * FAITH_UNITS });
+      sim.enqueue(shape('raiseLand', 600));
+      sim.enqueue({ type: 'PlaceEffigy', position: at(520) });
+      sim.tick();
+      expect(sim.getView().effigies).toHaveLength(2);
+      expect(sim.check(shape(kind, 600))).toBe('occupied');
+      // 100 m from the effigy, 20 m from the edit.
+      sim.enqueue(shape(kind, 620));
+      sim.tick();
+      const [, added] = sim.getView().terrainEdits;
+      expect(added?.center.x).toBeCloseTo(at(620).x, 12);
+      expect(added?.center.z).toBeCloseTo(at(620).z, 12);
+    },
+  );
 
   it('holds only so many edits, but can still change those it has', () => {
     const many: TerrainEdit[] = Array.from({ length: SHAPE_LAND.maxEdits }, (_, i) => ({

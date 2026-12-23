@@ -180,5 +180,5 @@ The owner delegated these; the owner can change any of them, best before the mil
 
 ## Working efficiently
 - Keep docs as memory, but keep them lean: each session reads PILLARS, ARCHITECTURE and ROADMAP in full. Put long measurement tables and history in PR descriptions; the docs keep the latest numbers and the decisions.
-- Tests: share full-planet fixtures and prefer small synthetic fixtures (H-01). Watch the suite time (it was ~22 s at 682 tests after M3-04).
+- Tests: share full-planet fixtures and prefer small synthetic fixtures (H-01). Watch the suite time (~41 s at 1,228 tests after H-02).
 - Stack tasks whose data changes overlap (`PLANET_GEN_VERSION` and snapshot hashes) instead of running them in parallel.

@@ -14,13 +14,11 @@ import { DEFAULT_LAKE_THRESHOLDS, type LakeThresholds, identifyLakes } from './l
 
 export { RIVER_MIN_DISCHARGE, classifyRivers, computeDischarge } from './accumulation';
 export { diffuseLand, streamPowerErode, type StreamPowerParams } from './erosion';
-export { type FloodResult, floodFromOcean, isOcean } from './fillDepressions';
+export { type FloodResult, floodFromOcean } from './fillDepressions';
 export { NO_FLOW, computeFlowTo, upstreamOrder } from './flowRouting';
 export { KM2_PER_SR, M2_PER_SR, cellDistanceM, neighbourDistancesM } from './geometry';
 export {
   DEFAULT_LAKE_THRESHOLDS,
-  LAKE_MIN_AREA_M2,
-  LAKE_MIN_DEPTH_M,
   NO_LAKE,
   identifyLakes,
   type LakeResult,

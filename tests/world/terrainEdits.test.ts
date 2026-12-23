@@ -1,6 +1,7 @@
 import { describe, expect, it } from 'vitest';
 import { latLonToVec3 } from '../../src/shared/cubeSphere';
 import type { Vec3 } from '../../src/shared/math';
+import { createRng } from '../../src/shared/rng';
 import { PLANET_RADIUS_M } from '../../src/shared/scale';
 import {
   LOWERS,
@@ -76,7 +77,7 @@ describe('applyTerrainEdit', () => {
     expect(applyTerrainEdit(list, edit(0)).map((e) => e.metres)).toEqual([8, -8, 8]);
   });
 
-  it('mergedDab: onto the nearest edit of the same radius and direction', () => {
+  it('mergedDab: onto the nearest edit of the same radius, one it can be added to first', () => {
     const list = [edit(0), edit(50)];
     const to = (east: number, metres = 8, radius = RADIUS): Vec3 =>
       mergedDab(list, { ...edit(east, metres), radius }, MERGE).center;
@@ -84,7 +85,73 @@ describe('applyTerrainEdit', () => {
     expect(to(30)).toEqual(at(50));
     expect(to(90)).toEqual(at(90));
     expect(to(20, 8, RADIUS / 2)).toEqual(at(20));
-    expect(to(20, -8)).toEqual(at(20));
+    // The other way: on the same spot, so that it can be folded.
+    expect(to(20, -8)).toEqual(at(0));
+    expect(to(30, -8)).toEqual(at(50));
+    expect(to(90, -8)).toEqual(at(90));
+  });
+
+  it('back and forth on one spot leaves a few edits, and the ground as if all were kept', () => {
+    let list: readonly TerrainEdit[] = [];
+    const plain: TerrainEdit[] = [];
+    let most = 0;
+    for (let i = 0; i < 600; i++) {
+      // A finger is never on exactly the same place.
+      const dab = edit(12 * Math.sin(i), i % 2 ? -8 : 8, 12 * Math.cos(i * 1.7));
+      const merged = mergedDab(list, dab, MERGE);
+      list = applyTerrainEdit(list, merged);
+      plain.push(merged);
+      most = Math.max(most, list.length);
+    }
+    expect(most).toBe(2);
+    for (const [lo, hi] of [
+      [-48, 48],
+      [-3, 11],
+      [-2, 1],
+      [0, 20],
+      [-20, 0],
+    ] as const) {
+      for (let e = -90; e <= 90; e += 15) {
+        const p = at(e, 20);
+        expect(moves(list, p, lo, hi)).toBeCloseTo(moves(plain, p, lo, hi), 9);
+      }
+    }
+  });
+
+  it('folds only what moves no ground, among neighbours of either direction too', () => {
+    const rng = createRng('fold');
+    let folded = 0;
+    for (let run = 0; run < 60; run++) {
+      const spots = run % 2 ? [0, 45, 90] : [0, 60];
+      let list: readonly TerrainEdit[] = [];
+      const plain: TerrainEdit[] = [];
+      for (let i = 0; i < 40; i++) {
+        const up = rng.next() < 0.5 ? 8 : -8;
+        const dab = edit(spots[Math.floor(rng.next() * spots.length)] as number, up);
+        for (let n = 1 + Math.floor(rng.next() * 4); n > 0; n--) {
+          list = applyTerrainEdit(list, dab);
+          plain.push(dab);
+        }
+      }
+      folded += plain.length - list.length;
+      for (const [lo, hi] of [
+        [-48, 48],
+        [-7, 13],
+        [0, 5],
+      ] as const) {
+        for (let e = -70; e <= 160; e += 10) {
+          const p = at(e, 10);
+          expect(moves(list, p, lo, hi)).toBeCloseTo(moves(plain, p, lo, hi), 9);
+        }
+      }
+    }
+    expect(folded).toBeGreaterThan(3000);
+  });
+
+  it('folds the pile an older save has on a spot with the next dab there', () => {
+    const pile = Array.from({ length: 301 }, (_, i) => edit(0, i % 2 ? -8 : 8));
+    const far = edit(500);
+    expect(applyTerrainEdit([far, ...pile], edit(0, -8))).toEqual([far, edit(0), edit(0, -8)]);
   });
 
   it('adding to an earlier edit is the same as appending, within any limits', () => {

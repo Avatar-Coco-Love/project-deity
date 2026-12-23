@@ -31,9 +31,9 @@ const MAX_PAN_STEP = 0.02;
 /** Wheel zoom sensitivity: factor = exp(deltaY * WHEEL_ZOOM). */
 const WHEEL_ZOOM = 0.001;
 /** Time constant (s) of the double-tap recenter animation (~90% of the way in 0.3 s). */
-export const RECENTER_TIME_CONSTANT_S = 0.13;
+const RECENTER_TIME_CONSTANT_S = 0.13;
 /** Largest frame step (s) fed to animations, so a stalled tab does not jump. */
-export const MAX_FRAME_DT_S = 0.1;
+const MAX_FRAME_DT_S = 0.1;
 
 /**
  * Rotation (dYaw, dPitch) for a drag of (dx, dy) pixels. Dragging moves the planet with the

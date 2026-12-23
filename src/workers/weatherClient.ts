@@ -67,7 +67,7 @@ function seasonalWindInputs(data: PlanetData): Pick<WeatherPlanetInputs, 'wind'>
 }
 
 /** Copies of the planet fields the weather needs (transferable, the view keeps its own). */
-export function weatherPlanetInputs(data: PlanetData): WeatherPlanetInputs {
+function weatherPlanetInputs(data: PlanetData): WeatherPlanetInputs {
   const f = data.fields;
   return {
     gridN: data.gridN,

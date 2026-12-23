@@ -19,7 +19,7 @@ export interface TerrainEdit {
 
 /** The edits together move no point by more than this many metres, up or down. */
 export const TERRAIN_EDIT_MAX_M = 48;
-export const TERRAIN_EDIT_MAX_RADIUS = 0.1;
+const TERRAIN_EDIT_MAX_RADIUS = 0.1;
 
 /** The brush at squared relative distance `t2` = (d / radius)^2: 1 to 0, value and slope 0 at 1. */
 export function editFalloff(t2: number): number {
@@ -39,6 +39,9 @@ export function editMetresAt(edit: TerrainEdit, x: number, y: number, z: number)
   return edit.metres * editFalloff(d2 / (r * r));
 }
 
+const distance2 = (a: Vec3, b: Vec3): number =>
+  (a.x - b.x) ** 2 + (a.y - b.y) ** 2 + (a.z - b.z) ** 2;
+
 /**
  * Index of the edit a dab may be added to, or -1: the nearest one of the same radius and direction
  * (up or down) within `mergeRad`, with no edit of the other direction after it that the dab could
@@ -51,8 +54,7 @@ function mergeIndex(edits: readonly TerrainEdit[], dab: TerrainEdit, mergeRad: n
   let limit = chordOf(mergeRad) ** 2;
   for (let i = edits.length - 1; i >= 0; i--) {
     const e = edits[i] as TerrainEdit;
-    const c = e.center;
-    const d2 = (center.x - c.x) ** 2 + (center.y - c.y) ** 2 + (center.z - c.z) ** 2;
+    const d2 = distance2(center, e.center);
     if (e.metres > 0 !== metres > 0) {
       if (d2 < (e.radius + radius + mergeRad) ** 2) break;
     } else if (e.radius === radius && (best < 0 ? d2 <= limit : d2 < limit)) {
@@ -64,21 +66,68 @@ function mergeIndex(edits: readonly TerrainEdit[], dab: TerrainEdit, mergeRad: n
 }
 
 /**
- * `dab` moved onto the centre of a near earlier edit (within `mergeRad`) if
- * {@link applyTerrainEdit} can then add it to that one, else as it is.
+ * `dab` moved onto the centre of a near earlier edit of its radius (within `mergeRad`): one that
+ * {@link applyTerrainEdit} can then add it to, else the nearest of either direction, so that going
+ * back and forth on one spot stays on one centre and can be folded. As it is if none is near.
  */
 export function mergedDab(
   edits: readonly TerrainEdit[],
   dab: TerrainEdit,
   mergeRad: number,
 ): TerrainEdit {
-  const into = edits[mergeIndex(edits, dab, mergeRad)];
+  let into = edits[mergeIndex(edits, dab, mergeRad)];
+  if (!into) {
+    let limit = chordOf(mergeRad) ** 2;
+    for (const e of edits) {
+      const d2 = distance2(dab.center, e.center);
+      if (e.radius !== dab.radius || d2 > limit) continue;
+      limit = d2;
+      into = e;
+    }
+  }
   return into ? { ...dab, center: into.center } : dab;
 }
 
 /**
+ * Folds back and forth on one spot, in place: three edits of one centre and radius, the middle one
+ * the other way and no larger than either neighbour, move every point as their sum does. If the
+ * first or the third stops at a limit of the ground, so does the sum; the middle one cannot reach
+ * the other limit unless the third stops at this one anyway. Edits between them that go the way of
+ * the outer two may be passed over; one the other way that overlaps stops the search. `i`: the
+ * edit just changed. So a spot keeps a few edits however often its direction changes.
+ */
+function foldBackAndForth(edits: TerrainEdit[], i: number): void {
+  let last = i;
+  for (;;) {
+    const c = edits[last] as TerrainEdit;
+    let back = -1;
+    let first = -1;
+    for (let k = last - 1; k >= 0 && first < 0; k--) {
+      const e = edits[k] as TerrainEdit;
+      const d2 = distance2(c.center, e.center);
+      if (d2 >= (c.radius + e.radius) ** 2) continue;
+      const same = d2 === 0 && e.radius === c.radius;
+      if (e.metres > 0 !== c.metres > 0) {
+        if (!same || back >= 0) return;
+        back = k;
+      } else if (same && back >= 0) first = k;
+    }
+    if (first < 0) return;
+    const a = edits[first] as TerrainEdit;
+    const b = edits[back] as TerrainEdit;
+    if (Math.abs(b.metres) > Math.min(Math.abs(a.metres), Math.abs(c.metres))) return;
+    edits[first] = Object.freeze({ ...a, metres: a.metres + b.metres + c.metres });
+    edits.splice(last, 1);
+    edits.splice(back, 1);
+    last = first;
+  }
+}
+
+/**
  * The list after `edit`: added to an earlier edit of exactly its centre and radius where that is
- * the same as appending it (`mergeIndex`), else appended. The input is kept.
+ * the same as appending it (`mergeIndex`), else appended; then back and forth on that spot is
+ * folded ({@link foldBackAndForth}). The ground is the same as with the edit appended. The input is
+ * kept.
  */
 export function applyTerrainEdit(
   edits: readonly TerrainEdit[],
@@ -89,8 +138,9 @@ export function applyTerrainEdit(
   const next = edits.slice();
   const metres = edit.metres + (i < 0 ? 0 : (edits[i] as TerrainEdit).metres);
   const merged = Object.freeze({ center: Object.freeze({ x, y, z }), radius: edit.radius, metres });
-  if (i < 0) next.push(merged);
-  else next[i] = merged;
+  const at = i < 0 ? next.length : i;
+  next[at] = merged;
+  foldBackAndForth(next, at);
   return Object.freeze(next);
 }
 

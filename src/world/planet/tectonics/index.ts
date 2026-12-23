@@ -18,7 +18,6 @@ export {
 } from './computeTectonics';
 export {
   DistanceScratch,
-  chordToAngle,
   latticeField,
   nearestSourceDistance,
   type DistanceOptions,

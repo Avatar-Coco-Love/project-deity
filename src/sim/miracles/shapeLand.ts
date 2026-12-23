@@ -55,6 +55,9 @@ export function createShapeLand(options: ShapeLandOptions): ShapeLandSystem {
   let edits = terrainEditList(options.edits ?? []);
   const clear = 2 * Math.sin(rad(SHAPE_LAND.radiusM + SHAPE_LAND.effigyFootM) / 2);
 
+  const nearEffigy = (c: SurfacePoint): boolean =>
+    effigies().some(({ position: q }) => Math.hypot(q.x - c.x, q.y - c.y, q.z - c.z) < clear);
+
   /** The dab and the list after it, or why not. */
   const plan = (
     kind: ShapeLandKind,
@@ -70,12 +73,11 @@ export function createShapeLand(options: ShapeLandOptions): ShapeLandSystem {
     const water = world.standingWaterAt(p.x, p.y, p.z);
     if (water !== 'none') return water;
     const metres = kind === 'raiseLand' ? SHAPE_LAND.stepM : -SHAPE_LAND.stepM;
-    const dab = mergedDab(edits, { center: p, radius: RADIUS, metres }, rad(SHAPE_LAND.mergeM));
-    const { center } = dab;
-    const near = effigies().some(
-      ({ position: q }) => Math.hypot(q.x - center.x, q.y - center.y, q.z - center.z) < clear,
-    );
-    if (near) return 'occupied';
+    const asked: TerrainEdit = { center: p, radius: RADIUS, metres };
+    const merged = mergedDab(edits, asked, rad(SHAPE_LAND.mergeM));
+    // Moved too near an effigy that was raised after the edit it would join: it stays where asked.
+    const dab = nearEffigy(merged.center) ? asked : merged;
+    if (nearEffigy(dab.center)) return 'occupied';
     const now = world.elevationM(p.x, p.y, p.z);
     const moved = Math.abs(world.elevationAfterEditM(p.x, p.y, p.z, dab) - now);
     if (moved < SHAPE_LAND.minEffectM) return 'limit';

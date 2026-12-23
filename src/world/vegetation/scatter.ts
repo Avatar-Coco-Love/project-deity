@@ -13,7 +13,6 @@ import { isValidChunkId, type ChunkId } from '../../shared/chunk';
 import { faceUvToSphere, type Face } from '../../shared/cubeSphere';
 import { smoothstep } from '../../shared/math';
 import { createRng, hash32 } from '../../shared/rng';
-import { PLANET_RADIUS_M } from '../../shared/scale';
 import type { TemperatureFn } from '../faceMesh';
 import type { PlanetGrid } from '../planetGrid';
 import type { Terrain } from '../terrain';
@@ -30,21 +29,19 @@ import {
 /** Lattice cells per cube-face side: 64 lod-6 chunks x 16, ~9.8 m at the face centre. */
 export const PLANT_LATTICE_N = 1024;
 /** A plant sits within the middle `PLANT_JITTER` of its lattice cell on each axis (min gap 0.2 cell). */
-export const PLANT_JITTER = 0.8;
+const PLANT_JITTER = 0.8;
 /** Chunks at this lod or finer carry trees (lod 5: ~312 m chunks, up to 1,024 lattice cells). */
-export const PLANT_TREE_LOD = 5;
+const PLANT_TREE_LOD = 5;
 /** Chunks at this lod or finer carry every kind (trees, shrubs, grass clumps). */
-export const PLANT_ALL_LOD = 6;
+const PLANT_ALL_LOD = 6;
 /** Local ground slope (rise over run, over ~20 m) ramp at a plant: kept below `start`, none above `end`. */
-export const PLANT_SLOPE_START = 0.7;
-export const PLANT_SLOPE_END = 1.3;
+const PLANT_SLOPE_START = 0.7;
+const PLANT_SLOPE_END = 1.3;
 /** Slope blocks: the local slope at a plant is taken over this many lattice cells (~20 m). */
-export const PLANT_SLOPE_CELLS = 2;
+const PLANT_SLOPE_CELLS = 2;
 /** Per-plant tree line (warmest season at the plant's own altitude, C): sub-cell timberlines. */
-export const PLANT_TREE_WARM_BARE = 3;
-export const PLANT_TREE_WARM_FULL = 7;
-/** Bytes per plant instance: 12 (position) + 4 (attributes) + 4 (lattice cell). */
-export const PLANT_INSTANCE_BYTES = 20;
+const PLANT_TREE_WARM_BARE = 3;
+const PLANT_TREE_WARM_FULL = 7;
 /**
  * Lake beaches stay bare (M3-05): no plant within this many metres of a lake shoreline on the dry
  * side (the smooth signed shore distance of M3-11; equals its exact beach ramp,
@@ -321,14 +318,3 @@ export function createPlantScatter(inputs: PlantScatterInputs): PlantScatter {
 
   return { plantAt, chunk };
 }
-
-/** Bytes a chunk's plants add to its transfer (and its memory). */
-export function plantInstanceBytes(p: PlantInstances | null | undefined): number {
-  if (!p) return 0;
-  return (
-    p.count * PLANT_INSTANCE_BYTES + (p.climate?.byteLength ?? 0) + (p.foliage?.byteLength ?? 0)
-  );
-}
-
-/** Metres per lattice cell at the face centre (documentation helper). */
-export const PLANT_LATTICE_CELL_M = ((Math.PI / 2) * PLANET_RADIUS_M) / PLANT_LATTICE_N;

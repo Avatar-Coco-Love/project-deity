@@ -6,8 +6,9 @@ export default defineConfig({
   base: '/project-deity/',
   build: {
     target: 'es2022',
-    // three.js alone is ~500 kB minified (~130 kB gzip); the real budget is 5 MB transferred.
-    chunkSizeWarningLimit: 800,
+    // One main bundle on purpose (~900 kB minified, three.js is ~500 kB of it): almost all of it is
+    // needed for the first frame. The real budget is 5 MB transferred. See "Performance budgets".
+    chunkSizeWarningLimit: 1000,
   },
   test: {
     include: ['tests/**/*.test.ts'],

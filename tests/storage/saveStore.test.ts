@@ -163,6 +163,44 @@ describe('the save store', () => {
       expect(await reader.write('two')).toBe(false);
       expect(await newer.write('three')).toBe(true);
     });
+
+    it('stays with a tab that opened it since, also before any world was saved', async () => {
+      const { idb, tab } = browser();
+      vi.spyOn(console, 'warn').mockImplementation(() => undefined);
+      const [owner, reader, newer] = [tab(), tab(), tab()];
+      await owner.claim();
+      idb.db.quotaExceeded = true;
+      expect(await reader.claim()).toEqual({ save: undefined, mine: false });
+      idb.db.quotaExceeded = false;
+      await newer.claim();
+      // Only the turn tells: neither tab has saved anything.
+      expect(await reader.write('two')).toBe(false);
+      expect(await newer.write('three')).toBe(true);
+      expect((await tab().claim()).save).toBe('three');
+    });
+  });
+
+  it.each(['opening', 'reading'])('a claim given up while %s takes nothing over', async (when) => {
+    const { idb, tab } = browser();
+    const [owner, late] = [tab(), tab()];
+    await owner.claim();
+    await owner.write('one');
+    const before = [...idb.slot];
+    vi.useFakeTimers();
+    if (when === 'opening') idb.openMs = 100;
+    else idb.db.hanging = true;
+    const quit = new AbortController();
+    const claim = expect(late.claim(quit.signal)).rejects.toThrow('given up');
+    await vi.advanceTimersByTimeAsync(50);
+    quit.abort();
+    idb.db.hanging = false;
+    void idb.db.run();
+    await vi.advanceTimersByTimeAsync(200);
+    await claim;
+    expect([...idb.slot]).toEqual(before);
+    const write = owner.write('two');
+    await vi.advanceTimersByTimeAsync(10);
+    expect(await write).toBe(true);
   });
 
   describe('after the database was deleted', () => {

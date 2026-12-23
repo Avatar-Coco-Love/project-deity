@@ -7,7 +7,7 @@
  */
 
 /** Time constant (s) of the velocity decay: speed falls to ~37% after this long. */
-export const INERTIA_TIME_CONSTANT_S = 0.35;
+const INERTIA_TIME_CONSTANT_S = 0.35;
 /** Inertia stops below this speed (px/s). */
 export const INERTIA_STOP_SPEED = 15;
 

@@ -11,40 +11,40 @@ export type Rgb = readonly [number, number, number];
 
 /** Direct sunlight at noon and at sunset (linear RGB, intensity included). */
 export const SUN_NOON: Rgb = [1.15, 1.1, 1.0];
-export const SUN_SET: Rgb = [1.1, 0.5, 0.22];
+const SUN_SET: Rgb = [1.1, 0.5, 0.22];
 /** Sun elevation (sine) over which direct light fades in at the terminator (sun disc rising). */
-export const SUN_RISE_START = -0.04;
-export const SUN_RISE_END = 0.08;
+const SUN_RISE_START = -0.04;
+const SUN_RISE_END = 0.08;
 /** Sun elevation (sine) below which sunlight is reddened (fully at the horizon). */
-export const SUN_WARM_END = 0.35;
+const SUN_WARM_END = 0.35;
 /** Sky (ambient) light by day and by night: night stays dim and cool, but readable. */
 export const AMBIENT_DAY: Rgb = [0.3, 0.34, 0.4];
 export const AMBIENT_NIGHT: Rgb = [0.045, 0.06, 0.11];
 /** Sun elevation band over which ambient light goes from night to day (twilight). */
-export const AMBIENT_NIGHT_END = -0.25;
-export const AMBIENT_DAY_START = 0.2;
+const AMBIENT_NIGHT_END = -0.25;
+const AMBIENT_DAY_START = 0.2;
 /** Atmosphere colour (haze, rim glow, water reflections) by day, at sunset and by night. */
-export const SKY_DAY: Rgb = [0.24, 0.45, 0.95];
-export const SKY_SUNSET: Rgb = [0.95, 0.38, 0.12];
-export const SKY_NIGHT: Rgb = [0.012, 0.018, 0.045];
+const SKY_DAY: Rgb = [0.24, 0.45, 0.95];
+const SKY_SUNSET: Rgb = [0.95, 0.38, 0.12];
+const SKY_NIGHT: Rgb = [0.012, 0.018, 0.045];
 /** Width (in sun-elevation sine) and strength of the sunset band around the terminator. */
-export const SUNSET_WIDTH = 0.12;
-export const SUNSET_STRENGTH = 0.4;
+const SUNSET_WIDTH = 0.12;
+const SUNSET_STRENGTH = 0.4;
 /** Sun elevation band over which the sky goes from night to day. */
-export const SKY_NIGHT_END = -0.3;
-export const SKY_DAY_START = 0.25;
+const SKY_NIGHT_END = -0.3;
+const SKY_DAY_START = 0.25;
 /**
  * Haze along a view ray: `1 - exp(-HAZE_DENSITY / (mu + HAZE_BIAS))`, `mu` = cosine between the
  * ray (reversed) and the local up. ~3% looking straight down, ~45% at grazing angles: the planet's
  * limb glows, close-ups (looking down) stay clear.
  */
 export const HAZE_DENSITY = 0.03;
-export const HAZE_BIAS = 0.04;
+const HAZE_BIAS = 0.04;
 /** Haze multiplier while a data overlay is shown (keep the overlay's colours readable). */
 export const OVERLAY_HAZE = 0.3;
 /** Atmosphere rim above the planet: thickness (radii), glow falloff exponent and brightness. */
 export const ATMOSPHERE_HEIGHT = 0.06;
-export const ATMOSPHERE_FALLOFF = 2.2;
+const ATMOSPHERE_FALLOFF = 2.2;
 export const ATMOSPHERE_GLOW = 0.9;
 /** Background (space) colour, linear RGB of sRGB #0b0d17. */
 export const SPACE_COLOR: Rgb = [0.0033, 0.004, 0.0086];
@@ -68,14 +68,14 @@ export const AERIAL_SCALE_HEIGHT_M = 250;
 export const AERIAL_FULL_RANGE = 0.02;
 export const AERIAL_NONE_RANGE = 0.07;
 /** Ground sky (M3-06): zenith and horizon as multiples of {@link skyColor} and of its luminance. */
-export const SKY_ZENITH_SCALE = 0.8;
-export const SKY_HORIZON_SCALE = 0.55;
-export const SKY_HORIZON_WHITE = 0.55;
+const SKY_ZENITH_SCALE = 0.8;
+const SKY_HORIZON_SCALE = 0.55;
+const SKY_HORIZON_WHITE = 0.55;
 /** Exponent of the horizon brightening (larger = thinner band). */
-export const SKY_HORIZON_POWER = 4;
+const SKY_HORIZON_POWER = 4;
 /** Sun glare (forward scattering) around the sun: broad and tight lobes (exponent, strength). */
-export const GLARE_WIDE: readonly [number, number] = [6, 0.25];
-export const GLARE_TIGHT: readonly [number, number] = [48, 0.55];
+const GLARE_WIDE: readonly [number, number] = [6, 0.25];
+const GLARE_TIGHT: readonly [number, number] = [48, 0.55];
 /**
  * Sun disc in the ground sky (sky pass only): cosines of its soft edge and its brightness. Both
  * cosines round to 1 in 16-bit floats: compare them with a highp cosine only.
@@ -84,7 +84,7 @@ export const SUN_DISC_COS_OUTER = 0.99985;
 export const SUN_DISC_COS_INNER = 0.99993;
 export const SUN_DISC_BRIGHTNESS = 12;
 /** Strength of the sunset glow toward the sun near the horizon. */
-export const SUNSET_GLOW = 0.8;
+const SUNSET_GLOW = 0.8;
 
 function smoothstep(e0: number, e1: number, x: number): number {
   const t = Math.min(1, Math.max(0, (x - e0) / (e1 - e0)));

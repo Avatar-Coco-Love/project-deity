@@ -17,7 +17,7 @@ import {
 import type { PlanetWorkerRequest, PlanetWorkerResponse } from './planetProtocol';
 
 /** Minimum overall-progress step between progress messages (stage changes always post). */
-export const PROGRESS_STEP = 0.01;
+const PROGRESS_STEP = 0.01;
 /** Progress stage posted on a cache hit (the overlay shows "Loading world..."). */
 export const CACHE_LOAD_STAGE = 'load';
 /** A cache lookup slower than this is abandoned and the planet generated instead (ms). */

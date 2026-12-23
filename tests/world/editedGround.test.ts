@@ -283,13 +283,15 @@ describe('water stays as it was', () => {
       for (const metres of [40, -40]) {
         edited.edits.set([dab(p, metres)]);
         let last = NaN;
+        let steepest = 0; // one `expect` per line: per step they take most of the time
         for (let s = -85; s <= 85; s += 0.5) {
           const q = moved(p, s, 0.37 * s);
           const d = heightM(edited, q) - heightM(plain, q);
-          // 0.53 m along the ground. The steepest seen is 1.34 m, on a raised lake bank.
-          if (!Number.isNaN(last)) expect(Math.abs(d - last)).toBeLessThan(1.5);
+          if (!Number.isNaN(last)) steepest = Math.max(steepest, Math.abs(d - last));
           last = d;
         }
+        // Per 0.53 m along the ground. The steepest seen is 1.34 m, on a raised lake bank.
+        expect(steepest).toBeLessThan(1.5);
       }
     }
   });

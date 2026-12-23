@@ -41,7 +41,7 @@ export interface WildlifePlanetInputs {
 }
 
 /** Trapezoid in [0, 1]: 0 outside (a, d), 1 on [b, c]. */
-export function comfort(band: readonly [number, number, number, number], tempC: number): number {
+function comfort(band: readonly [number, number, number, number], tempC: number): number {
   const [a, b, c, d] = band;
   if (!(tempC > a && tempC < d)) return 0;
   if (tempC < b) return (tempC - a) / (b - a);
@@ -52,13 +52,13 @@ export function comfort(band: readonly [number, number, number, number], tempC: 
  * Sea productivity in [0, 1]: rich shallow shelves, poor open ocean, better where cold water wells
  * up (a negative sea-surface temperature anomaly from the currents).
  */
-export function seaProductivity(depthM: number, sstAnomalyC: number): number {
+function seaProductivity(depthM: number, sstAnomalyC: number): number {
   const shelf = 1 - smoothstep(20, 60, depthM);
   return clamp(0.15 + 0.6 * shelf + 0.35 * clamp(-sstAnomalyC / 4, 0, 1), 0, 1);
 }
 
 /** Preference for a depth range, fading out over half the bound on either side. */
-export function depthFactor(range: readonly [number, number], depthM: number): number {
+function depthFactor(range: readonly [number, number], depthM: number): number {
   const [lo, hi] = range;
   return smoothstep(0.5 * lo, lo, depthM) * (1 - smoothstep(hi, 1.5 * hi, depthM));
 }
@@ -67,11 +67,11 @@ export function depthFactor(range: readonly [number, number], depthM: number): n
  * Drinking water in [0, 1] in one season: rivers and lakes in the region count fully, those next
  * to it 0.7; elsewhere water holes follow the season's rain (20-150 mm).
  */
-export function drinkingWater(access: number, precipMm: number): number {
+function drinkingWater(access: number, precipMm: number): number {
   return Math.max(access, smoothstep(20, 150, precipMm));
 }
 
-/** One planet cell in one season, as {@link habitatQuality} sees it. */
+/** One planet cell in one season, as the habitat quality sees it. */
 export interface HabitatCell {
   water: 'none' | 'sea' | 'lake';
   river: boolean;
@@ -92,7 +92,7 @@ export interface HabitatCell {
  * The lasting part of the habitat quality of a cell for a species, in [0, 1]: the right surface,
  * biome affinity, and food that does not follow the seasons (canopy, sea, lakes).
  */
-export function siteQuality(s: SpeciesInfo, c: HabitatCell): number {
+function siteQuality(s: SpeciesInfo, c: HabitatCell): number {
   if (s.food === 'freshwater') return c.water === 'lake' ? 1 : c.river ? 0.25 : 0;
   if (c.water === 'lake') return 0;
   if (s.medium === 'land' && c.water !== 'none') return 0;
@@ -105,21 +105,12 @@ export function siteQuality(s: SpeciesInfo, c: HabitatCell): number {
 }
 
 /** The season's part, in [0, 1]: temperature comfort, drinking water and forage. */
-export function seasonQuality(s: SpeciesInfo, c: HabitatCell): number {
+function seasonQuality(s: SpeciesInfo, c: HabitatCell): number {
   const ease = comfort(s.comfortC, c.tempC);
   if (!(ease > 0)) return 0;
   const thirst =
     s.waterNeed > 0 ? 1 - s.waterNeed * (1 - drinkingWater(c.waterAccess, c.precipMm)) : 1;
   return ease * thirst * (s.food === 'forage' ? c.forage : 1);
-}
-
-/**
- * Habitat quality in [0, 1] of a cell for a species in one season. For `prey` species food is left
- * out: their capacity follows the living prey (`populations.ts`).
- */
-export function habitatQuality(s: SpeciesInfo, c: HabitatCell): number {
-  const site = siteQuality(s, c);
-  return site > 0 ? site * seasonQuality(s, c) : 0;
 }
 
 /**
@@ -180,7 +171,11 @@ function checkSpecies(s: SpeciesInfo, all: readonly SpeciesInfo[]): void {
   }
 }
 
-/** Sums {@link habitatQuality} over the planet cells of every region, per species and season. */
+/**
+ * Sums the habitat quality ({@link siteQuality} x {@link seasonQuality}, in [0, 1]) over the planet
+ * cells of every region, per species and season. For `prey` species food is left out: their
+ * capacity follows the living prey (`populations.ts`).
+ */
 export function buildHabitat(
   inputs: WildlifePlanetInputs,
   grid: PlanetGrid,

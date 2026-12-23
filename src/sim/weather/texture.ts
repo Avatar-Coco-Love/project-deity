@@ -14,7 +14,7 @@ export const WEATHER_TEXTURE_WIDTH = 128;
 export const WEATHER_TEXTURE_HEIGHT = 64;
 
 /** Precipitation (mm/day) at which the G channel saturates (sqrt-mapped). */
-export const TEXTURE_PRECIP_MAX = 40;
+const TEXTURE_PRECIP_MAX = 40;
 
 export interface TextureStencil {
   readonly width: number;

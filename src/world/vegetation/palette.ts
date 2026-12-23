@@ -12,9 +12,6 @@ import { Biome, BIOME_COUNT } from '../biomes';
 export const PlantKind = { Tree: 0, Shrub: 1, Grass: 2 } as const;
 export type PlantKind = (typeof PlantKind)[keyof typeof PlantKind];
 
-/** Display names indexed by {@link PlantKind}. */
-export const PLANT_KIND_NAMES: readonly string[] = ['tree', 'shrub', 'grass'];
-
 /**
  * Seasonal behaviour: `evergreen` keeps its foliage; `deciduous` drops it (grasses go dormant) in
  * the cold season; `dry-season` drops it (grasses brown) in the dry season.
@@ -375,7 +372,7 @@ function eligible(en: PaletteEntry, meanC: number): boolean {
 }
 
 /** Foliage thresholds of {@link foliage} (C, mm per season). */
-export const FOLIAGE_PARAMS = {
+const FOLIAGE_PARAMS = {
   /** Deciduous plants leaf out between these season temperatures (C). */
   coldBare: 0,
   coldFull: 8,
@@ -410,7 +407,7 @@ export function foliage(seasonality: Seasonality, tempC: number, precipMm: numbe
 }
 
 /** Forage value of one unit of cover per kind (grazing and browsing): tree, shrub, grass. */
-export const FORAGE_PALATABILITY: readonly [number, number, number] = [0.15, 0.5, 1];
+const FORAGE_PALATABILITY: readonly [number, number, number] = [0.15, 0.5, 1];
 
 /**
  * Forage index in [0, 1] in one season: `sum over kinds of cover x palatability x foliage` of the

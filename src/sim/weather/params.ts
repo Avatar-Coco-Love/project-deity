@@ -8,7 +8,7 @@ import { PLANET_RADIUS_M } from '../../shared/scale';
 import { DAY_LENGTH_S } from '../clock';
 
 /** Default weather grid: 6 x 32 x 32 = 6,144 cells (~2.8 degrees, ~310 climate km per cell). */
-export const DEFAULT_WEATHER_GRID_N = 32;
+const DEFAULT_WEATHER_GRID_N = 32;
 
 /**
  * Time compression of the weather: one game day stands for one Earth day (86,400 s), so a wind of
@@ -16,7 +16,7 @@ export const DEFAULT_WEATHER_GRID_N = 32;
  * climate km = game metres (see "Climate", scale conventions), i.e. the planet radius is
  * {@link PLANET_RADIUS_M} climate km.
  */
-export const EARTH_SECONDS_PER_SIM_SECOND = 86_400 / DAY_LENGTH_S;
+const EARTH_SECONDS_PER_SIM_SECOND = 86_400 / DAY_LENGTH_S;
 
 /** Angular displacement (radians) per sim second of a 1 m/s wind. */
 export const RAD_PER_SIM_SECOND_PER_MPS = EARTH_SECONDS_PER_SIM_SECOND / (PLANET_RADIUS_M * 1000);

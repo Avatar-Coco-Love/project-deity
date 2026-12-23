@@ -19,7 +19,6 @@ export {
   type SeasonPrecipitationInput,
 } from './precipitation';
 export {
-  TRANSPORT_MAX_SWEEPS,
   createTransportScratch,
   createUpwindGeometry,
   createUpwindStencil,
@@ -30,16 +29,5 @@ export {
   type UpwindGeometry,
   type UpwindStencil,
 } from './transport';
-export {
-  BEACH_MIN_MEAN_C,
-  BOREAL_MEAN_C,
-  ICE_CAP_WARMEST_C,
-  RAINFOREST_MM,
-  SEA_ICE_MEAN_C,
-  TREELINE_WARMEST_C,
-  TROPICAL_MEAN_C,
-  aridityThreshold,
-  classifyClimateBiome,
-  computeBiomes,
-} from './biome';
+export { aridityThreshold, classifyClimateBiome, computeBiomes } from './biome';
 export { CLIMATE_RIVER_MIN_DISCHARGE, landMeanPrecipitation, precipitationWeights } from './runoff';
