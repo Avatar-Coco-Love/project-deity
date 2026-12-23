@@ -525,6 +525,7 @@ Run one of these when its trigger fires, as its own PR, between milestone tasks.
   Trigger: at each milestone review, or when budgets or CI start failing often.
   Acceptance: check the hard rules across the codebase (no `three`/render/ui imports in sim or world, no `Math.random` in sim/world, no heavy main-thread work); docs match the code (interfaces in ARCHITECTURE.md, decisions log up to date); open "Left over" notes in this roadmap collected into tasks; dead code and unused exports removed; bundle sizes recorded.
   To do then: `startSite.test.ts` (seed `deity`), `weather/model.test.ts` ("emits snowfall...") and `wildlifeShipped.test.ts` can exceed the 5 s default timeout on a loaded machine (seen in M4-04).
+  Also then (M4-05): no test covers the `now.top === seen.top` check in `enter` (`saveStore.ts`); a load that times out can still take the save slot later, so an older open tab stops saving although the timed-out one saves nothing (the save itself is kept).
   Also: every change of direction on one spot adds a permanent terrain edit, so flipping powers there slows its chunk builds (300 alternating edits on one spot: 7-12 ms per finest chunk, 2,000: 17-38 ms, in workers) and uses up the 2,048 cap.
 
 ---
