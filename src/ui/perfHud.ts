@@ -71,7 +71,9 @@ export function createPerfHud(options: PerfHudOptions): PerfHud {
     padding: '0',
     border: 'none',
     background: 'transparent',
-    color: 'rgba(232, 234, 246, 0.45)',
+    color: 'rgba(232, 234, 246, 0.6)',
+    // Legible against a bright sky too.
+    textShadow: '0 0 3px rgba(5, 6, 12, 0.9)',
     font: '600 11px/1 ui-monospace, SFMono-Regular, Menlo, monospace',
     letterSpacing: '0.04em',
     textAlign: 'left',
@@ -141,7 +143,7 @@ export function createPerfHud(options: PerfHudOptions): PerfHud {
     visible = show;
     panel.style.display = show ? 'block' : 'none';
     button.setAttribute('aria-pressed', String(show));
-    button.style.color = show ? 'rgba(232, 234, 246, 0.85)' : 'rgba(232, 234, 246, 0.45)';
+    button.style.color = show ? 'rgba(232, 234, 246, 0.85)' : 'rgba(232, 234, 246, 0.6)';
     lastRefresh = -Infinity;
     if (show) refresh();
   };

@@ -15,7 +15,7 @@ import {
   type WorldSeason,
 } from '../../world/worldQuery';
 import { sunDirection } from '../clock';
-import { groundRefusal } from '../effigies';
+import { EFFIGY_MAX_SLOPE, effigyRevealRadius, groundRefusal } from '../effigies';
 import { DEFAULT_START_TICK } from '../sim';
 
 /** Radius (radians, ~570 m) revealed around the start site before any effigy stands. */
@@ -28,6 +28,8 @@ const CANDIDATES = 3000;
 /** Rings looked at around a candidate (radians) and points per ring. */
 const RINGS = [0.045, START_GLIMPSE_RAD] as const;
 const PER_RING = 8;
+/** Share of the planet's land from which on a start site is no longer marked down for its reach. */
+const ENOUGH_LAND = 0.5;
 const SEASONS: readonly WorldSeason[] = [0, 1, 2, 3];
 
 /** Point `i` of an even (golden angle) spread. */
@@ -39,20 +41,52 @@ function spread(i: number): SurfacePoint {
 }
 
 /**
+ * For each point, the share of all of them that a chain of effigies started there can get to: each
+ * next one stands inside the reveal of one before. Seas wider than that cannot be crossed.
+ */
+export function effigyReach(points: readonly SurfacePoint[]): number[] {
+  const near = Math.cos(effigyRevealRadius(1));
+  const share = new Array<number>(points.length).fill(0);
+  const left = new Set(points.keys());
+  for (const first of left) {
+    left.delete(first);
+    const chain = [first];
+    // Grows while it is walked.
+    for (const i of chain) {
+      const a = points[i] as SurfacePoint;
+      for (const j of left) {
+        const b = points[j] as SurfacePoint;
+        if (a.x * b.x + a.y * b.y + a.z * b.z < near) continue;
+        left.delete(j);
+        chain.push(j);
+      }
+    }
+    for (const i of chain) share[i] = chain.length / points.length;
+  }
+  return share;
+}
+
+/**
  * Where the game opens: gentle, habitable land with land around it, a river near if possible, and
- * on the morning side of the planet at the default start tick (so the first look is not at night).
+ * on the morning side of the planet at the default start tick (so the first look is not at night),
+ * and not on an island that effigies cannot leave (M4-06).
  * Null only on a planet with no ground for an effigy. `world` should have the detailed terrain;
- * candidates are compared on the planet fields alone (~20 ms) and only the best are checked on it.
+ * candidates are compared on the planet fields alone (~20-45 ms) and only the best are checked on it.
  */
 export function findStartSite(world: World): SurfacePoint | null {
   const coarse = createWorld(world.view);
   const sun = sunDirection(DEFAULT_START_TICK);
   const EN = [0, 0, 0, 0, 0, 0];
   const ranked: { p: SurfacePoint; score: number }[] = [];
+  const dry: SurfacePoint[] = [];
   for (let i = 0; i < CANDIDATES; i++) {
     const p = spread(i);
+    if (coarse.waterAt(p.x, p.y, p.z) !== 'none') continue;
+    if (coarse.slopeAt(p.x, p.y, p.z) <= EFFIGY_MAX_SLOPE) dry.push(p);
+  }
+  const reach = effigyReach(dry);
+  for (const [i, p] of dry.entries()) {
     const { x, y, z } = p;
-    if (coarse.waterAt(x, y, z) !== 'none') continue;
     const biome = coarse.biomeAt(x, y, z);
     if (biome === Biome.Snow || biome === Biome.SeaIce) continue;
     const warmest = Math.max(...SEASONS.map((s) => coarse.temperatureC(x, y, z, s)));
@@ -84,8 +118,15 @@ export function findStartSite(world: World): SurfacePoint | null {
     // Morning: the sun well up and still climbing (it moves west, so it stands in the east).
     const up = smoothstep(0.2, 0.6, x * sun.x + y * sun.y + z * sun.z);
     const climbing = ex * sun.x + ey * sun.y + ez * sun.z > 0 ? 1 : 0.5;
+    const roam = Math.min(1, (reach[i] as number) / ENOUGH_LAND);
     const score =
-      living * share * share * (0.1 + 0.9 * flat) * (0.1 + 0.9 * up * climbing) * (1 + 0.2 * river);
+      roam *
+      living *
+      share *
+      share *
+      (0.1 + 0.9 * flat) *
+      (0.1 + 0.9 * up * climbing) *
+      (1 + 0.2 * river);
     ranked.push({ p, score });
   }
   // Ties keep the order of the spread (the sort is stable).

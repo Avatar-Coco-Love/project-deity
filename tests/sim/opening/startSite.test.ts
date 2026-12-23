@@ -6,6 +6,8 @@ import {
   START_GLIMPSE_RAD,
   START_MAX_SLOPE,
   createSim,
+  effigyReach,
+  effigyRevealRadius,
   findStartSite,
   groundRefusal,
   solarElevation,
@@ -66,6 +68,20 @@ describe('findStartSite', () => {
     expect(sim.check({ type: 'PlaceEffigy', position: p })).toBeNull();
   });
 
+  it('does not open on an island that effigies cannot leave (M4-06)', () => {
+    // Without the reach in the score this planet opens on one with 1% of the land.
+    const world = worldOf(9, 32);
+    const site = findStartSite(world);
+    expect(site).not.toBeNull();
+    if (!site) return;
+    const land = Array.from({ length: 1500 }, (_, i) => {
+      const y = 1 - (2 * i + 1) / 1500;
+      const r = Math.sqrt(1 - y * y);
+      return { x: r * Math.sin(2.4 * i), y, z: r * Math.cos(2.4 * i) };
+    }).filter((p) => groundRefusal(world, p) === null);
+    expect(effigyReach([site, ...land])[0]).toBeGreaterThan(0.5);
+  });
+
   it('takes what ground there is, and says so when there is none', () => {
     const real = worldOf(3, 16);
     const steep: World = { ...real, slopeAt: () => EFFIGY_MAX_SLOPE };
@@ -108,5 +124,20 @@ describe('World.standingWaterAt', () => {
     // Without the detailed terrain it is the cell's water.
     const coarse = createWorld(world.view);
     expect(coarse.standingWaterAt(0.6, 0, 0.8)).toBe(coarse.waterAt(0.6, 0, 0.8));
+  });
+});
+
+describe('effigyReach', () => {
+  const at = (rad: number) => ({ x: Math.sin(rad), y: 0, z: Math.cos(rad) });
+  it('is the share of the points a chain of effigies gets to', () => {
+    const hop = effigyRevealRadius(1) * 0.9;
+    // Three in a row, a gap wider than a reveal, two more; the order does not matter.
+    const chain = [at(0), at(hop), at(2 * hop)];
+    const across = [at(2), at(2 + hop)];
+    expect(effigyReach([...chain, ...across])).toEqual([0.6, 0.6, 0.6, 0.4, 0.4]);
+    expect(effigyReach([at(2 * hop), at(2), at(0), at(2 + hop), at(hop)])).toEqual([
+      0.6, 0.4, 0.6, 0.4, 0.6,
+    ]);
+    expect(effigyReach([])).toEqual([]);
   });
 });

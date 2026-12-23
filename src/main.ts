@@ -66,7 +66,7 @@ overlay.setProgress('', 0);
 // `?fog=0`, `?save=0`). Everything below starts from it; what cannot be read is left alone.
 const slot = usesSaveSlot(window.location.search) ? createSaveSlot(createIdbSaveStore()) : null;
 const saved = (await slot?.load()) ?? null;
-if (saved) overlay.setProgress('load', 0);
+if (saved && !isUnopened(saved)) overlay.setProgress('load', 0);
 const seed = saved?.seed ?? parseWorldSeed(window.location.search);
 
 // World inspector (M2-04): tap a point to see its data; tap empty space (or close) to dismiss.

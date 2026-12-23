@@ -131,7 +131,9 @@ export function createSaveControl(
     top: 'calc(env(safe-area-inset-top, 0px) + 54px)',
     padding: '0',
     background: 'transparent',
-    color: 'rgba(232, 234, 246, 0.45)',
+    color: 'rgba(232, 234, 246, 0.6)',
+    // Legible against a bright sky too.
+    textShadow: '0 0 3px rgba(5, 6, 12, 0.9)',
     font: '600 11px/1.2 ui-monospace, SFMono-Regular, Menlo, monospace',
     letterSpacing: '0.04em',
     textAlign: 'left',
