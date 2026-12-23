@@ -22,7 +22,7 @@ import {
   shoreFloorColor,
   shoreLandColor,
 } from './coastDetail';
-import { type EditedGroundFn, createEditedGround } from './editedGround';
+import { type EditedGround, createEditedGround } from './editedGround';
 import type { ColorFn, RibbonFn, ShoreFn, WaterFn } from './faceMesh';
 import { createFbm, createSimplex3, type Noise3 } from './noise';
 import type { PlanetFieldArray } from './planet/planetData';
@@ -52,7 +52,7 @@ import {
   type Terrain,
   type TerrainSample,
 } from './terrain';
-import { TERRAIN_EDIT_MAX_M, type TerrainEditField, createTerrainEditField } from './terrainEdits';
+import { LOWERS, RAISES, type TerrainEditField, createTerrainEditField } from './terrainEdits';
 
 /** PlanetData fields the detail reads (sent to every chunk worker once). */
 export const PLANET_DETAIL_FIELDS = [
@@ -1278,7 +1278,7 @@ export function createPlanetTerrain(
 
   // Terrain edits (M4-04); `extraM` = more metres on trial (`elevationIfEditedAt`).
   const edits = options.edits ?? createTerrainEditField();
-  let editedGround: EditedGroundFn | null = null;
+  let editedGround: EditedGround | null = null;
   let extraM = 0;
   let cRevision = -1;
 
@@ -1330,14 +1330,16 @@ export function createPlanetTerrain(
       const sd = smoothAtVertex(lakeShoreDist, lakeShoreDistSlopes);
       if (sd > -LAKE_SHORE_DIST_MAX_M) lakeD = sd + LAKE_SHORE_NOISE_M * shoreNoise(x, y, z);
     }
-    const sum = edits.sumAt(x, y, z) + extraM;
-    if (sum !== 0) {
-      const m = Math.min(TERRAIN_EDIT_MAX_M, Math.max(-TERRAIN_EDIT_MAX_M, sum));
+    const moves = edits.gatherAt(x, y, z) | (extraM > 0 ? RAISES : extraM < 0 ? LOWERS : 0);
+    if (moves !== 0) {
       editedGround ??= createEditedGround(detail, params.landRelief, {
         beachM: LAKE_SHORE_EXACT_M,
         bankM: LAKE_BANK_RISE_M,
       });
-      e = editedGround(x, y, z, e * metresPerE, m, lakeD) / metresPerE;
+      // The limits are looked up only for the ways the edits go.
+      const hi = moves & RAISES ? editedGround.highest(x, y, z, lakeD) : 0;
+      const lo = moves & LOWERS ? editedGround.lowest(x, y, z, e * metresPerE, lakeD) : 0;
+      e += edits.foldGathered(lo, hi, extraM) / metresPerE;
     }
     const e0 = e;
     // Coast gating (M3-14): every coast weight is exactly 0 unless the stencil touches a cell of

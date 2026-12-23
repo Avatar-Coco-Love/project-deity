@@ -1,7 +1,9 @@
 import { beforeAll, describe, expect, it } from 'vitest';
+import type { ShapeLandKind } from '../../src/shared/commands';
 import type { ChunkId } from '../../src/shared/chunk';
 import type { Vec3 } from '../../src/shared/math';
 import { PLANET_RADIUS_M, elevationToMetres } from '../../src/shared/scale';
+import { createFaithStore, createShapeLand } from '../../src/sim';
 import { createConfigurableSyncBuilder } from '../../src/workers/chunkWorkerClient';
 import type { ChunkWorkerSharedData } from '../../src/world/chunkWorkerProtocol';
 import { EDITED_GROUND } from '../../src/world/editedGround';
@@ -284,13 +286,85 @@ describe('water stays as it was', () => {
         for (let s = -85; s <= 85; s += 0.5) {
           const q = moved(p, s, 0.37 * s);
           const d = heightM(edited, q) - heightM(plain, q);
-          // 40 m over 80 m has a slope of ~0.8; holds near water multiply it a few times.
-          if (!Number.isNaN(last)) expect(Math.abs(d - last)).toBeLessThan(4);
+          // 0.53 m along the ground. The steepest seen is 1.34 m, on a raised lake bank.
+          if (!Number.isNaN(last)) expect(Math.abs(d - last)).toBeLessThan(1.5);
           last = d;
         }
       }
     }
   });
+});
+
+describe('dabs that overlap and pile up', () => {
+  const kinds = {
+    dry: () => cells(60, isDry).map(cellCenter),
+    coast: () =>
+      cells(
+        60,
+        (c) =>
+          (view.data.fields.elevation[c] as number) > 0.01 &&
+          neighbours(c).some((n) => (view.data.fields.elevation[n] as number) < 0),
+      ).map(cellCenter),
+    river: () => riverPlaces(60).map(({ at }, i) => moved(at, 35 + (i % 40), 0)),
+    lake: () =>
+      cells(60, (c) => !isLake(c) && neighbours(c).some(isLake)).map((c) => cellCenter(c)),
+  };
+
+  it.each(Object.keys(kinds) as (keyof typeof kinds)[])(
+    '%s: one dab back always moves moved ground, and no dab moves any point by more than 8 m',
+    (kind) => {
+      let tried = 0;
+      let full = 0;
+      let refused = 0;
+      let most = 0;
+      for (const p of kinds[kind]()) {
+        for (const up of [true, false]) {
+          const shape = createShapeLand({
+            fog: null,
+            faith: createFaithStore(1e9),
+            effigies: () => [
+              { id: 1 as never, position: { x: -p.x, y: -p.y, z: -p.z }, level: 1, tick: 0 },
+            ],
+          });
+          shape.setWorld(world);
+          const [there, back] = up
+            ? (['raiseLand', 'lowerLand'] as const)
+            : (['lowerLand', 'raiseLand'] as const);
+          const probes = [p];
+          for (let i = 1; i < 24; i++) {
+            const r = 105 * Math.sqrt(i / 24);
+            probes.push(moved(p, r * Math.sin(i * 2.4), r * Math.cos(i * 2.4)));
+          }
+          let heights = probes.map((q) => heightM(edited, q));
+          const start = heights[0] as number;
+          const cast = (k: ShapeLandKind, q: Vec3): boolean => {
+            const ok = typeof shape.cast(k, q) !== 'string';
+            const next = probes.map((r) => heightM(edited, r));
+            next.forEach((h, i) => (most = Math.max(most, Math.abs(h - (heights[i] as number)))));
+            heights = next;
+            return ok;
+          };
+          for (const q of [p, moved(p, 40, 0), moved(p, -20, 35), moved(p, 10, -5)]) {
+            for (let i = 0; i < 9 && cast(there, q); i++);
+          }
+          const shown = Math.abs((heights[0] as number) - start);
+          if (world.standingWaterAt(p.x, p.y, p.z) !== 'none' || shown < 2) continue;
+          tried++;
+          const before = heights[0] as number;
+          if (!cast(back, p)) refused++;
+          const step = up ? before - (heights[0] as number) : (heights[0] as number) - before;
+          if (step > Math.min(5, 0.6 * shown)) full++;
+        }
+      }
+      expect(tried).toBeGreaterThan(40);
+      expect(refused).toBe(0);
+      // Coastal cliffs reshape the ground after the edits: steeper at the waterline, flat on top.
+      const cliffs = kind === 'coast';
+      expect(full).toBeGreaterThanOrEqual(cliffs ? 0.95 * tried : tried);
+      expect(most).toBeLessThan(cliffs ? 20 : 8.01);
+      world.setTerrainEdits([]);
+    },
+  );
 });
 
 describe('the world queries', () => {

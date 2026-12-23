@@ -1,7 +1,7 @@
 /**
- * How far the ground follows an edit (M4-04). Away from water it moves by the full amount; near
- * lakes and rivers it moves less, so that their beds, banks and levels stay as generated, and dry
- * land never sinks under the sea. Everything here is continuous in the point and in the amount.
+ * How far terrain edits can move the ground (M4-04). Away from water that is the general maximum;
+ * near lakes and rivers it is less, so that their beds, banks and levels stay as generated, and dry
+ * land never sinks under the sea. The limits are continuous in the point.
  * See docs/ARCHITECTURE.md, "Terrain edits".
  */
 
@@ -10,6 +10,7 @@ import { PLANET_RADIUS_M, elevationToMetres } from '../shared/scale';
 import { NO_NEIGHBOUR } from './planetGrid';
 import type { PlanetDetail } from './planetTerrain';
 import { RIVER_SEGMENT_STRIDE } from './riverNetwork';
+import { TERRAIN_EDIT_MAX_M } from './terrainEdits';
 
 export const EDITED_GROUND = {
   /** Dry land is lowered to this height above the sea at most (metres). */
@@ -32,19 +33,16 @@ export const EDITED_GROUND = {
   lakeHoldEnd: 1.6,
 } as const;
 
-/**
- * Height (metres above sea level) of the ground at a unit direction whose generated height is `g`
- * under an edit of `delta` metres. `lakeD`: signed distance to the nearest lake shoreline (metres,
- * > 0 in the lake, -Infinity far away).
- */
-export type EditedGroundFn = (
-  x: number,
-  y: number,
-  z: number,
-  g: number,
-  delta: number,
-  lakeD: number,
-) => number;
+/** How far edits may move the ground at a unit direction (metres). */
+export interface EditedGround {
+  /**
+   * Upward, >= 0. `lakeD`: signed distance to the nearest lake shoreline (metres, > 0 in the lake,
+   * -Infinity far away).
+   */
+  highest(x: number, y: number, z: number, lakeD: number): number;
+  /** Downward, <= 0. `g`: height of the generated ground (metres above sea level). */
+  lowest(x: number, y: number, z: number, g: number, lakeD: number): number;
+}
 
 /** Lake shore shape (metres) of the terrain the edits are for. */
 export interface LakeShoreShape {
@@ -58,7 +56,7 @@ export function createEditedGround(
   detail: PlanetDetail,
   landRelief: number,
   lakeShore: LakeShoreShape,
-): EditedGroundFn {
+): EditedGround {
   const { grid, rivers, lakeWeight, lakeSurface } = detail;
   const { neighbours, centers } = grid;
   const { segments: seg, bucketStart, bucketSegs } = rivers;
@@ -101,33 +99,19 @@ export function createEditedGround(
     }
   };
 
-  const raised = (
-    x: number,
-    y: number,
-    z: number,
-    g: number,
-    delta: number,
-    lakeD: number,
-  ): number => {
-    let rise = Math.min(delta, P.valleySlope * Math.max(0, -lakeD - lakeShore.beachM));
+  const highest = (x: number, y: number, z: number, lakeD: number): number => {
+    let rise = Math.min(TERRAIN_EDIT_MAX_M, P.valleySlope * Math.max(0, -lakeD - lakeShore.beachM));
     if (rise > 0) {
       nearRivers(grid.cellOf(x, y, z), x, y, z, () => {
         rise = Math.min(rise, P.valleySlope * Math.max(0, dist - half));
       });
     }
-    return g + rise;
+    return rise;
   };
 
-  const lowered = (
-    x: number,
-    y: number,
-    z: number,
-    g: number,
-    delta: number,
-    lakeD: number,
-  ): number => {
-    if (g <= P.seaMarginM) return g;
-    const low = Math.max(P.seaMarginM, g + delta);
+  const lowest = (x: number, y: number, z: number, g: number, lakeD: number): number => {
+    if (g <= P.seaMarginM) return 0;
+    const low = Math.max(P.seaMarginM, g - TERRAIN_EDIT_MAX_M);
     let lift = 0;
     const cell = grid.cellOf(x, y, z);
     /** Holds the ground at `floor` (or where it was, if lower) with weight `w`. */
@@ -157,9 +141,8 @@ export function createEditedGround(
         }
       }
     }
-    return low + lift;
+    return Math.min(0, low + lift - g);
   };
 
-  return (x, y, z, g, delta, lakeD) =>
-    delta > 0 ? raised(x, y, z, g, delta, lakeD) : lowered(x, y, z, g, delta, lakeD);
+  return { highest, lowest };
 }

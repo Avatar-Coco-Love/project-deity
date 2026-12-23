@@ -1,14 +1,17 @@
 import { describe, expect, it } from 'vitest';
 import { latLonToVec3 } from '../../src/shared/cubeSphere';
+import type { Vec3 } from '../../src/shared/math';
 import { PLANET_RADIUS_M } from '../../src/shared/scale';
 import {
+  LOWERS,
+  RAISES,
   type TerrainEdit,
   applyTerrainEdit,
   changedEdits,
   createTerrainEditField,
   editFalloff,
   editMetresAt,
-  mergedCenter,
+  mergedDab,
   packTerrainEdits,
   terrainEditList,
   unpackTerrainEdits,
@@ -48,29 +51,62 @@ describe('the brush', () => {
   });
 });
 
+const MERGE = 27 / PLANET_RADIUS_M;
+/** Metres the list moves the ground at a place whose limits are `lo` and `hi`. */
+const moves = (list: readonly TerrainEdit[], p: Vec3, lo = -48, hi = 48): number => {
+  const field = createTerrainEditField();
+  field.set(list);
+  field.gatherAt(p.x, p.y, p.z);
+  return field.foldGathered(lo, hi, 0);
+};
+
 describe('applyTerrainEdit', () => {
-  it('appends, adds to the edit of the same centre, drops one that comes to 0', () => {
+  it('appends, or adds to an edit of the same centre and direction', () => {
     const one = applyTerrainEdit([], edit(0));
     const two = applyTerrainEdit(one, edit(200, -8));
     expect(two.map((e) => e.metres)).toEqual([8, -8]);
     expect(applyTerrainEdit(two, edit(0)).map((e) => e.metres)).toEqual([16, -8]);
-    expect(applyTerrainEdit(two, edit(0, -8)).map((e) => e.metres)).toEqual([-8]);
+    expect(applyTerrainEdit(two, edit(0, -8)).map((e) => e.metres)).toEqual([8, -8, -8]);
     expect(one).toHaveLength(1);
     expect(Object.isFrozen(two)).toBe(true);
   });
 
-  it('merges near dabs into the nearest edit of the same radius', () => {
+  it('adds nothing to an edit before an overlapping one of the other direction', () => {
+    const list = [edit(0), edit(100, -8)];
+    expect(applyTerrainEdit(list, edit(0)).map((e) => e.metres)).toEqual([8, -8, 8]);
+  });
+
+  it('mergedDab: onto the nearest edit of the same radius and direction', () => {
     const list = [edit(0), edit(50)];
-    const merge = 27 / PLANET_RADIUS_M;
-    expect(mergedCenter(list, at(20), RADIUS, merge)).toEqual(at(0));
-    expect(mergedCenter(list, at(30), RADIUS, merge)).toEqual(at(50));
-    expect(mergedCenter(list, at(90), RADIUS, merge)).toEqual(at(90));
-    expect(mergedCenter(list, at(20), RADIUS / 2, merge)).toEqual(at(20));
+    const to = (east: number, metres = 8, radius = RADIUS): Vec3 =>
+      mergedDab(list, { ...edit(east, metres), radius }, MERGE).center;
+    expect(to(20)).toEqual(at(0));
+    expect(to(30)).toEqual(at(50));
+    expect(to(90)).toEqual(at(90));
+    expect(to(20, 8, RADIUS / 2)).toEqual(at(20));
+    expect(to(20, -8)).toEqual(at(20));
+  });
+
+  it('adding to an earlier edit is the same as appending, within any limits', () => {
+    let list: readonly TerrainEdit[] = [];
+    let plain: TerrainEdit[] = [];
+    for (let i = 0; i < 300; i++) {
+      const dab = edit(90 * Math.sin(i * 1.3), i % 75 < 45 ? 8 : -8, 90 * Math.cos(i * 0.7));
+      const merged = mergedDab(list, dab, MERGE);
+      list = applyTerrainEdit(list, merged);
+      plain = [...plain, merged];
+    }
+    expect(list.length).toBeLessThan(plain.length * 0.7);
+    for (let i = 0; i < 200; i++) {
+      const p = at(170 * Math.sin(i * 2.4), 170 * Math.cos(i * 1.1));
+      expect(moves(list, p)).toBeCloseTo(moves(plain, p), 6);
+      expect(moves(list, p, -3, 11)).toBeCloseTo(moves(plain, p, -3, 11), 6);
+    }
   });
 });
 
 describe('createTerrainEditField', () => {
-  it('sums exactly the edits that reach a point, wherever it is', () => {
+  it('finds exactly the edits that reach a point, wherever it is', () => {
     const list: TerrainEdit[] = [];
     for (let i = 0; i < 400; i++) {
       list.push({
@@ -93,11 +129,22 @@ describe('createTerrainEditField', () => {
       ];
       const l = Math.hypot(px, py, pz);
       const [a, b, c] = [px / l, py / l, pz / l];
-      const brute = list.reduce((s, e) => s + editMetresAt(e, a, b, c), 0);
-      expect(field.sumAt(a, b, c)).toBeCloseTo(brute, 9);
-      if (brute !== 0) touched++;
+      const each = list.map((e) => editMetresAt(e, a, b, c));
+      const bits = (each.some((m) => m > 0) ? RAISES : 0) | (each.some((m) => m < 0) ? LOWERS : 0);
+      expect(field.gatherAt(a, b, c)).toBe(bits);
+      expect(field.foldGathered(-1e9, 1e9, 1)).toBeCloseTo(
+        each.reduce((s, m) => s + m, 1),
+        9,
+      );
+      if (bits !== 0) touched++;
     }
     expect(touched).toBeGreaterThan(1500);
+  });
+
+  it('piles nothing up behind a limit', () => {
+    const list = [edit(0, 48), edit(10, 48), edit(0, -8)];
+    expect(moves(list, at(0))).toBeCloseTo(40, 6);
+    expect(moves(list, at(0), 0, 5)).toBe(0);
   });
 
   it('counts revisions, ignores the same array, and empties', () => {
@@ -110,7 +157,7 @@ describe('createTerrainEditField', () => {
     field.set([]);
     expect(field.revision).not.toBe(revision);
     const p = at(0);
-    expect(field.sumAt(p.x, p.y, p.z)).toBe(0);
+    expect(field.gatherAt(p.x, p.y, p.z)).toBe(0);
   });
 });
 

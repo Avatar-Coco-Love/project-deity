@@ -24,12 +24,15 @@ const at = (eastM: number, northM = 0) =>
 /** A flat plain 100 m high with sea from 2 km east on, that can move by 48 m. */
 function plain(): SimWorld & { edits: () => readonly TerrainEdit[] } {
   const field = createTerrainEditField();
-  const height = (m: number): number => 100 + Math.max(-48, Math.min(48, m));
+  const height = (x: number, y: number, z: number, extra = 0): number => {
+    field.gatherAt(x, y, z);
+    return 100 + field.foldGathered(-48, 48, extra);
+  };
   return {
     standingWaterAt: (x, _y, z) => (Math.atan2(x, z) * PLANET_RADIUS_M > 2000 ? 'ocean' : 'none'),
     slopeAt: () => 0,
-    elevationM: (x, y, z) => height(field.sumAt(x, y, z)),
-    elevationAfterEditM: (x, y, z, e) => height(field.sumAt(x, y, z) + editMetresAt(e, x, y, z)),
+    elevationM: (x, y, z) => height(x, y, z),
+    elevationAfterEditM: (x, y, z, e) => height(x, y, z, editMetresAt(e, x, y, z)),
     setTerrainEdits: (edits) => field.set(edits),
     edits: () => field.edits,
   };
@@ -93,14 +96,16 @@ describe('raising and lowering land', () => {
     expect(sim.getView().terrainEdits).toHaveLength(1);
   });
 
-  it('dabs close together share one edit; raising then lowering leaves none', () => {
-    const { sim } = start();
+  it('dabs close together share one edit; one the other way is an edit of its own', () => {
+    const { sim, world } = start();
     for (const east of [200, 210, 220, 300]) sim.enqueue(shape('raiseLand', east));
     sim.tick();
     expect(sim.getView().terrainEdits.map((e) => e.metres)).toEqual([24, 8]);
     sim.enqueue(shape('lowerLand', 300));
     sim.tick();
-    expect(sim.getView().terrainEdits.map((e) => e.metres)).toEqual([24]);
+    expect(sim.getView().terrainEdits.map((e) => e.metres)).toEqual([24, 8, -8]);
+    const { x, y, z } = at(300);
+    expect(world.elevationM(x, y, z)).toBeCloseTo(100, 3);
   });
 
   it.each([
@@ -169,6 +174,7 @@ describe('raising and lowering land', () => {
     const { sim } = start({ terrainEdits: many });
     expect(sim.check(shape('raiseLand', 300))).toBe('full');
     expect(sim.check(shape('raiseLand', 200))).toBeNull();
+    expect(sim.check(shape('lowerLand', 200))).toBe('full');
   });
 
   it('the same commands give the same list, also continued from a saved one', () => {

@@ -12,7 +12,7 @@ import type { SurfacePoint } from '../../shared/types';
 import {
   type TerrainEdit,
   applyTerrainEdit,
-  mergedCenter,
+  mergedDab,
   terrainEditList,
 } from '../../world/terrainEdits';
 import type { World } from '../../world/worldQuery';
@@ -69,13 +69,13 @@ export function createShapeLand(options: ShapeLandOptions): ShapeLandSystem {
     if (fog && !fog.isRevealed(p.x, p.y, p.z)) return 'fog';
     const water = world.standingWaterAt(p.x, p.y, p.z);
     if (water !== 'none') return water;
-    const center = mergedCenter(edits, p, RADIUS, rad(SHAPE_LAND.mergeM));
+    const metres = kind === 'raiseLand' ? SHAPE_LAND.stepM : -SHAPE_LAND.stepM;
+    const dab = mergedDab(edits, { center: p, radius: RADIUS, metres }, rad(SHAPE_LAND.mergeM));
+    const { center } = dab;
     const near = effigies().some(
       ({ position: q }) => Math.hypot(q.x - center.x, q.y - center.y, q.z - center.z) < clear,
     );
     if (near) return 'occupied';
-    const metres = kind === 'raiseLand' ? SHAPE_LAND.stepM : -SHAPE_LAND.stepM;
-    const dab = { center, radius: RADIUS, metres };
     const now = world.elevationM(p.x, p.y, p.z);
     const moved = Math.abs(world.elevationAfterEditM(p.x, p.y, p.z, dab) - now);
     if (moved < SHAPE_LAND.minEffectM) return 'limit';

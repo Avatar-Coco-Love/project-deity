@@ -17,7 +17,7 @@ export interface TerrainEdit {
   readonly metres: number;
 }
 
-/** All edits together move no point by more than this many metres, up or down. */
+/** The edits together move no point by more than this many metres, up or down. */
 export const TERRAIN_EDIT_MAX_M = 48;
 export const TERRAIN_EDIT_MAX_RADIUS = 0.1;
 
@@ -40,46 +40,56 @@ export function editMetresAt(edit: TerrainEdit, x: number, y: number, z: number)
 }
 
 /**
- * The centre a dab at `center` gets: that of the nearest edit of the same radius within `mergeRad`,
- * into which {@link applyTerrainEdit} then merges it, else its own.
+ * Index of the edit a dab may be added to, or -1: the nearest one of the same radius and direction
+ * (up or down) within `mergeRad`, with no edit of the other direction after it that the dab could
+ * overlap. Only then is adding to it the same as appending, as edits apply in order and each stops
+ * at the limits of the ground ({@link TerrainEditField.foldGathered}).
  */
-export function mergedCenter(
-  edits: readonly TerrainEdit[],
-  center: Vec3,
-  radius: number,
-  mergeRad: number,
-): Vec3 {
-  let best = center;
+function mergeIndex(edits: readonly TerrainEdit[], dab: TerrainEdit, mergeRad: number): number {
+  const { center, radius, metres } = dab;
+  let best = -1;
   let limit = chordOf(mergeRad) ** 2;
-  for (const e of edits) {
-    if (e.radius !== radius) continue;
+  for (let i = edits.length - 1; i >= 0; i--) {
+    const e = edits[i] as TerrainEdit;
     const c = e.center;
     const d2 = (center.x - c.x) ** 2 + (center.y - c.y) ** 2 + (center.z - c.z) ** 2;
-    if (d2 < limit) {
+    if (e.metres > 0 !== metres > 0) {
+      if (d2 < (e.radius + radius + mergeRad) ** 2) break;
+    } else if (e.radius === radius && (best < 0 ? d2 <= limit : d2 < limit)) {
       limit = d2;
-      best = c;
+      best = i;
     }
   }
   return best;
 }
 
 /**
- * The list after `edit`: added to the edit with exactly its centre and radius, which goes when its
- * metres reach 0, else appended. A function of the sequence of edits alone; the input is kept.
+ * `dab` moved onto the centre of a near earlier edit (within `mergeRad`) if
+ * {@link applyTerrainEdit} can then add it to that one, else as it is.
+ */
+export function mergedDab(
+  edits: readonly TerrainEdit[],
+  dab: TerrainEdit,
+  mergeRad: number,
+): TerrainEdit {
+  const into = edits[mergeIndex(edits, dab, mergeRad)];
+  return into ? { ...dab, center: into.center } : dab;
+}
+
+/**
+ * The list after `edit`: added to an earlier edit of exactly its centre and radius where that is
+ * the same as appending it (`mergeIndex`), else appended. The input is kept.
  */
 export function applyTerrainEdit(
   edits: readonly TerrainEdit[],
   edit: TerrainEdit,
 ): readonly TerrainEdit[] {
   const { x, y, z } = edit.center;
-  const i = edits.findIndex(
-    ({ center: c, radius }) => c.x === x && c.y === y && c.z === z && radius === edit.radius,
-  );
+  const i = mergeIndex(edits, edit, 0);
   const next = edits.slice();
   const metres = edit.metres + (i < 0 ? 0 : (edits[i] as TerrainEdit).metres);
   const merged = Object.freeze({ center: Object.freeze({ x, y, z }), radius: edit.radius, metres });
   if (i < 0) next.push(merged);
-  else if (metres === 0) next.splice(i, 1);
   else next[i] = merged;
   return Object.freeze(next);
 }
@@ -140,9 +150,22 @@ export interface TerrainEditField {
   readonly revision: number;
   /** Replaces the list; does nothing when it is the same array. */
   set(edits: readonly TerrainEdit[]): void;
-  /** Sum of all edits at the unit direction (metres, not limited to {@link TERRAIN_EDIT_MAX_M}). */
-  sumAt(x: number, y: number, z: number): number;
+  /**
+   * Collects the edits that reach the unit direction, for {@link foldGathered}. Returns whether any
+   * raises ({@link RAISES}) or lowers ({@link LOWERS}) there, as bits; 0: none.
+   */
+  gatherAt(x: number, y: number, z: number): number;
+  /**
+   * Metres the gathered edits, then `extraM`, move the ground whose limits there are `lo` <= 0 <=
+   * `hi`: applied in order, each stopping at the limits. So nothing piles up unseen behind a limit,
+   * and an edit the other way always starts from the ground as it is.
+   */
+  foldGathered(lo: number, hi: number, extraM: number): number;
 }
+
+/** Bits of {@link TerrainEditField.gatherAt}. */
+export const RAISES = 1;
+export const LOWERS = 2;
 
 /** Bins of the unit cube per axis: ~160 m, so a brush of 80 m reaches 1 to 8 of them. */
 const BINS = 80;
@@ -153,6 +176,8 @@ export function createTerrainEditField(): TerrainEditField {
   let revision = 0;
   /** Bin -> x, y, z, 1 / r^2, metres of every edit reaching it, in list order. */
   let bins: Map<number, number[]> | null = null;
+  const gathered: number[] = [];
+  let count = 0;
   return {
     get edits() {
       return edits;
@@ -183,18 +208,31 @@ export function createTerrainEditField(): TerrainEditField {
         }
       }
     },
-    sumAt(x, y, z) {
+    gatherAt(x, y, z) {
+      count = 0;
       const bin = bins?.get((binOf(x) * 256 + binOf(y)) * 256 + binOf(z));
       if (!bin) return 0;
-      let sum = 0;
+      let bits = 0;
       for (let o = 0; o < bin.length; o += STRIDE) {
         const dx = x - (bin[o] as number);
         const dy = y - (bin[o + 1] as number);
         const dz = z - (bin[o + 2] as number);
         const k = 1 - (dx * dx + dy * dy + dz * dz) * (bin[o + 3] as number);
-        if (k > 0) sum += (bin[o + 4] as number) * k * k;
+        if (k <= 0) continue;
+        const m = (bin[o + 4] as number) * k * k;
+        gathered[count++] = m;
+        bits |= m > 0 ? RAISES : LOWERS;
       }
-      return sum;
+      return bits;
+    },
+    foldGathered(lo, hi, extraM) {
+      let d = 0;
+      for (let i = 0; i < count; i++) {
+        d += gathered[i] as number;
+        d = d < lo ? lo : d > hi ? hi : d;
+      }
+      d += extraM;
+      return d < lo ? lo : d > hi ? hi : d;
     },
   };
 }
