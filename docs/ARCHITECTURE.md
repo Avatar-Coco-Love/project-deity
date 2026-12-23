@@ -975,7 +975,7 @@ Played in headless Chromium (SwiftShader, 4-core VM, production build) at 412 x 
 **Works:** the hint, the question and the refusals explain themselves; the buttons used while playing are 44 px or more, and all but the three at the top are in reach of a thumb; shaping shows at once; pause holds the clock and the faith; reload goes on at the same tick, faith and camera.
 
 **Fixed here:**
-- Some planets opened on an island that effigies could not leave: one reveal is 0.16 rad, and nothing can be built or raised in the sea. On 40 planets the reachable share of the land was under half on 5 (worst 1%); now on 1 (29%). `findStartSite` takes up to 40 ms, was 16.
+- Some planets opened on an island that effigies could not leave: one reveal is 0.16 rad, and nothing can be built or raised in the sea. Seeds 1-37, `deity`, `atlas` and `ocean`, 9,000 sample points with the real fog cells and ground rules: the reachable share of the land was under half on 7 of 40 (worst 2%), now on 2 (seed 5: 37%, seed 13: 44%). The search itself samples 3,000 points, so it can miss narrow links and call a good start worse than it is, which only moves it. `findStartSite` takes up to 40 ms, was 16.
 - The loading box lay under the time widget. A new world is no longer announced as "Loading world...".
 - "perf" and "new world" could not be read against a bright sky.
 
@@ -987,7 +987,7 @@ Played in headless Chromium (SwiftShader, 4-core VM, production build) at 412 x 
 - All five openings seen were in rain, under cloud that hides part of the glimpse.
 - At 1.3R a place drawn as river was not refused as river: rivers are drawn coarser from afar than they are.
 
-**Pacing:** first to second effigy 131 s at 1x (measured; 133 s by the numbers), then about the same for every next one. At 10x that is 13 s and at 100x 1.3 s, so faith limits nobody who speeds up time. Left as it is: M5-15 replaces the source of faith and has to solve it. 20 dabs of land cost as much as the second effigy.
+**Pacing:** first to second effigy 131 s at 1x (measured; 133 s by the numbers), then 200 s to the third, falling slowly to 146 s for the twelfth (calculated). At 10x the first wait is 13 s and at 100x 1.3 s, so faith limits nobody who speeds up time. Left as it is: M5-15 replaces the source of faith and has to solve it. 20 dabs of land cost as much as the second effigy.
 
 | Measured on the finished loop | |
 |---|---|
