@@ -352,7 +352,7 @@ Rules for every task here: state the cost (worker ms, main-thread ms, draw calls
 
 - [ ] **M5-03 - First settlement and stocks**
   Goal: a founding group arrives and lives somewhere.
-  Acceptance: `sim/settlements/` group model (stage, home, members, stocks and flows for food, water and wood); the first group settles near the first effigy on a site valid for the `World` queries; stocks and members in `SimView`. Tests: site rules, conservation of stocks, determinism.
+  Acceptance: `sim/settlements/` group model (stage, home, members, stocks and flows for food, water and wood); the first group settles near the first effigy on a site valid for the `World` queries; it counts as controlled until M5-15 brings belief (M5-21 replaces this start); stocks and members in `SimView`. Tests: site rules, conservation of stocks, determinism.
   Depends on: M5-01, M5-02.
 
 - [ ] **M5-04 - Follower movement and rendering**
@@ -442,49 +442,54 @@ Rules for every task here: state the cost (worker ms, main-thread ms, draw calls
   Acceptance: visible warning signs, then hiding, fleeing, refusing worship and tearing down an effigy; each stage can be calmed by more than one kind of play. Tests: no revolt without earlier warnings, recovery paths, a well-run fearful settlement can last.
   Depends on: M5-15, M5-19.
 
-- [ ] **M5-21 - Phase B review**
+- [ ] **M5-21 - Opening: the lone believer**
+  Goal: the game starts with one worshipper and a village that does not believe yet.
+  Acceptance: opening registry with this as its first entry and default, as described in "Openings" in DESIGN.md; a new world starts with a crude effigy outside a small neutral village whose people all have records, and one believer who built it; the first minutes teach tap, hand, miracle and time through that person, without a separate tutorial; faith from one worshipper pays for a first small miracle; losing the last believer is recoverable; existing saves are untouched. Tests: valid site and village over many seeds, determinism, the village can be won through love, fear or awe, no dead end after the believer dies.
+  Depends on: M5-16, M5-17, M5-18, M5-20.
+
+- [ ] **M5-22 - Phase B review**
   Goal: check that love and fear are both worth playing.
   Acceptance: phone test by the owner, measured costs, balance runs for each style, tasks for phase C adjusted.
-  Depends on: M5-14, M5-16, M5-17, M5-20.
+  Depends on: M5-14, M5-19, M5-21.
 
 ### Phase C: settlements that run themselves
 
-- [ ] **M5-22 - Days of supply and urgency**
+- [ ] **M5-23 - Days of supply and urgency**
   Goal: settlements know what they lack.
   Acceptance: urgency levels from days of supply and lost production, driving labour, risk, building order and prayer as in DESIGN.md. Tests: levels, reaction to a lost farm by its share of production.
-  Depends on: M5-21.
-
-- [ ] **M5-23 - Site planner and placement hints**
-  Goal: one planner for the people and the player.
-  Acceptance: site scores from the building registry; planner runs about once per game day; hints while placing; inspector row with the score terms. Tests: determinism, avoidance rules, cost per run.
   Depends on: M5-22.
 
-- [ ] **M5-24 - Steward and autonomous settlements**
-  Goal: the player chooses how much to run.
-  Acceptance: toggle per settlement; overrides become directives the planner respects; autonomous settlements survive a normal year in each habitable climate. Tests: directives persist, survival runs over several seeds.
+- [ ] **M5-24 - Site planner and placement hints**
+  Goal: one planner for the people and the player.
+  Acceptance: site scores from the building registry; planner runs about once per game day; hints while placing; inspector row with the score terms. Tests: determinism, avoidance rules, cost per run.
   Depends on: M5-23.
 
-- [ ] **M5-25 - Catchments, relocation and nomads**
+- [ ] **M5-25 - Steward and autonomous settlements**
+  Goal: the player chooses how much to run.
+  Acceptance: toggle per settlement; overrides become directives the planner respects; autonomous settlements survive a normal year in each habitable climate. Tests: directives persist, survival runs over several seeds.
+  Depends on: M5-24.
+
+- [ ] **M5-26 - Catchments, relocation and nomads**
   Goal: people follow resources.
   Acceptance: catchment yields, moving with cost and hysteresis, notices for steward settlements, nomad bands on the same model. Tests: no flip-flopping, depletion leads to a move.
-  Depends on: M5-24.
+  Depends on: M5-25.
 
-- [ ] **M5-26 - Many settlements and simulation LOD**
+- [ ] **M5-27 - Many settlements and simulation LOD**
   Goal: a peopled planet that a phone can run.
   Acceptance: neutral settlements as aggregates with notable persons; records generated when control is gained; permanent records for controlled ones; far movement simplified; planning in a worker if measurements ask for it. Tests: promotion agrees with the aggregate, no person changes by leaving the view, budgets hold.
-  Depends on: M5-24.
+  Depends on: M5-25.
 
-- [ ] **M5-27 - Settlements build effigies**
+- [ ] **M5-28 - Settlements build effigies**
   Goal: the people extend the god's reach.
-  Acceptance: devoted settlements plan and build effigies as buildings with labour and materials; the player can suggest a site; direct placement becomes the first effigy only. Tests: fog lifts on completion, devotion gate.
-  Depends on: M5-24.
+  Acceptance: devoted settlements plan and build effigies as buildings with labour and materials; the player can suggest a site; direct placement remains only for openings that start without an effigy. Tests: fog lifts on completion, devotion gate.
+  Depends on: M5-25.
 
-- [ ] **M5-28 - Waterborne disease**
+- [ ] **M5-29 - Waterborne disease**
   Goal: a village upstream can sicken one downstream.
   Acceptance: contamination from settlements carried along the river network; illness uses the body system; wells, distance and healers help. Tests: only downstream is affected, recovery.
-  Depends on: M5-12, M5-26.
+  Depends on: M5-12, M5-27.
 
-- [ ] **M5-29 - Milestone review**
+- [ ] **M5-30 - Milestone review**
   Goal: decide on M6.
   Acceptance: full loop played on a real phone; measured costs, save size and load time; M6 refined into concrete tasks.
   Depends on: all of M5.
@@ -497,6 +502,7 @@ Rules for every task here: state the cost (worker ms, main-thread ms, draw calls
 
 ## Later layers (designed for, not scheduled)
 - Trade, recruitable specialists, artifacts
+- More openings (wanderers, forgotten god, blamed god, survivors, empty world)
 Direction and structural decisions for these are in `docs/DESIGN.md` (societies from nomadic bands to civilizations, a data-driven building catalog, simulation LOD).
 - Rival gods
 - Eras and buildings beyond v1 (e.g. solar panels), from a data-driven catalog

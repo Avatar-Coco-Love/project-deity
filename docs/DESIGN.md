@@ -144,6 +144,14 @@ A tap on a person opens a small card (name, age, job, what they are doing and wh
 - Holding on **land** already places an effigy (M4-02). A person under the finger wins, with a generous touch target, a distinct highlight before the lift, and a clear way to cancel.
 - **Tone**: dark comedy. Funny throws, serious grief, no graphic gore.
 
+### Openings
+The owner's idea (2026-12-23): start with a single effigy outside a small village, built by your only worshipper, and work your way up from one.
+- **The lone believer** is the default opening. The effigy is crude and stands outside the village because the others do not believe. The believer is a full person with a reason for believing, kin in the village and people who mock them.
+- **It starts without control.** The village is neutral and runs itself; its devotion is far below 60. The player has the hand, small miracles and one person's prayers. Belief spreads person by person through witnessed deeds and rumour, and planning controls unlock when the village is won. This also teaches the game one step at a time.
+- **Everyone in the starting village has a permanent record from the start**, an exception to the rule that settlements outside control are aggregates.
+- **Losing the only believer hurts but does not end the game**: after a while someone else is drawn to the effigy.
+- **Openings are data** (group and stage, effigy, starting feelings and relationships, season, stocks, history facts), so more can be added as content grows. Ideas: a wandering band that carries its effigy; a forgotten god with a ruined effigy and old legends; a god blamed for a disaster; shipwreck survivors; an empty world where the player chooses the site.
+
 ### Zoom decides the controls
 | Zoom | The player controls |
 |---|---|
@@ -168,6 +176,7 @@ The owner delegated these; the owner can change any of them, best before the mil
 - **Close-up life stays in two tiers.** Herds, birds and shoals are simulated (M3-07); insects and small fish are ambient and render-only (M3-16).
 
 - **Defaults for people and the god (2026-12-23).** Proposed in discussion and accepted by the owner as defaults: reliable obedience with shown reasons, rare permanent limb loss, 30 to 150 named people per settlement, fear as a viable strategy, followers who can turn on the god, dark comedy without gore. (Before M5.)
+- **The default opening is the lone believer (2026-12-23)**: one worshipper, one effigy, a village to win (see "Openings"). It replaces the player placing the first effigy, which stays as a possible other opening. (M5-21.)
 
 ## Working efficiently
 - Keep docs as memory, but keep them lean: each session reads PILLARS, ARCHITECTURE and ROADMAP in full. Put long measurement tables and history in PR descriptions; the docs keep the latest numbers and the decisions.
