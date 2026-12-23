@@ -17,6 +17,7 @@ import type { HeightFn } from '../../world/faceMesh';
 import { CoastType } from '../../world/planet/coasts';
 import type { VegetationSample, World, WorldSeason } from '../../world/worldQuery';
 import { hexToLinearRgb } from '../../world/biomes';
+import { riverShare } from '../../world/waterFlow';
 import { autumnAmount } from '../seasons';
 import {
   AMBIENT_WRAP_S,
@@ -207,7 +208,7 @@ function sampleSpot(c: BroodContext, d: Vec3): boolean {
   // A local depth of 0: no lake or river in this chunk, not a shore.
   SPOT.waterDepthM =
     SAMPLE.localDepthM === 0 ? SAMPLE.seaDepthM : Math.max(SAMPLE.seaDepthM, SAMPLE.localDepthM);
-  SPOT.river = Math.max(SAMPLE.ribbon, SAMPLE.localDepthM > 0 ? SAMPLE.flow : 0);
+  SPOT.river = Math.max(SAMPLE.ribbon, SAMPLE.localDepthM > 0 ? riverShare(SAMPLE.flow) : 0);
   const up = Math.max(0.05, SAMPLE.nx * d.x + SAMPLE.ny * d.y + SAMPLE.nz * d.z);
   SPOT.slope = Math.sqrt(Math.max(0, 1 - up * up)) / up;
   return true;

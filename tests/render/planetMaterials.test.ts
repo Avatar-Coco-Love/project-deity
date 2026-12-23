@@ -17,6 +17,7 @@ import { chunkMeshToGeometry } from '../../src/render/planetMesh';
 import { seasonBlendWeights, seasonTrendWeights } from '../../src/shared/solar';
 import { TEMPERATURE_SCALE, buildChunkMesh, skirtDrops } from '../../src/world/faceMesh';
 import { riverCover } from '../../src/world/planetTerrain';
+import { lakeShare, riverShare } from '../../src/world/waterFlow';
 import { NO_CLIMATE_TEMPERATURE } from '../../src/world/terrainChunk';
 
 describe('planet materials', () => {
@@ -188,7 +189,7 @@ describe('planet materials', () => {
     expect(u.values.uRiverRise.value).toBe(0);
     const m = createTerrainMaterial(u);
     expect(m.vertexShader).toContain('attribute vec2 water;');
-    expect(m.fragmentShader).toContain('freshIceCover(vClimate.x, local ? vFlow : 0.0)');
+    expect(m.fragmentShader).toContain('freshIceCover(vClimate.x, local ? vFlow : 1.0)');
   });
 
   it('tests lake water by the interpolated signed depth, as world/faceMesh vertexWaterDepth (M3-20)', () => {
@@ -233,19 +234,32 @@ describe('planet materials', () => {
   it('covers the ground with the river colour before it shades the water (M3-25)', () => {
     const src = createTerrainMaterial(createPlanetUniforms(1, { x: 0, y: 0, z: 1 })).fragmentShader;
     // The GLSL function without its types is JavaScript: run it against its TS twin.
-    const body = (/float riverCover\([^)]*\) \{([^}]*)\}/.exec(src)?.[1] ?? '').replace(
-      /(highp|mediump) float/g,
-      'const',
-    );
+    const js = (name: string): string =>
+      (new RegExp(`float ${name}\\([^)]*\\) \\{([^}]*)\\}`).exec(src)?.[1] ?? '').replace(
+        /(highp|mediump) float/g,
+        'const',
+      );
+    const clamp = THREE.MathUtils.clamp;
     const step = (e0: number, e1: number, x: number): number =>
       THREE.MathUtils.smoothstep(x, e0, e1);
+    const share = (name: string): ((flow: number) => number) => {
+      const make = new Function('max', 'abs', 'clamp', `return (flow) => {${js(name)}};`);
+      return make(Math.max, Math.abs, clamp) as (flow: number) => number;
+    };
+    const glslRiver = share('riverShare');
+    const glslLake = share('lakeShare');
     const glsl = new Function(
       'smoothstep',
       'max',
-      `return (ribbon, localDepthM, flow, seaDepthM) => {${body}};`,
-    )(step, Math.max) as typeof riverCover;
+      'riverShare',
+      `return (ribbon, localDepthM, flow, seaDepthM) => {${js('riverCover')}};`,
+    )(step, Math.max, glslRiver) as typeof riverCover;
+    for (let flow = 0; flow <= 2; flow += 0.125) {
+      expect(glslRiver(flow)).toBeCloseTo(riverShare(flow), 12);
+      expect(glslLake(flow)).toBeCloseTo(lakeShare(flow), 12);
+    }
     for (const ribbon of [0, 0.3, 1]) {
-      for (const flow of [0, 0.4, 1]) {
+      for (const flow of [0, 0.4, 1, 1.7, 2]) {
         for (let d = -1; d < 1; d += 0.05) {
           for (const sea of [-3, 0, 0.1, 0.4, 2]) {
             expect(glsl(ribbon, d, flow, sea)).toBeCloseTo(riverCover(ribbon, d, flow, sea), 12);

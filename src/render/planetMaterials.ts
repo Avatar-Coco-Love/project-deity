@@ -25,7 +25,7 @@ import {
 import { LAKE_ICE_ALBEDO, SEA_ICE_ALBEDO, SEASONS_GLSL } from './seasons';
 import { FACET_STRENGTH, RELIEF_GLSL, ROCK_SLOPE_STRENGTH } from './relief';
 import { PLANET_RADIUS_M } from '../shared/scale';
-import { WATER_EDGE_M, WATER_GLSL } from './water';
+import { WATER_EDGE_M, WATER_FLOW_GLSL, WATER_GLSL } from './water';
 import { FOAM_ALBEDO, MURK_STRENGTH, SHORE_GLSL, waveTime } from './shore';
 import { seasonBlendWeights, seasonTrendWeights } from '../shared/solar';
 import { TEMPERATURE_SCALE } from '../world/faceMesh';
@@ -71,7 +71,7 @@ export interface PlanetUniforms {
     readonly uSeasonTrendW: THREE.IUniform<THREE.Vector4>;
     /**
      * Rise of river water (world units) above its mean level (M2-09 seam for M2-10 weather,
-     * default 0): added to the drawn water level in proportion to the vertex flow (rivers rise,
+     * default 0): added to the drawn water level in proportion to the vertex's river share (rivers rise,
      * lakes and the sea do not). Set by {@link PlanetUniforms.setRiverRise}.
      */
     readonly uRiverRise: THREE.IUniform<number>;
@@ -204,6 +204,7 @@ varying mediump vec3 vColor;
 varying mediump vec3 vClimate;
 // How far the fog moved the vertex outward (world units, negative = down) to sea level (M4-01).
 varying highp float vFogLift;
+${WATER_FLOW_GLSL}
 ${FOG_GLSL}
 void main() {
   float tMax = max(max(seasonT.x, seasonT.y), max(seasonT.z, seasonT.w));
@@ -232,7 +233,7 @@ void main() {
   }
   vWorldPos = wp.xyz;
   vRel = wp.xyz - cameraPosition;
-  vWaterLevel = water.x + uRiverRise * max(0.0, water.y);
+  vWaterLevel = water.x + uRiverRise * riverShare(water.y);
   // Mirrored by world/faceMesh vertexWaterDepth; linear across the flat triangle, so its sign
   // never floods a triangle whose vertices are all dry (M3-20).
   vWaterDepth = uPlanetRadius + vWaterLevel - r;
@@ -259,9 +260,9 @@ const MOUTH_LEVEL_M = 0.5;
 const RIVER_GLSL = /* glsl */ `
 mediump float riverCover(mediump float ribbon, highp float localDepthM, mediump float flow, highp float seaDepthM) {
   highp float depth = localDepthM > 0.0 ? localDepthM : seaDepthM;
-  mediump float moving = max(0.0, flow);
-  mediump float painted = ribbon * (1.0 + (moving - 1.0) * smoothstep(0.0, ${f(RIBBON_SEA_M)}, depth));
-  return max(painted, moving * smoothstep(0.0, ${f(RIVER_EDGE_M)}, depth));
+  mediump float share = riverShare(flow);
+  mediump float painted = ribbon * (1.0 + (share - 1.0) * smoothstep(0.0, ${f(RIBBON_SEA_M)}, depth));
+  return max(painted, share * smoothstep(0.0, ${f(RIVER_EDGE_M)}, depth));
 }
 `;
 
@@ -289,6 +290,7 @@ varying highp float vSkirt;
 varying highp float vFogLift;
 ${ATMOSPHERE_GLSL}
 ${WATER_GLSL}
+${WATER_FLOW_GLSL}
 ${SEASONS_GLSL}
 ${RELIEF_GLSL}
 ${SHORE_GLSL}
@@ -423,7 +425,7 @@ void main() {
       // switch between the two does not show; the river's own colour covers either shore.
       mediump float sea = land > 0.0 ? 0.0 : !local ? 1.0 : floorDepthM > 0.0
         ? 1.0 - smoothstep(0.0, ${f(MOUTH_LEVEL_M)}, localDepthM - floorDepthM) : 0.0;
-      mediump float still = local ? stillWater(vFlow) * (1.0 - sea) : 0.0;
+      mediump float still = local ? lakeShare(vFlow) * (1.0 - sea) : 0.0;
       mediump float surf = sea * (1.0 - river);
       if (still > 0.0) {
         // Lake shores (M3-11): the shallow tint and a calm swash line (no surf bands) along the
@@ -446,7 +448,7 @@ void main() {
       }
       // Seasonal ice on the water surface, from the floor vertex's temperature: sea ice on the
       // ocean, fresh-water ice (sooner on still lakes than on rivers) on lakes and rivers.
-      mediump float ice = mix(freshIceCover(vClimate.x, local ? vFlow : 0.0),
+      mediump float ice = mix(freshIceCover(vClimate.x, local ? vFlow : 1.0),
         seaIceCover(vClimate.x), sea);
       if (ice > 0.0) {
         mediump vec3 iceAlbedo = mix(${v3(LAKE_ICE_ALBEDO)}, ${v3(SEA_ICE_ALBEDO)}, sea);

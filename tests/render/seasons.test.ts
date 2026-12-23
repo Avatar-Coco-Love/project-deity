@@ -51,20 +51,20 @@ describe('seasonal look', () => {
   });
 
   it('fresh-water ice: still lakes freeze before rivers, both well below 0 C (M2-09)', () => {
-    expect(freshIceCover(0, -1)).toBe(0);
-    expect(freshIceCover(LAKE_ICE_START_C, -1)).toBe(0);
-    expect(freshIceCover(LAKE_ICE_FULL_C, -1)).toBe(1);
+    expect(freshIceCover(0, 0)).toBe(0);
+    expect(freshIceCover(LAKE_ICE_START_C, 0)).toBe(0);
+    expect(freshIceCover(LAKE_ICE_FULL_C, 0)).toBe(1);
     expect(freshIceCover(RIVER_ICE_START_C, 1)).toBe(0);
     expect(freshIceCover(RIVER_ICE_FULL_C, 1)).toBe(1);
     for (let t = -14; t < 2; t += 0.5) {
-      expect(freshIceCover(t, -1)).toBeGreaterThanOrEqual(freshIceCover(t, -0.1));
-      expect(freshIceCover(t, -0.1)).toBeGreaterThanOrEqual(freshIceCover(t, 1));
-      expect(freshIceCover(t, -1)).toBeGreaterThanOrEqual(freshIceCover(t + 0.5, -1));
+      expect(freshIceCover(t, 0)).toBeGreaterThanOrEqual(freshIceCover(t, 0.5));
+      expect(freshIceCover(t, 0.5)).toBeGreaterThanOrEqual(freshIceCover(t, 1));
+      expect(freshIceCover(t, 0)).toBeGreaterThanOrEqual(freshIceCover(t + 0.5, 0));
     }
-    expect(freshIceCover(NO_CLIMATE_TEMPERATURE, -1)).toBe(0);
+    // On its way into the sea (flow 1 to 2) a river is no lake (M3-25).
+    expect(freshIceCover(RIVER_ICE_START_C, 1.9)).toBe(0);
+    expect(freshIceCover(NO_CLIMATE_TEMPERATURE, 0)).toBe(0);
     expect(SEASONS_GLSL).toContain('freshIceCover');
-    // A river whose flow ends at the sea is no lake (M3-25).
-    expect(freshIceCover(RIVER_ICE_START_C, 0)).toBe(0);
   });
 
   it('vegetation weight: green biomes yes; desert, rock, snow, sand, water no', () => {

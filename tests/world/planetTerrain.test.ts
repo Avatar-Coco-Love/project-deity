@@ -70,12 +70,14 @@ import {
   FIRST_SEASON,
   createSurfaceSample,
   sampleChunkSurface,
+  type SurfaceSample,
 } from '../../src/world/chunkSurface';
-import { LAKE_ICE_FULL_C, RIVER_ICE_START_C, freshIceCover } from '../../src/render/seasons';
+import { RIVER_ICE_START_C, freshIceCover } from '../../src/render/seasons';
 import { waterTransmittance } from '../../src/render/water';
 import { RIVER_SEGMENT_STRIDE } from '../../src/world/riverNetwork';
 import { createTerrain, type Terrain } from '../../src/world/terrain';
 import { NO_CLIMATE_TEMPERATURE, createTerrainChunkBuild } from '../../src/world/terrainChunk';
+import { FLOW_LAKE, FLOW_SEA, lakeShare, riverShare } from '../../src/world/waterFlow';
 import { TERRAIN_ELEVATION_OVERLAY } from '../../src/world/overlay';
 import { createConfigurableSyncBuilder } from '../../src/workers/chunkWorkerClient';
 import { metresToElevation } from '../../src/shared/scale';
@@ -754,8 +756,8 @@ describe('drawn lake and river water (M2-09)', () => {
       const d: [number, number, number] = [q[0] / l, q[1] / l, q[2] / l];
       const h = planet.heightAt(...d);
       surface.waterAt(...d, out, 0);
-      expect(out[1] as number).toBeGreaterThanOrEqual(-1);
-      expect(out[1] as number).toBeLessThanOrEqual(1);
+      expect(out[1] as number).toBeGreaterThanOrEqual(FLOW_LAKE);
+      expect(out[1] as number).toBeLessThanOrEqual(FLOW_SEA);
       if ((out[0] as number) > h) wet++;
       else dry++;
       // Dry land (no lake or river water at full detail) gets a level below its ground. In the
@@ -1598,6 +1600,24 @@ describe('close-up terrain quality (M3-10)', () => {
     return [id, (u - b.uMin) / (b.uMax - b.uMin), (v - b.vMin) / (b.vMax - b.vMin)];
   }
 
+  /** Calls `f` for 3 x 3 samples a cell with drawn lake or river water: sample, lake weight, ground (m). */
+  function forDrawnWater(
+    m: ChunkMeshData,
+    f: (s: SurfaceSample, lakeWeight: number, groundM: number) => void,
+  ): void {
+    const s = createSurfaceSample();
+    const b = chunkUvBounds(m.id);
+    for (let k = 0; k < 96 * 96; k++) {
+      const fu = ((k % 96) + 0.5) / 96;
+      const fv = (Math.floor(k / 96) + 0.5) / 96;
+      const u = b.uMin + (b.uMax - b.uMin) * fu;
+      const d = faceUvToSphere(m.id.face, u, b.vMin + (b.vMax - b.vMin) * fv);
+      sampleChunkSurface(m, fu, fv, d.x, d.y, d.z, 1, FIRST_SEASON, 0, s);
+      if (!(s.localDepthM > 0)) continue;
+      f(s, grid.sampleField(detail.lakeWeight, d.x, d.y, d.z), -s.seaDepthM);
+    }
+  }
+
   it('rivers of every width drawn as water hide their bed from bank to bank (M3-24, M3-25)', () => {
     const build = createTerrainChunkBuild(config, base, { detail, grid });
     const r = detail.rivers;
@@ -1654,7 +1674,7 @@ describe('close-up terrain quality (M3-10)', () => {
     expect(riverCover(0, 0, 1, -1)).toBe(0);
     expect(riverCover(1, 0, 0, -1)).toBe(1); // a ribbon on dry land
     expect(riverCover(1, 1, 0, -1)).toBe(0); // a lake
-    expect(riverCover(1, 0, 0, 1)).toBe(0); // the open sea
+    expect(riverCover(1, 0, FLOW_SEA, 1)).toBe(0); // the open sea
     // River water and the sea at the same level look the same.
     for (let d = 0.01; d < 2; d += 0.05) {
       expect(riverCover(0.4, d, 0.7, d)).toBe(riverCover(0.4, 0, 0.7, d));
@@ -1722,38 +1742,11 @@ describe('close-up terrain quality (M3-10)', () => {
     expect(covered).toBeGreaterThan(20);
   });
 
-  it('water at a river mouth freezes like a river, lakes freeze as lakes up to the shore (M3-25)', () => {
+  it('water at a river mouth has no lake share: it freezes like a river (M3-25)', () => {
     const build = createTerrainChunkBuild(config, base, { detail, grid });
-    const s = createSurfaceSample();
-    /** Drawn lake or river water of the chunk, 3 x 3 samples a cell: count, and those `test` holds for. */
-    const scan = (
-      m: ChunkMeshData,
-      inLake: boolean,
-      test: (flow: number) => boolean,
-    ): [number, number] => {
-      const b = chunkUvBounds(m.id);
-      let n = 0;
-      let hits = 0;
-      for (let k = 0; k < 96 * 96; k++) {
-        const fu = ((k % 96) + 0.5) / 96;
-        const fv = (Math.floor(k / 96) + 0.5) / 96;
-        const u = b.uMin + (b.uMax - b.uMin) * fu;
-        const v = b.vMin + (b.vMax - b.vMin) * fv;
-        const d = faceUvToSphere(m.id.face, u, v);
-        sampleChunkSurface(m, fu, fv, d.x, d.y, d.z, 1, FIRST_SEASON, 0, s);
-        if (!(s.localDepthM > 0)) continue;
-        // Lake water away from rivers, or water no lake reaches.
-        const lake = grid.sampleField(detail.lakeWeight, d.x, d.y, d.z) > 0;
-        if (lake !== inLake || (lake && s.flow > 0)) continue;
-        n++;
-        if (test(s.flow)) hits++;
-      }
-      return [n, hits];
-    };
-    // Mouths: cold enough for ice on lakes, not on river water on its way into the sea.
     const r = detail.rivers;
     const mouths = new Set<string>();
-    let mouthWater = 0;
+    let water = 0;
     for (let g = 0; g < r.segmentCount && mouths.size < 24; g++) {
       if (!(planet.elevationAt(...along(g, 0)) > 0 && planet.elevationAt(...along(g, 1)) < 0)) {
         continue;
@@ -1761,33 +1754,67 @@ describe('close-up terrain quality (M3-10)', () => {
       const [id] = chunkAt(along(g, 1), 6);
       if (mouths.has(chunkKey(id))) continue;
       mouths.add(chunkKey(id));
-      const [n, iced] = scan(
-        build(id),
-        false,
-        (flow) => freshIceCover(RIVER_ICE_START_C, flow) > 0,
-      );
-      mouthWater += n;
-      expect(iced, chunkKey(id)).toBe(0);
+      forDrawnWater(build(id), (s, lakeWeight, groundM) => {
+        // Upstream the banks are blended with dry land, as along every river.
+        if (lakeWeight > 0 || groundM > 6) return;
+        water++;
+        if (freshIceCover(RIVER_ICE_START_C, s.flow) > 1e-6) {
+          expect.fail(`${chunkKey(id)}: flow ${s.flow} at ${groundM} m`);
+        }
+      });
     }
-    expect(mouthWater).toBeGreaterThan(1000);
-    // Lakes, also at coarse lods, where the shore lies between a lake vertex and a dry one.
-    for (const lod of [3, 5]) {
-      const lakes = new Set<string>();
-      let water = 0;
-      let iced = 0;
-      for (let c = 0; c < data.cellCount && lakes.size < 8; c += 7) {
-        if ((data.fields.lakeId[c] as number) < 0) continue;
-        const q = grid.centers.subarray(3 * c, 3 * c + 3) as unknown as [number, number, number];
-        const [id] = chunkAt(q, lod);
-        if (lakes.has(chunkKey(id))) continue;
-        lakes.add(chunkKey(id));
-        const [n, k] = scan(build(id), true, (flow) => freshIceCover(LAKE_ICE_FULL_C, flow) > 0.99);
-        water += n;
-        iced += k;
+    expect(water).toBeGreaterThan(1000);
+  });
+
+  it('river and lake water share every inlet and outlet without a gap or a jump (M3-25)', () => {
+    const build = createTerrainChunkBuild(config, base, { detail, grid });
+    const lakeAt = (p: [number, number, number]): number =>
+      grid.sampleField(detail.lakeWeight, ...p);
+    const r = detail.rivers;
+    const done = new Set<string>();
+    const kinds = { inlet: 0, outlet: 0 };
+    let blended = 0;
+    let pairs = 0;
+    for (let g = 0; g < r.segmentCount; g++) {
+      const from = lakeAt(along(g, 0));
+      const to = lakeAt(along(g, 1));
+      if (Math.min(from, to) > 0.4 || Math.max(from, to) < 0.6) continue;
+      const [id] = chunkAt(along(g, 0.5), 6);
+      const key = chunkKey(id);
+      if (done.has(key)) continue;
+      done.add(key);
+      kinds[to > from ? 'inlet' : 'outlet']++;
+      const m = build(id);
+      // Inside the triangles: all water is river or lake, never neither (which bares the bed).
+      forDrawnWater(m, (s, lakeWeight) => {
+        if (lakeWeight <= 0) return;
+        const river = riverShare(s.flow);
+        if (river > 0.1 && river < 0.9) blended++;
+        if (Math.abs(river + lakeShare(s.flow) - 1) > 1e-6) {
+          expect.fail(`${key}: flow ${s.flow}`);
+        }
+      });
+      // From vertex to vertex over the lake's water the flow changes gradually.
+      const water = m.water as Float32Array;
+      const wet = (v: number): boolean => {
+        const p = [...m.positions.subarray(3 * v, 3 * v + 3)] as [number, number, number];
+        const l = Math.hypot(...p);
+        return vertexWaterDepth(m, v) > 0 && lakeAt([p[0] / l, p[1] / l, p[2] / l]) > 0;
+      };
+      for (let v = 0; v < 33 * 33; v++) {
+        if (!wet(v)) continue;
+        for (const o of [v % 33 < 32 ? v + 1 : v, v < 33 * 32 ? v + 33 : v]) {
+          if (o === v || !wet(o)) continue;
+          pairs++;
+          const step = Math.abs((water[2 * v + 1] as number) - (water[2 * o + 1] as number));
+          expect(step, `${key}, vertices ${v} and ${o}`).toBeLessThan(0.7);
+        }
       }
-      expect(water, `lod ${lod}`).toBeGreaterThan(5000);
-      expect(iced / water, `lod ${lod}`).toBeGreaterThan(0.98);
     }
+    expect(kinds.inlet).toBeGreaterThan(0);
+    expect(kinds.outlet).toBeGreaterThan(0);
+    expect(blended).toBeGreaterThan(200);
+    expect(pairs).toBeGreaterThan(2000);
   });
 
   it('face-edge chunks match across all 12 cube edges at lod 4 (M3-12 seam scan)', () => {

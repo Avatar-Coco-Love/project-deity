@@ -14,6 +14,7 @@
  */
 
 import { PLANET_RADIUS_M } from '../shared/scale';
+import { FLOW_RIVER } from '../world/waterFlow';
 import { glslFloat as f, glslVec3 as v3, type Rgb } from './atmosphere';
 
 /**
@@ -87,6 +88,16 @@ export function waterEdge(pathM: number): number {
  * `ambientColor`, `skyColor` of its sun elevation, computed once by the caller); `oceanPath(ro, rd, tEnd, radius)` = the ray's path inside the sea
  * sphere before `tEnd`, and `oceanEntry` its entry distance (highp: ray-sphere maths).
  */
+/** GLSL mirror of world/waterFlow.ts: `riverShare(flow)`, `lakeShare(flow)`. */
+export const WATER_FLOW_GLSL = /* glsl */ `
+mediump float riverShare(mediump float flow) {
+  return max(0.0, 1.0 - abs(flow - ${f(FLOW_RIVER)}));
+}
+mediump float lakeShare(mediump float flow) {
+  return clamp(${f(FLOW_RIVER)} - flow, 0.0, 1.0);
+}
+`;
+
 export const WATER_GLSL = /* glsl */ `
 const float PLANET_RADIUS_M = ${f(PLANET_RADIUS_M)};
 float oceanEntry;
