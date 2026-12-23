@@ -49,20 +49,13 @@ export function usesSaveSlot(search: string): boolean {
   return !q.has('seed') && !q.has('tick') && q.get('fog') !== '0' && q.get('save') !== '0';
 }
 
-function newToken(): string {
-  return [...crypto.getRandomValues(new Uint32Array(3))].map((n) => n.toString(36)).join('-');
-}
-
 export function createSaveSlot(store: SaveStore): SaveSlot {
-  const token = newToken();
   let state: SaveSlotState = 'loading';
   /** The player starts a new world: the old one must not come back. */
   let closed = false;
   /** What the last write holds, null if it failed. */
   let written: SaveSource | null = null;
   let lastMs: number | null = null;
-  /** The owner found where the slot could only be read: this tab may still take it from that one. */
-  let from: string | undefined;
   let serial = 0;
   let answered = 0;
   const stats = { writes: 0, captureMs: 0, loadMs: 0 };
@@ -72,16 +65,12 @@ export function createSaveSlot(store: SaveStore): SaveSlot {
     written = source;
     const n = ++serial;
     const t0 = performance.now();
-    const done = store.write(token, captureSave(source)).then((owner) => {
-      if (owner === token) return true;
-      return owner === undefined || owner === from ? store.take(token, from) : false;
-    });
+    const done = store.write(captureSave(source));
     stats.captureMs = performance.now() - t0;
     done.then(
       (mine) => {
         answered = Math.max(answered, n);
         stats.writes++;
-        from = undefined;
         if (!mine) state = 'taken';
         else if (n === serial && state === 'failing') state = 'saving';
       },
@@ -105,15 +94,14 @@ export function createSaveSlot(store: SaveStore): SaveSlot {
       const t0 = performance.now();
       let timer: ReturnType<typeof setTimeout> | undefined;
       try {
-        const { save: raw, owner } = await Promise.race([
-          store.claim(token),
+        const { save: raw, mine } = await Promise.race([
+          store.claim(),
           new Promise<never>((_, reject) => {
             timer = setTimeout(() => reject(new Error('loading takes too long')), LOAD_TIMEOUT_MS);
           }),
         ]);
         stats.loadMs = performance.now() - t0;
-        if (owner !== token) from = owner;
-        const usable = owner === token ? 'saving' : 'failing';
+        const usable = mine ? 'saving' : 'failing';
         if (raw === undefined) {
           state = usable;
           return null;
@@ -151,8 +139,8 @@ export function createSaveSlot(store: SaveStore): SaveSlot {
     async replace(save) {
       closed = true;
       try {
-        // Another token: whatever this session still has under way ends up beside the slot.
-        await store.replace(newToken(), save);
+        // Whatever this session still has under way counts for nothing after this.
+        await store.replace(save);
         return true;
       } catch (err) {
         console.warn('[save] the new world is not stored', err);

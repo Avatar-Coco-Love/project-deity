@@ -942,8 +942,9 @@ Leave and come back to the same world (M4-05). One slot, saved by itself.
 - Nothing is written before the slot was read, nor before the player sees the world (`playing` in `main.ts`).
 - **Order:** transactions of one store run in the order they were made. While a regular write is unanswered no other is added.
 - **Effigies** are saved the moment they are raised.
-- **Two tabs:** every tab writes under a key of its own (`world:<token>`), and the key `owner` names the one that counts. Loading takes the save over under the new tab's key. The older tab learns at its next write that it lost the slot, says so and stops; what it wrote is never read. A slot without an owner (its database was deleted during play: cleared site data) is nobody's: the tab that writes next takes it in one transaction (`SaveStore.take`) and goes on saving.
-- **Full storage at the start:** taking the save over is a write, so it fails; the save is then only read and played, in the state `failing`. The first write that succeeds takes the slot, but only from the owner found at the start: a tab opened since keeps it.
+- **Two tabs:** loading a save draws a **turn**, a number higher than any before (`max(highest + 1, clock)`), and the tab writes one record under that key: `{ rev, save }`. The highest turn counts, whatever the order of the writes, so nothing has to be asked before a write. The older tab learns at its next write that there is a higher turn, says so and stops. If the later tab leaves before it saved any world, the older one's is found.
+- **Deleted database** (cleared site data during play): the tab goes on writing under its turn, and the same rule holds; the clock makes sure that a tab opened afterwards outranks it. A paused, untouched world is written again only when something changes.
+- **Full storage at the start:** taking the save over is a write, so it fails; the save is then only read and played, in the state `failing`. The first write that succeeds draws the turn, in one transaction that checks that the record read is still the one that counts and that its `rev` (raised by every write) is the same. If not, another tab has gone on with the world and keeps it (`taken`).
 - **Slow storage:** a write that hangs for 5 s is given up. A new world whose transaction is already being committed is waited for instead, so the player is never told it failed when it may still land.
 
 | State | Slot | Player reads |
@@ -960,7 +961,7 @@ In the last three the default world starts instead.
 
 **Another `PLANET_GEN_VERSION`:** the planet is generated anew. Fog and edits stay (an edit is relative to the ground and has its limits everywhere). `Sim.recheckEffigies()` takes away the effigies that now stand in water and gives their price back; a slope alone takes none, as the statue's foot goes 12 m deep. The player is told for 12 s. The refund always pays for a first effigy, and `savedSimOptions` sees to that for any save without one.
 
-**New world** (`ui/saveControl.ts`; texts in `saveText.ts`): a small button under "perf", hidden while a question or refusal is shown; it asks first. On yes `SaveSlot.replace(newWorldSave(seed))` stops all saving of this session, swaps the slot in one transaction under a new token, and the page loads again; a late write of the old world lands beside the slot. If it fails, nothing was changed and the player may play a new world unsaved (`?seed=`).
+**New world** (`ui/saveControl.ts`; texts in `saveText.ts`): a small button under "perf", hidden while a question or refusal is shown; it asks first. On yes `SaveSlot.replace(newWorldSave(seed))` stops all saving of this session, swaps the slot in one transaction under a new turn, and the page loads again; a late write of the old world has a lower one. If it fails, nothing was changed and the player may play a new world unsaved (`?seed=`).
 
 **Addresses:** `?seed=`, `?tick=`, `?fog=0` and `?save=0` neither read nor write the slot. `?view=` and `?speed=` override the saved ones, and what is played then is saved.
 
@@ -1190,12 +1191,11 @@ Record decisions here as they are made. Format: `YYYY-MM-DD - decision - reason`
 - 2026-12-23 - M4-05 saves are read as untrusted and refused whole on any fault, except the camera - half a world would be saved over the good one ten seconds later.
 - 2026-12-23 - M4-05 a save that cannot be read, is newer or did not arrive in time is never written over; the default world starts unsaved until the player asks for a new one - losing a world must be the player's decision.
 - 2026-12-23 - M4-05 a save of a later `PLANET_GEN_VERSION` counts as newer - an old copy of the game would regenerate the planet backwards and could cost effigies.
-- 2026-12-23 - M4-05 the tab opened last owns the slot; every tab writes under its own key and the owner's counts - the write needs no answer first, so it still works while the page is closing, and an old tab cannot overwrite.
+- 2026-12-23 - M4-05 the tab opened last owns the slot: every tab writes its own record under a turn that only grows, and the highest counts - no owner to look up, to lose or to race for, the write needs no answer first (so it works while the page is closing), and an old tab cannot overwrite.
 - 2026-12-23 - M4-05 a new world is stored as a fresh save and the page loads again - one way to start a world, and nothing of the old one can leak into it.
 - 2026-12-23 - M4-05 a world goes on at 1x at most, paused if it was paused - the player first looks around, and at 100x a day would pass meanwhile.
 - 2026-12-23 - M4-05 the clock is held until the loading box goes, for new worlds too - time the player cannot see does not pass, and every world starts exactly at its start tick.
 - 2026-12-23 - M4-05 on a planet generated by other code only effigies in water are lost, with their price back; fog and all edits stay - steepness would take effigies over small changes, and the refund means no player is left without an effigy and unable to pay for one.
 - 2026-12-23 - M4-05 weather and wildlife are not saved - they follow from seed and tick, and their state would be many times the rest of the save.
 - 2026-12-23 - M4-05 `?seed=`, `?tick=`, `?fog=0` and `?save=0` leave the slot alone - trying something out must not cost a world.
-- 2026-12-23 - M4-05 a save that can be read but not claimed (full storage) is played, and the slot taken at the first write that succeeds, if its owner is still the same - full storage must not hide a world, nor cost a later tab its progress.
-- 2026-12-23 - M4-05 a slot without an owner belongs to whoever writes next - a deleted database is not another tab.
+- 2026-12-23 - M4-05 a save that can be read but not claimed (full storage) is played, and the slot taken at the first write that succeeds, if nothing was written to it since - full storage must not hide a world, nor cost another tab its progress.

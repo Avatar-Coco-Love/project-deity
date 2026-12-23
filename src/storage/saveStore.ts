@@ -4,40 +4,47 @@
  */
 
 /**
- * The slot. Every tab has a token of its own and writes only under that name; the slot belongs to
- * the tab that claimed it last, and what others write is never read.
+ * The slot as one tab sees it. Every tab that opens it draws a turn, higher than any before, and
+ * writes only its own record, whose key is that turn. The highest turn counts: a tab opened later
+ * always outranks this one, in whatever order the two write.
  */
 export interface SaveStore {
   /**
-   * Returns the save (as it is, unchecked; undefined if none) and makes `token` the owner. Where
-   * nothing can be written, e.g. on full storage, the save is only read: `owner` is then still the
-   * one before (undefined if none).
+   * Reads the save (as it is, unchecked; undefined if none) and takes it over for this tab. Where
+   * nothing can be written, e.g. on full storage, it is only read (`mine` false), and the first
+   * {@link write} takes the slot over, if nothing was written to it in between.
    */
-  claim(token: string): Promise<{ readonly save: unknown; readonly owner: string | undefined }>;
+  claim(): Promise<{ readonly save: unknown; readonly mine: boolean }>;
   /**
-   * Writes `save` under `token` and returns the owner of the slot, for whom alone it counts. Writes
-   * land in the order of the calls. Once the store is open the write is handed over before this
-   * returns, so it survives the page.
+   * Writes `save`; false if the slot belongs to another tab by now. Writes land in the order of the
+   * calls. Once the slot is claimed and open the write is handed over before this returns, so it
+   * survives the page.
    */
-  write(token: string, save: unknown): Promise<string | undefined>;
+  write(save: unknown): Promise<boolean>;
   /**
-   * Makes `token`, which has written, the owner if the slot has none (its database was deleted) or
-   * still the one `from`. False: another tab has it.
+   * Puts `save` in the slot instead of whatever is in it, over all tabs that are open now, this one
+   * included. Or rejects and changes nothing.
    */
-  take(token: string, from: string | undefined): Promise<boolean>;
-  /**
-   * Makes `token` the owner of a slot holding `save` instead of whatever is in it, or rejects and
-   * changes nothing.
-   */
-  replace(token: string, save: unknown): Promise<void>;
+  replace(save: unknown): Promise<void>;
+}
+
+/** What is stored under a turn. */
+export interface SaveRecord {
+  /** Counts the writes of the turn: another number, another state. */
+  readonly rev: number;
+  /** Undefined while a world just begun was not saved yet. */
+  readonly save: unknown;
 }
 
 export const SAVE_DB = 'deity-save';
 const DB_VERSION = 1;
 const SLOT = 'slot';
-/** Key of the owner's token; its save is at {@link saveKey}. */
-export const OWNER_KEY = 'owner';
-export const saveKey = (token: string): string => `world:${token}`;
+
+/** The record that counts (turn 0: none), and the highest turn drawn. */
+interface Found extends SaveRecord {
+  readonly top: number;
+  readonly turn: number;
+}
 
 /** Storage that has not answered after this long (ms) is taken for broken. */
 export const STORE_TIMEOUT_MS = 5000;
@@ -145,81 +152,101 @@ export function createIdbSaveStore(factory?: IDBFactory): SaveStore {
     }
   };
 
-  /** Reads the slot, then lets `then` go on in the same transaction. */
-  const read = (slot: IDBObjectStore, then?: (save: unknown) => void) => {
-    const found = { save: undefined as unknown, owner: undefined as string | undefined };
-    const owner = slot.get(OWNER_KEY);
-    owner.onsuccess = () => {
-      found.owner = owner.result as string | undefined;
-      const save = slot.get(saveKey(String(found.owner)));
-      save.onsuccess = () => {
-        found.save = save.result;
-        then?.(found.save);
-      };
+  /** The turn of this tab, null before it has one. */
+  let turn: number | null = null;
+  /** The record found where the slot could only be read. */
+  let seen: Found | null = null;
+  let entering: Promise<boolean> | null = null;
+  let rev = 0;
+
+  /** Finds the record that counts, then lets `then` go on in the same transaction. */
+  const read = (slot: IDBObjectStore, then?: (found: Found) => void): (() => Found) => {
+    let found: Found = { top: 0, turn: 0, rev: 0, save: undefined };
+    const keys = slot.getAllKeys();
+    const values = slot.getAll();
+    values.onsuccess = () => {
+      const turns = keys.result as number[];
+      const top = Math.max(0, ...turns);
+      // The world saved last, though a tab opened later may have left before it saved one.
+      const records = values.result as (SaveRecord | undefined)[];
+      let best = -1;
+      turns.forEach((t, i) => {
+        if (records[i]?.save !== undefined && t > (turns[best] ?? 0)) best = i;
+      });
+      const { rev = 0, save } = records[best] ?? {};
+      found = { top, turn: turns[best] ?? 0, rev, save };
+      then?.(found);
     };
-    return found;
+    return () => found;
+  };
+
+  /** Leaves `save` as the only record, under a new turn, which it returns. */
+  const settle = (slot: IDBObjectStore, top: number, save: unknown): number => {
+    // The time, so that even after the slot was deleted a later tab gets a higher turn.
+    const next = Math.max(top + 1, Date.now());
+    slot.clear();
+    slot.put({ rev, save } satisfies SaveRecord, next);
+    return next;
+  };
+
+  /** The first write of a tab that could only read: false if the slot is not as it was then. */
+  const enter = async (save: unknown): Promise<boolean> => {
+    rev++;
+    turn = await run((slot) => {
+      let mine: number | null = null;
+      read(slot, (now) => {
+        // An empty slot has nothing to lose: it was deleted, or never held a world.
+        const same = now.turn === seen?.turn && now.rev === seen.rev && now.top === seen.top;
+        if (same || now.top === 0) mine = settle(slot, now.top, save);
+      });
+      return () => mine;
+    });
+    return turn !== null;
   };
 
   return {
-    async claim(token) {
+    async claim() {
       // What does not open cannot be read either.
       if (!db) await connect();
       try {
-        return await run((slot) => {
-          const found = read(slot, (save) => {
-            // Also away with what other tabs wrote after they lost the slot.
-            slot.clear();
-            if (save !== undefined) slot.put(save, saveKey(token));
-            slot.put(token, OWNER_KEY);
+        const [save, mine] = await run((slot) => {
+          let next = 0;
+          const found = read(slot, ({ top, save }) => {
+            next = settle(slot, top, save);
           });
-          return () => ({ save: found.save, owner: token });
+          return () => [found().save, next] as const;
         });
+        turn = mine;
+        return { save, mine: true };
       } catch (err) {
         console.warn('[save] the slot can only be read', err);
-        return await run(
-          (slot) => {
-            const found = read(slot);
-            return () => found;
-          },
-          { mode: 'readonly' },
-        );
+        seen = await run((slot) => read(slot), { mode: 'readonly' });
+        return { save: seen.save, mine: false };
       }
     },
-    write: (token, save) =>
-      run(
+    write(save) {
+      if (turn === null) {
+        if (!entering) {
+          entering = enter(save).finally(() => {
+            entering = null;
+          });
+          return entering;
+        }
+        return entering.then((mine) => mine && this.write(save));
+      }
+      const mine = turn;
+      return run(
         (slot) => {
-          slot.put(save, saveKey(token));
-          const owner = slot.get(OWNER_KEY);
-          return () => owner.result as string | undefined;
+          slot.put({ rev: ++rev, save } satisfies SaveRecord, mine);
+          const turns = slot.getAllKeys();
+          return () => (turns.result as number[]).every((t) => t <= mine);
         },
         { last: true },
-      ),
-    take: (token, from) =>
+      );
+    },
+    replace: (save) =>
       run((slot) => {
-        let mine = false;
-        const owner = slot.get(OWNER_KEY);
-        owner.onsuccess = () => {
-          const now = owner.result as string | undefined;
-          if (now !== undefined && now !== token && now !== from) return;
-          const written = slot.get(saveKey(token));
-          written.onsuccess = () => {
-            // Deleted again since it was written: an owner without a save would hide the loss.
-            if (written.result === undefined) {
-              slot.transaction.abort();
-              return;
-            }
-            mine = true;
-            slot.put(token, OWNER_KEY);
-            if (now !== undefined && now !== token) slot.delete(saveKey(now));
-          };
-        };
-        return () => mine;
-      }),
-    replace: (token, save) =>
-      run((slot) => {
-        slot.clear();
-        slot.put(save, saveKey(token));
-        slot.put(token, OWNER_KEY);
+        read(slot, ({ top }) => settle(slot, top, save));
         return () => undefined;
       }),
   };

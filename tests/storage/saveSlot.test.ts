@@ -45,7 +45,7 @@ afterEach(() => {
 /** Puts something in the slot that this code did not write. */
 async function plant(save: unknown): Promise<void> {
   const store = createIdbSaveStore(idb.factory);
-  void store.replace('someone', save);
+  void store.replace(save);
   await settle();
 }
 
@@ -101,7 +101,7 @@ describe('the save slot', () => {
     slot.update(AUTOSAVE_MS, now(newSim()));
     slot.flush(now(newSim()));
     await settle();
-    expect([...idb.slot.values()]).toContainEqual(found);
+    expect([...idb.slot.values()]).toEqual([{ rev: 0, save: found }]);
     const replaced = slot.replace(newWorldSave('new'));
     await settle();
     expect(await replaced).toBe(true);
@@ -169,7 +169,26 @@ describe('the save slot', () => {
       slot.flush(now(sim));
       await settle();
       expect(slot.state).toBe('saving');
-      expect(idb.slot.size).toBe(2);
+      expect(idb.slot.size).toBe(1);
+      expect((await visit(idb)).save?.tick).toBe(7);
+    });
+
+    it('leaves it to its tab if that saved more meanwhile', async () => {
+      const owner = await visit(idb);
+      const theirs = createSim({ seed: 'old', startTick: 5, fog: createFogGrid() });
+      owner.slot.flush(now(theirs));
+      await settle();
+      idb.db.quotaExceeded = true;
+      const reader = await visit(idb);
+      idb.db.quotaExceeded = false;
+      theirs.tick();
+      theirs.tick();
+      owner.slot.flush(now(theirs));
+      await settle();
+      const mine = createSim({ seed: 'old', startTick: 6, fog: createFogGrid() });
+      reader.slot.flush(now(mine));
+      await settle();
+      expect([owner.slot.state, reader.slot.state]).toEqual(['saving', 'taken']);
       expect((await visit(idb)).save?.tick).toBe(7);
     });
 
@@ -202,24 +221,25 @@ describe('the save slot', () => {
     expect((await visit(idb)).save?.tick).toBe(2);
   });
 
-  it('a slot without an owner goes to one of two tabs', async () => {
-    const [a, b] = [await visit(idb), await visit(idb)];
-    const sims = [newSim('a'), newSim('b')] as const;
+  it('after that the older of two tabs still gives way', async () => {
+    const [older, newer] = [await visit(idb), await visit(idb)];
+    const [a, b] = [newSim('older'), newSim('newer')];
     idb.deleteDatabase();
-    b.slot.flush(now(sims[1]));
-    a.slot.flush(now(sims[0]));
+    older.slot.flush(now(a));
+    newer.slot.flush(now(b));
     await settle();
-    expect([a.slot.state, b.slot.state].sort()).toEqual(['saving', 'taken']);
-    const kept = a.slot.state === 'saving' ? 'a' : 'b';
-    expect((await visit(idb)).save?.seed).toBe(kept);
+    a.tick();
+    older.slot.flush(now(a));
+    await settle();
+    expect([older.slot.state, newer.slot.state]).toEqual(['taken', 'saving']);
+    expect((await visit(idb)).save?.seed).toBe('newer');
   });
 
   it('does not pile up writes on storage that hangs', async () => {
     const answers: (() => void)[] = [];
     const store: SaveStore = {
-      claim: (token) => Promise.resolve({ save: undefined, owner: token }),
-      write: (token) => new Promise((resolve) => answers.push(() => resolve(token))),
-      take: () => Promise.resolve(true),
+      claim: () => Promise.resolve({ save: undefined, mine: true }),
+      write: () => new Promise((resolve) => answers.push(() => resolve(true))),
       replace: () => Promise.resolve(),
     };
     const slot = createSaveSlot(store);

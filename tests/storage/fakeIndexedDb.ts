@@ -4,7 +4,9 @@
  * nothing, and finish by themselves once no request is left. Values are cloned like in a browser.
  */
 
-type Records = Map<string, unknown>;
+type Records = Map<number, unknown>;
+
+const sorted = (r: Records): [number, unknown][] => [...r].sort(([a], [b]) => a - b);
 
 interface FakeRequest {
   result: unknown;
@@ -38,17 +40,16 @@ export class FakeTransaction {
       return req;
     };
     return {
-      get: (key: string) => ask((r) => structuredClone(r.get(key)), false),
-      put: (value: unknown, key: string) => {
+      getAll: () => ask((r) => structuredClone(sorted(r).map(([, v]) => v)), false),
+      getAllKeys: () => ask((r) => sorted(r).map(([k]) => k), false),
+      put: (value: unknown, key: number) => {
         const copy = structuredClone(value);
         return ask((r) => {
           if (this.#db.quotaExceeded) throw new DOMException('', 'QuotaExceededError');
           r.set(key, copy);
         });
       },
-      delete: (key: string) => ask((r) => r.delete(key)),
       clear: () => ask((r) => r.clear()),
-      transaction: this,
     };
   }
 
@@ -71,13 +72,14 @@ export class FakeTransaction {
       if (this.#state === 'done') return;
       try {
         next.req.result = next.run(records);
+        // An exception in a handler ends the transaction too.
+        next.req.onsuccess?.();
       } catch (err) {
         this.error = err as DOMException;
         this.#state = 'done';
         this.onabort?.();
         return;
       }
-      next.req.onsuccess?.();
       await Promise.resolve();
     }
     if (this.#state === 'done') return;
@@ -131,7 +133,7 @@ export class FakeIndexedDb {
 
   /** The records of the only object store. */
   get slot(): Records {
-    return [...this.db.stores.values()][0] ?? new Map<string, unknown>();
+    return [...this.db.stores.values()][0] ?? new Map<number, unknown>();
   }
 
   readonly #connections = new Set<{ onversionchange: (() => void) | null }>();
