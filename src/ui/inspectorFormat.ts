@@ -4,6 +4,8 @@
  */
 
 import { BIOME_FIELD, biomeName, type FieldReading, type PointInspection } from '../world/inspect';
+import { DEPOSITS } from '../world/planet/deposits/registry';
+import type { DepositSample, FishSample } from '../world/worldQuery';
 import { isCelsius, overlayT, rampCss, type OverlaySpec } from '../world/overlay';
 
 /** One panel row. */
@@ -156,6 +158,30 @@ export function inspectionRows(p: PointInspection): InspectorRow[] {
       title: `${f.info.description} (${f.info.units}; stage ${f.info.stage}${
         f.interpolated ? ', interpolated' : ', cell value'
       })`,
+    });
+  }
+  return rows;
+}
+
+/** Raw figures of the deposit and the fish of a point (M5-01), where there are any. */
+export function resourceRows(
+  deposit: DepositSample | null,
+  fish: FishSample | null,
+): InspectorRow[] {
+  const rows: InspectorRow[] = [];
+  if (deposit) {
+    rows.push({
+      label: DEPOSITS[deposit.type]?.name ?? '',
+      value: `${formatNumber(Number(deposit.tonnes.toPrecision(2)))} t`,
+      title: 'in this planet cell (~0.5 ha), as at the start of the world',
+    });
+  }
+  if (fish) {
+    const all = formatNumber(Number(fish.stockKg.toPrecision(3)));
+    rows.push({
+      label: 'Fish it can hold',
+      value: `${formatNumber(fish.kgPerKm2)} kg/km\u00b2, ${all} kg in all`,
+      title: `at this point, and in the ${fish.water} here (${formatNumber(fish.areaKm2)} km\u00b2)`,
     });
   }
   return rows;

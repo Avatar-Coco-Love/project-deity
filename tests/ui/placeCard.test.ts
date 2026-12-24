@@ -2,13 +2,16 @@ import { describe, expect, it } from 'vitest';
 import type { WeatherSample } from '../../src/sim/weather/view';
 import {
   type PlaceFacts,
+  depositText,
   depthText,
+  fishText,
   heightText,
   placeCard,
   placeWhere,
   unexploredCard,
 } from '../../src/ui/placeCard';
 import type { PointInspection } from '../../src/world/inspect';
+import { DepositType } from '../../src/world/planet';
 
 const point = (over: Partial<PointInspection> = {}): PointInspection => ({
   x: 0,
@@ -38,6 +41,8 @@ const weather: WeatherSample = {
 const facts = (over: Partial<PlaceFacts> = {}): PlaceFacts => ({
   point: point(),
   weather,
+  deposit: null,
+  fish: null,
   flooding: false,
   herd: null,
   animals: [{ label: 'Animals', value: 'Deer' }],
@@ -83,6 +88,31 @@ describe('placeCard', () => {
     expect(read(facts({ point: river, flooding: true }))).toContain(
       'Water: Fresh water, less than 1 m deep, in flood',
     );
+  });
+
+  it('tells what the ground holds, on dry land and in rivers (M5-01)', () => {
+    const deposit = { type: DepositType.Tin, richness: 0.5, tonnes: 40 };
+    expect(read(facts({ deposit }))[4]).toBe('In the ground: Some tin ore');
+    const river = point({ water: { kind: 'river', levelM: 85.2, depthM: 0.4 } });
+    expect(read(facts({ deposit, point: river }))).toContain('In the ground: Some tin ore');
+    const sea = point({ elevation: -0.01, elevationM: -2 });
+    expect(read(facts({ deposit, point: sea })).join()).not.toContain('tin');
+    expect(depositText({ ...deposit, richness: 0.1 })).toBe('A little tin ore');
+    expect(depositText({ ...deposit, type: DepositType.Stone, richness: 1 })).toBe(
+      'Plenty of stone',
+    );
+  });
+
+  it('tells how good the fishing is, on water (M5-01)', () => {
+    const fish = { water: 'lake', kgPerKm2: 500, stockKg: 100, areaKm2: 0.2 } as const;
+    const lake = point({ water: { kind: 'lake', levelM: 85.2, depthM: 12.4 } });
+    expect(read(facts({ fish, point: lake }))).toContain('Fish: Rich fishing');
+    expect(read(facts({ fish })).join()).not.toContain('Fish');
+    expect([0, 10, 30].map((stockKg) => fishText({ ...fish, stockKg }))).toEqual([
+      'Hardly any fish',
+      'Poor fishing',
+      'Good fishing',
+    ]);
   });
 
   it('believes the shore the player sees, not the coarse planet cell', () => {

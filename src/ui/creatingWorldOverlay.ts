@@ -17,6 +17,7 @@ export const STAGE_LABELS: Readonly<Record<string, string>> = {
   shelf: 'Shaping the shelves',
   coasts: 'Washing the shores',
   vegetation: 'Sowing the forests',
+  deposits: 'Burying the ores',
   winds: 'Raising the winds',
   currents: 'Stirring the oceans',
   // A planet cache hit (M2-13): the title switches to "Loading world...".

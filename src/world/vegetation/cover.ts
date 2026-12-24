@@ -5,8 +5,8 @@
  */
 
 import { smoothstep } from '../../shared/math';
-import { PLANET_RADIUS_M, elevationToMetres } from '../../shared/scale';
 import { Biome } from '../biomes';
+import { createCellSlope } from '../cellSlope';
 import type { PlanetGrid } from '../planetGrid';
 import {
   fertilityMoisture,
@@ -188,13 +188,12 @@ export interface VegetationFields {
 /**
  * Per-cell cover, tree cover and dominant plant type ({@link vegetationCover} at each cell
  * centre; the covers then smoothed among vegetated cells, {@link smoothVegetated}, and the
- * dominant type taken from the smoothed covers). The slope is the central-difference gradient over the E/W and N/S neighbours (ground
- * at sea level where a neighbour is sea), in metres per metre; the fresh-water distance comes
- * from a multi-source Dijkstra capped at 1 km.
+ * dominant type taken from the smoothed covers). The slope is {@link createCellSlope}'s; the
+ * fresh-water distance comes from a multi-source Dijkstra capped at 1 km.
  */
 export function computeVegetation(grid: PlanetGrid, f: VegetationFieldInputs): VegetationFields {
   const n = grid.cellCount;
-  const { centers, neighbours } = grid;
+  const { neighbours } = grid;
   const fresh = freshWaterDistanceCells(grid, f.lakeId, f.river, VEGETATION_PARAMS.freshWaterMaxM);
   const cover = new Float32Array(n);
   const tree = new Float32Array(n);
@@ -202,23 +201,7 @@ export function computeVegetation(grid: PlanetGrid, f: VegetationFieldInputs): V
   const vegetated = new Uint8Array(n);
   const out = emptyVegetationCover();
   const seasons = f.temperatureSeasons;
-  // Ground in metres (sea level where the cell is sea).
-  const ground = new Float32Array(n);
-  for (let c = 0; c < n; c++) ground[c] = elevationToMetres(Math.max(0, f.elevation[c] as number));
-  const chord = (a: number, b: number): number => {
-    const dx = (centers[3 * a] as number) - (centers[3 * b] as number);
-    const dy = (centers[3 * a + 1] as number) - (centers[3 * b + 1] as number);
-    const dz = (centers[3 * a + 2] as number) - (centers[3 * b + 2] as number);
-    return Math.sqrt(dx * dx + dy * dy + dz * dz);
-  };
-  // Central difference over neighbour slots a and b (E/W: 0/4, N/S: 2/6), rise over run.
-  const axis = (c: number, a: number, b: number): number => {
-    const na = neighbours[8 * c + a] as number;
-    const nb = neighbours[8 * c + b] as number;
-    if (na < 0 || nb < 0) return 0;
-    const run = (chord(na, c) + chord(nb, c)) * PLANET_RADIUS_M;
-    return ((ground[na] as number) - (ground[nb] as number)) / run;
-  };
+  const slopeOf = createCellSlope(grid, f.elevation);
   const inp: { -readonly [K in keyof VegetationInputs]: VegetationInputs[K] } = {
     water: 'none',
     biome: 0,
@@ -243,7 +226,7 @@ export function computeVegetation(grid: PlanetGrid, f: VegetationFieldInputs): V
     inp.meanC = f.temperatureMean[c] as number;
     inp.precipitationAnnualMm = f.precipitationAnnual[c] as number;
     inp.freshWaterDistanceM = fresh[c] as number;
-    inp.slope = Math.hypot(axis(c, 0, 4), axis(c, 2, 6));
+    inp.slope = slopeOf(c);
     inp.elevation = e;
     vegetationCover(inp, out);
     cover[c] = out.cover;

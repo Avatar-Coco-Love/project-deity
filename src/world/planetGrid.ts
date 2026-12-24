@@ -27,6 +27,9 @@ export const NO_NEIGHBOUR = -1;
 /** Default cells per face side: 6 * 128 * 128 = 98,304 cells. */
 export const DEFAULT_PLANET_GRID_N = 128;
 
+/** Cells per face side of the region grid (~310 m): what stocks and populations are counted by. */
+export const REGION_GRID_N = 32;
+
 /** Neighbour direction offsets along u, by slot k (E, NE, N, NW, W, SW, S, SE). */
 export const NEIGHBOUR_DI: readonly number[] = [1, 1, 0, -1, -1, -1, 0, 1];
 /** Neighbour direction offsets along v, by slot k (E, NE, N, NW, W, SW, S, SE). */
@@ -518,6 +521,26 @@ function triangleSolidAngle(pts: Float64Array, a: number, b: number, c: number):
     (bx * cx + by * cy + bz * cz) +
     (cx * ax + cy * ay + cz * az);
   return 2 * Math.atan2(Math.abs(triple), den);
+}
+
+/** Coarse cell of a fine planet-grid cell when the fine n is `ratio` times the coarse n. */
+export function parentCell(fineN: number, ratio: number, cell: number): number {
+  const nn = fineN * fineN;
+  const face = Math.floor(cell / nn);
+  const r = cell - face * nn;
+  const j = Math.floor(r / fineN);
+  const i = r - j * fineN;
+  const cn = fineN / ratio;
+  return face * cn * cn + Math.floor(j / ratio) * cn + Math.floor(i / ratio);
+}
+
+/** {@link parentCell} of every cell, for a coarse grid of `n` cells per face side. */
+export function parentCells(fineN: number, n: number): Int32Array {
+  if (fineN % n !== 0) throw new RangeError(`planet grid n ${fineN} is not a multiple of ${n}`);
+  const ratio = fineN / n;
+  const out = new Int32Array(6 * fineN * fineN);
+  for (let c = 0; c < out.length; c++) out[c] = parentCell(fineN, ratio, c);
+  return out;
 }
 
 /** Create the cube-sphere cell grid with `n` cells per face side (default 128). */

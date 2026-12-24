@@ -6,7 +6,7 @@ import { DEFAULT_WORLD_SEED } from '../shared/seed';
 import type { ChunkId } from '../shared/chunk';
 import type { ChunkLodStats } from '../world/chunkLod';
 import type { ChunkWorkerSharedData } from '../world/chunkWorkerProtocol';
-import type { OverlaySpec } from '../world/overlay';
+import { FISH_OVERLAY_ID, type OverlaySpec } from '../world/overlay';
 import { createVectorArrows } from './currentArrows';
 import type { PlanetFieldArray } from '../world/planet/planetData';
 import type { PlanetView } from '../world/planet/planetView';
@@ -722,7 +722,7 @@ export function createPlanetScene(
     builder.configure(update);
     uniforms.setOverlay(overlay !== null);
     overlayOn = overlay !== null;
-    wildlifeOverlayOn = overlay !== null && live !== undefined && live !== null;
+    wildlifeOverlayOn = Boolean(overlay && live) && overlay?.id !== FISH_OVERLAY_ID;
     planet.invalidate();
   };
 

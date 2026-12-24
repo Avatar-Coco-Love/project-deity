@@ -4,6 +4,7 @@ import {
   PLANET_FIELD_INFO,
   PLANET_FIELD_NAMES,
   PLANET_GEN_VERSION,
+  PLANET_GROUND_VERSION,
   PLANET_STAGES,
   type PlanetData,
   type PlanetStage,
@@ -53,7 +54,9 @@ describe('generatePlanet', () => {
 
   it('matches the snapshot hash (bump PLANET_GEN_VERSION and this hash together)', () => {
     const data = generatePlanet('deity', { gridN: SMALL_N });
-    expect(PLANET_GEN_VERSION).toBe(12);
+    expect(PLANET_GEN_VERSION).toBe(13);
+    // Raise it with the version when one of the hashes from `elevation` to `river` changes.
+    expect(PLANET_GROUND_VERSION).toBe(12);
     const hashes = Object.fromEntries(
       PLANET_FIELD_NAMES.map((name) => [name, hashPlanetField(data.fields[name])]),
     );
@@ -103,6 +106,8 @@ describe('generatePlanet', () => {
       vegetationCover: 3111353243,
       treeCover: 2968861096,
       vegetationType: 2894300152,
+      deposit: 3880234056,
+      depositRichness: 2890754583,
     });
   });
 

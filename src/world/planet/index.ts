@@ -3,6 +3,7 @@ export {
   PLANET_FIELD_INFO,
   PLANET_FIELD_NAMES,
   PLANET_GEN_VERSION,
+  PLANET_GROUND_VERSION,
   SEASONAL_PRECIPITATION_FIELDS,
   SEASONAL_TEMPERATURE_FIELDS,
   SEASONAL_WIND_EAST_FIELDS,
@@ -86,3 +87,13 @@ export {
   type WindsParams,
   type WindsResult,
 } from './winds';
+export {
+  DEPOSIT_NAMES,
+  DEPOSITS,
+  DepositType,
+  computeDeposits,
+  depositTonnes,
+  type DepositInfo,
+  type DepositInputs,
+  type DepositSite,
+} from './deposits';

@@ -18,7 +18,8 @@ import { faceUvToSphere } from '../../shared/cubeSphere';
 import type { Face } from '../../shared/cubeSphere';
 import type { Vec3 } from '../../shared/math';
 import { upstreamOrder } from '../../world/planet/hydrology/flowRouting';
-import { parentCells, type WeatherPlanetInputs } from './climate';
+import { parentCells } from '../../world/planetGrid';
+import type { WeatherPlanetInputs } from './climate';
 
 /** Flood starts above this multiple of the seasonal normal flow, ends below `FLOOD_OFF`. */
 export const FLOOD_ON = 2.5;

@@ -1,6 +1,7 @@
 import { describe, expect, it } from 'vitest';
 import { latLonToVec3 } from '../../../src/shared/cubeSphere';
 import { PLANET_RADIUS_M } from '../../../src/shared/scale';
+import type { EntityId } from '../../../src/shared/types';
 import {
   EFFIGY_MAX_ID,
   FAITH_UNITS,
@@ -15,6 +16,7 @@ import {
   createFogGrid,
   createSim,
   effigyCost,
+  isGroundRemade,
   isUnopened,
   migrateSave,
   newWorldSave,
@@ -23,7 +25,8 @@ import {
   sameSave,
   savedSimOptions,
 } from '../../../src/sim';
-import { PLANET_GEN_VERSION } from '../../../src/world/planet';
+import { PLANET_GEN_VERSION, createPlanetView, generatePlanet } from '../../../src/world/planet';
+import { createWorld } from '../../../src/world/worldQuery';
 import { createTerrainEditField, editMetresAt } from '../../../src/world/terrainEdits';
 import { saveV1 } from './v1';
 
@@ -46,6 +49,7 @@ function plain(wet = Infinity): SimWorld {
   };
 }
 
+const noEdits = new Float64Array(0);
 const camera = { lat: 0.3, lon: -2, distance: 1.02, heading: 1 };
 
 /** A world with some history: three effigies, hills and hollows, an odd amount of faith. */
@@ -207,6 +211,40 @@ describe('versions', () => {
     expect(migrateSave({ version: 1, a: 1 }, table, 3)).toEqual({ version: 3, a: 1, people: [1] });
     expect(migrateSave({ version: 3 }, table, 3)).toEqual({ version: 3 });
     expect(() => migrateSave({ version: 1 }, {}, 2)).toThrow(RangeError);
+  });
+
+  it('finds every effigy again on a planet that only gained data (M5-01)', () => {
+    const save = stored({
+      ...saveV1(),
+      seed: 'deity',
+      planetGenVersion: 12,
+      terrainEdits: noEdits,
+    });
+    expect(PLANET_GEN_VERSION).toBeGreaterThan(12);
+    // Nothing is checked and nothing told...
+    expect(isGroundRemade(save.planetGenVersion)).toBe(false);
+    expect(isGroundRemade(11)).toBe(true);
+    // ...and a check would find nothing: the ground hashes of `generatePlanet.test.ts` are those
+    // of version 12. Effigies on land of that planet:
+    const world = createWorld(createPlanetView(generatePlanet('deity', { gridN: 16 })));
+    const { centers, cellCount } = world.view.grid;
+    const dry = Array.from({ length: cellCount }, (_, c) => ({
+      x: centers[3 * c] as number,
+      y: centers[3 * c + 1] as number,
+      z: centers[3 * c + 2] as number,
+    })).filter(({ x, y, z }, c) => c % 10 === 0 && world.waterAt(x, y, z) === 'none');
+    expect(dry.length).toBeGreaterThan(5);
+    const effigies = dry.map((position, i) => ({
+      id: (i + 1) as EntityId,
+      position,
+      level: 1,
+      tick: 22300,
+    }));
+    const sim = createSim(savedSimOptions({ ...save, effigies }));
+    sim.setWorld(world);
+    expect(sim.recheckEffigies()).toEqual([]);
+    expect(sim.getView().effigies).toHaveLength(dry.length);
+    expect(sim.getView().faith.units).toBe(save.faithUnits);
   });
 
   it('leaves saves of a newer game or planet alone', () => {

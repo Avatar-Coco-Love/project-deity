@@ -11,6 +11,8 @@ import { latLonToVec3 } from '../shared/cubeSphere';
 import { clamp, smoothstep } from '../shared/math';
 import { PLANET_RADIUS_M, elevationToMetres } from '../shared/scale';
 import { Biome } from './biomes';
+import { type FishStocks, createFishStocks } from './fish';
+import { DepositType, depositTonnes } from './planet/deposits/registry';
 import { distanceToOcean } from './planet/climate/continentality';
 import { SEASONAL_PRECIPITATION_FIELDS, SEASONAL_TEMPERATURE_FIELDS } from './planet/planetData';
 import type { PlanetView } from './planet/planetView';
@@ -118,6 +120,25 @@ export interface VegetationSample {
   forage: number;
 }
 
+/** A mineral deposit (M5-01), as it was at the start of the world: see {@link World.depositAt}. */
+export interface DepositSample {
+  readonly type: DepositType;
+  /** In (0, 1]: poorest to richest of its kind. */
+  readonly richness: number;
+  /** Tonnes in the containing planet cell (~0.5 ha). */
+  readonly tonnes: number;
+}
+
+/** What a water can hold when nobody fishes (M5-01), see {@link World.fishAt}. */
+export interface FishSample {
+  readonly water: Exclude<WaterKind, 'none'>;
+  /** At this point, kg per km2 (mean of the year). */
+  readonly kgPerKm2: number;
+  /** In the whole lake, or in the sea or the rivers of the region (~310 m), kg. */
+  readonly stockKg: number;
+  readonly areaKm2: number;
+}
+
 /** Everything the world knows at one point. */
 export interface WorldSample {
   /** Unit direction. */
@@ -165,6 +186,10 @@ export interface WorldSample {
   readonly sstAnomaly: number;
   /** Vegetation (M3-04), forage as the mean of the four seasons. */
   readonly vegetation: VegetationSample;
+  /** Mineral deposit (M5-01), null for none. */
+  readonly deposit: DepositSample | null;
+  /** Fish the water can hold (M5-01), null on dry land. */
+  readonly fish: FishSample | null;
 }
 
 /**
@@ -230,6 +255,16 @@ export interface World {
     season?: WorldSeason,
     out?: VegetationSample,
   ): VegetationSample;
+  /**
+   * Mineral deposit of the containing cell (M5-01), null for none and under the sea or a lake. The
+   * amount is that of the start of the world; what is left of it is sim state. Shaping the land
+   * does not move it.
+   */
+  depositAt(x: number, y: number, z: number): DepositSample | null;
+  /** How much fish the water there can hold (M5-01), null on dry land. */
+  fishAt(x: number, y: number, z: number): FishSample | null;
+  /** The fish of the whole planet, by planet cell and by water. */
+  readonly fishStocks: FishStocks;
   /**
    * Replaces the terrain edits (M4-04) of the planet-aware {@link WorldOptions.terrain} this world
    * reads (nothing without one): elevation, slope, water and fertility follow at once. Only the
@@ -465,6 +500,54 @@ export function createWorld(view: PlanetView, options: WorldOptions = {}): World
     return out;
   };
 
+  const depositAt = (x: number, y: number, z: number): DepositSample | null => {
+    const c = grid.cellOf(x, y, z);
+    const type = f.deposit[c] as DepositType;
+    if (type === DepositType.None) return null;
+    const water = standingWaterAt(x, y, z);
+    if (water === 'ocean' || water === 'lake') return null;
+    const richness = f.depositRichness[c] as number;
+    return { type, richness: richness / 255, tonnes: depositTonnes(type, richness) };
+  };
+
+  const fishStocks = createFishStocks(grid, f);
+
+  /** Water of a planet cell as a whole. */
+  const cellWater = (c: number): WaterKind =>
+    (f.lakeId[c] as number) >= 0
+      ? 'lake'
+      : (f.elevation[c] as number) < 0
+        ? 'ocean'
+        : f.river[c] === 1
+          ? 'river'
+          : 'none';
+
+  const fishAt = (x: number, y: number, z: number): FishSample | null => {
+    const water = standingWaterAt(x, y, z);
+    if (water === 'none') return null;
+    // The drawn shore is finer than the cells: then the water is the neighbour's.
+    let cell = grid.cellOf(x, y, z);
+    if (cellWater(cell) !== water) {
+      let best = -Infinity;
+      const own = cell;
+      cell = -1;
+      for (let k = 0; k < 8; k++) {
+        const c = grid.neighbours[8 * own + k] as number;
+        if (c < 0 || cellWater(c) !== water) continue;
+        const d =
+          x * (grid.centers[3 * c] as number) +
+          y * (grid.centers[3 * c + 1] as number) +
+          z * (grid.centers[3 * c + 2] as number);
+        if (d > best) {
+          best = d;
+          cell = c;
+        }
+      }
+      if (cell < 0) return null;
+    }
+    return { water, kgPerKm2: fishStocks.kgPerKm2(cell), ...fishStocks.stockOf(cell) };
+  };
+
   const sample = (x: number, y: number, z: number): WorldSample => {
     const cell = grid.cellOf(x, y, z);
     const current = [0, 0];
@@ -483,6 +566,8 @@ export function createWorld(view: PlanetView, options: WorldOptions = {}): World
     const lakeLevel = f.lakeLevel[cell] as number;
     return {
       vegetation: vegetationAt(x, y, z),
+      deposit: depositAt(x, y, z),
+      fish: fishAt(x, y, z),
       coast: f.coast[cell] as number,
       coastExposure: f.coastExposure[cell] as number,
       currentEast: current[0] as number,
@@ -535,6 +620,9 @@ export function createWorld(view: PlanetView, options: WorldOptions = {}): World
     currentAt,
     seaTemperatureAnomalyAt,
     vegetationAt,
+    depositAt,
+    fishAt,
+    fishStocks,
     setTerrainEdits: (edits) => wet?.edits.set(edits),
     elevationAfterEditM: (x, y, z, edit) =>
       wet

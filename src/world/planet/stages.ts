@@ -1,11 +1,12 @@
 /**
  * Planet generation stages. Each stage reads earlier results from the context and writes its own
  * (the grid, or fields). Order: grid, tectonics, hydrology, shelf, winds, currents, climate,
- * biomes, discharge, coasts, vegetation.
+ * biomes, discharge, coasts, vegetation, deposits.
  * Pure: no DOM, no three.js, no Math.random (seeded RNG forks only). See docs/ARCHITECTURE.md,
  * "Planet generation".
  */
 
+import { createRng } from '../../shared/rng';
 import { type PlanetGrid, createPlanetGrid } from '../planetGrid';
 import { type TerrainNoiseSample, createTerrainNoise } from '../terrain';
 import { classifyRivers, computeDischarge, floodFromOcean, runHydrology } from './hydrology';
@@ -17,6 +18,7 @@ import {
 } from './climate';
 import { computeCoasts, shapeShelf } from './coasts';
 import { computeCurrents } from './currents';
+import { type DepositInputs, computeDeposits } from './deposits';
 import type { PlanetFields } from './planetData';
 import { type WindsResult, computeWinds } from './winds';
 import { computeTectonics, noiseDetail } from './tectonics';
@@ -416,6 +418,34 @@ const vegetationStage: PlanetStage = {
   },
 };
 
+/**
+ * Mineral deposits (M5-01): what each land cell holds, read off the finished planet, which it does
+ * not change. See docs/ARCHITECTURE.md, "Deposits and fish".
+ */
+const depositStage: PlanetStage = {
+  name: 'deposits',
+  weight: 50,
+  run(ctx) {
+    const f = ctx.fields;
+    const temperatureSeasons = [
+      f.temperatureSpring,
+      f.temperatureSummer,
+      f.temperatureAutumn,
+      f.temperatureWinter,
+    ] as Float32Array[];
+    if (!f.elevationBase || !f.coast || !f.biome || !f.uplift || !f.landform) {
+      throw new Error('deposit stage needs the tectonics, hydrology and coast stages first');
+    }
+    const r = computeDeposits(
+      requireGrid(ctx),
+      { ...(f as PlanetFields), temperatureSeasons } satisfies DepositInputs,
+      createRng(ctx.seed).fork('deposits'),
+    );
+    f.deposit = r.deposit;
+    f.depositRichness = r.depositRichness;
+  },
+};
+
 /** The pipeline, in order. Append new stages here (and fields in `PLANET_FIELD_INFO`). */
 export const PLANET_STAGES: readonly PlanetStage[] = [
   gridStage,
@@ -429,4 +459,5 @@ export const PLANET_STAGES: readonly PlanetStage[] = [
   dischargeStage,
   coastStage,
   vegetationStage,
+  depositStage,
 ];

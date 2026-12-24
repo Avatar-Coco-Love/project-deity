@@ -3,6 +3,8 @@ import { elevationToMetres } from '../../src/shared/scale';
 import { faceMeshTestColor } from './overlayHelpers';
 import {
   CATEGORY_PALETTE,
+  FISH_OVERLAY,
+  FISH_OVERLAY_ID,
   LOG_OVERLAY_DECADES,
   RAMPS,
   RAMP_LUT_SIZE,
@@ -26,6 +28,7 @@ import {
   type OverlaySpec,
 } from '../../src/world/overlay';
 import {
+  DEPOSITS,
   PLANET_FIELD_INFO,
   PLANET_FIELD_NAMES,
   generatePlanet,
@@ -36,7 +39,7 @@ import type { PlanetFieldArray } from '../../src/world/planet/planetData';
 import type { ColorFn } from '../../src/world/faceMesh';
 import { PLANT_TYPE_NAMES } from '../../src/world/vegetation';
 import { computeTectonics } from '../../src/world/planet/tectonics';
-import { createTerrain } from '../../src/world/terrain';
+import { type Terrain, createTerrain } from '../../src/world/terrain';
 
 const f32 = (units = 'u', extra: Partial<PlanetFieldInfo> = {}): PlanetFieldInfo => ({
   stage: 's',
@@ -195,7 +198,10 @@ describe('overlayForPlanetField', () => {
       'currents',
       'winds-summer',
       'winds-winter',
-      ...f32Names.map((n) => `field:${n}`),
+      // M5-01: the fishing grounds, and the field with a name for players before the others.
+      FISH_OVERLAY_ID,
+      'field:deposit',
+      ...f32Names.filter((n) => n !== 'deposit').map((n) => `field:${n}`),
     ]);
     const byId = Object.fromEntries(real.map((o) => [o.id, o.spec()]));
     expect(byId['field:temperatureMean']).toMatchObject({ ramp: 'coolwarm', scale: 'linear' });
@@ -534,6 +540,54 @@ describe('categorical overlays (M3-01)', () => {
     expect(createOverlayColorFn(spec, { terrain, grid, fields: {} })).toBeNull();
     const f = new Float32Array(grid.cellCount);
     expect(createOverlayColorFn(spec, { terrain, grid, fields: { boundary: f } })).toBeNull();
+  });
+});
+
+describe('overlays of land or water only (M5-01)', () => {
+  const grid = createPlanetGrid(8);
+  const here = [0, 0, 1] as const;
+  const at = (elevation: number, level = NaN) =>
+    ({
+      ...createTerrain('deity'),
+      elevationAt: () => elevation,
+      // What makes it a planet terrain to the overlay.
+      chunkSurface: () => null,
+      waterLevelAt: () => level,
+      colorAt: ((_x, _y, _z, out, o) => out.fill(0.5, o, o + 3)) as ColorFn,
+    }) as unknown as Terrain;
+  const plain = [0.5, 0.5, 0.5];
+
+  it('colours deposits on land, up to the drawn shore', () => {
+    const data = generatePlanet('deity', { gridN: 8 });
+    const spec = overlayChoices(data)
+      .find((o) => o.id === 'field:deposit')
+      ?.spec() as OverlaySpec;
+    expect(spec).toMatchObject({ scale: 'categorical', landOnly: true });
+    expect(spec.label).not.toBe('deposit');
+    expect(spec.categoryColors).toHaveLength(DEPOSITS.length);
+    expect(new Set(spec.categoryColors).size).toBe(DEPOSITS.length);
+    const fields = { deposit: new Uint8Array(grid.cellCount).fill(2) };
+    const colour = (t: Terrain) => [
+      ...faceMeshTestColor(createOverlayColorFn(spec, { terrain: t, grid, fields }), ...here),
+    ];
+    expect(colour(at(0.1))).not.toEqual(plain);
+    expect(colour(at(-0.1))).toEqual(plain);
+  });
+
+  it('colours fish in the sea, lakes and rivers, and only where there are any', () => {
+    const colour = (t: Terrain, kg = 100) => {
+      const fields = { [FISH_OVERLAY_ID]: new Float32Array(grid.cellCount).fill(kg) };
+      return [
+        ...faceMeshTestColor(
+          createOverlayColorFn(FISH_OVERLAY, { terrain: t, grid, fields }),
+          ...here,
+        ),
+      ];
+    };
+    expect(colour(at(-0.1))).not.toEqual(plain);
+    expect(colour(at(0.1, 0.12))).not.toEqual(plain);
+    expect(colour(at(0.1))).toEqual(plain);
+    expect(colour(at(-0.1), 0)).toEqual(plain);
   });
 });
 
