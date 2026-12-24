@@ -1,5 +1,5 @@
 /**
- * Map overlay selector and legend (M2-04), top right of the screen. A native `<select>` (the
+ * Map overlay selector, in the menu (M4-08), and legend (M2-04), top right of the screen. A native `<select>` (the
  * phone's own picker: large touch targets, accessible) plus a legend card with the ramp, min/max
  * (and centre) in display units. Plain DOM; legend text comes from `legendModel` (pure, tested).
  */
@@ -21,6 +21,8 @@ export interface OverlayControl {
 export interface OverlayControlOptions {
   /** Called with the new overlay (null = off) when the player changes it. */
   readonly onChange: (overlay: OverlaySpec | null) => void;
+  /** Where the selector goes. */
+  readonly menu: HTMLElement;
 }
 
 export function createOverlayControl(
@@ -31,11 +33,10 @@ export function createOverlayControl(
   Object.assign(root.style, {
     position: 'fixed',
     right: 'calc(env(safe-area-inset-right, 0px) + 10px)',
-    top: 'calc(env(safe-area-inset-top, 0px) + 10px)',
+    // Below the menu button.
+    top: 'calc(env(safe-area-inset-top, 0px) + 60px)',
     width: '180px',
-    display: 'flex',
-    flexDirection: 'column',
-    gap: '6px',
+    pointerEvents: 'none',
     zIndex: '20',
     font: '400 12px/1.3 system-ui, -apple-system, sans-serif',
     color: '#e8eaf6',
@@ -61,7 +62,6 @@ export function createOverlayControl(
     padding: '6px 8px 8px',
     borderRadius: '10px',
     background: 'rgba(11, 13, 23, 0.82)',
-    pointerEvents: 'none',
   });
   const legendTitle = document.createElement('div');
   Object.assign(legendTitle.style, { fontWeight: '600', marginBottom: '4px' });
@@ -82,7 +82,8 @@ export function createOverlayControl(
   const note = document.createElement('div');
   Object.assign(note.style, { fontSize: '10px', opacity: '0.6', marginTop: '3px' });
   legend.append(legendTitle, bar, labels, note);
-  root.append(select, legend);
+  options.menu.prepend(select);
+  root.append(legend);
   parent.append(root);
 
   let choices: readonly OverlayChoice[] = [];
@@ -108,7 +109,7 @@ export function createOverlayControl(
     select.replaceChildren();
     const off = document.createElement('option');
     off.value = OVERLAY_OFF;
-    off.textContent = 'Overlay: off';
+    off.textContent = 'Map overlay: off';
     select.append(off);
     for (const c of choices) {
       const o = document.createElement('option');
@@ -144,6 +145,7 @@ export function createOverlayControl(
       return selected;
     },
     dispose() {
+      select.remove();
       root.remove();
     },
   };

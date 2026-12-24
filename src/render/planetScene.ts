@@ -58,6 +58,7 @@ import {
 } from '../sim/weather/view';
 import { latLonToVec3 } from '../shared/cubeSphere';
 import { createCloudLayer } from './clouds';
+import { clearedWeather, createOpeningSky } from './openingSky';
 import {
   createPrecipitationEffect,
   precipitationIntensity,
@@ -223,6 +224,13 @@ export interface PlanetScene {
    * Uploads a texture only when the snapshots changed.
    */
   setWeather(view: WeatherView | null): void;
+  /**
+   * Whether the sky of the opening is held clear (M4-08): clouds and rain are thinned as drawn;
+   * let go, the weather as it is closes in over `SKY_RETURN_MS`. Cheap: call it every frame.
+   */
+  setOpeningSky(on: boolean): void;
+  /** How far the sky is cleared now, 0..1, for `clearedWeather`. */
+  readonly skyClearing: number;
   /**
    * Shows the animals (M3-08) of the view, moving at the tick given to `setTime`; null fades them
    * out. Cheap: call it every frame.
@@ -556,13 +564,16 @@ export function createPlanetScene(
   scene.add(clouds.mesh);
   const precipitation = createPrecipitationEffect();
   scene.add(precipitation.mesh);
+  const openingSky = createOpeningSky();
   let weatherView: WeatherView | null = null;
   let renderTick = startTick;
   let precipTime = 0;
   let precipTick = startTick;
   const updateWeather = (dt: number, now: number): void => {
+    openingSky.update(now);
     const view = weatherView;
     if (!view) return;
+    clouds.setClearing(openingSky.clearing);
     clouds.update(camera, displayBlend(view, renderTick), now / 1000);
     const dist = camera.position.length() / PLANET_RADIUS;
     const vis = precipitationVisibility(dist);
@@ -572,7 +583,10 @@ export function createPlanetScene(
     if (vis > 0) {
       const { pitch, yaw } = orbit.state;
       const d = latLonToVec3(pitch, yaw);
-      const w = sampleWeather(view, d.x, d.y, d.z, renderTick, terrain.elevationAt(d.x, d.y, d.z));
+      const w = clearedWeather(
+        sampleWeather(view, d.x, d.y, d.z, renderTick, terrain.elevationAt(d.x, d.y, d.z)),
+        openingSky.clearing,
+      );
       // The rain falls at the camera: none of it over hidden ground (M4-01).
       intensity =
         precipitationIntensity(w.precipitation) * vis * fogLife(fog.valueAt(d.x, d.y, d.z));
@@ -613,7 +627,7 @@ export function createPlanetScene(
   scene.add(effigies.object);
   renderer.compile(effigies.object, camera, scene);
   let effigiesShown: readonly Effigy[] = [];
-  const brush = createBrushRing(PLANET_RADIUS, drawnSurfaceFn);
+  const brush = createBrushRing(PLANET_RADIUS, drawnSurfaceFn, uniforms.values);
   scene.add(brush.object);
   let editsShown: readonly TerrainEdit[] = [];
 
@@ -893,6 +907,10 @@ export function createPlanetScene(
       weatherView = view;
       clouds.setView(view);
       if (!view) precipitation.update(0, false, 1, 1, 0);
+    },
+    setOpeningSky: (on) => openingSky.hold(on),
+    get skyClearing() {
+      return openingSky.clearing;
     },
     setWildlife(view) {
       wildlifeView = view;

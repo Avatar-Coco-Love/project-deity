@@ -1,13 +1,13 @@
 /**
- * Perf HUD (M1-08): a toggleable panel at the top left with FPS, frame work, triangles, draw
+ * Perf HUD (M1-08): a toggleable panel at the left with FPS, frame work, triangles, draw
  * calls, chunk and worker counts, heap and planet generation time, budget violations in red.
- * Toggle: the small "perf" button (top left, clear of the overlay selector at the top right and
- * the inspector sheet at the bottom), the backquote key, or `?perf=1` to start visible. Thin DOM
+ * Toggle: "Performance" in the menu (M4-08), the backquote key, or `?perf=1` to start visible. Thin DOM
  * over `perfStats.ts` (pure, tested). Frames are recorded every frame (O(1), no allocation); the
  * DOM is rewritten at most {@link PERF_HUD_REFRESH_MS} apart and only while visible.
  * See docs/ARCHITECTURE.md, "Perf HUD".
  */
 
+import { MENU_BUTTON_STYLE } from './menu';
 import {
   FrameStats,
   PERF_ROW_LABELS,
@@ -26,6 +26,8 @@ export interface PerfHudOptions {
   readonly counters: () => PerfCounters;
   /** Start visible. Default false. */
   readonly visible?: boolean;
+  /** Where the toggle goes. */
+  readonly menu: HTMLElement;
   readonly parent?: HTMLElement;
 }
 
@@ -57,30 +59,11 @@ export function createPerfHud(options: PerfHudOptions): PerfHud {
 
   const button = document.createElement('button');
   button.type = 'button';
-  button.textContent = 'perf';
+  button.textContent = 'Performance';
   button.setAttribute('aria-label', 'Toggle performance stats');
   button.setAttribute('aria-pressed', 'false');
   button.dataset['testid'] = 'perf-toggle';
-  Object.assign(button.style, {
-    position: 'fixed',
-    left: 'calc(env(safe-area-inset-left, 0px) + 6px)',
-    top: 'calc(env(safe-area-inset-top, 0px) + 6px)',
-    // 44 px touch target; the visible pill is small and faint.
-    minWidth: '44px',
-    minHeight: '44px',
-    padding: '0',
-    border: 'none',
-    background: 'transparent',
-    color: 'rgba(232, 234, 246, 0.6)',
-    // Legible against a bright sky too.
-    textShadow: '0 0 3px rgba(5, 6, 12, 0.9)',
-    font: '600 11px/1 ui-monospace, SFMono-Regular, Menlo, monospace',
-    letterSpacing: '0.04em',
-    textAlign: 'left',
-    zIndex: '30',
-    touchAction: 'manipulation',
-    cursor: 'pointer',
-  } satisfies Partial<CSSStyleDeclaration>);
+  Object.assign(button.style, MENU_BUTTON_STYLE);
 
   const panel = document.createElement('div');
   panel.dataset['testid'] = 'perf-hud';
@@ -88,9 +71,9 @@ export function createPerfHud(options: PerfHudOptions): PerfHud {
   Object.assign(panel.style, {
     position: 'fixed',
     left: 'calc(env(safe-area-inset-left, 0px) + 10px)',
-    // Below the "new world" button (M4-05).
-    top: 'calc(env(safe-area-inset-top, 0px) + 102px)',
-    // Leaves room for the 180 px overlay selector at the top right on a 360 px phone.
+    // Below the faith readout.
+    top: 'calc(env(safe-area-inset-top, 0px) + 60px)',
+    // Leaves room for the 180 px overlay legend at the top right on a 360 px phone.
     maxWidth: 'calc(100vw - 210px)',
     minWidth: '150px',
     display: 'none',
@@ -117,7 +100,8 @@ export function createPerfHud(options: PerfHudOptions): PerfHud {
     panel.append(line);
     values.push(value);
   }
-  parent.append(button, panel);
+  options.menu.append(button);
+  parent.append(panel);
 
   const snapshot = (): PerfSnapshot => ({
     ...options.counters(),
@@ -143,15 +127,12 @@ export function createPerfHud(options: PerfHudOptions): PerfHud {
     visible = show;
     panel.style.display = show ? 'block' : 'none';
     button.setAttribute('aria-pressed', String(show));
-    button.style.color = show ? 'rgba(232, 234, 246, 0.85)' : 'rgba(232, 234, 246, 0.6)';
+    button.textContent = show ? 'Performance: on' : 'Performance';
     lastRefresh = -Infinity;
     if (show) refresh();
   };
 
-  const onClick = (e: MouseEvent): void => {
-    e.stopPropagation();
-    toggle();
-  };
+  const onClick = (): void => toggle();
   const onKey = (e: KeyboardEvent): void => {
     if (e.code !== 'Backquote' || e.repeat || e.ctrlKey || e.metaKey || e.altKey) return;
     const t = e.target;

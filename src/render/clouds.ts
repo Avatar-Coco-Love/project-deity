@@ -16,6 +16,7 @@ import * as THREE from 'three';
 import type { WeatherSnapshot, WeatherView } from '../sim/weather/view';
 import { ATMOSPHERE_GLSL, glslFloat as f } from './atmosphere';
 import { FOG_GLSL } from './fog';
+import { cloudShare, rainShare } from './openingSky';
 import { placeViewQuad, type PlanetUniforms } from './planetMaterials';
 import { PLANET_RADIUS_M } from '../shared/scale';
 
@@ -71,6 +72,7 @@ uniform sampler2D uCloudB;
 uniform float uBlend;
 uniform float uCloudRadius;
 uniform float uFade;
+uniform vec2 uKeep;
 uniform float uDrift;
 uniform float uBelow;
 uniform float uPlanetRadius;
@@ -111,6 +113,8 @@ void main() {
   highp vec2 uv = vec2(atan(n.x, n.z) * ${f(1 / (2 * Math.PI))} + 0.5,
     asin(clamp(n.y, -1.0, 1.0)) * ${f(1 / Math.PI)} + 0.5);
   mediump vec4 w = mix(texture2D(uCloudA, uv), texture2D(uCloudB, uv), uBlend);
+  // The sky of the opening (M4-08): shares of the cloud, and of the rain and storms, left.
+  w.rgb *= uKeep.xyy;
   // No cover here (clear sky, deserts): skip the noise.
   if (w.r < 0.03) discard;
   // Detail: value noise (4 octaves, each on a rotated lattice to hide the grid), the first
@@ -171,6 +175,8 @@ export interface CloudLayer {
   readonly mesh: THREE.Mesh;
   /** Uploads the view's snapshots when they changed (cheap otherwise). Null hides the layer. */
   setView(view: WeatherView | null): void;
+  /** Thins the clouds as drawn (`OpeningSky.clearing`, M4-08): 0 = as they are. */
+  setClearing(clearing: number): void;
   /** Per frame: quad orientation, fade by camera distance, snapshot blend and detail drift. */
   update(camera: THREE.Camera, blend: number, timeSeconds: number): void;
   dispose(): void;
@@ -194,6 +200,7 @@ export function createCloudLayer(planet: PlanetUniforms): CloudLayer {
     uBlend: { value: 1 },
     uCloudRadius: { value: radius * (1 + CLOUD_ALTITUDE) },
     uFade: { value: 1 },
+    uKeep: { value: new THREE.Vector2(1, 1) },
     uDrift: { value: 0 },
     uCloudRight: { value: new THREE.Vector3(1, 0, 0) },
     uCloudUp: { value: new THREE.Vector3(0, 1, 0) },
@@ -257,6 +264,9 @@ export function createCloudLayer(planet: PlanetUniforms): CloudLayer {
       shownB = view.current;
       uniforms.uCloudA.value = texA;
       uniforms.uCloudB.value = texB;
+    },
+    setClearing(clearing) {
+      uniforms.uKeep.value.set(cloudShare(clearing), rainShare(clearing));
     },
     update(camera, blend, timeSeconds) {
       const d = camera.position.length();

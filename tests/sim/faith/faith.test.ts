@@ -12,6 +12,7 @@ import {
   createSimDriver,
   effigyCost,
   effigyFaithPerHour,
+  ticksUntilAffordable,
   type SimOptions,
   type SimWorld,
 } from '../../../src/sim';
@@ -168,5 +169,27 @@ describe('faith in the sim', () => {
     expect(JSON.parse(JSON.stringify(sim.getView().faith))).toEqual(faith());
     run(10);
     expect(faith().units).toBe(12_345);
+  });
+});
+
+describe('ticksUntilAffordable (M4-08)', () => {
+  it('is the tick at which the store can pay, not one sooner', () => {
+    for (const [units, perHour, cost] of [
+      [15 * FAITH_UNITS, 15, 100],
+      [7, 45, 200],
+      [100 * FAITH_UNITS - 1, 30, 100],
+    ] as const) {
+      const store = createFaithStore(units);
+      const ticks = ticksUntilAffordable(units, perHour, cost);
+      for (let t = 1; t < ticks; t++) store.accrue(perHour);
+      expect(store.canAfford(cost)).toBe(false);
+      store.accrue(perHour);
+      expect(store.canAfford(cost)).toBe(true);
+    }
+  });
+
+  it('is 0 when it can be paid now and Infinity without income', () => {
+    expect(ticksUntilAffordable(50 * FAITH_UNITS, 0, 50)).toBe(0);
+    expect(ticksUntilAffordable(0, 0, 50)).toBe(Infinity);
   });
 });

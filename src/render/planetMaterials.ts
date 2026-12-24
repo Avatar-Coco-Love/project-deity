@@ -37,11 +37,15 @@ import {
   RIVER_WATER_LINEAR,
 } from '../world/planetTerrain';
 import { CANOPY_SHADE, CANOPY_TINT } from './canopy';
+import { BRUSH_GLSL, type BrushUniforms, createBrushUniforms } from './brushRing';
 import { FOG_GLSL, FOG_SURFACE_GLSL } from './fog';
 
 /** Uniform values shared by the terrain and sky materials. */
 export interface PlanetUniforms {
   readonly values: {
+    /** The land-shaping brush (M4-08), set by `createBrushRing`. */
+    readonly uBrush: BrushUniforms['uBrush'];
+    readonly uBrushColor: BrushUniforms['uBrushColor'];
     readonly uSunDir: THREE.IUniform<THREE.Vector3>;
     readonly uPlanetRadius: THREE.IUniform<number>;
     /** 1 while a data overlay is shown: flat sea, headlight lighting, no water, light haze. */
@@ -132,6 +136,7 @@ export function createPlanetUniforms(radius: number, sun: Vec3): PlanetUniforms 
     uFogMap: { value: null as THREE.CubeTexture | null },
     uFogOn: { value: 0 },
     uFogMix: { value: 1 },
+    ...createBrushUniforms(),
   };
   return {
     values,
@@ -297,6 +302,7 @@ ${SHORE_GLSL}
 ${RIVER_GLSL}
 ${FOG_GLSL}
 ${FOG_SURFACE_GLSL}
+${BRUSH_GLSL}
 void main() {
   // Skirts (M3-10) are shaded as the chunk edge above them (M3-11: lake depth; M3-21: everything):
   // the point the drop lifts the fragment to. With multisampling a pixel only partly covered by a
@@ -467,6 +473,12 @@ void main() {
   // Haze (M1-09; M3-06: aerial perspective from the ground, blended in by uGround).
   col = applyHaze(col, worldPos, uPlanetRadius, PLANET_RADIUS_M / uPlanetRadius, sky,
     hazeAmount(dot(up, V)) * haze);
+  if (uBrush.w > 0.0) {
+    // The ground a dab would move (M4-08), as bright by night as by day.
+    highp float bd = distance(normalize(worldPos), uBrush.xyz) * ${f(PLANET_RADIUS_M)};
+    col *= 1.0 - brushShade(bd, uBrush.w);
+    col = mix(col, uBrushColor, brushTint(bd, uBrush.w, pxM));
+  }
   col = mix(col, fogCol, hidden);
   gl_FragColor = vec4(col, 1.0);
   #include <tonemapping_fragment>

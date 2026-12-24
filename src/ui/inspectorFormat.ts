@@ -109,15 +109,10 @@ export function formatCurrent(east: number, north: number, sstAnomaly: number | 
   return `${flow}, SST ${sign}${Math.abs(sstAnomaly).toFixed(1)} °C`;
 }
 
-/** Rows for a point under the fog of war (M4-01): where it is, and nothing else. */
-export function unexploredRows(latDeg: number, lonDeg: number): InspectorRow[] {
-  return [
-    { label: 'Location', value: formatLatLon(latDeg, lonDeg) },
-    { label: 'Unexplored', value: 'Hidden by the fog' },
-  ];
-}
-
-/** Rows for the panel, in display order. Fields come straight from the registry readings. */
+/**
+ * The raw data of a point, in display order, shown with `?perf` only (the player reads
+ * `placeCard.ts`). Fields come straight from the registry readings.
+ */
 export function inspectionRows(p: PointInspection): InspectorRow[] {
   const rows: InspectorRow[] = [
     { label: 'Location', value: formatLatLon(p.latDeg, p.lonDeg) },

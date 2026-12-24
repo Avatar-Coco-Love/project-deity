@@ -1,9 +1,10 @@
 /**
- * The player's side of saving (M4-05): a small "new world" button under the perf button, its
+ * The player's side of saving (M4-05): "New world" in the menu (M4-08), its
  * question, and a card that tells when progress is not saved. Thin DOM; written only when
  * something changed. Texts: `saveText.ts`.
  */
 
+import { MENU_BUTTON_STYLE } from './menu';
 import { NEW_WORLD_FAILED_TEXT, NEW_WORLD_TITLE, type SaveNotice } from './saveText';
 
 export interface SaveControl {
@@ -20,6 +21,8 @@ export interface SaveControlOptions {
   /** After such a failure: a new world without saving. */
   readonly onPlayUnsaved: () => void;
   readonly onReload: () => void;
+  /** Where the button goes. */
+  readonly menu: HTMLElement;
 }
 
 const FONT = 'system-ui, -apple-system, sans-serif';
@@ -119,28 +122,15 @@ export function createSaveControl(
   };
   window.addEventListener('pageshow', onShow);
 
-  // Faint like the perf button above it.
-  const open = button('new\nworld', 'new-world', () => {
+  const open = button('New world', 'new-world', () => {
     go('asking');
     cancel.focus();
   });
-  open.setAttribute('aria-label', 'New world');
-  Object.assign(open.style, {
-    position: 'fixed',
-    left: 'calc(env(safe-area-inset-left, 0px) + 6px)',
-    top: 'calc(env(safe-area-inset-top, 0px) + 54px)',
-    padding: '0',
-    background: 'transparent',
-    color: 'rgba(232, 234, 246, 0.6)',
-    // Legible against a bright sky too.
-    textShadow: '0 0 3px rgba(5, 6, 12, 0.9)',
-    font: '600 11px/1.2 ui-monospace, SFMono-Regular, Menlo, monospace',
-    letterSpacing: '0.04em',
-    textAlign: 'left',
-    whiteSpace: 'pre',
-    zIndex: '20',
+  Object.assign(open.style, MENU_BUTTON_STYLE, {
+    // Last in the menu: it is asked for least.
+    order: '1',
     display: 'none',
-  } satisfies Partial<CSSStyleDeclaration>);
+  });
 
   const note = document.createElement('div');
   note.dataset['testid'] = 'save-notice';
@@ -173,12 +163,13 @@ export function createSaveControl(
   dismiss.setAttribute('aria-label', 'Close');
   Object.assign(dismiss.style, { background: 'transparent', font: `400 22px/1 ${FONT}` });
   note.append(said, reload, dismiss);
-  parent.append(open, note, shade);
+  options.menu.append(open);
+  parent.append(note, shade);
 
-  // Below the button; held upright also below the legend of an overlay (top right).
+  // Below the faith readout; held upright also below the legend of an overlay (top right).
   const upright = window.matchMedia('(max-width: 600px)');
   const place = (): void => {
-    note.style.top = `calc(env(safe-area-inset-top, 0px) + ${upright.matches ? 144 : 102}px)`;
+    note.style.top = `calc(env(safe-area-inset-top, 0px) + ${upright.matches ? 144 : 60}px)`;
   };
   place();
   upright.addEventListener('change', place);
