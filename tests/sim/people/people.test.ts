@@ -14,6 +14,7 @@ import {
   FactKind,
   FOUNDING_SIZE,
   GROUP_SIZE_LIMITS,
+  HOUSE_NAMES,
   type Kin,
   LIKES,
   Like,
@@ -22,6 +23,7 @@ import {
   MOMENTS,
   NAMING_CUSTOMS,
   type People,
+  type Person,
   SKILL_COUNT,
   Skill,
   TRAITS,
@@ -32,6 +34,7 @@ import {
   devotion,
   generateGroup,
   isAdult,
+  isFitName,
   lookAlike,
   pickName,
   readPeople,
@@ -46,6 +49,19 @@ const GROUPS: readonly (readonly [string, People])[] = [
   ...Array.from(
     { length: 40 },
     (_, i) => [`seed ${i}`, generateGroup({ seed: i, tick: TICK })] as const,
+  ),
+  // Where a mother who died giving birth once took part in a feud later that year.
+  ...(
+    [
+      [332, 112],
+      [392, 112],
+      [392, 122],
+      [492, 112],
+      [492, 122],
+    ] as const
+  ).map(
+    ([seed, size]) =>
+      [`seed ${seed} of ${size}`, generateGroup({ seed, tick: TICK, size })] as const,
   ),
   ['small', generateGroup({ seed: 'deity', tick: TICK, size: GROUP_SIZE_LIMITS[0] })],
   ['large', generateGroup({ seed: 'deity', tick: TICK, size: GROUP_SIZE_LIMITS[1] })],
@@ -111,6 +127,13 @@ describe('registries', () => {
       expect(Object.values(ids)).toEqual(list.map((_, i) => i));
       expect(new Set(list.map((x) => x.name)).size).toBe(list.length);
     }
+  });
+
+  it('uses every moment, so none is there for nothing', () => {
+    const used = new Set(
+      effects.flatMap(([, l]) => l.map((e) => (e.on === 'mood' ? e.when : null))),
+    );
+    expect(MOMENTS.filter((m) => !used.has(m))).toEqual([]);
   });
 
   it('names opposites in both directions', () => {
@@ -214,6 +237,46 @@ describe('names', () => {
     for (let i = 0; i < 400; i++) pickName(rng, custom, (i % 2) as 0 | 1, taken);
     expect(taken.size).toBe(400);
     expect(Math.max(...[...taken].map((n) => n.length))).toBeLessThanOrEqual(16);
+  });
+});
+
+describe('fit names', () => {
+  // Plain words, apart from the patterns in the code: those in the first list anywhere in a name,
+  // those in the second as the whole name or its beginning.
+  const ANYWHERE =
+    'penis vagin vulva semen sperm anus anal homo fagg nazi kike nigg niger nigar neger negro coon ' +
+    'cunt cock kock shit fuck fuk dick dik piss pisse porn slut whor bitch wank boob bugger turd rape ' +
+    'moron idiot retard trann chink jude judia yid heeb gook spic paki kanak hure hora fotz fick arsch ' +
+    'hoden nutte muschi pimmel puta puto pute polla culo kulo kula cojon marica marika maricon mamad ' +
+    'merde merda conna couill encul salop pede pedo foder foda foll chulo sudak kurva suka hitler ' +
+    'stalin satan devil allah jesus koran hamas vomi gonad gonor sodom sadis labia chocho';
+  const BEGINNING = 'fag jig hell kill thug suck pen pis pedi rapi cum kum jiz tit nob bum';
+
+  it('forms no rude name or slur, whichever syllables come together', () => {
+    const names: string[] = [];
+    for (const { onsets, vowels, links, ends } of NAMING_CUSTOMS) {
+      const middles = vowels.flatMap((v) => links.map((l) => v + l));
+      const stems = onsets.flatMap((o) => middles.map((m) => o + m));
+      for (const end of ends.flat()) {
+        for (const stem of stems) {
+          names.push(stem + end);
+          for (const middle of middles) names.push(stem + middle + end);
+        }
+      }
+    }
+    const fit = names.filter(isFitName);
+    expect(fit.length).toBeGreaterThan(0.75 * names.length);
+    const text = fit.join('\n');
+    const anywhere = new RegExp(`.*(${ANYWHERE.split(' ').join('|')}).*`, 'gi');
+    expect(text.match(anywhere) ?? []).toEqual([]);
+    const beginning = new RegExp(`^(${BEGINNING.split(' ').join('|')})(is|us|ys|[aeiou])?$`, 'gim');
+    expect(text.match(beginning) ?? []).toEqual([]);
+  });
+
+  it('keeps the names of houses and most common names', () => {
+    for (const name of [...HOUSE_NAMES, 'Brenna', 'Torvald', 'Danika', 'Selan']) {
+      expect(isFitName(name), name).toBe(true);
+    }
   });
 });
 
@@ -338,6 +401,44 @@ describe('generateGroup', () => {
       }
     });
     expect(grudges).toBeGreaterThan(5 * GROUPS.length);
+  });
+
+  it('leaves the wronged with a grudge against who did it', () => {
+    let both = 0;
+    // In seed 1091 they were friends.
+    for (const g of [...GROUPS.map((x) => x[1]), generateGroup({ seed: 1091, tick: TICK })]) {
+      for (const { began } of g.feuds) {
+        const [doer, wronged] = began.who.map((id) => g.persons.find((x) => x.id === id));
+        if (!doer || !wronged) continue;
+        both++;
+        const regard = (a: Person, b: Person) => a.bonds.find((x) => x.to === b.id)?.regard;
+        expect(regard(wronged, doer)).toBeLessThanOrEqual(-60);
+        expect(regard(doer, wronged)).toBeLessThan(0);
+      }
+    }
+    expect(both).toBeGreaterThan(5);
+  });
+
+  it('mourns for a year before marrying again', () => {
+    each((g, get) => {
+      for (const x of byId(g).values()) {
+        const weddings = x.history.filter((f) => f.kind === FactKind.Married);
+        weddings.slice(1).forEach((f, i) => {
+          const late = get(weddings[i]?.who.find((id) => id !== x.id) as EntityId);
+          expect(f.tick - (late.death ?? Infinity)).toBeGreaterThanOrEqual(YEAR);
+        });
+      }
+    });
+  });
+
+  it('gives nobody a liking that goes against their traits', () => {
+    each((g) => {
+      for (const x of g.persons) {
+        if (!x.traits.includes(Trait.Timid)) continue;
+        expect(x.likes).not.toContain(Like.Storms);
+        expect(x.likes).not.toContain(Like.Hunting);
+      }
+    });
   });
 
   it('lets everyone only take part in what they lived to see', () => {

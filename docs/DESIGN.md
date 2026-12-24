@@ -113,7 +113,7 @@ The systems meet in one question: *who does this job next, and how well?* A floo
 ### History
 - Persons, houses, effigies, settlements, herds and famous objects have histories. A history is a list of short **facts** (`tick`, kind, ids, numbers); sentences are written only when shown. Nothing stores prose.
 - Major facts are permanent; minor memories fade and are dropped past a cap per person.
-- The first settlers arrive with generated ancestors, friendships and feuds. There is always at least one feud between two houses, begun 3 to 55 years ago by a deed both remember (a killing, a stolen herd, a burned store, a broken betrothal), and no marriage crosses it.
+- The first settlers arrive with generated ancestors, friendships and feuds. There is always at least one feud between two houses, begun 2 to 55 years ago by a deed both remember (a killing, a stolen herd, a burned store, a broken betrothal), and no marriage crosses it.
 - Names in a history are links: a person leads to a spouse, a famine, a wolf pack.
 - Persons can be marked as **favourites**, which raises notices about them.
 

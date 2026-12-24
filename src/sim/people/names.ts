@@ -24,14 +24,14 @@ export const NAMING_CUSTOMS: readonly NamingCustom[] = [
     onsets: words('B Br C D F G H K L M N P R S T Tr V W'),
     vowels: words('a e i o ae'),
     links: words('l ll n nn r s v d m'),
-    ends: [words('a ah eth i is wyn ena'), words('an ek en or o us ic')],
+    ends: [words('a ah eth i is wyn ena'), words('an ek en or o os ac')],
   },
   {
     name: 'highland',
     onsets: words('B D Dr F Fr G Gr H J K M R S Sk St T Th V'),
     vowels: words('a e i o u'),
     links: words('d g k l n r v'),
-    ends: [words('a dis e ith la run va'), words('ald ar e ik mar orn ulf')],
+    ends: [words('a dis ja ith la run va'), words('ald ar i ik mar orn ulf')],
   },
   {
     name: 'plains',
@@ -41,6 +41,31 @@ export const NAMING_CUSTOMS: readonly NamingCustom[] = [
     ends: [words('a ani een eh i ika iya'), words('ad ak esh im o oun ur')],
   },
 ];
+
+/**
+ * Beginnings and parts that make a name rude, a slur or a grim joke in one of the larger languages.
+ * Look through what new syllables can form before adding them.
+ */
+const UNFIT = new RegExp(
+  [
+    // Bodies, sex and insults
+    'anal|anus|bob|boll|bon[ei]r|bub|bug|bum|cac|coc|colon|col[ao]|conn?[aeo]|dik|dum|faen|fag|fann|fella',
+    'fi[gk]|fo[dg]|foll|fu[dgk]|gon[ao]|hod[ei]|homo|hor[ae]|hur[aei]|ji[sz]|k[aiou]k|kaz|kon[ao]|kul[ao]',
+    'kum|kurv|kus|labi|lolit|lub|mama|mam+[ao]|mari[ck]a|merd|moles|moron|mushi|nob|nud|p[ae]ed|ped',
+    'pen[aeio]|pim|pis|pol[ae]|poll|rap[ei]|sadis|sem[ei]n|senil|shiz|si[ck]|sodo|su[ck]|tran|turd|urin',
+    'vag|vomi|vulv|yeb|yob|z[eio]b|ziz|zona|baka|dild|kag|gash|tarad',
+    // Peoples and faiths
+    'allah|chav|chin|chim|cho[dln]|chu[dl]|gok|guk|haram|heb|jesu|jig|jud|kanak|koran|moro|n[ei]g|ramadan|sudak|yid',
+    // Deeds and those known for them
+    'devil|drug|hamas|hell|kil|laden|lenin|malad|nasi|naz|hiv|sadam|stalin|thug|tum',
+  ].join('|'),
+  'i',
+);
+
+/** Whether anybody could go by it without a smirk. */
+export function isFitName(name: string): boolean {
+  return !UNFIT.test(name);
+}
 
 /** House names: things of the land, so a house is easy to remember and to draw. */
 export const HOUSE_NAMES: readonly string[] = words(
@@ -74,6 +99,7 @@ export function pickName(rng: Rng, custom: NamingCustom, sex: Sex, taken: Set<st
     name += rng.pick(custom.ends[sex]);
     const others = [...taken];
     if (
+      !isFitName(name) ||
       taken.has(name) ||
       (attempt < TRIES.newBeginning && others.some((x) => x.startsWith(beginning))) ||
       (attempt < TRIES.newLooks && others.some((x) => lookAlike(name, x)))

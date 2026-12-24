@@ -404,7 +404,7 @@ Rules for every task here: state the cost (worker ms, main-thread ms, draw calls
 - [ ] **M5-03 - First settlement and stocks**
   Goal: a founding group arrives and lives somewhere.
   Acceptance: `sim/settlements/` group model (stage, home, members, stocks and flows for food, water and wood); the first group settles near the first effigy on a site valid for the `World` queries; it counts as controlled until M5-15 brings belief (M5-21 replaces this start); stocks and members in `SimView`. The group comes once an effigy stands and there is none yet, so saved worlds of M4 get one too. The site is inside the revealed area, clear of effigies, and land under it cannot be shaped (`occupied`, as for effigies). First new save fields: `SAVE_VERSION` 2 with a migration and a v1 fixture, people included; save size with 150 people measured (28 KB without). `recheckEffigies` gets its counterpart for a site that another planet version put in water. Effigies stay the source of faith until M5-15. Tests: site rules, conservation of stocks, determinism, a v1 save gets its group.
-  Notes: `generateGroup` and `readPeople` exist (M5-02). People grow older but nobody is born or dies before M5-13; `readPeople` accepts any age.
+  Notes: `generateGroup` and `readPeople` exist (M5-02). People grow older but nobody is born or dies before M5-13; `readPeople` accepts any age. Making a group takes up to 40 ms: behind the loading box or in a worker, not in a frame.
   Depends on: M5-01, M5-02, M3-30.
 
 - [ ] **M5-31 - Settlement models from Sculta scripts**
@@ -433,6 +433,7 @@ Rules for every task here: state the cost (worker ms, main-thread ms, draw calls
 - [ ] **M5-07 - Building catalog, homes and construction**
   Goal: people build and live in houses.
   Acceptance: building registry (footprint, cost, era, needs, effects) with shelter, storage, water collector and woodcutter's camp; player placement with refusal reasons, by the rules of effigies (`check` before the command, fog before the ground, cost last); no shaping under buildings; construction as an activity; families assigned to homes, by default and by the player; home quality computed. Tests: placement rules, assignment, cost accounting.
+  Notes: house children with their parents (`parents`), not by the name of their house: after a second marriage 4% live with no parent of their own house, and 3% are orphans.
   Depends on: M5-06.
 
 - [ ] **M5-08 - Zones, presets and settlement controls**

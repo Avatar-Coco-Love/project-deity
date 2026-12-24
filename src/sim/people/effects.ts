@@ -15,7 +15,6 @@ export const MOMENTS = [
   'rain',
   'snow',
   'storm',
-  'heat',
   'night',
   // Where they are (`World` queries, wildlife).
   'nearSea',

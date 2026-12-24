@@ -120,7 +120,9 @@ function liveOnce(rng: Rng, size: number, tick: Tick): Lineage | null {
   const kin = (a: LineagePerson, b: LineagePerson): boolean => closeKin(a.index, b.index, find);
   const alive = (): LineagePerson[] => everyone.filter((x) => !x.death);
   const age = (x: LineagePerson, at: Tick): number => (at - x.birth) / YEAR;
-  const single = (x: LineagePerson): boolean => !x.spouse || x.spouse.death !== null;
+  /** Never married, or in mourning for a year at least. */
+  const single = (x: LineagePerson, at: Tick): boolean =>
+    !x.spouse || (x.spouse.death !== null && x.spouse.death.tick <= at - YEAR);
   const atOdds = (a: number, b: number): boolean =>
     feuds.some(({ houses: [c, d] }) => (a === c && b === d) || (a === d && b === c));
 
@@ -183,17 +185,20 @@ function liveOnce(rng: Rng, size: number, tick: Tick): Lineage | null {
   const marriages = (from: Tick): void => {
     const free = rng
       .shuffle(alive())
-      .filter((x) => single(x) && age(x, from) >= p.marryAge && age(x, from) < p.remarryUntil);
+      .filter(
+        (x) => single(x, from) && age(x, from) >= p.marryAge && age(x, from) < p.remarryUntil,
+      );
     const members = new Map<number, number>();
     for (const x of alive()) members.set(x.house, (members.get(x.house) ?? 0) + 1);
     for (const a of free) {
-      if (!single(a) || !rng.bool(a.spouse ? p.remarry : p.marry)) continue;
+      if (!single(a, from) || !rng.bool(a.spouse ? p.remarry : p.marry)) continue;
       const matches = free.filter(
         (b) =>
           b.sex !== a.sex &&
-          single(b) &&
+          single(b, from) &&
           Math.abs(age(a, from) - age(b, from)) <= p.maxAgeGap &&
           !atOdds(a.house, b.house) &&
+          !feuds.some((f) => f.began.who.includes(a) && f.began.who.includes(b)) &&
           !kin(a, b),
       );
       if (matches.length > 0) {
@@ -212,12 +217,14 @@ function liveOnce(rng: Rng, size: number, tick: Tick): Lineage | null {
 
   const births = (from: Tick, wanted: number): void => {
     const now = alive();
-    const chance = p.birth * clamp((wanted / now.length) ** 3, ...p.birthControl);
+    const room = wanted / now.length;
+    const chance = p.birth * clamp(room * room * room, ...p.birthControl);
     for (const mother of now) {
       const father = mother.spouse;
-      const at = from + rng.int(0, YEAR - 1);
       const [youngest, oldest] = p.motherAge;
       if (mother.sex !== Sex.Female || !father || father.death) continue;
+      // After whatever else they did this year: she may not live beyond it.
+      const at = moment(from, mother, father);
       if (age(mother, at) < youngest || age(mother, at) > oldest) continue;
       if (at < mother.wedding + p.firstChildGap * YEAR || at < mother.lastBirth + p.childGap * YEAR)
         continue;

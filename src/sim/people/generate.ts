@@ -74,16 +74,19 @@ function pickTraits(rng: Rng, parents: readonly Draft[]): readonly Trait[] {
   return traits;
 }
 
-/** Whether two sets of effects pull the mood at the same moment in opposite directions. */
+/** Whether they pull the mood at the same moment, or the choice of the same work, both ways. */
 function contradict(a: Effects, b: Effects): boolean {
-  return a.some(
-    (x) =>
-      x.on === 'mood' &&
-      b.some((y) => y.on === 'mood' && y.when === x.when && x.points * y.points < 0),
+  return a.some((x) =>
+    b.some((y) => {
+      const same =
+        (x.on === 'mood' && y.on === 'mood' && x.when === y.when) ||
+        (x.on === 'jobChoice' && y.on === 'jobChoice' && x.skill === y.skill);
+      return same && x.points * y.points < 0;
+    }),
   );
 }
 
-/** Nothing that goes against their traits: the timid do not love storms. */
+/** Nothing that goes against their traits: the timid love neither storms nor the hunt. */
 function pickLikes(rng: Rng, traits: readonly Trait[]): Pick<Draft, 'likes' | 'dislikes'> {
   const all = rng.shuffle(Array.from({ length: LIKE_COUNT }, (_, i) => i as Like));
   const fits = (effects: Effects): boolean =>
@@ -270,6 +273,14 @@ function tieBonds(
 
   const old = drafts.filter((x) => x.age >= 5);
   const grown = drafts.filter((x) => x.age >= ADULT_AGE);
+
+  // Who was wronged does not forget, and the other knows it.
+  for (const { began } of feuds) {
+    const [doer, wronged] = began.who.map((id) => drafts.find((x) => x.id === id));
+    if (!doer || !wronged || !open(doer, wronged)) continue;
+    wronged.bonds.push({ to: doer.id, regard: -rng.int(65, 95) });
+    doer.bonds.push({ to: wronged.id, regard: -rng.int(15, 55) });
+  }
 
   // Someone owes another their life.
   for (const x of old) {
