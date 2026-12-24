@@ -146,6 +146,7 @@ Keep these stable; change them only with a doc update in the same PR.
 - `FaithStore` / `FaithView` (M4-03, `src/sim/faith/`, `src/sim/sim.ts`): `units`, `canAfford(cost)`, `spend(cost)`, `refund(amount)`, `accrue(perHour)`; read as `SimView.faith` (see "Faith")
 - Terrain edits (M4-04, `src/world/terrainEdits.ts`): `applyTerrainEdit(edits, edit) -> edits`, `TerrainEditField`; read as `SimView.terrainEdits` (see "Terrain edits")
 - `Sim`: `enqueue(command)`, `check(command) -> CommandRejectionReason | null` and `setWorld(world)` (M4-02), `recheckEffigies() -> lost effigies` (M4-05), `tick()`, `on(type, handler) -> unsubscribe`, `getView() -> SimView` (implemented in M2-08, `src/sim/sim.ts`; see "Simulation loop"); driver `createSimDriver(sim) -> { frame(dtSeconds), renderTick, alpha }` (`src/sim/loop.ts`)
+- People (M5-02, `src/sim/people/`): `generateGroup({ seed, tick, size?, feelings? }) -> People`, `readPeople(raw, now) -> People` (throws on any fault), `rememberFact(history, fact)`, `closeKin(a, b, find)`, `ageAt`, `isAdult`, `devotion(feelings)` (see "People")
 - Saves (M4-05, `src/sim/save/`, `src/storage/`): `captureSave(source) -> SaveData`, `readSave(raw) -> SaveReading`, `savedSimOptions(save) -> SimOptions`; `SaveSlot { load, update, flush, replace, state }` over a `SaveStore { claim(signal?), write, replace }` (see "Save system")
 - `WeatherSystem`: `advanceTo(tick) -> WeatherEvent[]`, `getView() -> WeatherView | null`, `stats`, `dispose()`; passed to `createSim({ weather })` (M2-10; implementations `createInProcessWeather`, `createWeatherClient`; see "Weather")
 - `WildlifeSystem` (M3-07): `advanceTo(tick)`, `getView() -> WildlifeView | null`, `stats`, `dispose()`; passed to `createSim({ wildlife })`, its view is `SimView.wildlife`; implementations `createInProcessWildlife`, `createWildlifeClient` (see "Wildlife")
@@ -821,8 +822,25 @@ The second tier of close-up life (DESIGN.md): insects, small fish, falling leave
 - **Debug** (`?perf`): `__deityDebug.ambient()` (individuals per kind, activity, cells, `updateMs`); `PlanetScenePerf.ambient`. `?ambient=0` (scene option `ambient: false`) creates no layer.
 - **Measured** (headless Chromium): `update` 0.1-0.2 ms on average, at most ~1.3 ms; +1,350-2,300 triangles and one draw call near the ground; main-thread work otherwise within noise. Not measured on a phone.
 
+## People (M5-02, `src/sim/people/`)
+Records of persons and the generator of a founding group. Nothing in the game reads them yet: M5-03 puts them into the sim and the save (until then `sim/index.ts` does not export them, so the bundle is unchanged).
+
+**The record** (`person.ts`), plain JSON data: `People { version, persons, dead, houses, feuds }`.
+- `Kin { id, name, sex, house, birth, parents (both or none), spouse, history }` is what a family tree needs of anyone. `Dead` adds `death` and `cause`; `Person` (living) adds `body` (soundness 0-100 for 7 parts, 0 = lost), `traits`, `skills` (0-100 by `Skill`), `likes`, `dislikes`, `bonds { to, regard }` (-100 grudge to 100 friend, each side its own) and `feelings { love, fear, awe }`. The living and the dead share one range of ids, houses have theirs.
+- `Feud { houses, began }`: stored once, so both houses tell of the same deed.
+- **Nothing derived is stored**: age from `birth` (often before tick 0) and the clock, kin from `parents`, devotion from the feelings, births, deaths and children not repeated as facts.
+- **History**: `Fact { tick, kind, who, numbers }`, oldest first. `FACTS[kind]` says who takes which part, what the numbers mean and whether it is major. Major facts stay; `rememberFact` drops the oldest minor one past `MAX_MINOR_FACTS` (12).
+
+**Registries**: `TRAITS`, `LIKES` (what it does to those who like it, and to those who do not), `SKILL_NAMES`, `FACTS`, `NAMING_CUSTOMS`. Ids are saved: append, never renumber. An `Effect` is data on `mood` (at a `Moment`), `workSpeed`, `jobChoice` or `relationships`; an entry without one does not compile.
+
+**The generator**: `lineage.ts` lives through the group's last 95 years, year by year from a few couples on (marriages, births, deaths, feuds), so dates, ages and kinship agree by construction. It does so again until the group is plausible (`PLAUSIBLE_GROUP`: share of children, an elder, no house above half, a feud; at most 40 times, then the best). Of the dead it keeps parents and grandparents, spouses, children and whoever a fact names. `generate.ts` adds names, character, skills, friends and enemies; ids go by age. Own RNG forks for each part, so other `feelings` leave the people the same. Numbers in `params.ts`.
+
+**The check** (`readPeople`) returns a frozen copy with known fields only, or throws: types, ranges, caps, registry ids, links to existing persons and houses, parents old enough (which rules out circles) and alive, mutual marriages. It does not refuse what a long game can bring (people of any age, friends across a feud, widows married again). Skills missing at the end count as 0, so a new skill, trait, like or fact kind needs no migration; a new optional field neither. Anything else raises `PEOPLE_VERSION` with a step in the save's migrations; so does lowering a cap.
+
+**Measured** (node 22, 4-core VM): a person ~0.48 KB, a dead one ~0.18 KB, as JSON or structured clone alike. The default group (36 people, 37 dead) 22 KB; 150 people with 147-155 dead ~97 KB; 150 with every cap full and 20 major facts each ~390 KB. Generation 7 ms on average, 31 ms at worst (150 people: 31 / 47 ms), once per group; `readPeople` 2 ms for 150.
+
 ## Planned systems (not yet built)
-Followers and settlements (M5), healing, rain and the other god powers (M5-17, M5-18), volcanoes and disasters, hostile AI (M6). Each will be a module under `src/sim/<system>/` with its own interface section added here before implementation, stepped from `Sim.tick()`; heavy ones run in a worker like the weather and the wildlife. Built powers: placing effigies ("Effigies") and shaping the land ("Terrain edits").
+Settlements and the life of followers (M5; their records exist, see "People"), healing, rain and the other god powers (M5-17, M5-18), volcanoes and disasters, hostile AI (M6). Each will be a module under `src/sim/<system>/` with its own interface section added here before implementation, stepped from `Sim.tick()`; heavy ones run in a worker like the weather and the wildlife. Built powers: placing effigies ("Effigies") and shaping the land ("Terrain edits").
 
 ## Performance budgets (mid-range phone, as a starting point; adjust with measurements)
 - 30 FPS minimum, 60 FPS target during rotation/zoom
@@ -1200,3 +1218,6 @@ Record decisions here as they are made. Format: `YYYY-MM-DD - decision - reason`
 - 2026-12-24 - M5-01 a cell holds one deposit, two bytes, and amounts mean what hand tools reach - mining (M5-10) needs a number that runs out, not the geology below; deep mines can be another entry later.
 - 2026-12-24 - M5-01 fish stocks are computed from the planet when asked, not stored, and the figures of the fish live in `world` - `world` may not import `sim`, and one table keeps stocks and shoals in agreement.
 - 2026-12-24 - M5-01 `PLANET_GROUND_VERSION` tells additions to the planet from changes of its ground - "an update reshaped this world" would be false after an addition and worry the player for nothing.
+- 2026-12-24 - M5-02 the founding group's past is simulated, not put together backwards - family trees, widows, stepfamilies and dated deaths agree without repair rules, for a few ms.
+- 2026-12-24 - M5-02 friendship and grudge are one number per side, kinship is never stored, a feud is stored once - nothing can contradict itself.
+- 2026-12-24 - M5-02 the dead keep a small record of their own - histories and trees link to them, and it is a third of the size. They pile up over a long game; M5-13 forgets those nobody can reach any more.

@@ -88,7 +88,7 @@ The systems meet in one question: *who does this job next, and how well?* A floo
 
 ### Persons
 - **Everyone in a controlled settlement has a permanent record**: name, birth, family, body, traits, skills, likes and dislikes, relationships, feelings about the god, history. A record is never turned back into a number. Far from the camera only movement and job steps are simplified. Settlements outside control stay aggregates with a few notable persons; the rest get records, generated from the seed and consistent with the aggregate, when control is gained. If control is lost, existing records stay.
-- **Size**: 30 to 150 named people per settlement.
+- **Size**: 30 to 150 named people per settlement. The founding group has 30 to 42 (M5-02): few enough to get to know, enough for three to five houses, a third of them children. A person belongs to a **house**, the family name; couples join the smaller house of the two.
 - **Traits, likes and dislikes are registries** ("Content is data"). An entry must name its effect (mood, work speed, job choice, relationships), or it is not added.
 - **Age** advances one year per game year (8 days).
 
@@ -113,7 +113,7 @@ The systems meet in one question: *who does this job next, and how well?* A floo
 ### History
 - Persons, houses, effigies, settlements, herds and famous objects have histories. A history is a list of short **facts** (`tick`, kind, ids, numbers); sentences are written only when shown. Nothing stores prose.
 - Major facts are permanent; minor memories fade and are dropped past a cap per person.
-- The first settlers arrive with generated ancestors, friendships and feuds.
+- The first settlers arrive with generated ancestors, friendships and feuds. There is always at least one feud between two houses, begun 3 to 55 years ago by a deed both remember (a killing, a stolen herd, a burned store, a broken betrothal), and no marriage crosses it.
 - Names in a history are links: a person leads to a spouse, a famine, a wolf pack.
 - Persons can be marked as **favourites**, which raises notices about them.
 
