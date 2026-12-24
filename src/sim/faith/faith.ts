@@ -32,6 +32,13 @@ export function effigyCost(effigies: number): number {
   return (effigies + 1) * FAITH_PARAMS.effigyCostStep;
 }
 
+/** Ticks of income at `perHour` until `units` pay for `cost`: 0 = now, Infinity = never. */
+export function ticksUntilAffordable(units: number, perHour: number, cost: number): number {
+  const missing = cost * FAITH_UNITS - units;
+  if (missing <= 0) return 0;
+  return perHour > 0 ? Math.ceil(missing / perHour) : Infinity;
+}
+
 /** The god's store of faith. Costs and rates are whole numbers of faith. */
 export interface FaithStore {
   /** The exact amount in {@link FAITH_UNITS}ths, an integer >= 0: all there is to save. */

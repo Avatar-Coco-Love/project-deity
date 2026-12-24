@@ -1,7 +1,7 @@
 import { describe, expect, it } from 'vitest';
 import { createFogGrid } from '../../src/sim/fog';
 import { SPECIES, speciesId, type WildlifeView } from '../../src/sim/wildlife';
-import { herdRow, wildlifeRows } from '../../src/ui/wildlifeFormat';
+import { animalRows, herdRow, wildlifeRows } from '../../src/ui/wildlifeFormat';
 import { createPlanetGrid } from '../../src/world/planetGrid';
 
 const grid = createPlanetGrid(4);
@@ -104,5 +104,35 @@ describe('wildlifeRows', () => {
     expect(herdRow(view, 77, 100)).toBeNull();
     expect(herdRow(view, null, 100)).toBeNull();
     expect(wildlifeRows(view, 0, 0, 1, 100, 77)).toEqual(wildlifeRows(view, 0, 0, 1, 100));
+  });
+});
+
+describe('animalRows (M4-08)', () => {
+  const view = viewOf(
+    { deer: 12, bison: 30, wolf: 0.4, gull: 0.2, herring: 900, trout: 500 },
+    'bison',
+    23.4,
+  );
+  const animals = (kind: Parameters<typeof animalRows>[0]): string | undefined =>
+    animalRows(kind, view, 0, 0, 1, 100)[0]?.value;
+
+  it('names who can be met there, most common first', () => {
+    expect(animals('land')).toBe('Bison, deer and wolves');
+    expect(animals('sea')).toBe('Herring and gulls');
+    expect(animals('lake')).toBe('Trout and gulls');
+    expect(animals('river')).toBe('Trout, bison and deer');
+    expect(animalRows('land', viewOf({}, 'wolf', 1), 0, 0, -1, 100)).toEqual([
+      { label: 'Animals', value: 'None' },
+    ]);
+  });
+
+  it('names the nearest group, but not a tapped one again nor one under the fog', () => {
+    const labels = (tapped: number | null, fog = createFogGrid(32).view): string[] =>
+      animalRows('land', view, 0, 0, 1, 100, tapped, fog).map((r) => r.label);
+    expect(labels(null)).toEqual(['Animals']);
+    const open = createFogGrid(32);
+    open.reveal({ x: 0, y: 0, z: 1 }, 0.1);
+    expect(labels(null, open.view)).toEqual(['Animals', 'Nearest group']);
+    expect(labels(1, open.view)).toEqual(['Animals']);
   });
 });

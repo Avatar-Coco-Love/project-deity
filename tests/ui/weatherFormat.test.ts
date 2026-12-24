@@ -1,6 +1,6 @@
 import { describe, expect, it } from 'vitest';
 import type { WeatherSample } from '../../src/sim/weather/view';
-import { weatherRows, weatherSummary, windFrom } from '../../src/ui/weatherFormat';
+import { weatherRows, weatherSummary, windFrom, windWords } from '../../src/ui/weatherFormat';
 
 const sample = (over: Partial<WeatherSample> = {}): WeatherSample => ({
   temperature: 14.26,
@@ -24,6 +24,17 @@ describe('windFrom', () => {
     expect(windFrom(5, 0)).toBe('W');
     expect(windFrom(5, 5)).toBe('SW');
     expect(windFrom(-5, -5)).toBe('NE');
+  });
+});
+
+describe('windWords', () => {
+  it('tells force and origin in words', () => {
+    expect(windWords(0.2, 0.1)).toBe('Calm');
+    expect(windWords(3, 3)).toBe('Light, from the southwest');
+    expect(windWords(-8, 0)).toBe('Fresh, from the east');
+    expect(windWords(0, -12)).toBe('Strong, from the north');
+    expect(windWords(0, 20)).toBe('Very strong, from the south');
+    expect(windWords(Number.NaN, 0)).toBe('Calm');
   });
 });
 

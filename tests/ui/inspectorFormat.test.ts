@@ -1,6 +1,5 @@
 import { describe, expect, it } from 'vitest';
 import {
-  unexploredRows,
   LEGEND_STOPS,
   NO_DATA_TEXT,
   compassToward,
@@ -107,15 +106,6 @@ describe('inspectionRows', () => {
     expect(rows[6]?.value).toBe(NO_DATA_TEXT);
     expect(rows[4]?.title).toContain('interpolated');
     expect(rows[5]?.title).toContain('cell value');
-  });
-});
-
-describe('unexploredRows (M4-01)', () => {
-  it('says where the point is and that it is unexplored, nothing else', () => {
-    expect(unexploredRows(12.345, -56.78).map((r) => [r.label, r.value])).toEqual([
-      ['Location', '12.35° N, 56.78° W'],
-      ['Unexplored', 'Hidden by the fog'],
-    ]);
   });
 });
 

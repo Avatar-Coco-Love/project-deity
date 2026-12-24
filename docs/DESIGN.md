@@ -175,6 +175,7 @@ The owner delegated these; the owner can change any of them, best before the mil
 - **The world pauses while the app is closed in v1.** Offline simulation stays a later option (M6). M4-05 saves the state on close and resumes it. (Before M4-05.)
 - **Close-up life stays in two tiers.** Herds, birds and shoals are simulated (M3-07); insects and small fish are ambient and render-only (M3-16).
 
+- **Models are animated in the shader (2026-12-24).** People and moving parts of buildings are animated the way the animals are (M3-08): each vertex knows its part, the vertex shader turns the part about its pivot. No skeletons and no animation files. M5-31 prepares the meshes, M5-04 brings walking and idling, M5-06 working. (Before M5-31.)
 - **Defaults for people and the god (2026-12-23).** Proposed in discussion and accepted by the owner as defaults: reliable obedience with shown reasons, rare permanent limb loss, 30 to 150 named people per settlement, fear as a viable strategy, followers who can turn on the god, dark comedy without gore. (Before M5.)
 - **The default opening is the lone believer (2026-12-23)**: one worshipper, one effigy, a village to win (see "Openings"). It replaces the player placing the first effigy, which stays as a possible other opening. (M5-21.)
 

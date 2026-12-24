@@ -1,3 +1,4 @@
+import { clearedWeather } from './render/openingSky';
 import { START_DISTANCE_FACTOR, parseViewParam } from './render/orbitCamera';
 import { PLANET_RADIUS, createPlanetScene } from './render/planetScene';
 import { parseWorldSeed } from './shared/seed';
@@ -5,11 +6,13 @@ import { createCreatingWorldOverlay } from './ui/creatingWorldOverlay';
 import { EffigyFlow } from './ui/effigyFlow';
 import { createEffigyPrompt } from './ui/effigyPrompt';
 import { createFaithReadout } from './ui/faithReadout';
-import { inspectionRows, unexploredRows } from './ui/inspectorFormat';
+import { inspectionRows } from './ui/inspectorFormat';
 import { createInspectorPanel } from './ui/inspectorPanel';
+import { createMenu } from './ui/menu';
 import { randomWorldSeed, unsavedWorldSearch } from './ui/newWorld';
 import { createOverlayControl } from './ui/overlayControl';
 import { createPerfHud, type PerfHud } from './ui/perfHud';
+import { placeCard, placeKind, unexploredCard } from './ui/placeCard';
 import { createPowerControl } from './ui/powerControl';
 import { createSaveControl } from './ui/saveControl';
 import { type SaveNotice, newWorldText, remadeNotice, saveNotice } from './ui/saveText';
@@ -42,7 +45,7 @@ import { wildlifeOverlayChoices, wildlifeOverlayField } from './sim/wildlife/ove
 import { createSaveSlot, usesSaveSlot } from './storage/saveSlot';
 import { createIdbSaveStore } from './storage/saveStore';
 import { weatherRows } from './ui/weatherFormat';
-import { herdRow, wildlifeRows } from './ui/wildlifeFormat';
+import { animalRows, herdRow, wildlifeRows } from './ui/wildlifeFormat';
 import { createWeatherClient } from './workers/weatherClient';
 import { createWildlifeClient } from './workers/wildlifeClient';
 import { inspectPoint } from './world/inspect';
@@ -69,7 +72,11 @@ const saved = (await slot?.load()) ?? null;
 if (saved && !isUnopened(saved)) overlay.setProgress('load', 0);
 const seed = saved?.seed ?? parseWorldSeed(window.location.search);
 
-// World inspector (M2-04): tap a point to see its data; tap empty space (or close) to dismiss.
+/** `?perf`: the raw planet data on the place card, the HUD from the start, the debug hooks. */
+const perfFlag = parsePerfFlag(window.location.search);
+const menu = createMenu();
+
+// World inspector (M2-04): tap a point to read about it; tap empty space (or close) to dismiss.
 let planetView: PlanetView | null = null;
 let inspected: SurfaceHit | null = null;
 /** The animal group tapped with it (M3-08). */
@@ -82,41 +89,50 @@ const closeInspector = (): void => {
 };
 const panel = createInspectorPanel(document.body, { onClose: closeInspector });
 let lastInspectorRefresh = -Infinity;
+/** `scene.skyClearing` the open card was written with (M4-08). */
+let inspectedSky = 0;
 const refreshInspector = (): void => {
   if (!inspected) return;
   lastInspectorRefresh = performance.now();
+  inspectedSky = scene.skyClearing;
   const { dirX, dirY, dirZ } = inspected;
   // The fog of war (M4-01) hides everything about a place.
   const { fog: revealed, wildlife: animals } = sim.getView();
   if (!isRevealedIn(revealed, dirX, dirY, dirZ)) {
     const { lat, lon } = vec3ToLatLon({ x: dirX, y: dirY, z: dirZ });
-    panel.show(unexploredRows(radToDeg(lat), radToDeg(lon)));
+    panel.show(unexploredCard(radToDeg(lat), radToDeg(lon)));
     return;
   }
   const point = inspectPoint(dirX, dirY, dirZ, scene.terrain, planetView);
-  const rows = inspectionRows(point);
+  const tick = driver.renderTick;
   // Weather at the point (M2-10), lapse-corrected to its elevation, and its river's flow.
   const wv = weather.getView();
-  if (wv) {
-    const w = sampleWeather(wv, dirX, dirY, dirZ, driver.renderTick, point.elevation);
-    const isRiver =
-      point.cell !== null && planetView?.data.fields.river[point.cell] === 1 && point.elevation > 0;
-    rows.push(
-      ...weatherRows(w, isRiver && point.cell !== null ? riverFlowAt(wv, point.cell) : null),
-    );
+  const w = wv && sampleWeather(wv, dirX, dirY, dirZ, tick, point.elevation);
+  const isRiver =
+    point.cell !== null && planetView?.data.fields.river[point.cell] === 1 && point.elevation > 0;
+  const river = wv && isRiver && point.cell !== null ? riverFlowAt(wv, point.cell) : null;
+  const herd = animals && herdRow(animals, inspectedHerd, tick, revealed);
+  const place = [dirX, dirY, dirZ, tick, inspectedHerd, revealed] as const;
+  const card = placeCard({
+    point,
+    weather: w && clearedWeather(w, inspectedSky),
+    flooding: river?.flooding ?? false,
+    herd,
+    animals: animals ? animalRows(placeKind(point), animals, ...place) : [],
+  });
+  if (!perfFlag) {
+    panel.show(card);
+    return;
   }
-  if (animals) {
-    rows.push(
-      ...wildlifeRows(animals, dirX, dirY, dirZ, driver.renderTick, inspectedHerd, revealed),
-    );
-    // The tapped group is what the player asked about: on top.
-    const herd = herdRow(animals, inspectedHerd, driver.renderTick, revealed);
-    if (herd) rows.unshift(herd);
-  }
-  panel.show(rows);
+  panel.show(card, [
+    { label: 'Raw data', value: '' },
+    ...inspectionRows(point),
+    ...(w ? weatherRows(w, river) : []),
+    ...(animals ? wildlifeRows(animals, ...place) : []),
+  ]);
 };
 
-// Perf HUD (M1-08): toggle with the corner button or backquote; `?perf=1` starts it visible.
+// Perf HUD (M1-08): toggle in the menu or with backquote; `?perf=1` starts it visible.
 let perfHud: PerfHud | null = null;
 
 // The sim (M2-08) runs on the main thread: world time, faith, effigies, fog and terrain edits, all
@@ -261,6 +277,12 @@ const updateShaping = (nowMs: number): void => {
 const updateEffigies = (nowMs: number): void => {
   const { effigies } = sim.getView();
   scene.setEffigies(effigies);
+  // The first look at the world is not hidden by its weather (M4-08), which returns once the first
+  // effigy stands; an open card tells what is seen.
+  scene.setOpeningSky(fog !== null && effigies.length === 0);
+  if (inspected && scene.skyClearing !== inspectedSky && nowMs - lastInspectorRefresh > 500) {
+    refreshInspector();
+  }
   effigyFlow.update(nowMs);
   const { mark } = effigyFlow;
   scene.setEffigyMark(mark && { ...mark.place, refused: mark.refused });
@@ -293,7 +315,10 @@ const playUnsaved = (): void => {
   window.location.search = unsavedWorldSearch(window.location.search, randomWorldSeed());
 };
 const saveControl = createSaveControl({
-  question: () => newWorldText(slot?.state ?? null),
+  question: () => {
+    menu.close();
+    return newWorldText(slot?.state ?? null);
+  },
   onNewWorld: async () => {
     if (!slot) playUnsaved();
     else if (await slot.replace(newWorldSave(randomWorldSeed()))) window.location.reload();
@@ -302,6 +327,7 @@ const saveControl = createSaveControl({
   },
   onPlayUnsaved: playUnsaved,
   onReload: () => window.location.reload(),
+  menu: menu.items,
 });
 /** How long the news of a remade world stays (ms). */
 const REMADE_MS = 12_000;
@@ -334,7 +360,7 @@ const scene = createPlanetScene(canvas, {
     updateShaping(t0);
     updateEffigies(t0);
     updateSaving(t0);
-    faithReadout.update(playing ? view.faith : null, t0);
+    faithReadout.update(playing ? view.faith : null, view.timeSpeed, t0);
     const { lat, lon } = scene.viewCenter;
     timeControl.update(driver.renderTick, view.timeSpeed, lat, lon, t0);
     simStats.record(t0, performance.now() - t0);
@@ -404,7 +430,6 @@ const openGame = (view: PlanetView): void => {
   fog?.reveal(site ?? latLonToVec3(lat, lon), START_GLIMPSE_RAD);
 };
 
-const perfFlag = parsePerfFlag(window.location.search);
 perfHud = createPerfHud({
   counters: () => {
     const v = sim.getView();
@@ -416,6 +441,7 @@ perfHud = createPerfHud({
     };
   },
   visible: perfFlag,
+  menu: menu.items,
 });
 if (perfFlag) {
   // Debug hook for automated perf reads (headless measurement); read-only, only with `?perf`.
@@ -472,7 +498,13 @@ const showOverlay = (o: OverlaySpec | null): void => {
   scene.setOverlay(o, live);
 };
 let overlays = overlayChoices(null);
-const overlayControl = createOverlayControl({ onChange: showOverlay });
+const overlayControl = createOverlayControl({
+  onChange: (o) => {
+    menu.closeAfterPick();
+    showOverlay(o);
+  },
+  menu: menu.items,
+});
 overlayControl.setOptions(overlays);
 
 // Planet data (M2-03) is built in a worker; until it arrives (and its first chunks are built) the

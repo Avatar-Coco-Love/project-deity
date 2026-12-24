@@ -6,14 +6,13 @@ Task format: `ID - Title` / Goal / Acceptance criteria / Notes.
 
 ## Next up
 The order for "Continue, go ahead with N PRs" (see CLAUDE.md). Remove a task here when it merges and keep at least six listed.
-1. M4-08 - Clear first minutes
-2. M5-01 - Resource deposits and fish stocks
-3. M5-02 - Person records and generator
-4. M3-30 - Water the player sees is the water the game knows
-5. M5-03 - First settlement and stocks
-6. M5-31 - Settlement models from Sculta scripts
-7. M5-04 - Follower movement and rendering
-8. M5-05 - Needs and daily schedule
+1. M5-01 - Resource deposits and fish stocks
+2. M5-02 - Person records and generator
+3. M3-30 - Water the player sees is the water the game knows
+4. M5-03 - First settlement and stocks
+5. M5-31 - Settlement models from Sculta scripts
+6. M5-04 - Follower movement and rendering
+7. M5-05 - Needs and daily schedule
 
 Needs the owner and a real phone, so it does not block the list: M1-10, M2-12, and the phone parts of M3-09 and M4-06 (list in "Milestone 4 review", ARCHITECTURE.md).
 
@@ -307,7 +306,7 @@ Design: decisions log entry 2026-12-20 ("Breathtaking world milestone"). Each ta
 - [ ] **M3-30 - Water the player sees is the water the game knows**
   Goal: ground that looks dry is dry for the game, and water that looks like water is water, before people settle and walk beside rivers.
   Acceptance: one rule for "wet here" shared by effigy placement, paths, settlement sites, animals and the inspector (`waterLevelAt`, `standingWaterAt`), which matches the close-up picture: low banks beside a channel that are drawn dry count as dry (today ~45% of the river area of `waterLevelAt` at lod 6). From afar (lods 2-4), where 22-68% of a painted river is dry ground for the queries, either the ribbon is no wider than needed to be seen, or placing something there shows or uses the true river, so nothing ends up standing on painted water by surprise. A test samples drawn chunks against the queries along rivers, lakes and mouths on two seeds, with a stated tolerance; saved effigies stay where they are; planet data unchanged; budgets met.
-  Notes: measured in M3-25 and its review (2026-12-23). Before M5-03 and M5-04, which choose sites and paths with these queries.
+  Notes: the place card (M4-08) calls such a painted river dry land from afar. Measured in M3-25 and its review (2026-12-23). Before M5-03 and M5-04, which choose sites and paths with these queries.
 
 - [x] **M3-16 - Ambient life (close-up detail)**
   Goal: the close-up view feels alive: insects over meadows and water, small fish in clear shallows, birds crossing the sky, falling leaves in autumn forests.
@@ -365,7 +364,7 @@ Design: "Fog of war" and "Save system" in ARCHITECTURE.md; followers do not exis
   Acceptance: decide and build what is re-derived from the terrain edits (`SimView.terrainEdits`), off the main thread and without a hitch while shaping: rivers that find a new way or are dammed, lakes that fill or drain, coast and ocean cells (raised sea floor keeps its sea biome, coast fields and lack of plants today), rain shadow, biomes, vegetation cover and wildlife habitat; edits near water no longer held back (`EDITED_GROUND`) where the water can follow; deterministic, and valid for a loaded save.
   Depends on: M4-04, M4-05. Not urgent: only worth it if playing shows that players miss it.
 
-- [ ] **M4-08 - Clear first minutes**
+- [x] **M4-08 - Clear first minutes**
   Goal: a new player knows what they see and what to do next, without instructions.
   Acceptance: a tap on land shows a short card in plain words (place, height, biome, water, weather, animals); the raw planet fields only with `?perf`; the faith readout shows what the next effigy costs and when it can be paid; at ground level the player can see how far the brush reaches; the overlay selector and the perf button no longer take the best places on the screen; the opening is not hidden by rain and cloud, without breaking determinism. Tests for the texts and rows; screenshots at 412 x 860.
   Notes: found in M4-06. M5-01 adds rows to this card, M5-09 a card for people.
@@ -408,14 +407,14 @@ Rules for every task here: state the cost (worker ms, main-thread ms, draw calls
 
 - [ ] **M5-31 - Settlement models from Sculta scripts**
   Goal: buildings and people have a shared look, made from small text scripts instead of hand-placed geometry.
-  Acceptance: [Sculta](https://github.com/wrong-nebula/sculta) scripts and a shared palette in the repo for the trial models; a build-time script turns them into one merged mesh per model (position plus `tint` with glow, as `effigyGeometry()` makes) in a compact committed file, same input same bytes; no GLB loader and nothing of Sculta in the shipped bundle; at least a home, a storage building and four people of different age and look; a triangle limit per model documented in "Performance budgets" and checked by a test, with a cheaper far version for people (150 of them at 180 triangles would be 27k); added download size measured; screenshots in the game's own light.
+  Acceptance: [Sculta](https://github.com/wrong-nebula/sculta) scripts and a shared palette in the repo for the trial models; a build-time script turns them into one merged mesh per model (position plus `tint` with glow, as `effigyGeometry()` makes) in a compact committed file, same input same bytes; no GLB loader and nothing of Sculta in the shipped bundle; at least a home, a storage building and four people of different age and look; a triangle limit per model documented in "Performance budgets" and checked by a test, with a cheaper far version for people (150 of them at 180 triangles would be 27k); added download size measured; screenshots in the game's own light. Ready to animate (owner, 2026-12-24): moving parts (arms, legs, head, a carried tool; flames, a sail) are separate parts in the script, and the merged mesh carries a part number per vertex with a pivot per part, so a vertex shader can move them without extra draw calls.
   Notes: Sculta is GPL-3.0, so it stays a development tool at a pinned version. It exports one mesh per material, z up and in metres. Trial of 2026-12-24: 17 models of 116-378 triangles; the bronze effigy has 360 and the straw one 378, against 136 for today's statue (16 may be drawn). Tokens for the same three models: 839 in Sculta, 1,037 in three.js, plus about 1,370 against 340 for the language reference and helpers, so it pays off only over many models or shapes that need cutting. Replacing the effigy statue is not part of this task. M5-04 (people) and M5-07 (buildings) draw the models; do this before them, or they use placeholders.
   The owner liked the trial models (2026-12-24). Their scripts are `sources.txt` of the owner's private artifact "Sculta model set" (https://claude.ai/artifact/SVnitaNbSztoBMiSucebW9); start from those.
   Depends on: no other task.
 
 - [ ] **M5-04 - Follower movement and rendering**
   Goal: people are seen walking the world.
-  Acceptance: paths that respect water, slope and terrain edits; positions interpolated between ticks; instanced low-poly people that vary by age and look; hidden in fog; 150 people inside the triangle, draw-call and frame budgets, with a sim budget per tier added to ARCHITECTURE.md. People get a fixed share in "Triangle budget split", ahead of the plants (views reach 141k of 150k triangles now). Tests: paths avoid water, follow new edits, determinism at all time speeds.
+  Acceptance: paths that respect water, slope and terrain edits; positions interpolated between ticks; instanced low-poly people that vary by age and look, with a walk and an idle motion in the vertex shader, as the animals have (M3-08); work motions come with the activities (M5-06); hidden in fog; 150 people inside the triangle, draw-call and frame budgets, with a sim budget per tier added to ARCHITECTURE.md. People get a fixed share in "Triangle budget split", ahead of the plants (views reach 141k of 150k triangles now). Tests: paths avoid water, follow new edits, determinism at all time speeds.
   Notes: the sim runs on the main thread, up to 1,000 ticks per second at 100x, and one tick costs 0.15 us today: step people at a fixed coarse interval, and plan paths on a coarse grid, since one exact height costs 1-2 us. Measure turning and shaping close up before and after ("Milestone 4 review").
   Depends on: M5-03, M3-30.
 

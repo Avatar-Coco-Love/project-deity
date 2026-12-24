@@ -1,11 +1,12 @@
 /**
- * Wildlife rows for the world inspector: who lives in the tapped region (M3-07) and the tapped
+ * Wildlife rows for the place card and the raw data of the inspector: who lives in the tapped region (M3-07) and the tapped
  * group (M3-08), or else the nearest one. Pure (no DOM); names come from the species registry.
  */
 
 import { type FogView, isRevealedIn } from '../sim/fog';
 import { SPECIES, type SpeciesInfo } from '../sim/wildlife/species';
 import { type WildlifeView, herdPoses, nearestHerd, wildlifeAt } from '../sim/wildlife/view';
+import type { PlaceKind } from './placeCard';
 import type { InspectorRow } from './inspectorFormat';
 
 /** Species listed in the density row. */
@@ -44,8 +45,68 @@ export function herdRow(
   };
 }
 
+/** Which species can be met on each kind of place, by {@link SpeciesInfo.medium}. */
+const MEDIA: Readonly<Record<PlaceKind, readonly SpeciesInfo['medium'][]>> = {
+  land: ['land', 'air'],
+  sea: ['sea', 'air'],
+  lake: ['lake', 'air'],
+  river: ['lake', 'land', 'air'],
+};
+
+const list = (names: readonly string[]): string =>
+  names.length < 2 ? names.join('') : `${names.slice(0, -1).join(', ')} and ${names.at(-1) ?? ''}`;
+
+/** The nearest group the player may know of, unless one was tapped. */
+function nearestRow(
+  view: WildlifeView,
+  x: number,
+  y: number,
+  z: number,
+  renderTick: number,
+  tapped: number | null,
+  fog: FogView | null,
+): InspectorRow | null {
+  if (herdRow(view, tapped, renderTick, fog)) return null;
+  const near = nearestHerd(view, x, y, z, renderTick, NEAREST_HERD_M, (h) =>
+    isRevealedIn(fog, h.x, h.y, h.z),
+  );
+  if (!near) return null;
+  const s = SPECIES[near.herd.species] as SpeciesInfo;
+  const m = Math.round(near.distanceM / 10) * 10;
+  return {
+    label: 'Nearest group',
+    value: `${groupLabel(s)} of ${animals(s, near.herd.size)}, ${m} m away`,
+  };
+}
+
 /**
- * `tapped`: id of the tapped group; {@link herdRow} shows it, so the nearest one is left out. Groups
+ * Who lives at a place of this `kind`, most common first, in words (M4-08); parameters as in
+ * {@link wildlifeRows}.
+ */
+export function animalRows(
+  kind: PlaceKind,
+  view: WildlifeView,
+  x: number,
+  y: number,
+  z: number,
+  renderTick: number,
+  tapped: number | null = null,
+  fog: FogView | null = null,
+): InspectorRow[] {
+  const names = wildlifeAt(view, x, y, z)
+    .map((d) => SPECIES[d.species] as SpeciesInfo)
+    .filter((s) => MEDIA[kind].includes(s.medium))
+    .map((s) => s.plural);
+  const text = list(names.slice(0, SHOWN + 1));
+  const near = nearestRow(view, x, y, z, renderTick, tapped, fog);
+  return [
+    { label: 'Animals', value: text ? text.charAt(0).toUpperCase() + text.slice(1) : 'None' },
+    ...(near ? [near] : []),
+  ];
+}
+
+/**
+ * The raw figures (with `?perf`). `tapped`: id of the tapped group; {@link herdRow} shows it, so the nearest one is left out. Groups
  * under the `fog` (M4-01) are not mentioned.
  */
 export function wildlifeRows(
@@ -69,16 +130,6 @@ export function wildlifeRows(
       title: `In this region, most common first: ${texts.join(', ')}`,
     },
   ];
-  if (herdRow(view, tapped, renderTick, fog)) return rows;
-  const near = nearestHerd(view, x, y, z, renderTick, NEAREST_HERD_M, (h) =>
-    isRevealedIn(fog, h.x, h.y, h.z),
-  );
-  if (near) {
-    const s = SPECIES[near.herd.species] as SpeciesInfo;
-    rows.push({
-      label: 'Nearest group',
-      value: `${groupLabel(s)} of ${animals(s, near.herd.size)}, ${Math.round(near.distanceM / 10) * 10} m away`,
-    });
-  }
-  return rows;
+  const near = nearestRow(view, x, y, z, renderTick, tapped, fog);
+  return near ? [...rows, near] : rows;
 }

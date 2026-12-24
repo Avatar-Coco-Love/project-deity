@@ -1,5 +1,6 @@
 import { describe, expect, it } from 'vitest';
-import { formatFaith, formatFaithRate } from '../../src/ui/faithFormat';
+import { FAITH_UNITS } from '../../src/sim/faith';
+import { effigyOffer, formatFaith, formatFaithRate, formatWait } from '../../src/ui/faithFormat';
 
 describe('faith text', () => {
   it.each([
@@ -22,5 +23,53 @@ describe('faith text', () => {
   it('the rate is per hour of the world clock', () => {
     expect(formatFaithRate({ perHour: 0 })).toBe('+0 / hour');
     expect(formatFaithRate({ perHour: 1500 })).toBe('+1,500 / hour');
+  });
+});
+
+describe('the next effigy (M4-08)', () => {
+  const faith = (amount: number, perHour = 15, effigyCost = 100) => ({
+    units: Math.round(amount * FAITH_UNITS),
+    perHour,
+    effigyCost,
+  });
+
+  it('tells the cost and the wait at the speed that is on', () => {
+    // 85 faith at 15 per hour of 40 s: 227 s at 1x.
+    expect(effigyOffer(faith(15), 1)).toEqual({
+      cost: 'Next effigy: 100 faith',
+      when: 'in 4 min',
+      ready: false,
+    });
+    expect(effigyOffer(faith(15), 10).when).toBe('in 30 s');
+    expect(effigyOffer(faith(15), 100).when).toBe('in a moment');
+  });
+
+  it('says that nothing comes in while paused', () => {
+    expect(effigyOffer(faith(15), 0)).toMatchObject({ when: 'waits while paused', ready: false });
+    expect(effigyOffer(faith(15, 0), 1).when).toBe('no faith comes in');
+  });
+
+  it('says it can be paid exactly from the full price on, also while paused', () => {
+    const short = { ...faith(100), units: 100 * FAITH_UNITS - 1 };
+    expect(effigyOffer(short, 1)).toMatchObject({ when: 'in a moment', ready: false });
+    for (const speed of [0, 1, 100] as const) {
+      expect(effigyOffer(faith(100), speed)).toMatchObject({
+        when: 'can be raised now',
+        ready: true,
+      });
+    }
+    expect(effigyOffer(faith(100, 0, 50), 1).ready).toBe(true);
+  });
+
+  it.each([
+    [0.1, 'in a moment'],
+    [10.1, 'in 20 s'],
+    [50, 'in 50 s'],
+    [50.1, 'in 1 min'],
+    [61, 'in 2 min'],
+    [3600, 'in 60 min'],
+    [3601, 'in over an hour'],
+  ])('a wait of %d s reads %s: never too short', (s, text) => {
+    expect(formatWait(s)).toBe(text);
   });
 });

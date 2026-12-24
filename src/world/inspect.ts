@@ -130,9 +130,12 @@ export function inspectPoint(
   if (isPlanetTerrain(terrain)) {
     const level = terrain.waterLevelAt(x, y, z);
     if (level === level) {
-      const lake = view ? view.cellValue('lakeId', x, y, z) : NaN;
+      // As `standingWaterAt`: the cell alone misses the rim of a lake.
+      const lake =
+        (view !== null && view.cellValue('lakeId', x, y, z) >= 0) ||
+        terrain.lakeShoreDistanceAt(x, y, z) > 0;
       water = {
-        kind: lake >= 0 ? 'lake' : 'river',
+        kind: lake ? 'lake' : 'river',
         levelM: elevationToMetres(level),
         depthM: elevationToMetres(level - elevation),
       };

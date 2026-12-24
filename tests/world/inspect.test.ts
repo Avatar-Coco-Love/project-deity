@@ -131,6 +131,25 @@ describe('inspectPoint over drawn water (M2-09)', () => {
     expect(r.water?.depthM).toBeGreaterThan(1.4);
     expect((r.water?.levelM ?? 0) - (r.water?.depthM ?? 0)).toBeCloseTo(r.elevationM, 6);
     expect(inspectPoint(...at(dryCell), planet, view).water).toBeNull();
+    // Lake water at the rim, where the planet cell is not a lake cell, is still a lake (M4-08).
+    let rims = 0;
+    for (let c = 0; c < f.lakeId.length; c++) {
+      if ((f.lakeId[c] as number) < 0) continue;
+      const [x, y, z] = at(c);
+      for (let k = 0; k < 400; k++) {
+        const r = 0.002 * (1 + (k % 25));
+        const [dx, dy] = [r * Math.cos(k), r * Math.sin(k)];
+        const len = Math.hypot(x + dx, y + dy, z);
+        const p = [(x + dx) / len, (y + dy) / len, z / len] as const;
+        if ((f.lakeId[view.grid.cellOf(...p)] as number) >= 0) continue;
+        if (!(planet.lakeShoreDistanceAt(...p) > 0)) continue;
+        const { water } = inspectPoint(...p, planet, view);
+        if (!water) continue;
+        rims++;
+        expect(water.kind).toBe('lake');
+      }
+    }
+    expect(rims).toBeGreaterThan(0);
     // The noise terrain has no drawn water.
     expect(inspectPoint(...at(lakeCell), terrain, view).water).toBeNull();
   });

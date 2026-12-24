@@ -1,7 +1,6 @@
 /**
- * Weather rows for the world inspector (M2-10): the displayed weather at the tapped point and its
- * river's flow. Pure (no DOM), so it is unit-tested; `main.ts` appends these rows to the
- * inspection rows.
+ * Weather in words, and the raw weather rows of the inspector (M2-10, with `?perf`): the weather at
+ * the tapped point and its river's flow. Pure (no DOM), so it is unit-tested.
  */
 
 import type { WeatherSample } from '../sim/weather/view';
@@ -16,6 +15,26 @@ export function windFrom(east: number, north: number): string {
   const bearing = (Math.atan2(-east, -north) * 180) / Math.PI; // 0 = from the north
   const k = Math.round((((bearing % 360) + 360) % 360) / 45) % 8;
   return COMPASS[k] as string;
+}
+
+const WORDS: Readonly<Record<(typeof COMPASS)[number], string>> = {
+  N: 'north',
+  NE: 'northeast',
+  E: 'east',
+  SE: 'southeast',
+  S: 'south',
+  SW: 'southwest',
+  W: 'west',
+  NW: 'northwest',
+};
+
+/** `Light, from the southwest` (speeds after Beaufort: up to 3, 5, 7 and above), or `Calm`. */
+export function windWords(east: number, north: number): string {
+  const speed = Math.hypot(east, north);
+  if (!(speed >= 0.5)) return 'Calm';
+  const force =
+    speed < 5.5 ? 'Light' : speed < 10.8 ? 'Fresh' : speed < 17.2 ? 'Strong' : 'Very strong';
+  return `${force}, from the ${WORDS[windFrom(east, north) as (typeof COMPASS)[number]]}`;
 }
 
 /** One-word sky state: storm, snow, rain, overcast, cloudy, partly cloudy, clear. */
