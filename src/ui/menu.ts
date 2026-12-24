@@ -8,6 +8,8 @@ export interface Menu {
   /** The open menu's list. */
   readonly items: HTMLElement;
   close(): void;
+  /** Closes after a choice by touch or mouse; stays open for the keyboard, whose arrows browse. */
+  closeAfterPick(): void;
   dispose(): void;
 }
 
@@ -57,6 +59,7 @@ export function createMenu(parent: HTMLElement = document.body): Menu {
   parent.append(button, items);
 
   let open = false;
+  let byKeyboard = false;
   const set = (next: boolean): void => {
     open = next;
     items.style.display = next ? 'flex' : 'none';
@@ -64,20 +67,27 @@ export function createMenu(parent: HTMLElement = document.body): Menu {
   };
   button.addEventListener('click', () => set(!open));
   const outside = (e: Event): void => {
+    byKeyboard = false;
     const at = e.target as Node;
     if (open && !items.contains(at) && !button.contains(at)) set(false);
   };
   const onKey = (e: KeyboardEvent): void => {
-    if (e.key === 'Escape' && open) set(false);
+    byKeyboard = true;
+    if (e.key !== 'Escape' || !open) return;
+    set(false);
+    button.focus();
   };
   window.addEventListener('pointerdown', outside, true);
-  window.addEventListener('keydown', onKey);
+  window.addEventListener('keydown', onKey, true);
   return {
     items,
     close: () => set(false),
+    closeAfterPick() {
+      if (!byKeyboard) set(false);
+    },
     dispose() {
       window.removeEventListener('pointerdown', outside, true);
-      window.removeEventListener('keydown', onKey);
+      window.removeEventListener('keydown', onKey, true);
       button.remove();
       items.remove();
     },

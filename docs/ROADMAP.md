@@ -306,7 +306,7 @@ Design: decisions log entry 2026-12-20 ("Breathtaking world milestone"). Each ta
 - [ ] **M3-30 - Water the player sees is the water the game knows**
   Goal: ground that looks dry is dry for the game, and water that looks like water is water, before people settle and walk beside rivers.
   Acceptance: one rule for "wet here" shared by effigy placement, paths, settlement sites, animals and the inspector (`waterLevelAt`, `standingWaterAt`), which matches the close-up picture: low banks beside a channel that are drawn dry count as dry (today ~45% of the river area of `waterLevelAt` at lod 6). From afar (lods 2-4), where 22-68% of a painted river is dry ground for the queries, either the ribbon is no wider than needed to be seen, or placing something there shows or uses the true river, so nothing ends up standing on painted water by surprise. A test samples drawn chunks against the queries along rivers, lakes and mouths on two seeds, with a stated tolerance; saved effigies stay where they are; planet data unchanged; budgets met.
-  Notes: measured in M3-25 and its review (2026-12-23). Before M5-03 and M5-04, which choose sites and paths with these queries.
+  Notes: the place card (M4-08) calls such a painted river dry land from afar. Measured in M3-25 and its review (2026-12-23). Before M5-03 and M5-04, which choose sites and paths with these queries.
 
 - [x] **M3-16 - Ambient life (close-up detail)**
   Goal: the close-up view feels alive: insects over meadows and water, small fish in clear shallows, birds crossing the sky, falling leaves in autumn forests.

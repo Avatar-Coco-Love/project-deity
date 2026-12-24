@@ -94,6 +94,7 @@ let inspectedSky = 0;
 const refreshInspector = (): void => {
   if (!inspected) return;
   lastInspectorRefresh = performance.now();
+  inspectedSky = scene.skyClearing;
   const { dirX, dirY, dirZ } = inspected;
   // The fog of war (M4-01) hides everything about a place.
   const { fog: revealed, wildlife: animals } = sim.getView();
@@ -112,7 +113,6 @@ const refreshInspector = (): void => {
   const river = wv && isRiver && point.cell !== null ? riverFlowAt(wv, point.cell) : null;
   const herd = animals && herdRow(animals, inspectedHerd, tick, revealed);
   const place = [dirX, dirY, dirZ, tick, inspectedHerd, revealed] as const;
-  inspectedSky = scene.skyClearing;
   const card = placeCard({
     point,
     weather: w && clearedWeather(w, inspectedSky),
@@ -500,7 +500,7 @@ const showOverlay = (o: OverlaySpec | null): void => {
 let overlays = overlayChoices(null);
 const overlayControl = createOverlayControl({
   onChange: (o) => {
-    menu.close();
+    menu.closeAfterPick();
     showOverlay(o);
   },
   menu: menu.items,
