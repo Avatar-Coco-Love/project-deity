@@ -1,12 +1,14 @@
 /**
  * The card of a tapped place in plain words (M4-08). Pure, tested; `inspectorPanel.ts` shows it.
- * To tell more about a place (M5-01: deposits, fish), add what it needs to {@link PlaceFacts} and a
+ * To tell more about a place, add what it needs to {@link PlaceFacts} and a
  * row to {@link PLACE_ROWS}. Only for revealed places: under the fog `unexploredCard` says all.
  */
 
 import type { WeatherSample } from '../sim/weather/view';
 import { Biome } from '../world/biomes';
 import { type PointInspection, biomeName } from '../world/inspect';
+import { DEPOSITS } from '../world/planet/deposits/registry';
+import type { DepositSample, FishSample } from '../world/worldQuery';
 import type { InspectorRow } from './inspectorFormat';
 import { weatherSummary, windWords } from './weatherFormat';
 
@@ -15,6 +17,9 @@ export interface PlaceFacts {
   readonly point: PointInspection;
   /** The weather as it is drawn there; null before the first update. */
   readonly weather: WeatherSample | null;
+  /** What the ground holds, and the fish the water does (M5-01); null for none. */
+  readonly deposit: DepositSample | null;
+  readonly fish: FishSample | null;
   /** The river there is over its banks. */
   readonly flooding: boolean;
   /** The tapped group of animals, if one was tapped. */
@@ -69,6 +74,19 @@ export function depthText(metres: number): string {
   return metres < 1 ? 'less than 1 m deep' : `${Math.round(metres)} m deep`;
 }
 
+/** `Plenty of stone`, `A little tin ore`. */
+export function depositText({ type, richness }: DepositSample): string {
+  const much = richness < 0.35 ? 'A little' : richness < 0.7 ? 'Some' : 'Plenty of';
+  return `${much} ${DEPOSITS[type]?.plain ?? ''}`;
+}
+
+/** The fishing in a whole water (kg per km2): all of a lake reads the same. */
+export function fishText({ stockKg, areaKm2 }: FishSample): string {
+  const kg = stockKg / areaKm2;
+  if (!(kg >= 5)) return 'Hardly any fish';
+  return kg < 60 ? 'Poor fishing' : kg < 250 ? 'Good fishing' : 'Rich fishing';
+}
+
 const row = (label: string, value: string): InspectorRow => ({ label, value });
 
 /** The rows of a place, in order; null or none where there is nothing to say. */
@@ -93,6 +111,13 @@ export const PLACE_ROWS: readonly ((
     const flood = kind === 'river' && flooding ? ', in flood' : '';
     return row('Water', `Fresh water, ${depthText(point.water?.depthM ?? 0)}${flood}`);
   },
+  ({ point, deposit }) => {
+    const kind = placeKind(point);
+    return deposit && (kind === 'land' || kind === 'river')
+      ? row('In the ground', depositText(deposit))
+      : null;
+  },
+  ({ point, fish }) => (fish && placeKind(point) !== 'land' ? row('Fish', fishText(fish)) : null),
   ({ weather: w }) =>
     w && [
       row('Weather', `${weatherSummary(w)}, ${Math.round(w.temperature) || 0} °C`),

@@ -71,8 +71,8 @@ The owner's ideas, refined into one model. Nothing here is built yet. M5 tasks a
 - **Individuals take jobs from it.** Simulated individuals near the camera take jobs from the plan; everywhere else, work is applied as aggregate flows (simulation LOD).
 - **Everything is a pure function** of the sim state and the seeded RNG, testable headless.
 
-### Data the world still needs
-Resource deposits (stone, clay, ores, salt) as a planet stage, and fish stocks per water body (M3-07 covers fish shoals). This is M5-01, the first task of M5, so settlement placement has something to read.
+### What the world offers
+Deposits of stone, clay, salt, iron, copper and tin, and the fish each water can hold (M5-01, "Deposits and fish" in ARCHITECTURE.md). Stone or clay is near almost all good land; ores are a journey, tin the longest, so the bronze and iron ages pull people into the mountains.
 
 ## People, daily life and the god's character (owner direction 2026-12-23; design for M5)
 How the ideas the owner likes from other games fit into one design. Nothing here is built yet. It adds to "Settlements" above; it does not replace it.

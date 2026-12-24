@@ -6,7 +6,7 @@
 import { type TimeSpeed, isTimeSpeed } from '../../shared/commands';
 import { MAX_SEED_LENGTH } from '../../shared/seed';
 import type { Tick } from '../../shared/types';
-import { PLANET_GEN_VERSION } from '../../world/planet';
+import { PLANET_GEN_VERSION, PLANET_GROUND_VERSION } from '../../world/planet';
 import {
   TERRAIN_EDIT_STRIDE,
   packTerrainEdits,
@@ -99,6 +99,14 @@ export function newWorldSave(seed: number | string): SaveData {
 /** Whether the opening of this world is still to come (see {@link newWorldSave}). */
 export function isUnopened(save: SaveData): boolean {
   return save.effigies.length === 0 && save.fog.cells.every((c) => c === FOG_HIDDEN);
+}
+
+/**
+ * Whether a world saved on this planet version finds other ground and water now: its effigies are
+ * checked and the player is told. Changes that only add to the planet pass unnoticed.
+ */
+export function isGroundRemade(planetGenVersion: number): boolean {
+  return planetGenVersion < PLANET_GROUND_VERSION;
 }
 
 /** The options that make a sim go on from `save`. */

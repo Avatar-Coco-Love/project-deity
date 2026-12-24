@@ -7,6 +7,7 @@
 
 import { DEFAULT_CLIMATE_PARAMS } from '../../world/planet/climate/params';
 import { climateAltitudeKm } from '../../world/planet/climate/temperature';
+import { parentCells } from '../../world/planetGrid';
 import { CLIMATE_DAYS_PER_YEAR } from './params';
 
 /** The planet-grid fields the weather reads (copies of `PlanetData.fields` entries). */
@@ -56,26 +57,6 @@ export interface WeatherClimate {
 }
 
 const DAYS_PER_SEASON = CLIMATE_DAYS_PER_YEAR / 4;
-
-/** Coarse cell of a fine planet-grid cell when the fine n is `ratio` times the coarse n. */
-export function parentCell(fineN: number, ratio: number, cell: number): number {
-  const nn = fineN * fineN;
-  const face = Math.floor(cell / nn);
-  const r = cell - face * nn;
-  const j = Math.floor(r / fineN);
-  const i = r - j * fineN;
-  const cn = fineN / ratio;
-  return face * cn * cn + Math.floor(j / ratio) * cn + Math.floor(i / ratio);
-}
-
-/** Parent (weather-grid) cell of every planet-grid cell. */
-export function parentCells(fineN: number, n: number): Int32Array {
-  if (fineN % n !== 0) throw new RangeError(`planet grid n ${fineN} is not a multiple of ${n}`);
-  const ratio = fineN / n;
-  const out = new Int32Array(6 * fineN * fineN);
-  for (let c = 0; c < out.length; c++) out[c] = parentCell(fineN, ratio, c);
-  return out;
-}
 
 /** Resamples the planet climate to the weather grid (`n` must divide the planet grid's n). */
 export function resampleClimate(inputs: WeatherPlanetInputs, n: number): WeatherClimate {

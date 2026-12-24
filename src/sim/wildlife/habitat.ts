@@ -6,20 +6,20 @@
  */
 
 import { SIM_TICKS_PER_SECOND } from '../../shared/constants';
-import { clamp, smoothstep } from '../../shared/math';
+import { smoothstep } from '../../shared/math';
 import { PLANET_RADIUS_M, elevationToMetres } from '../../shared/scale';
 import { BIOME_COUNT, Biome } from '../../world/biomes';
+import { RIVER_FISH_SHARE, comfort, depthFactor, seaProductivity } from '../../world/fish';
 import {
   SEASONAL_PRECIPITATION_FIELDS,
   SEASONAL_TEMPERATURE_FIELDS,
   type PlanetFieldName,
   type PlanetFields,
 } from '../../world/planet/planetData';
-import { NO_NEIGHBOUR, type PlanetGrid } from '../../world/planetGrid';
+import { NO_NEIGHBOUR, type PlanetGrid, parentCells } from '../../world/planetGrid';
 import { smoothVegetated } from '../../world/vegetation/cover';
 import { forageIndex, paletteFor } from '../../world/vegetation/palette';
 import { TICKS_PER_YEAR } from '../clock';
-import { parentCells } from '../weather/climate';
 import { MAX_ROAM_M, type SpeciesInfo } from './species';
 
 /** Four season-centre fields in `Season` order. */
@@ -38,29 +38,6 @@ export interface WildlifePlanetInputs {
   readonly sstAnomaly: Float32Array;
   readonly temperature: SeasonArrays;
   readonly precipitation: SeasonArrays;
-}
-
-/** Trapezoid in [0, 1]: 0 outside (a, d), 1 on [b, c]. */
-function comfort(band: readonly [number, number, number, number], tempC: number): number {
-  const [a, b, c, d] = band;
-  if (!(tempC > a && tempC < d)) return 0;
-  if (tempC < b) return (tempC - a) / (b - a);
-  return tempC > c ? (d - tempC) / (d - c) : 1;
-}
-
-/**
- * Sea productivity in [0, 1]: rich shallow shelves, poor open ocean, better where cold water wells
- * up (a negative sea-surface temperature anomaly from the currents).
- */
-function seaProductivity(depthM: number, sstAnomalyC: number): number {
-  const shelf = 1 - smoothstep(20, 60, depthM);
-  return clamp(0.15 + 0.6 * shelf + 0.35 * clamp(-sstAnomalyC / 4, 0, 1), 0, 1);
-}
-
-/** Preference for a depth range, fading out over half the bound on either side. */
-function depthFactor(range: readonly [number, number], depthM: number): number {
-  const [lo, hi] = range;
-  return smoothstep(0.5 * lo, lo, depthM) * (1 - smoothstep(hi, 1.5 * hi, depthM));
 }
 
 /**
@@ -93,7 +70,7 @@ export interface HabitatCell {
  * biome affinity, and food that does not follow the seasons (canopy, sea, lakes).
  */
 function siteQuality(s: SpeciesInfo, c: HabitatCell): number {
-  if (s.food === 'freshwater') return c.water === 'lake' ? 1 : c.river ? 0.25 : 0;
+  if (s.food === 'freshwater') return c.water === 'lake' ? 1 : c.river ? RIVER_FISH_SHARE : 0;
   if (c.water === 'lake') return 0;
   if (s.medium === 'land' && c.water !== 'none') return 0;
   if (s.medium === 'sea' && c.water !== 'sea') return 0;

@@ -8,6 +8,7 @@
 import { hash32 } from '../../shared/rng';
 import type { PlanetGridBuffers } from '../planetGrid';
 import { COAST_NAMES } from './coasts/params';
+import { DEPOSIT_NAMES } from './deposits/registry';
 import { BOUNDARY_NAMES, CRUST_NAMES, LANDFORM_NAMES } from './tectonics';
 import { PLANT_TYPE_NAMES } from '../vegetation/palette';
 
@@ -16,7 +17,15 @@ import { PLANT_TYPE_NAMES } from '../vegetation/palette';
  * (new or changed stage, field, parameter or terrain tweak), so caches and saves can tell stale
  * data from current data.
  */
-export const PLANET_GEN_VERSION = 12;
+export const PLANET_GEN_VERSION = 13;
+
+/**
+ * The first {@link PLANET_GEN_VERSION} with the ground and water of today: a world saved on it or
+ * later finds every effigy where it stood, so nothing is checked and the player is told nothing.
+ * **Raise it to the current version whenever `elevation`, `lakeLevel` or `river` change for any
+ * seed**, or the drawn terrain changes in another way.
+ */
+export const PLANET_GROUND_VERSION = 12;
 
 /** Typed arrays a field may use (all transferable). */
 export type PlanetFieldArray = Float32Array | Int32Array | Uint16Array | Uint8Array;
@@ -138,6 +147,10 @@ export interface PlanetFields {
   treeCover: Float32Array;
   /** Dominant plant type (`world/vegetation` `PlantType`), 0 = bare ground. */
   vegetationType: Uint8Array;
+  /** Mineral deposit (`deposits` `DepositType`), 0 = none (M5-01). */
+  deposit: Uint8Array;
+  /** How rich it is, 1..255, 0 = none; in tonnes: `depositTonnes`. */
+  depositRichness: Uint8Array;
 }
 
 /** Name of a per-cell field. */
@@ -150,6 +163,8 @@ export type PlanetFloatFieldName = {
 
 /** Registry entry describing a field. */
 export interface PlanetFieldInfo {
+  /** Name of its overlay in the menu and the legend (default: the field's own name). */
+  readonly label?: string;
   /** Stage that writes the field. */
   readonly stage: string;
   /** Array type. */
@@ -475,6 +490,22 @@ export const PLANET_FIELD_INFO: { readonly [K in PlanetFieldName]: PlanetFieldIn
     description: 'dominant plant type: the palette species with the largest share of the cover',
     categorical: true,
     categories: PLANT_TYPE_NAMES,
+  },
+  deposit: {
+    stage: 'deposits',
+    array: 'u8',
+    units: 'deposit id (deposits DepositType), 0 = none',
+    description: 'mineral deposit within reach of hand tools at the start of the world',
+    label: 'Stone, clay, salt and ores',
+    categorical: true,
+    categories: DEPOSIT_NAMES,
+    landOnly: true,
+  },
+  depositRichness: {
+    stage: 'deposits',
+    array: 'u8',
+    units: '1..255, 0 = none (tonnes: depositTonnes)',
+    description: 'how rich the deposit is, poorest to richest of its kind',
   },
 };
 

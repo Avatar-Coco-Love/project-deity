@@ -8,8 +8,7 @@ import { type Face, faceUvToSphere } from '../../shared/cubeSphere';
 import { metresToElevation } from '../../shared/scale';
 import { seasonBlendWeights } from '../../shared/solar';
 import { Biome } from '../../world/biomes';
-import { createPlanetGrid } from '../../world/planetGrid';
-import { parentCell } from '../weather/climate';
+import { createPlanetGrid, parentCell } from '../../world/planetGrid';
 import type { SeasonArrays, WildlifePlanetInputs } from './habitat';
 import type { Medium } from './species';
 

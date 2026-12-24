@@ -6,13 +6,12 @@ Task format: `ID - Title` / Goal / Acceptance criteria / Notes.
 
 ## Next up
 The order for "Continue, go ahead with N PRs" (see CLAUDE.md). Remove a task here when it merges and keep at least six listed.
-1. M5-01 - Resource deposits and fish stocks
-2. M5-02 - Person records and generator
-3. M3-30 - Water the player sees is the water the game knows
-4. M5-03 - First settlement and stocks
-5. M5-31 - Settlement models from Sculta scripts
-6. M5-04 - Follower movement and rendering
-7. M5-05 - Needs and daily schedule
+1. M5-02 - Person records and generator
+2. M3-30 - Water the player sees is the water the game knows
+3. M5-03 - First settlement and stocks
+4. M5-31 - Settlement models from Sculta scripts
+5. M5-04 - Follower movement and rendering
+6. M5-05 - Needs and daily schedule
 
 Needs the owner and a real phone, so it does not block the list: M1-10, M2-12, and the phone parts of M3-09 and M4-06 (list in "Milestone 4 review", ARCHITECTURE.md).
 
@@ -389,10 +388,11 @@ Rules for every task here: state the cost (worker ms, main-thread ms, draw calls
 
 ### Phase A: people and their day
 
-- [ ] **M5-01 - Resource deposits and fish stocks**
+- [x] **M5-01 - Resource deposits and fish stocks**
   Goal: settlement placement and gathering have something to read.
   Acceptance: stone, clay, ore and salt deposits as a deterministic planet stage that follows geology and hydrology (`PLANET_GEN_VERSION` bumped; heights, water and climate bit-identical, so saved worlds keep every effigy and the player is not told of a loss); how much fish each sea region and lake can hold, a function of the planet that agrees with the habitat of the fish in M3-07; both in the `World` queries, the inspector and an overlay (nothing told under the fog); generation time and planet cache size before/after (20.6 MiB per planet now).
   Notes: these are the amounts at the start. What is left after mining and fishing is sim state and comes with M5-06. Terrain edits do not move deposits.
+  Done (2026-12-24): see "Deposits and fish" in ARCHITECTURE.md. Copper, tin and iron are separate ores. Left for M5-06: how much of the fish can be caught (their masses are those of the thin M3-07 numbers, richest in deep water).
   Depends on: M4-06, whose open phone check does not block this.
 
 - [ ] **M5-02 - Person records and generator**

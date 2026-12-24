@@ -13,7 +13,9 @@ import {
   type PlanetFieldArray,
   type PlanetFieldInfo,
 } from './planet/planetData';
+import { DEPOSITS } from './planet/deposits/registry';
 import { NO_NEIGHBOUR, type PlanetGrid } from './planetGrid';
+import { isPlanetTerrain } from './planetTerrain';
 import type { Terrain } from './terrain';
 import { createFbm, createSimplex3 } from './noise';
 
@@ -91,6 +93,8 @@ export interface OverlaySpec {
   readonly oceanOnly?: boolean;
   /** M3-04: colour only land (terrain elevation >= 0); the sea keeps its own colour. */
   readonly landOnly?: boolean;
+  /** M5-01: colour only the sea, lakes and rivers as they are drawn. */
+  readonly waterOnly?: boolean;
   /**
    * M3-03: a vector field drawn as arrows over the colours (field names of the east and north
    * components, e.g. `currentEast` / `currentNorth`). The scene draws them (`render/currentArrows`);
@@ -117,6 +121,23 @@ export const WINDS_WINTER_OVERLAY_ID = 'winds-winter';
 /** Arrow scale of the winds overlays (m/s): no arrow below `minSpeed`, full length at `refSpeed`. */
 export const WIND_ARROW_MIN_SPEED = 0.5;
 export const WIND_ARROW_REF_SPEED = 8;
+
+/** Id of the fish overlay (M5-01), whose values (`fishOverlayField`) are not a planet field. */
+export const FISH_OVERLAY_ID = 'fish-stocks';
+
+/** Fish the waters can hold; waters without any keep their own colour. */
+export const FISH_OVERLAY: OverlaySpec = {
+  id: FISH_OVERLAY_ID,
+  label: 'Fishing grounds',
+  source: 'field',
+  field: FISH_OVERLAY_ID,
+  ramp: 'viridis',
+  scale: 'log',
+  min: 10,
+  max: 600,
+  units: 'kg/km\u00b2',
+  waterOnly: true,
+};
 
 /** Terrain elevation overlay (available before the planet data; sea level in the ramp centre). */
 export const TERRAIN_ELEVATION_OVERLAY: OverlaySpec = {
@@ -234,10 +255,14 @@ export function createOverlayColorFn(spec: OverlaySpec, inputs: OverlayInputs): 
   const terrain = inputs.terrain;
   const oceanOnly = spec.oceanOnly === true;
   const landOnly = spec.landOnly === true;
+  const water = spec.waterOnly === true && isPlanetTerrain(terrain) ? terrain : null;
+  const dry = (x: number, y: number, z: number): boolean =>
+    terrain.elevationAt(x, y, z) >= 0 && !Number.isFinite(water?.waterLevelAt(x, y, z));
   return (x, y, z, out, offset) => {
     const t =
       (oceanOnly && terrain.elevationAt(x, y, z) >= 0) ||
-      (landOnly && terrain.elevationAt(x, y, z) < 0)
+      (landOnly && terrain.elevationAt(x, y, z) < 0) ||
+      (spec.waterOnly === true && dry(x, y, z))
         ? NaN
         : overlayT(spec, valueAt(x, y, z));
     if (Number.isNaN(t)) {
@@ -346,7 +371,12 @@ export function createCategoricalColorFn(
     weights[count] = w;
     count++;
   };
+  const landOnly = spec.landOnly === true;
   return (x, y, z, out, offset) => {
+    if (landOnly && inputs.terrain.elevationAt(x, y, z) < 0) {
+      base(x, y, z, out, offset);
+      return;
+    }
     let wx = x;
     let wy = y;
     let wz = z;
@@ -433,6 +463,7 @@ const CATEGORY_COLORS: Readonly<Record<string, readonly (number | null)[]>> = {
     0xf7e8a8,
     0x31a354,
   ],
+  deposit: DEPOSITS.map((d) => d?.color ?? null),
 };
 
 /**
@@ -459,9 +490,10 @@ function categoricalOverlay(
   }
   return {
     id: `field:${name}`,
-    label: name,
+    label: info.label ?? name,
     source: 'field',
     field: name,
+    ...(info.landOnly ? { landOnly: true } : {}),
     ramp: 'viridis',
     scale: 'categorical',
     min: 0,
@@ -529,7 +561,7 @@ export function overlayForPlanetField(
   const [rMin, rMax] = hi > lo ? [lo, hi] : [min, max];
   const base = {
     id: `field:${name}`,
-    label: name,
+    label: info.label ?? name,
     source: 'field' as const,
     field: name,
     ...(info.landOnly ? { landOnly: true } : {}),
@@ -631,7 +663,7 @@ export interface OverlayChoice {
 /**
  * Overlays the player can pick: terrain height always, plus one per Float32 field and per
  * `categorical` integer field (M3-01) in `registry` (default `PLANET_FIELD_INFO`) present in
- * `data` (registry order) once the planet data exists. Cheap: no field is scanned until its
+ * `data` (named ones first, then registry order) once the planet data exists. Cheap: no field is scanned until its
  * `spec()` is asked for.
  */
 export function overlayChoices(
@@ -680,7 +712,14 @@ export function overlayChoices(
       });
     }
   }
-  for (const name of Object.keys(registry)) {
+  if (registry.lakeId !== undefined && fields.lakeId) {
+    out.push({ id: FISH_OVERLAY_ID, label: FISH_OVERLAY.label, spec: () => FISH_OVERLAY });
+  }
+  // Those with a name for players come first.
+  const names = Object.keys(registry).sort(
+    (a, b) => Number(registry[b]?.label !== undefined) - Number(registry[a]?.label !== undefined),
+  );
+  for (const name of names) {
     const info = registry[name] as PlanetFieldInfo;
     const field = fields[name];
     const usable =
@@ -691,7 +730,7 @@ export function overlayChoices(
     let memo: OverlaySpec | null = null;
     out.push({
       id: `field:${name}`,
-      label: name,
+      label: info.label ?? name,
       spec: () => (memo ??= overlayForPlanetField(name, info, field) as OverlaySpec),
     });
   }

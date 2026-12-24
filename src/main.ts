@@ -6,7 +6,7 @@ import { createCreatingWorldOverlay } from './ui/creatingWorldOverlay';
 import { EffigyFlow } from './ui/effigyFlow';
 import { createEffigyPrompt } from './ui/effigyPrompt';
 import { createFaithReadout } from './ui/faithReadout';
-import { inspectionRows } from './ui/inspectorFormat';
+import { inspectionRows, resourceRows } from './ui/inspectorFormat';
 import { createInspectorPanel } from './ui/inspectorPanel';
 import { createMenu } from './ui/menu';
 import { randomWorldSeed, unsavedWorldSearch } from './ui/newWorld';
@@ -29,6 +29,7 @@ import {
   createSim,
   createSimDriver,
   findStartSite,
+  isGroundRemade,
   isRevealedIn,
   isUnopened,
   newWorldSave,
@@ -49,11 +50,12 @@ import { animalRows, herdRow, wildlifeRows } from './ui/wildlifeFormat';
 import { createWeatherClient } from './workers/weatherClient';
 import { createWildlifeClient } from './workers/wildlifeClient';
 import { inspectPoint } from './world/inspect';
-import { type OverlaySpec, overlayChoices } from './world/overlay';
-import { PLANET_GEN_VERSION, type PlanetView } from './world/planet';
+import { fishOverlayField } from './world/fish';
+import { FISH_OVERLAY_ID, type OverlaySpec, overlayChoices } from './world/overlay';
+import type { PlanetView } from './world/planet';
 import type { SurfaceHit } from './world/surfaceRaycast';
 import type { TerrainEdit } from './world/terrainEdits';
-import { createWorld } from './world/worldQuery';
+import { type World, createWorld } from './world/worldQuery';
 import { type PlanetResult, requestPlanet } from './workers/planetClient';
 
 const canvas = document.querySelector<HTMLCanvasElement>('#app');
@@ -78,6 +80,8 @@ const menu = createMenu();
 
 // World inspector (M2-04): tap a point to read about it; tap empty space (or close) to dismiss.
 let planetView: PlanetView | null = null;
+/** What the world knows of a place, once there is one; the sim reads the same. */
+let world: World | null = null;
 let inspected: SurfaceHit | null = null;
 /** The animal group tapped with it (M3-08). */
 let inspectedHerd: number | null = null;
@@ -113,8 +117,12 @@ const refreshInspector = (): void => {
   const river = wv && isRiver && point.cell !== null ? riverFlowAt(wv, point.cell) : null;
   const herd = animals && herdRow(animals, inspectedHerd, tick, revealed);
   const place = [dirX, dirY, dirZ, tick, inspectedHerd, revealed] as const;
+  const deposit = world?.depositAt(dirX, dirY, dirZ) ?? null;
+  const fish = world?.fishAt(dirX, dirY, dirZ) ?? null;
   const card = placeCard({
     point,
+    deposit,
+    fish,
     weather: w && clearedWeather(w, inspectedSky),
     flooding: river?.flooding ?? false,
     herd,
@@ -127,6 +135,7 @@ const refreshInspector = (): void => {
   panel.show(card, [
     { label: 'Raw data', value: '' },
     ...inspectionRows(point),
+    ...resourceRows(deposit, fish),
     ...(w ? weatherRows(w, river) : []),
     ...(animals ? wildlifeRows(animals, ...place) : []),
   ]);
@@ -399,7 +408,7 @@ const scene = createPlanetScene(canvas, {
 
 /** Goes on with the saved world: the camera where it was (unless `?view=` says otherwise). */
 const resumeGame = ({ planetGenVersion, camera }: SaveData): void => {
-  if (planetGenVersion !== PLANET_GEN_VERSION) {
+  if (isGroundRemade(planetGenVersion)) {
     const lost = sim.recheckEffigies().length;
     console.info(`[save] planet v${planetGenVersion} remade, ${lost} effigies lost`);
     remade = { notice: remadeNotice(lost), until: Infinity };
@@ -415,7 +424,7 @@ const resumeGame = ({ planetGenVersion, camera }: SaveData): void => {
  * enough to see where to build.
  */
 const openGame = (view: PlanetView): void => {
-  const world = createWorld(view, { terrain: scene.terrain });
+  world = createWorld(view, { terrain: scene.terrain });
   sim.setWorld(world);
   if (saved && !isUnopened(saved)) {
     resumeGame(saved);
@@ -493,8 +502,14 @@ if (perfFlag) {
 
 // A wildlife overlay is a still of the moment it is picked (its colours are baked into the chunks).
 const showOverlay = (o: OverlaySpec | null): void => {
-  const live =
-    o && planetView ? wildlifeOverlayField(o.id, sim.getView().wildlife, planetView.grid) : null;
+  let live: Float32Array | null = null;
+  if (o && planetView) {
+    const { grid } = planetView;
+    live =
+      o.id === FISH_OVERLAY_ID && world
+        ? fishOverlayField(grid, world.fishStocks)
+        : wildlifeOverlayField(o.id, sim.getView().wildlife, grid);
+  }
   scene.setOverlay(o, live);
 };
 let overlays = overlayChoices(null);

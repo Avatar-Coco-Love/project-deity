@@ -1,5 +1,6 @@
 /** Wildlife rates and constants (M3-07). See docs/ARCHITECTURE.md, "Wildlife". */
 
+import { REGION_GRID_N } from '../../world/planetGrid';
 import { TICKS_PER_YEAR } from '../clock';
 
 export interface WildlifeParams {
@@ -18,7 +19,7 @@ export interface WildlifeParams {
 }
 
 export const DEFAULT_WILDLIFE_PARAMS: WildlifeParams = Object.freeze({
-  regionN: 32,
+  regionN: REGION_GRID_N,
   stepTicks: 100,
   populationEvery: 6,
   starvationPerYear: 2,
