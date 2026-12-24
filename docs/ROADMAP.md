@@ -445,6 +445,7 @@ Rules for every task here: state the cost (worker ms, main-thread ms, draw calls
 
 - [ ] **M5-10 - Farming, herding, mining and weather**
   Goal: the remaining livelihoods exist and weather matters to people.
+  Notes: the deposit overlay is softened at patch edges and its legend names only the two ends beside their colours (review of M5-01); choosing a mine needs exact cells and a legend with a name at every colour.
   Acceptance: farm building and crops from seasonal temperature, rain and fertility; herding, mining/quarrying and harvesting (reeds, clay) as registry entries; cold, storms and floods affect needs, work and buildings; winter needs stores. Tests: crop response by climate, flood damage, a year in three climates.
   Depends on: M5-08.
 
