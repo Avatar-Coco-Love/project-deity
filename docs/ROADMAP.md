@@ -14,6 +14,8 @@ The order for "Continue, go ahead with N PRs" (see CLAUDE.md). Remove a task her
 6. M5-04 - Follower movement and rendering
 7. M5-05 - Needs and daily schedule
 
+Waits for the owner to choose the models, then goes before M5-04: M5-31 (settlement models from Sculta scripts).
+
 Needs the owner and a real phone, so it does not block the list: M1-10, M2-12, and the phone parts of M3-09 and M4-06 (list in "Milestone 4 review", ARCHITECTURE.md).
 
 ---
@@ -404,6 +406,12 @@ Rules for every task here: state the cost (worker ms, main-thread ms, draw calls
   Goal: a founding group arrives and lives somewhere.
   Acceptance: `sim/settlements/` group model (stage, home, members, stocks and flows for food, water and wood); the first group settles near the first effigy on a site valid for the `World` queries; it counts as controlled until M5-15 brings belief (M5-21 replaces this start); stocks and members in `SimView`. The group comes once an effigy stands and there is none yet, so saved worlds of M4 get one too. The site is inside the revealed area, clear of effigies, and land under it cannot be shaped (`occupied`, as for effigies). First new save fields: `SAVE_VERSION` 2 with a migration and a v1 fixture, people included; save size with 150 people measured (28 KB without). `recheckEffigies` gets its counterpart for a site that another planet version put in water. Effigies stay the source of faith until M5-15. Tests: site rules, conservation of stocks, determinism, a v1 save gets its group.
   Depends on: M5-01, M5-02, M3-30.
+
+- [ ] **M5-31 - Settlement models from Sculta scripts**
+  Goal: buildings and people have a shared look, made from small text scripts instead of hand-placed geometry.
+  Acceptance: [Sculta](https://github.com/wrong-nebula/sculta) scripts and a shared palette in the repo for the models the owner picked; a build-time script turns them into one merged mesh per model (position plus `tint` with glow, as `effigyGeometry()` makes) in a compact committed file, same input same bytes; no GLB loader and nothing of Sculta in the shipped bundle; at least a home, a storage building and four people of different age and look; a triangle limit per model documented in "Performance budgets" and checked by a test, with a cheaper far version for people (150 of them at 180 triangles would be 27k); added download size measured; screenshots in the game's own light.
+  Notes: Sculta is GPL-3.0, so it stays a development tool at a pinned version. It exports one mesh per material, z up and in metres. Trial of 2026-12-24: 17 models of 116-378 triangles; the bronze effigy has 360 and the straw one 378, against 136 for today's statue (16 may be drawn). Tokens for the same three models: 839 in Sculta, 1,037 in three.js, plus about 1,370 against 340 for the language reference and helpers, so it pays off only over many models or shapes that need cutting. Replacing the effigy statue is not part of this task. M5-04 (people) and M5-07 (buildings) draw the models; do this before them, or they use placeholders.
+  Depends on: the owner's choice of models. No other task.
 
 - [ ] **M5-04 - Follower movement and rendering**
   Goal: people are seen walking the world.
