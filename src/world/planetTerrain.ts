@@ -10,6 +10,7 @@
  */
 
 import { latLonToVec3 } from '../shared/cubeSphere';
+import type { Vec3 } from '../shared/math';
 import { createRng } from '../shared/rng';
 import { PLANET_RADIUS_M, elevationToMetres, metresToElevation } from '../shared/scale';
 import { BIOME_COLORS_LINEAR, Biome, MOUNTAIN_ELEVATION } from './biomes';
@@ -41,6 +42,7 @@ import {
   buildRiverNetwork,
   carveRivers,
   createRiverCarveInfo,
+  nearestRiverPoint,
   RIVER_SEGMENT_STRIDE,
   type RiverNetwork,
   type RiverParams,
@@ -52,7 +54,14 @@ import {
   type Terrain,
   type TerrainSample,
 } from './terrain';
-import { FLOW_LAKE, FLOW_RIVER, FLOW_SEA, riverShare } from './waterFlow';
+import {
+  FLOW_LAKE,
+  FLOW_RIVER,
+  FLOW_SEA,
+  type WaterKind,
+  riverShare,
+  waterKindOfFlow,
+} from './waterFlow';
 import { LOWERS, RAISES, type TerrainEditField, createTerrainEditField } from './terrainEdits';
 
 /** PlanetData fields the detail reads (sent to every chunk worker once). */
@@ -1070,9 +1079,28 @@ export interface PlanetTerrain extends Terrain {
   /**
    * Level (normalized elevation) of the lake or river water over the direction at full detail,
    * or NaN where the point is dry or the sea's (picking and the inspector: tapping a lake hits its
-   * surface).
+   * surface). A lake ends at its shoreline and a river at its channel's edge (M3-30), as drawn
+   * close up: a bank lower than the water beside it is dry.
    */
   waterLevelAt(x: number, y: number, z: number): number;
+  /**
+   * The water over the ground at exactly this point: the one rule for "wet here" (M3-30), which
+   * `World.standingWaterAt` and the inspector answer with.
+   */
+  waterKindAt(x: number, y: number, z: number): WaterKind;
+  /**
+   * Signed distance (metres, > 0 in the water) from the direction to the edge of the nearest river
+   * channel, or -Infinity beyond the banks of any (6 to 24 m wide).
+   */
+  riverEdgeDistanceAt(x: number, y: number, z: number): number;
+  /** The nearest point on a river's centreline within `maxM` metres (`nearestRiverPoint`), or null. */
+  nearestRiver(
+    x: number,
+    y: number,
+    z: number,
+    maxM: number,
+    accept?: (p: Vec3) => boolean,
+  ): Vec3 | null;
   /**
    * Signed distance (metres, > 0 inside the lake) from the direction to the nearest lake
    * shoreline, the smooth `lakeShoreDist` the lake banks follow (M3-11), or -Infinity farther than
@@ -1514,8 +1542,11 @@ export function createPlanetTerrain(
             : trueDepth;
     }
     if (river && !(spacing > 0)) {
-      // Full detail (picking) keeps the true river water (also where it crosses a lake's bank).
-      if (trueDepth > depth) depth = trueDepth;
+      // Full detail (queries, picking) keeps the true river water inside the channel, also where it
+      // crosses a lake's bank. Beside it the ground is dry however low it lies (M3-30), as drawn.
+      const inside = cRiverEdge > 0;
+      const dRiver = inside ? Math.max(trueDepth, shoreTiny) : Math.min(trueDepth, -shoreTiny);
+      if (dRiver > depth) depth = dRiver;
     } else if (river) {
       // A river drawn only in part at this spacing (narrow channel) shrinks with its weight; the
       // band is at most half the half width, so the channel's centre keeps its own level.
@@ -1533,6 +1564,15 @@ export function createPlanetTerrain(
     evaluate(x, y, z);
     waterOf(0);
     return wLevel > cE && wLevel > 0 ? wLevel : NaN;
+  }
+
+  function waterKindAt(x: number, y: number, z: number): WaterKind {
+    const level = waterLevelAt(x, y, z);
+    if (level !== level) return cE < 0 ? 'ocean' : 'none';
+    if (cLakeD > 0) return 'lake';
+    const kind = waterKindOfFlow(wFlow);
+    // A river's channel goes on under the sea at its mouth; ground above the sea is never the sea's.
+    return kind === 'ocean' && cE >= 0 ? 'river' : kind;
   }
 
   // Warped colour-sampling direction (unit), shared by colours and `biomeAt`.
@@ -1970,6 +2010,13 @@ export function createPlanetTerrain(
       return heightAt(d.x, d.y, d.z);
     },
     waterLevelAt,
+    waterKindAt,
+    riverEdgeDistanceAt(x: number, y: number, z: number): number {
+      evaluate(x, y, z);
+      return cRiverEdge === cRiverEdge ? cRiverEdge * PLANET_RADIUS_M : -Infinity;
+    },
+    nearestRiver: (x, y, z, maxM, accept) =>
+      nearestRiverPoint(rivers, x, y, z, maxM / PLANET_RADIUS_M, accept),
     lakeShoreDistanceAt(x: number, y: number, z: number): number {
       evaluate(x, y, z);
       return cLakeD;

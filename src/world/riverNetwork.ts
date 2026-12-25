@@ -8,6 +8,7 @@
  * `PLANET_RADIUS_M`), bed levels and depths are normalized elevation (sea level 0).
  */
 
+import type { Vec3 } from '../shared/math';
 import { hash32 } from '../shared/rng';
 import { PLANET_RADIUS_M, metresToElevation } from '../shared/scale';
 import { NO_NEIGHBOUR, type PlanetGrid } from './planetGrid';
@@ -454,6 +455,48 @@ export function riverSurfaceLevels(
     if ((s[r] as number) > (s[k] as number)) s[k] = s[r] as number;
   }
   return s;
+}
+
+/**
+ * The point of a river's centreline nearest to the unit direction (x, y, z), as a unit direction,
+ * or null if there is none within `max` (chord). With `accept`, the nearest it accepts among the
+ * nearest points of the segments. Looks at every segment (~0.05 ms): for single
+ * questions such as a tap (M3-30), not for loops.
+ */
+export function nearestRiverPoint(
+  net: RiverNetwork,
+  x: number,
+  y: number,
+  z: number,
+  max: number,
+  accept?: (p: Vec3) => boolean,
+): Vec3 | null {
+  const seg = net.segments;
+  let best = max * max;
+  let hit: Vec3 | null = null;
+  for (let k = 0; k < net.segmentCount; k++) {
+    const o = k * RIVER_SEGMENT_STRIDE;
+    const ax = seg[o] as number;
+    const ay = seg[o + 1] as number;
+    const az = seg[o + 2] as number;
+    const abx = (seg[o + 3] as number) - ax;
+    const aby = (seg[o + 4] as number) - ay;
+    const abz = (seg[o + 5] as number) - az;
+    const ab2 = abx * abx + aby * aby + abz * abz;
+    const along = (x - ax) * abx + (y - ay) * aby + (z - az) * abz;
+    const t = ab2 > 0 ? Math.min(1, Math.max(0, along / ab2)) : 0;
+    const px = ax + abx * t;
+    const py = ay + aby * t;
+    const pz = az + abz * t;
+    const d2 = (x - px) ** 2 + (y - py) ** 2 + (z - pz) ** 2;
+    if (d2 > best) continue;
+    const l = Math.hypot(px, py, pz);
+    const p = { x: px / l, y: py / l, z: pz / l };
+    if (accept && !accept(p)) continue;
+    best = d2;
+    hit = p;
+  }
+  return hit;
 }
 
 /** Minimum water-colour fade beyond the channel half width (unit-sphere units; 6 m). */

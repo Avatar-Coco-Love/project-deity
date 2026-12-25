@@ -394,7 +394,7 @@ const scene = createPlanetScene(canvas, {
   },
   onHoldMove: (x, y) => shapeFlow.move(x, y),
   onHoldEnd: () => shapeFlow.end(),
-  onHold: (hit, x, y) => {
+  onHold: (hit, x, y, onWater) => {
     if (!playing) return;
     closeInspector();
     if (shapeFlow.power) {
@@ -402,7 +402,7 @@ const scene = createPlanetScene(canvas, {
       return;
     }
     heldY = y;
-    effigyFlow.hold(hit, hit && sim.check(placeEffigyAt(hit)), performance.now());
+    effigyFlow.hold(hit, hit && (onWater ?? sim.check(placeEffigyAt(hit))), performance.now());
   },
 });
 

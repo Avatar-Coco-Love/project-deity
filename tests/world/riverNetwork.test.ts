@@ -8,6 +8,7 @@ import {
   RIVER_SEGMENT_STRIDE,
   buildRiverNetwork,
   carveRivers,
+  nearestRiverPoint,
   riverBankM,
   riverDepthM,
   riverSurfaceLevels,
@@ -357,6 +358,29 @@ describe('river network on the real planet (seed deity, n = 128)', () => {
       if (fast < 0.9) carved++;
     }
     expect(carved).toBeGreaterThan(300);
+  });
+
+  it('finds the nearest centreline point, and none out of reach (M3-30)', () => {
+    const S = RIVER_SEGMENT_STRIDE;
+    const rng = createRng('nearest river');
+    for (let k = 0; k < 50; k++) {
+      const o = Math.floor(rng.next() * net.segmentCount) * S;
+      const mid = [0, 1, 2].map((i) => {
+        return ((net.segments[o + i] as number) + (net.segments[o + 3 + i] as number)) / 2;
+      });
+      const [x, y, z] = mid.map((v) => v + (rng.next() - 0.5) * 0.01) as [number, number, number];
+      const l = Math.hypot(x, y, z);
+      const q = [x / l, y / l, z / l] as const;
+      const p = nearestRiverPoint(net, ...q, 0.02);
+      expect(p).not.toBeNull();
+      if (!p) continue;
+      const d = Math.hypot(p.x - q[0], p.y - q[1], p.z - q[2]);
+      expect(d).toBeLessThanOrEqual(Math.hypot(...mid.map((v, i) => v - (q[i] as number))) + 1e-6);
+      const info = createRiverCarveInfo();
+      carveRivers(net, grid, p.x, p.y, p.z, 0.5, info);
+      expect(info.edge).toBeGreaterThan(0);
+      expect(nearestRiverPoint(net, ...q, d * 0.9)).toBeNull();
+    }
   });
 
   it('is deterministic', () => {

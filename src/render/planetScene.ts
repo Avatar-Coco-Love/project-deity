@@ -81,6 +81,8 @@ import {
 } from './wildlife/layer';
 import { type AmbientStats, createAmbientLayer } from './ambient/layer';
 import { createWorld } from '../world/worldQuery';
+import { createSurfaceSample, drawnWaterKind } from '../world/chunkSurface';
+import { createPointing, type HoldPlace } from './pointing';
 import { encodeSeasonRain } from '../world/vegetation/snap';
 import { CHUNK_SEASON_RAIN_FIELD } from '../world/terrainChunk';
 
@@ -97,17 +99,23 @@ export interface PlanetSceneOptions {
    */
   readonly chunkWorkers?: number;
   /**
-   * Called for every tap (M2-04 inspector) with the terrain point under it, or null when the tap
-   * missed the planet. The first tap of a double-tap is reported too (taps are not delayed).
+   * Called for every tap (M2-04 inspector) with the terrain point under it (on drawn water the
+   * nearest point really in it, M3-30), or null when the tap missed the planet. The first tap of a double-tap is reported too (taps are not delayed).
    * `herd` (M3-08): id of the animal group drawn at or near the tap, or null; if only the group
    * was hit (a flock against the sky), `hit` is the ground below it.
    */
   readonly onTap?: (hit: SurfaceHit | null, herd: number | null) => void;
   /**
    * Called when the player holds still on a point for `HOLD_MS` (M4-02), with the terrain point
-   * under the finger (null = off the planet) and its client coordinates. No tap follows a hold.
+   * under the finger (as for `onTap`; null = off the planet) and its client coordinates. `onWater`: see `HoldPlace`. No tap
+   * follows a hold.
    */
-  readonly onHold?: (hit: SurfaceHit | null, clientX: number, clientY: number) => void;
+  readonly onHold?: (
+    hit: SurfaceHit | null,
+    clientX: number,
+    clientY: number,
+    onWater: HoldPlace['onWater'],
+  ) => void;
   /** While {@link PlanetScene.setHoldDrags} is on: the held pointer moved, and the hold ended. */
   readonly onHoldMove?: (clientX: number, clientY: number) => void;
   readonly onHoldEnd?: () => void;
@@ -401,6 +409,24 @@ export function createPlanetScene(
     });
   };
 
+  const snapToSurface = (hit: SurfaceHit): SurfaceHit => {
+    const r = PLANET_RADIUS + drawnSurfaceFn(hit.dirX, hit.dirY, hit.dirZ);
+    return { ...hit, x: hit.dirX * r, y: hit.dirY * r, z: hit.dirZ * r };
+  };
+
+  const seen = createSurfaceSample();
+  const pointing = createPointing({
+    terrain: () =>
+      !overlayOn && planet.object.visible && isPlanetTerrain(terrain) ? terrain : null,
+    drawnAt: (x, y, z) => {
+      const { uSeasonW, uRiverRise } = uniforms.values;
+      const drawn = planet.surfaceAt(x, y, z, uSeasonW.value, uRiverRise.value, seen);
+      return drawn ? drawnWaterKind(seen) : 'none';
+    },
+    isRevealed: (x, y, z) => isRevealedIn(fogView, x, y, z),
+    snap: snapToSurface,
+  });
+
   const onTap = options.onTap;
   const tap = (clientX: number, clientY: number): void => {
     let hit = pick(clientX, clientY);
@@ -415,14 +441,18 @@ export function createPlanetScene(
       const t = Math.hypot(x - camera.position.x, y - camera.position.y, z - camera.position.z);
       hit = { t, x, y, z, dirX: at.x, dirY: at.y, dirZ: at.z };
     }
-    onTap?.(hit, herd);
+    // An animal is tapped where it stands.
+    onTap?.(herd === null ? pointing.tap(hit) : hit, herd);
   };
   const input = attachOrbitInput(canvas, orbit, {
     onIntent: (intent) => {
       if (intent.type === 'tap' && onTap) tap(intent.x, intent.y);
       if (intent.type === 'holdMove') options.onHoldMove?.(intent.x, intent.y);
       if (intent.type === 'holdEnd') options.onHoldEnd?.();
-      if (intent.type === 'hold') options.onHold?.(pick(intent.x, intent.y), intent.x, intent.y);
+      if (intent.type === 'hold') {
+        const { hit, onWater } = pointing.hold(pick(intent.x, intent.y));
+        options.onHold?.(hit, intent.x, intent.y, onWater);
+      }
     },
   });
 
@@ -811,10 +841,7 @@ export function createPlanetScene(
       return terrain;
     },
     pick,
-    snapToSurface(hit) {
-      const r = PLANET_RADIUS + drawnSurfaceFn(hit.dirX, hit.dirY, hit.dirZ);
-      return { ...hit, x: hit.dirX * r, y: hit.dirY * r, z: hit.dirZ * r };
-    },
+    snapToSurface,
     setMarker: (hit) => marker.set(hit),
     setCamera(state) {
       orbit.state = { ...orbit.state, ...state };

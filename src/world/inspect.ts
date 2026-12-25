@@ -20,7 +20,6 @@ import type { Terrain } from './terrain';
 
 /** Lake or river water over an inspected point (M2-09). */
 export interface WaterReading {
-  /** `lake` where the point's cell is a lake cell, else `river` (channels, outlets, mouths). */
   readonly kind: 'lake' | 'river';
   /** Water surface in metres above sea level. */
   readonly levelM: number;
@@ -130,15 +129,14 @@ export function inspectPoint(
   if (isPlanetTerrain(terrain)) {
     const level = terrain.waterLevelAt(x, y, z);
     if (level === level) {
-      // As `standingWaterAt`: the cell alone misses the rim of a lake.
-      const lake =
-        (view !== null && view.cellValue('lakeId', x, y, z) >= 0) ||
-        terrain.lakeShoreDistanceAt(x, y, z) > 0;
-      water = {
-        kind: lake ? 'lake' : 'river',
-        levelM: elevationToMetres(level),
-        depthM: elevationToMetres(level - elevation),
-      };
+      // The rule of `World.standingWaterAt`; null at a mouth where the water is the sea's.
+      const kind = terrain.waterKindAt(x, y, z);
+      if (kind === 'lake' || kind === 'river')
+        water = {
+          kind,
+          levelM: elevationToMetres(level),
+          depthM: elevationToMetres(level - elevation),
+        };
     }
   }
 
