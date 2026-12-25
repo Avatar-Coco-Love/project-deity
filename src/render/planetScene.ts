@@ -256,8 +256,8 @@ export interface PlanetScene {
   setFog(view: FogView | null): void;
   /**
    * The quality setting (M3-31): `high` adds ripples, caustics, cloud shadows, glowing leaves and
-   * shine; `low` compiles them out. Recompiles the materials that have effects, a few dropped
-   * frames.
+   * shine; `low` compiles them out. Recompiles the materials that have effects, a noticeable
+   * hitch.
    */
   setQuality(quality: Quality): void;
   /**

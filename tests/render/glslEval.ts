@@ -168,3 +168,13 @@ export function glslFunction(source: string, name: string, globals: Scope = {}):
     throw new Error(`${name} returned nothing`);
   };
 }
+
+/**
+ * The right-hand side of the one statement in `source` that starts with `start` (such as
+ * `float path =`), for {@link evalGlsl}: checks a line in the middle of a shader's `main`.
+ */
+export function glslValueOf(source: string, start: string): string {
+  const parts = source.split(`${start} `);
+  if (parts.length !== 2) throw new Error(`${parts.length - 1} statements start with ${start}`);
+  return (parts[1] as string).split(';')[0]?.replace(/\/\/.*/g, '') as string;
+}

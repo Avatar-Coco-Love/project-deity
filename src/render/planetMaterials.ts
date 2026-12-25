@@ -490,6 +490,11 @@ void main() {
 #endif
     highp float path = dryTop ? 0.0 : oceanPath(cameraPosition, rd, tFrag, local ? localR : uPlanetRadius);
     mediump vec3 ne = path > 0.0 ? normalize(cameraPosition + rd * oceanEntry) : up;
+#ifdef ${QUALITY_DEFINE}
+    // Distance to the water's surface: a river painted on dry ground is the ground itself, and the
+    // sea sphere below it (or missed by the ray) says nothing about it.
+    highp float entry = path > 0.0 ? oceanEntry : tFrag;
+#endif
     if (river > 0.0) {
       mediump vec3 riverAlbedo = mix(${v3(RIVER_WATER_LINEAR)}, ${v3(LAKE_ICE_ALBEDO)},
         freshIceCover(vClimate.x, 1.0));
@@ -503,17 +508,18 @@ void main() {
 #ifdef ${QUALITY_DEFINE}
       // Ripples (M3-31): by the footprint of the pixel on the water, which is nearer than the bed.
       mediump float cosV = max(dot(ne, V), 0.02);
-      highp float surfPxM = ripplePixel(pxPerDist * oceanEntry * (PLANET_RADIUS_M / uPlanetRadius),
-        cosV);
+      highp float surfPxM = ripplePixel(pxPerDist * entry * (PLANET_RADIUS_M / uPlanetRadius), cosV);
       mediump vec3 nr = ne;
       mediump vec3 skyR = sky;
       mediump vec2 glint = WATER_GLINT;
       mediump float shown = rippleShare(RIPPLE_GLINT_M, surfPxM);
       if (rippleShare(RIPPLE_LONGEST_M, surfPxM) > 0.0) {
-        highp vec3 at = (cameraPosition + rd * oceanEntry) * (PLANET_RADIUS_M / uPlanetRadius);
-        // Lakes and rivers are calmer; a river's mouth passes into the sea by its flow.
-        mediump float force = mix(${f(RIPPLE_FRESH)}, 1.0, local ? smoothstep(1.0, 2.0, vFlow) : 1.0);
-        nr = rippleNormal(ne, rippleSlope(at, uWaveTime, surfPxM) * force);
+        highp vec3 at = (cameraPosition + rd * entry) * (PLANET_RADIUS_M / uPlanetRadius);
+        // Lakes and rivers are calmer; a river's mouth passes into the sea by its flow,
+        // and a painted river by its cover.
+        mediump float strength = mix(${f(RIPPLE_FRESH)}, 1.0,
+          local ? smoothstep(1.0, 2.0, vFlow) : 1.0 - river);
+        nr = rippleNormal(ne, rippleSlope(at, uWaveTime, surfPxM) * strength);
         // The slopes are drawn now: a narrower, brighter glint on each instead of one broad one.
         glint = mix(glint, RIPPLE_GLINT, shown);
         // A wave leaning away mirrors the paler sky lower down.

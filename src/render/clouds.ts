@@ -2,14 +2,13 @@
  * Cloud layer (M2-10): one camera-facing quad (2 triangles, 1 draw call) covering the silhouette
  * of a cloud shell at `CLOUD_ALTITUDE` above the radius (above the highest terrain, so the shell
  * is always in front of the surface and needs no depth test). Per pixel the fragment shader
- * intersects the view ray with the shell, reads the cloud field (`cloudField.ts`: the weather texture (equirect RGBA8: cloud,
- * precipitation, storm, snow share) of the last two snapshots blended by `uBlend`, its coarse cover
- * broken up with 3D value-noise detail), and lights it with the planet's sun and ambient
- * (dark at night, reddened at the terminator). It fades out as the camera comes close to the
- * surface ({@link cloudFade}) so close-ups stay clear. From the ground view (M3-06, the camera
- * below the shell) the clouds come back overhead: the ray's exit point through the shell, drawn
- * behind the terrain (far plane, depth tested), darker underneath and hazed toward the horizon
- * sky. See docs/ARCHITECTURE.md, "Weather".
+ * intersects the view ray with the shell, reads the cloud field (`cloudField.ts`: the weather
+ * textures of the last two snapshots blended by `uBlend`, their coarse cover broken up with 3D
+ * value-noise detail), and lights it with the planet's sun and ambient (dark at night, reddened at
+ * the terminator). It fades out as the camera comes close to the surface ({@link cloudFade}) so
+ * close-ups stay clear. From the ground view (M3-06, the camera below the shell) the clouds come
+ * back overhead: the ray's exit point through the shell, drawn behind the terrain (far plane, depth
+ * tested), darker underneath and hazed toward the horizon sky. See docs/ARCHITECTURE.md, "Weather".
  */
 
 import * as THREE from 'three';

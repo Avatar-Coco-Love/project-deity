@@ -17,7 +17,7 @@ interface QualityMaterial {
 
 export interface QualitySwitch {
   readonly level: Quality;
-  /** Compiles every added material for `level`: some dropped frames, no reload. */
+  /** Compiles every added material for `level`: a noticeable hitch, no reload. */
   set(level: Quality): void;
   /** Lets a material follow the setting; returns it. */
   add<M extends QualityMaterial>(material: M): M;
