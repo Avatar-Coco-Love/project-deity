@@ -46,6 +46,7 @@ import {
   createTerrainMaterial,
   updateSkyCamera,
 } from './planetMaterials';
+import type { Quality } from './quality';
 import type { Vec3 } from '../shared/math';
 import { PLANET_RADIUS_M } from '../shared/scale';
 import type { Tick } from '../shared/types';
@@ -142,6 +143,8 @@ export interface PlanetSceneOptions {
   readonly wildlife?: boolean;
   /** False: no ambient life (insects, small fish, leaves, passing birds; M3-16). Default true. */
   readonly ambient?: boolean;
+  /** The light effects at the start (M3-31, {@link PlanetScene.setQuality}). Default low. */
+  readonly quality?: Quality;
 }
 
 /** Renderer and chunk counters of the last frame (perf HUD, M1-08). */
@@ -251,6 +254,12 @@ export interface PlanetScene {
    * over `FOG_LIFT_MS` (M4-02).
    */
   setFog(view: FogView | null): void;
+  /**
+   * The quality setting (M3-31): `high` adds ripples, caustics, cloud shadows, glowing leaves and
+   * shine; `low` compiles them out. Recompiles the materials that have effects, a noticeable
+   * hitch.
+   */
+  setQuality(quality: Quality): void;
   /**
    * Raises (> 0) or lowers drawn river water by `metres` (M2-09 hook for M2-10 weather: floods and
    * droughts; global, a few uniform writes, no chunk rebuilds).
@@ -376,6 +385,7 @@ export function createPlanetScene(
   // Lighting, ocean and atmosphere (M1-09): one uniform set shared by the terrain and sky.
   const uniforms = createPlanetUniforms(PLANET_RADIUS, sunDirection(startTick));
   uniforms.setYearFraction(yearFraction(startTick));
+  uniforms.quality.set(options.quality ?? 'low');
   // Fog of war (M4-01): camera, picking and marker follow the ground as drawn, flat where hidden,
   // so neither gives away the relief under the fog.
   const fog = createFogMap(uniforms);
@@ -947,6 +957,7 @@ export function createPlanetScene(
       fog.setView(view);
       planet.setFogged(view !== null);
     },
+    setQuality: (quality) => uniforms.quality.set(quality),
     setRiverRise: (metres) => uniforms.setRiverRise(metres),
     setTime(tick) {
       renderTick = tick;

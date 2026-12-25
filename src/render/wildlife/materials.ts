@@ -3,8 +3,10 @@
 import * as THREE from 'three';
 import { PLANET_RADIUS_M } from '../../shared/scale';
 import { ATMOSPHERE_GLSL, glslFloat as f } from '../atmosphere';
+import { CLOUD_SHADOW_GLSL } from '../cloudField';
 import { FOG_GLSL } from '../fog';
-import type { PlanetUniforms } from '../planetMaterials';
+import { type PlanetUniforms, cloudFieldUniforms } from '../planetMaterials';
+import { QUALITY_DEFINE } from '../quality';
 import { WATER_GLSL } from '../water';
 import type { InstanceAttributeSpec } from '../instancing';
 import { type MeshTable, PART } from './meshes';
@@ -42,6 +44,10 @@ varying mediump float vFade;
 varying mediump float vDepthM;
 varying highp vec3 vWorld;
 ${FOG_GLSL}
+#ifdef ${QUALITY_DEFINE}
+varying mediump float vCloudShade;
+${CLOUD_SHADOW_GLSL}
+#endif
 void main() {
   int row = int(iTint.w + 0.5);
   int column = int(vertexId + 0.5);
@@ -103,6 +109,9 @@ void main() {
   vFade = iFacing.w * fogLife(fogValue(up));
   vDepthM = iAnim.w;
   vWorld = center + off * (uPlanetRadius / ${f(PLANET_RADIUS_M)});
+#ifdef ${QUALITY_DEFINE}
+  vCloudShade = cloudShade(center);
+#endif
   // Camera-relative: no float jitter however close.
   gl_Position = projectionMatrix *
     vec4(mat3(viewMatrix) * (iPos.xyz + off) * (uPlanetRadius / ${f(PLANET_RADIUS_M)}), 1.0);
@@ -119,6 +128,9 @@ varying mediump float vDepthM;
 varying highp vec3 vWorld;
 ${ATMOSPHERE_GLSL}
 ${WATER_GLSL}
+#ifdef ${QUALITY_DEFINE}
+varying mediump float vCloudShade;
+#endif
 void main() {
   // Fades are a fine dither, so animals stay opaque (depth, one draw call).
   highp float grain = fract(52.9829189 * fract(dot(floor(gl_FragCoord.xy), vec2(0.06711056, 0.00583715))));
@@ -133,6 +145,9 @@ void main() {
   mediump float nUp = dot(n, up);
   mediump float cosSun = dot(up, uSunDir);
   mediump vec3 sun = sunlightColor(cosSun);
+#ifdef ${QUALITY_DEFINE}
+  sun *= 1.0 - vCloudShade;
+#endif
   mediump vec3 ambient = ambientColor(cosSun);
   mediump vec3 sky = skyColor(cosSun);
   mediump vec3 col = vAlbedo * (sun * max(dot(n, uSunDir), 0.0) + ambient * (0.75 + 0.25 * nUp));
@@ -163,32 +178,35 @@ export function createAnimalMaterial(
   );
   texture.needsUpdate = true;
   const shared = uniforms.values;
-  return new THREE.ShaderMaterial({
-    name: `wildlife-${table.plan}`,
-    defines: {
-      PLAN: table.plan === 'quadruped' ? 0 : table.plan === 'bird' ? 1 : 2,
-      ROWS: table.rows,
-    },
-    uniforms: {
-      uMesh: { value: texture },
-      uPivot: {
-        value: Array.from(
-          { length: table.rows },
-          (_, i) => new THREE.Vector3(...(table.pivots[i] ?? [0, 0, 0])),
-        ),
+  return uniforms.quality.add(
+    new THREE.ShaderMaterial({
+      name: `wildlife-${table.plan}`,
+      defines: {
+        PLAN: table.plan === 'quadruped' ? 0 : table.plan === 'bird' ? 1 : 2,
+        ROWS: table.rows,
       },
-      uSunDir: shared.uSunDir,
-      uGround: shared.uGround,
-      uPlanetRadius: shared.uPlanetRadius,
-      uFogMap: shared.uFogMap,
-      uFogOn: shared.uFogOn,
-      uFogMix: shared.uFogMix,
-      uTime: time,
-    },
-    vertexShader: VERTEX,
-    fragmentShader: FRAGMENT,
-    side: THREE.DoubleSide,
-  });
+      uniforms: {
+        uMesh: { value: texture },
+        uPivot: {
+          value: Array.from(
+            { length: table.rows },
+            (_, i) => new THREE.Vector3(...(table.pivots[i] ?? [0, 0, 0])),
+          ),
+        },
+        uSunDir: shared.uSunDir,
+        uGround: shared.uGround,
+        uPlanetRadius: shared.uPlanetRadius,
+        uFogMap: shared.uFogMap,
+        uFogOn: shared.uFogOn,
+        uFogMix: shared.uFogMix,
+        ...cloudFieldUniforms(uniforms),
+        uTime: time,
+      },
+      vertexShader: VERTEX,
+      fragmentShader: FRAGMENT,
+      side: THREE.DoubleSide,
+    }),
+  );
 }
 
 /** Base geometry of a pool: vertex numbers only (the vertices are in the mesh table). */
