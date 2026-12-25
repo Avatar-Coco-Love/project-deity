@@ -53,6 +53,11 @@ export const PLANT_LAKE_BEACH_M = 8;
  * narrow river its painted ribbon still shows as water (M3-30).
  */
 export const PLANT_RIVER_BANK_M = 2.5;
+/**
+ * The same for trees, which are drawn on lod-5 chunks too, with a ribbon up to 6.7 m wider than a
+ * narrow river. Shrubs and grass still grow on the strip.
+ */
+export const TREE_RIVER_BANK_M = 6.5;
 
 /**
  * The plants of one chunk. `count` instances, in lattice order (v rows, then u):
@@ -213,9 +218,8 @@ export function createPlantScatter(inputs: PlantScatterInputs): PlantScatter {
     if (terrain.lakeShoreDistanceAt && terrain.lakeShoreDistanceAt(x, y, z) > -PLANT_LAKE_BEACH_M) {
       return false;
     }
-    if (terrain.riverEdgeDistanceAt && terrain.riverEdgeDistanceAt(x, y, z) > -PLANT_RIVER_BANK_M) {
-      return false;
-    }
+    const bank = kind === PlantKind.Tree ? TREE_RIVER_BANK_M : PLANT_RIVER_BANK_M;
+    if (terrain.riverEdgeDistanceAt && terrain.riverEdgeDistanceAt(x, y, z) > -bank) return false;
     const palette = paletteFor(biome);
     let meanC = NaN;
     if (temperatureFn && (kind === PlantKind.Tree || hasConditions(palette, kind))) {

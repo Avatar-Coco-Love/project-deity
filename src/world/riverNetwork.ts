@@ -459,7 +459,8 @@ export function riverSurfaceLevels(
 
 /**
  * The point of a river's centreline nearest to the unit direction (x, y, z), as a unit direction,
- * or null if there is none within `max` (chord). Looks at every segment (~0.05 ms): for single
+ * or null if there is none within `max` (chord). With `accept`, the nearest it accepts among the
+ * nearest points of the segments. Looks at every segment (~0.05 ms): for single
  * questions such as a tap (M3-30), not for loops.
  */
 export function nearestRiverPoint(
@@ -468,6 +469,7 @@ export function nearestRiverPoint(
   y: number,
   z: number,
   max: number,
+  accept?: (p: Vec3) => boolean,
 ): Vec3 | null {
   const seg = net.segments;
   let best = max * max;
@@ -488,12 +490,13 @@ export function nearestRiverPoint(
     const pz = az + abz * t;
     const d2 = (x - px) ** 2 + (y - py) ** 2 + (z - pz) ** 2;
     if (d2 > best) continue;
+    const l = Math.hypot(px, py, pz);
+    const p = { x: px / l, y: py / l, z: pz / l };
+    if (accept && !accept(p)) continue;
     best = d2;
-    hit = { x: px, y: py, z: pz };
+    hit = p;
   }
-  if (!hit) return null;
-  const l = Math.hypot(hit.x, hit.y, hit.z);
-  return { x: hit.x / l, y: hit.y / l, z: hit.z / l };
+  return hit;
 }
 
 /** Minimum water-colour fade beyond the channel half width (unit-sphere units; 6 m). */

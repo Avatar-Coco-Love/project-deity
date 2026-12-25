@@ -15,23 +15,35 @@ const FIRST_RING_M = 4;
 const RING_GROWTH = 1.3;
 const RING_POINTS = 16;
 
+/** A point at drawn water, and the water a player means there. */
+export interface WaterPointedAt {
+  /** The nearest place in the real water that the player can see; null if all of it is hidden. */
+  readonly place: Vec3 | null;
+  /** What is drawn at the point. */
+  readonly drawn: Exclude<WaterKind, 'none'>;
+}
+
 /**
- * The place in the real water that `drawn` (`drawnWaterKind`) stands for at the unit direction `p`,
- * or null where the point can be taken as it is: drawn dry, wet for the game too, or no water near.
- * Up to ~1 ms: for a tap or a hold, not for loops.
+ * The real water that `drawn` (`drawnWaterKind`) stands for at the unit direction `p`, or null where
+ * the point can be taken as it is: hidden by the fog, drawn dry, or wet for the game too. Up to ~1 ms:
+ * for a tap or a hold, not for loops.
  */
-export function waterMeantAt(
+export function waterPointedAt(
   terrain: Pick<PlanetTerrain, 'waterKindAt' | 'nearestRiver'>,
   drawn: WaterKind,
   p: Vec3,
-): Vec3 | null {
-  const wet = (q: Vec3): boolean => terrain.waterKindAt(q.x, q.y, q.z) !== 'none';
-  if (drawn === 'none' || wet(p)) return null;
-  if (drawn === 'river') {
-    const river = terrain.nearestRiver(p.x, p.y, p.z, SEEN_MAX_M);
-    if (river && wet(river)) return river;
-  }
-  // The nearest shore, by rings around the point.
+  isRevealed: (x: number, y: number, z: number) => boolean,
+): WaterPointedAt | null {
+  if (drawn === 'none' || !isRevealed(p.x, p.y, p.z)) return null;
+  if (terrain.waterKindAt(p.x, p.y, p.z) !== 'none') return null;
+  const fits = (q: Vec3): boolean =>
+    isRevealed(q.x, q.y, q.z) && terrain.waterKindAt(q.x, q.y, q.z) !== 'none';
+  const river = drawn === 'river' ? terrain.nearestRiver(p.x, p.y, p.z, SEEN_MAX_M, fits) : null;
+  return { place: river ?? nearestShore(p, fits), drawn };
+}
+
+/** The nearest place that `fits`, by rings around the point. */
+function nearestShore(p: Vec3, fits: (q: Vec3) => boolean): Vec3 | null {
   const l = Math.hypot(p.x, p.z) || 1;
   const e = { x: p.z / l, z: -p.x / l };
   const n = { x: p.y * e.z, y: p.z * e.x - p.x * e.z, z: -p.y * e.x };
@@ -44,7 +56,7 @@ export function waterMeantAt(
       const z = p.z + a * e.z + b * n.z;
       const s = Math.hypot(x, y, z);
       const q = { x: x / s, y: y / s, z: z / s };
-      if (wet(q)) return q;
+      if (fits(q)) return q;
     }
   }
   return null;

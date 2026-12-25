@@ -28,6 +28,7 @@ import {
   BIOME_PALETTES,
   PLANT_LAKE_BEACH_M,
   PLANT_RIVER_BANK_M,
+  TREE_RIVER_BANK_M,
   PLANT_LATTICE_N,
   PLANT_TYPE_COUNT,
   PLANT_TYPES,
@@ -484,7 +485,11 @@ describe('plant scatter', () => {
         const shore = terrain.lakeShoreDistanceAt(dx, dy, dz);
         expect(shore).toBeLessThanOrEqual(-PLANT_LAKE_BEACH_M);
         // And off the edge of rivers, where a narrow one is painted a little wider (M3-30).
-        expect(terrain.riverEdgeDistanceAt(dx, dy, dz)).toBeLessThanOrEqual(-PLANT_RIVER_BANK_M);
+        const bank =
+          kindOf(p.attributes[4 * k] as number) === PlantKind.Tree
+            ? TREE_RIVER_BANK_M
+            : PLANT_RIVER_BANK_M;
+        expect(terrain.riverEdgeDistanceAt(dx, dy, dz)).toBeLessThanOrEqual(-bank);
         checked++;
       }
     }

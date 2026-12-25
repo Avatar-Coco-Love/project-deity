@@ -24,10 +24,11 @@ import { RIVER_SEGMENT_STRIDE } from '../../src/world/riverNetwork';
 import { createTerrain } from '../../src/world/terrain';
 import { createTerrainChunkBuild } from '../../src/world/terrainChunk';
 import type { WaterKind } from '../../src/world/waterFlow';
-import { waterMeantAt } from '../../src/world/waterSeen';
+import { waterPointedAt } from '../../src/world/waterSeen';
 import { createWorld } from '../../src/world/worldQuery';
 
 const RES = 33;
+const everywhere = (): boolean => true;
 /**
  * How far (metres) the drawn edge of water may be from the game's, close up: half the vertex
  * spacing of the finest chunks. A narrow river needs a painted ribbon that wide to stay whole
@@ -60,23 +61,30 @@ function planetOf(seed: string) {
   const build = createTerrainChunkBuild({ seed, radius: 1, resolution: RES }, base, {
     grid: view.grid,
     detail,
+    fields: view.data.fields as never,
   });
   const chunks = new Map<string, ChunkMeshData>();
   const sample = createSurfaceSample();
-  /** The drawn surface at `p` in the chunk of `lod` there. */
-  const drawnAt = (p: Vec3, lod: number) => {
+  /** The chunk of `lod` at `p`, and the drawn surface at a point in it. */
+  const chunkAt = (p: Vec3, lod: number) => {
     const { face, u, v } = sphereToFaceUv(p);
     const n = 2 ** lod;
     const at = (w: number): number => Math.min(n - 1, Math.floor(((w + 1) / 2) * n));
     const id: ChunkId = { face, lod, x: at(u), y: at(v) };
     const key = chunkKey(id);
-    let mesh = chunks.get(key);
-    if (!mesh) chunks.set(key, (mesh = build(id)));
+    const mesh = chunks.get(key) ?? build(id);
+    chunks.set(key, mesh);
     const b = chunkUvBounds(id);
-    const [fu, fv] = [(u - b.uMin) / (b.uMax - b.uMin), (v - b.vMin) / (b.vMax - b.vMin)];
-    sampleChunkSurface(mesh, fu, fv, p.x, p.y, p.z, 1, FIRST_SEASON, 0, sample);
-    return sample;
+    const sampleAt = (q: Vec3) => {
+      const f = sphereToFaceUv(q);
+      const fu = (f.u - b.uMin) / (b.uMax - b.uMin);
+      const fv = (f.v - b.vMin) / (b.vMax - b.vMin);
+      sampleChunkSurface(mesh, fu, fv, q.x, q.y, q.z, 1, FIRST_SEASON, 0, sample);
+      return sample;
+    };
+    return { mesh, sampleAt };
   };
+  const drawnAt = (p: Vec3, lod: number) => chunkAt(p, lod).sampleAt(p);
 
   const { segments: seg, segmentCount } = detail.rivers;
   const along = (g: number, t: number): Vec3 => {
@@ -122,7 +130,16 @@ function planetOf(seed: string) {
     }
     return out;
   };
-  return { view, terrain, world: createWorld(view, { terrain }), drawnAt, points, mouths, shores };
+  return {
+    view,
+    terrain,
+    world: createWorld(view, { terrain }),
+    chunkAt,
+    drawnAt,
+    points,
+    mouths,
+    shores,
+  };
 }
 
 /** Whether `ok` holds at `p` or somewhere within `r` metres. */
@@ -193,41 +210,69 @@ describe.each(['deity', 'atlas'])('the water seen is the water known (M3-30), se
     expect(low).toBeGreaterThan(500);
   });
 
+  it.each([5, 6])('hardly any plant is drawn on water at lod %i', (lod) => {
+    let [plants, onWater] = [0, 0];
+    for (const { x, y, z } of planet.points('river', 150, 1, 0)) {
+      const { mesh, sampleAt } = planet.chunkAt({ x, y, z }, lod);
+      const at = mesh.plants?.positions ?? [];
+      for (let k = 0; k < at.length; k += 3) {
+        plants++;
+        const p = unit(at[k] as number, at[k + 1] as number, at[k + 2] as number);
+        if (drawnWaterKind(sampleAt(p)) !== 'none') onWater++;
+      }
+    }
+    expect(plants).toBeGreaterThan(5000);
+    expect(onWater / plants).toBeLessThan(0.001);
+  });
+
   it.each([1, 2, 3, 4])('from afar (lod %i) a point on drawn water means the real water', (lod) => {
     let meant = 0;
     for (const place of ['river', 'mouth', 'lake'] as const) {
       for (const p of planet.points(place, 60, 8, 60)) {
         const drawn = seen(p, lod);
-        const at = waterMeantAt(terrain, drawn, p);
+        const at = waterPointedAt(terrain, drawn, p, everywhere);
         if (drawn === 'none' || known(p) !== 'none') {
           expect(at).toBeNull();
           continue;
         }
         meant++;
         expect(at).not.toBeNull();
-        if (at) expect(known(at)).not.toBe('none');
+        if (!at?.place) throw new Error('no water near');
+        expect(known(at.place)).not.toBe('none');
+        // Fog over that place and its surroundings: another in sight, or none.
+        const { place } = at;
+        const inSight = (x: number, y: number, z: number): boolean =>
+          Math.hypot(x - place.x, y - place.y, z - place.z) >
+          0.9 * Math.hypot(p.x - place.x, p.y - place.y, p.z - place.z);
+        const other = waterPointedAt(terrain, drawn, p, inSight);
+        expect(other?.drawn).toBe(drawn);
+        if (other?.place) {
+          expect(inSight(other.place.x, other.place.y, other.place.z)).toBe(true);
+          expect(known(other.place)).not.toBe('none');
+        }
       }
     }
     expect(meant).toBeGreaterThan(20);
   });
 });
 
-describe('waterMeantAt', () => {
+describe('waterPointedAt', () => {
   const p = { x: 0, y: 0, z: 1 };
   it('leaves a point where it is when there is no water near', () => {
     const none = { waterKindAt: (): WaterKind => 'none', nearestRiver: () => null };
-    expect(waterMeantAt(none, 'river', p)).toBeNull();
-    expect(waterMeantAt(none, 'ocean', p)).toBeNull();
+    expect(waterPointedAt(none, 'river', p, everywhere)).toEqual({ place: null, drawn: 'river' });
+    expect(waterPointedAt(none, 'none', p, everywhere)).toBeNull();
   });
   it('finds the nearest shore', () => {
-    const at = waterMeantAt(
+    const at = waterPointedAt(
       {
         waterKindAt: (x) => (x * PLANET_RADIUS_M > 50 ? 'lake' : 'none'),
         nearestRiver: () => null,
       },
       'lake',
       p,
-    );
+      everywhere,
+    )?.place;
     expect((at?.x ?? 0) * PLANET_RADIUS_M).toBeGreaterThan(50);
     expect((at?.x ?? 0) * PLANET_RADIUS_M).toBeLessThan(70);
   });

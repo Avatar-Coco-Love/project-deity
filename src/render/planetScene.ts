@@ -82,7 +82,7 @@ import {
 import { type AmbientStats, createAmbientLayer } from './ambient/layer';
 import { createWorld } from '../world/worldQuery';
 import { createSurfaceSample, drawnWaterKind } from '../world/chunkSurface';
-import { waterMeantAt } from '../world/waterSeen';
+import { createPointing, type HoldPlace } from './pointing';
 import { encodeSeasonRain } from '../world/vegetation/snap';
 import { CHUNK_SEASON_RAIN_FIELD } from '../world/terrainChunk';
 
@@ -107,9 +107,15 @@ export interface PlanetSceneOptions {
   readonly onTap?: (hit: SurfaceHit | null, herd: number | null) => void;
   /**
    * Called when the player holds still on a point for `HOLD_MS` (M4-02), with the terrain point
-   * under the finger (as for `onTap`; null = off the planet) and its client coordinates. No tap follows a hold.
+   * under the finger (as for `onTap`; null = off the planet) and its client coordinates. `onWater`: see `HoldPlace`. No tap
+   * follows a hold.
    */
-  readonly onHold?: (hit: SurfaceHit | null, clientX: number, clientY: number) => void;
+  readonly onHold?: (
+    hit: SurfaceHit | null,
+    clientX: number,
+    clientY: number,
+    onWater: HoldPlace['onWater'],
+  ) => void;
   /** While {@link PlanetScene.setHoldDrags} is on: the held pointer moved, and the hold ended. */
   readonly onHoldMove?: (clientX: number, clientY: number) => void;
   readonly onHoldEnd?: () => void;
@@ -403,26 +409,23 @@ export function createPlanetScene(
     });
   };
 
-  /**
-   * The place the player means who points at `hit` (M3-30): where the drawn picture shows water over
-   * ground that is dry for the game (rivers are painted wider from afar), the water itself. Under the
-   * fog, or an overlay, no water is drawn.
-   */
-  const seen = createSurfaceSample();
-  const meant = (hit: SurfaceHit | null): SurfaceHit | null => {
-    if (!hit || overlayOn || !planet.object.visible || !isPlanetTerrain(terrain)) return hit;
-    const { dirX: x, dirY: y, dirZ: z } = hit;
-    if (!isRevealedIn(fogView, x, y, z)) return hit;
-    const { uSeasonW, uRiverRise } = uniforms.values;
-    if (!planet.surfaceAt(x, y, z, uSeasonW.value, uRiverRise.value, seen)) return hit;
-    const water = waterMeantAt(terrain, drawnWaterKind(seen), { x, y, z });
-    if (!water) return hit;
-    return snapToSurface({ ...hit, dirX: water.x, dirY: water.y, dirZ: water.z });
-  };
   const snapToSurface = (hit: SurfaceHit): SurfaceHit => {
     const r = PLANET_RADIUS + drawnSurfaceFn(hit.dirX, hit.dirY, hit.dirZ);
     return { ...hit, x: hit.dirX * r, y: hit.dirY * r, z: hit.dirZ * r };
   };
+
+  const seen = createSurfaceSample();
+  const pointing = createPointing({
+    terrain: () =>
+      !overlayOn && planet.object.visible && isPlanetTerrain(terrain) ? terrain : null,
+    drawnAt: (x, y, z) => {
+      const { uSeasonW, uRiverRise } = uniforms.values;
+      const drawn = planet.surfaceAt(x, y, z, uSeasonW.value, uRiverRise.value, seen);
+      return drawn ? drawnWaterKind(seen) : 'none';
+    },
+    isRevealed: (x, y, z) => isRevealedIn(fogView, x, y, z),
+    snap: snapToSurface,
+  });
 
   const onTap = options.onTap;
   const tap = (clientX: number, clientY: number): void => {
@@ -439,15 +442,17 @@ export function createPlanetScene(
       hit = { t, x, y, z, dirX: at.x, dirY: at.y, dirZ: at.z };
     }
     // An animal is tapped where it stands.
-    onTap?.(herd === null ? meant(hit) : hit, herd);
+    onTap?.(herd === null ? pointing.tap(hit) : hit, herd);
   };
   const input = attachOrbitInput(canvas, orbit, {
     onIntent: (intent) => {
       if (intent.type === 'tap' && onTap) tap(intent.x, intent.y);
       if (intent.type === 'holdMove') options.onHoldMove?.(intent.x, intent.y);
       if (intent.type === 'holdEnd') options.onHoldEnd?.();
-      if (intent.type === 'hold')
-        options.onHold?.(meant(pick(intent.x, intent.y)), intent.x, intent.y);
+      if (intent.type === 'hold') {
+        const { hit, onWater } = pointing.hold(pick(intent.x, intent.y));
+        options.onHold?.(hit, intent.x, intent.y, onWater);
+      }
     },
   });
 

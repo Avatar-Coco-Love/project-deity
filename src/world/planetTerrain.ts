@@ -1094,7 +1094,13 @@ export interface PlanetTerrain extends Terrain {
    */
   riverEdgeDistanceAt(x: number, y: number, z: number): number;
   /** The nearest point on a river's centreline within `maxM` metres (`nearestRiverPoint`), or null. */
-  nearestRiver(x: number, y: number, z: number, maxM: number): Vec3 | null;
+  nearestRiver(
+    x: number,
+    y: number,
+    z: number,
+    maxM: number,
+    accept?: (p: Vec3) => boolean,
+  ): Vec3 | null;
   /**
    * Signed distance (metres, > 0 inside the lake) from the direction to the nearest lake
    * shoreline, the smooth `lakeShoreDist` the lake banks follow (M3-11), or -Infinity farther than
@@ -2009,7 +2015,8 @@ export function createPlanetTerrain(
       evaluate(x, y, z);
       return cRiverEdge === cRiverEdge ? cRiverEdge * PLANET_RADIUS_M : -Infinity;
     },
-    nearestRiver: (x, y, z, maxM) => nearestRiverPoint(rivers, x, y, z, maxM / PLANET_RADIUS_M),
+    nearestRiver: (x, y, z, maxM, accept) =>
+      nearestRiverPoint(rivers, x, y, z, maxM / PLANET_RADIUS_M, accept),
     lakeShoreDistanceAt(x: number, y: number, z: number): number {
       evaluate(x, y, z);
       return cLakeD;
