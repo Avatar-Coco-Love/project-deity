@@ -7,8 +7,8 @@
 
 import { PLANET_RADIUS_M } from '../shared/scale';
 import { TEMPERATURE_SCALE } from './faceMesh';
-import { riverShare } from './waterFlow';
-import { RIBBON_EDGE_END, RIBBON_EDGE_START } from './planetTerrain';
+import { type WaterKind, riverShare, waterKindOfFlow } from './waterFlow';
+import { RIBBON_EDGE_END, RIBBON_EDGE_START, riverCover } from './planetTerrain';
 
 /** The vertex buffers of one chunk (`ChunkMeshData`, or the uploaded geometry's arrays). */
 export interface ChunkSurfaceBuffers {
@@ -51,6 +51,22 @@ export function createSurfaceSample(): SurfaceSample {
     ribbon: 0,
     tempC: NaN,
   };
+}
+
+/** River cover (0..1, `riverCover`) from which a player sees a river: on land, and in the sea. */
+const RIVER_SEEN = 0.25;
+const RIVER_SEEN_AT_SEA = 0.5;
+
+/**
+ * The water a player sees at a sample, whatever its lod (M3-30). Close up it is the water of
+ * `PlanetTerrain.waterKindAt`; from afar rivers are painted wider than they are.
+ */
+export function drawnWaterKind(s: SurfaceSample): WaterKind {
+  if (s.localDepthM > 0) return waterKindOfFlow(s.flow);
+  const sea = s.seaDepthM > 0;
+  const cover = riverCover(s.ribbon, 0, s.flow, s.seaDepthM);
+  if (cover >= (sea ? RIVER_SEEN_AT_SEA : RIVER_SEEN)) return 'river';
+  return sea ? 'ocean' : 'none';
 }
 
 /** Season weights as the terrain shader's `uSeasonW` (already divided by the storage scale). */

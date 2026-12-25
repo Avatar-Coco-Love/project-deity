@@ -17,3 +17,12 @@ export function riverShare(flow: number): number {
 export function lakeShare(flow: number): number {
   return Math.min(1, Math.max(0, FLOW_RIVER - flow));
 }
+
+/** Surface water at a point. `none` = dry land. */
+export type WaterKind = 'ocean' | 'lake' | 'river' | 'none';
+
+/** Whose lake or river water it is at a `flow`: the one with the larger share (M3-30). */
+export function waterKindOfFlow(flow: number): Exclude<WaterKind, 'none'> {
+  if (lakeShare(flow) > 0.5) return 'lake';
+  return riverShare(flow) >= 0.5 ? 'river' : 'ocean';
+}

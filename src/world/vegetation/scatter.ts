@@ -48,6 +48,11 @@ const PLANT_TREE_WARM_FULL = 7;
  * `LAKE_SHORE_EXACT_M`), nor in the water.
  */
 export const PLANT_LAKE_BEACH_M = 8;
+/**
+ * Plants keep this far (metres) from a river's edge: up to half a lod-6 vertex spacing beside a
+ * narrow river its painted ribbon still shows as water (M3-30).
+ */
+export const PLANT_RIVER_BANK_M = 2.5;
 
 /**
  * The plants of one chunk. `count` instances, in lattice order (v rows, then u):
@@ -80,11 +85,13 @@ export interface PlantScatterInputs {
   readonly radius: number;
   /**
    * The planet-aware terrain (heights, `biomeAt`) with `waterLevelAt` (M2-09) and, optionally, the
-   * signed lake shore distance (M3-11; plants keep off lake beaches, M3-05).
+   * signed distances to the lake shore (M3-11; plants keep off lake beaches, M3-05) and to the
+   * river's edge (M3-30).
    */
   readonly terrain: Terrain & {
     waterLevelAt(x: number, y: number, z: number): number;
     lakeShoreDistanceAt?(x: number, y: number, z: number): number;
+    riverEdgeDistanceAt?(x: number, y: number, z: number): number;
   };
   readonly grid: PlanetGrid;
   /** The `vegetationCover` and `treeCover` planet fields. */
@@ -204,6 +211,9 @@ export function createPlantScatter(inputs: PlantScatterInputs): PlantScatter {
     if (Number.isFinite(terrain.waterLevelAt(x, y, z))) return false;
     // Lake beaches (M3-05): the smooth shore distance, > 0 in the lake (free away from lakes).
     if (terrain.lakeShoreDistanceAt && terrain.lakeShoreDistanceAt(x, y, z) > -PLANT_LAKE_BEACH_M) {
+      return false;
+    }
+    if (terrain.riverEdgeDistanceAt && terrain.riverEdgeDistanceAt(x, y, z) > -PLANT_RIVER_BANK_M) {
       return false;
     }
     const palette = paletteFor(biome);

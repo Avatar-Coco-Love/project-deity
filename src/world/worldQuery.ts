@@ -21,12 +21,12 @@ import { isPlanetTerrain } from './planetTerrain';
 import type { Terrain } from './terrain';
 import { type TerrainEdit, editMetresAt } from './terrainEdits';
 import { PlantType, forageIndex, paletteFor } from './vegetation/palette';
+import type { WaterKind } from './waterFlow';
 
 /** Season index 0..3 (Spring, Summer, Autumn, Winter): the `sim/clock` `Season` ids. */
 export type WorldSeason = 0 | 1 | 2 | 3;
 
-/** Surface water at a point. `none` = dry land. */
-export type WaterKind = 'ocean' | 'lake' | 'river' | 'none';
+export type { WaterKind };
 
 /** Fresh-water distances are capped here (metres); farther land reads this value. */
 export const FRESH_WATER_MAX_DISTANCE_M = 2000;
@@ -206,8 +206,9 @@ export interface World {
   /** Water of the containing cell: a lake or river cell (~80 m) also has dry ground in it. */
   waterAt(x: number, y: number, z: number): WaterKind;
   /**
-   * Water over the ground at exactly this point, as drawn and picked (M4-02): the banks of a lake
-   * or river are `none`. Needs a planet-aware {@link WorldOptions.terrain}, else {@link waterAt}.
+   * Water over the ground at exactly this point, as drawn close up and picked: the one rule for
+   * "wet here" (M3-30), for everything that stands, is built or walks. The banks of a lake or river
+   * are `none`, however low. Needs a planet-aware {@link WorldOptions.terrain}, else {@link waterAt}.
    */
   standingWaterAt(x: number, y: number, z: number): WaterKind;
   isOcean(x: number, y: number, z: number): boolean;
@@ -350,19 +351,8 @@ export function createWorld(view: PlanetView, options: WorldOptions = {}): World
   };
 
   const wet = terrain && isPlanetTerrain(terrain) ? terrain : null;
-  const standingWaterAt = (x: number, y: number, z: number): WaterKind => {
-    if (!wet) return waterAt(x, y, z);
-    const inland = Number.isFinite(wet.waterLevelAt(x, y, z));
-    if (
-      inland &&
-      ((f.lakeId[grid.cellOf(x, y, z)] as number) >= 0 || wet.lakeShoreDistanceAt(x, y, z) > 0)
-    ) {
-      return 'lake';
-    }
-    // A river's channel goes on under the sea at its mouth.
-    if (elevationN(x, y, z) < 0) return 'ocean';
-    return inland ? 'river' : 'none';
-  };
+  const standingWaterAt = (x: number, y: number, z: number): WaterKind =>
+    wet ? wet.waterKindAt(x, y, z) : waterAt(x, y, z);
 
   const freshWaterDistanceM = (x: number, y: number, z: number): number => {
     freshDist ??= freshWaterDistanceField(view);

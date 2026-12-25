@@ -1,5 +1,12 @@
 import { describe, expect, it } from 'vitest';
-import { FLOW_LAKE, FLOW_RIVER, FLOW_SEA, lakeShare, riverShare } from '../../src/world/waterFlow';
+import {
+  FLOW_LAKE,
+  FLOW_RIVER,
+  FLOW_SEA,
+  lakeShare,
+  riverShare,
+  waterKindOfFlow,
+} from '../../src/world/waterFlow';
 
 describe('water flow scale (M3-25)', () => {
   it('splits all water between lake and river, and none of a mouth to a lake', () => {
@@ -13,5 +20,17 @@ describe('water flow scale (M3-25)', () => {
       expect(lakeShare(mouth)).toBe(0);
       expect(riverShare(mouth)).toBeCloseTo(1 - t, 12);
     }
+  });
+
+  it('names the water with the larger share', () => {
+    expect([0, 0.4, 0.6, 1, 1.4, 1.6, 2].map(waterKindOfFlow)).toEqual([
+      'lake',
+      'lake',
+      'river',
+      'river',
+      'river',
+      'ocean',
+      'ocean',
+    ]);
   });
 });

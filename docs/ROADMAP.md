@@ -6,15 +6,14 @@ Task format: `ID - Title` / Goal / Acceptance criteria / Notes.
 
 ## Next up
 The order for "Continue, go ahead with N PRs" (see CLAUDE.md). Remove a task here when it merges and keep at least six listed.
-1. M3-30 - Water the player sees is the water the game knows
-2. M3-31 - Water and light, with a quality setting
-3. M5-03 - First settlement and stocks
-4. M5-31 - Settlement models from Sculta scripts
-5. M5-04 - Follower movement and rendering
-6. M3-32 - Close-up shadows and ambient occlusion
-7. M3-33 - Mist and rim light
-8. M5-05 - Needs and daily schedule
-9. M5-06 - Activities, job choice and priorities
+1. M3-31 - Water and light, with a quality setting
+2. M5-03 - First settlement and stocks
+3. M5-31 - Settlement models from Sculta scripts
+4. M5-04 - Follower movement and rendering
+5. M3-32 - Close-up shadows and ambient occlusion
+6. M3-33 - Mist and rim light
+7. M5-05 - Needs and daily schedule
+8. M5-06 - Activities, job choice and priorities
 
 Needs the owner and a real phone, so it does not block the list: M1-10, M2-12, and the phone parts of M3-09 and M4-06 (list in "Milestone 4 review", ARCHITECTURE.md).
 
@@ -283,7 +282,7 @@ Design: decisions log entry 2026-12-20 ("Breathtaking world milestone"). Each ta
   Acceptance: at ground level no bed-coloured facets along channels 3 or more vertex spacings wide (22-29% of sampled points at 3-4 spacings still show the bed) and no triangle-shaped colour steps where a river meets the sea (`?seed=gaia&view=-4.097,128.014,1.0094&tick=39486&fog=0`), on two seeds; rivers of 6-13 m keep some sky reflection instead of flat blue; tests for the cause; budgets met.
   Notes: found in the review of M3-24 (2026-12-22). Cosmetic, so it comes after the M4 loop.
   Done (2026-12-23): the drawn depth of a river is a shoreline shape, 0 to ~1 m over most of a channel, and clear, so its ground-coloured bed showed at every width, more so from 3 spacings on, where the ribbon steps back. The shader now gives all river water one river colour under its sky reflection. Mouths fade into the sea by a smooth per-vertex value, and banks lower than the water no longer pull the shoreline into stairs. Details in ARCHITECTURE.md "Rivers and lakes rendering".
-  Left over: painted rivers and low banks do not match the river the game knows (M3-30); faint colour wedges and foam along the channel edge at some mouths; small kinks of about a metre at some bank lines of rivers near 2.5 spacings wide.
+  Left over: faint colour wedges and foam along the channel edge at some mouths; small kinks of about a metre at some bank lines of rivers near 2.5 spacings wide.
 
 - [ ] **M3-26 - Faster first ground**
   Goal: the real ground appears sooner after the loading box, above all on phones.
@@ -305,10 +304,11 @@ Design: decisions log entry 2026-12-20 ("Breathtaking world milestone"). Each ta
   Acceptance: arrow keys / WASD turn or move, keys for zoom, tilt and pause; typing in a field or a dialog is not taken; a small heading indicator when the view is turned away from north, a tap on it turns back to north, also in orbit, where the heading stays after zooming out; touch unchanged. Tests for the key mapping and the heading reset.
   Notes: collected in H-02 from M3-06. Phone first: not urgent.
 
-- [ ] **M3-30 - Water the player sees is the water the game knows**
+- [x] **M3-30 - Water the player sees is the water the game knows**
   Goal: ground that looks dry is dry for the game, and water that looks like water is water, before people settle and walk beside rivers.
   Acceptance: one rule for "wet here" shared by effigy placement, paths, settlement sites, animals and the inspector (`waterLevelAt`, `standingWaterAt`), which matches the close-up picture: low banks beside a channel that are drawn dry count as dry (today ~45% of the river area of `waterLevelAt` at lod 6). From afar (lods 2-4), where 22-68% of a painted river is dry ground for the queries, either the ribbon is no wider than needed to be seen, or placing something there shows or uses the true river, so nothing ends up standing on painted water by surprise. A test samples drawn chunks against the queries along rivers, lakes and mouths on two seeds, with a stated tolerance; saved effigies stay where they are; planet data unchanged; budgets met.
   Notes: the place card (M4-08) calls such a painted river dry land from afar. Measured in M3-25 and its review (2026-12-23). Before M5-03 and M5-04, which choose sites and paths with these queries.
+  Done (2026-12-25): a river is wet inside its channel only, as drawn, for effigies, shaping, fish, plants and the place card alike (`World.standingWaterAt`), within 2.4 m of the close-up picture; from afar a tap or hold on a painted river means the real river. Details in ARCHITECTURE.md "World queries".
 
 - [ ] **M3-31 - Water and light, with a quality setting**
   Goal: water moves and sparkles, sunlight plays on land and leaves, and a slow phone can turn it off.
