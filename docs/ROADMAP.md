@@ -7,11 +7,14 @@ Task format: `ID - Title` / Goal / Acceptance criteria / Notes.
 ## Next up
 The order for "Continue, go ahead with N PRs" (see CLAUDE.md). Remove a task here when it merges and keep at least six listed.
 1. M3-30 - Water the player sees is the water the game knows
-2. M5-03 - First settlement and stocks
-3. M5-31 - Settlement models from Sculta scripts
-4. M5-04 - Follower movement and rendering
-5. M5-05 - Needs and daily schedule
-6. M5-06 - Activities, job choice and priorities
+2. M3-31 - Water and light, with a quality setting
+3. M5-03 - First settlement and stocks
+4. M5-31 - Settlement models from Sculta scripts
+5. M5-04 - Follower movement and rendering
+6. M3-32 - Close-up shadows and ambient occlusion
+7. M3-33 - Mist and rim light
+8. M5-05 - Needs and daily schedule
+9. M5-06 - Activities, job choice and priorities
 
 Needs the owner and a real phone, so it does not block the list: M1-10, M2-12, and the phone parts of M3-09 and M4-06 (list in "Milestone 4 review", ARCHITECTURE.md).
 
@@ -121,7 +124,7 @@ Depends on M1-06/M1-07 for M2-07 onward; M2-01 to M2-03 are pure modules and may
 - [ ] **M2-12 - Real-device measurements**
   Goal: check the M2 budgets on real hardware.
   Acceptance: real-device planet generation time and frame budget notes in ARCHITECTURE.md (worker and total generation time, main-thread frame work and FPS while rotating, at the surface, with weather on); budgets or generation stages adjusted with evidence.
-  Notes: needs a physical mid-range phone; can be done together with M1-10. The IndexedDB cache exists since M2-13: measure both a cold start (`?cache=0`) and a return visit (cache hit), (the 3 s target is no longer a hard limit since 2026-12-21: generation runs behind the loading overlay; record the times and check the overlay's progress feels right). Also measure (from M3-23 and earlier reviews): edge-morph uploads while rotating (bytes and buffer calls per frame), height samples per drag event (~380 for 100 px), wind and current arrow builds while zooming, the sun disc on a 16-bit mediump GPU, and the lighting of plants close up there (their facet normal is highp since M3-23).
+  Notes: needs a physical mid-range phone; can be done together with M1-10. Once M3-31 is in, compare quality low and high and decide what phones start on. The IndexedDB cache exists since M2-13: measure both a cold start (`?cache=0`) and a return visit (cache hit), (the 3 s target is no longer a hard limit since 2026-12-21: generation runs behind the loading overlay; record the times and check the overlay's progress feels right). Also measure (from M3-23 and earlier reviews): edge-morph uploads while rotating (bytes and buffer calls per frame), height samples per drag event (~380 for 100 px), wind and current arrow builds while zooming, the sun disc on a 16-bit mediump GPU, and the lighting of plants close up there (their facet normal is highp since M3-23).
 
 - [x] **M2-13 - Planet cache (IndexedDB)**
   Goal: returning to a seed loads the planet in well under its generation time; generation stays the source of truth.
@@ -306,6 +309,24 @@ Design: decisions log entry 2026-12-20 ("Breathtaking world milestone"). Each ta
   Goal: ground that looks dry is dry for the game, and water that looks like water is water, before people settle and walk beside rivers.
   Acceptance: one rule for "wet here" shared by effigy placement, paths, settlement sites, animals and the inspector (`waterLevelAt`, `standingWaterAt`), which matches the close-up picture: low banks beside a channel that are drawn dry count as dry (today ~45% of the river area of `waterLevelAt` at lod 6). From afar (lods 2-4), where 22-68% of a painted river is dry ground for the queries, either the ribbon is no wider than needed to be seen, or placing something there shows or uses the true river, so nothing ends up standing on painted water by surprise. A test samples drawn chunks against the queries along rivers, lakes and mouths on two seeds, with a stated tolerance; saved effigies stay where they are; planet data unchanged; budgets met.
   Notes: the place card (M4-08) calls such a painted river dry land from afar. Measured in M3-25 and its review (2026-12-23). Before M5-03 and M5-04, which choose sites and paths with these queries.
+
+- [ ] **M3-31 - Water and light, with a quality setting**
+  Goal: water moves and sparkles, sunlight plays on land and leaves, and a slow phone can turn it off.
+  Acceptance: ripples in the water's lighting normal (sea, lakes, rivers) that move the glint and the sky reflection, filtered by pixel footprint so nothing shimmers from afar; caustics on the bed of clear shallows, close up and by day only; leaves that glow with the sun behind them; soft cloud shadows on the ground that match the clouds as drawn (also in the cleared opening); wet sand, ice and snow shine by a simple value, no texture maps. No extra triangles, draw calls or chunk rebuilds. A quality setting (low = today's picture, high) the player can reach, kept on the device and not in the world save, with a URL switch for measuring; off means the shader work is not done, not only hidden. Nothing shows under the fog, overlays unchanged. Tests for the TS mirrors and the setting; before/after screenshots at orbit, coast and ground view, by day and at night.
+  Notes: owner request 2026-12-25 ("Visual effects" in DESIGN.md). GPU cost cannot be measured here: until M2-12 has numbers, phones start on low.
+  Depends on: M3-30 (same water shader).
+
+- [ ] **M3-32 - Close-up shadows and ambient occlusion**
+  Goal: trees, animals, people and buildings stand on the ground instead of floating over it.
+  Acceptance: one soft directional shadow map around the camera's target, near the ground only, faded out with distance and height and as the sun sets, steady while the camera moves; cast by trees, animals, people and effigies (buildings join in M5-07), received by terrain and models, and matching their vertex-shader motion. The shadow pass counts in the triangle and draw-call budgets: it gets a fixed share in "Triangle budget split" and `PERF_BUDGETS` stays as it is; if the plants would visibly thin out for it, only the nearest objects cast and the rest get a soft blob. Ambient occlusion darkens valleys and gullies, baked per vertex in the chunk workers, continuous across chunks and lods, right after terrain edits, and not doubling the curvature shading (M3-10) or the canopy tint (M3-05); chunk build time before/after. Part of the quality setting (M3-31). Nothing hidden by the fog casts a shadow. Tests: budget over sampled views, seams, fading; screenshots.
+  Notes: views reach ~147k of 150k triangles already, so this is the task most likely to need a split: ambient occlusion can go alone. No screen-space ambient occlusion.
+  Depends on: M3-31, M5-04.
+
+- [ ] **M3-33 - Mist and rim light**
+  Goal: mornings have a mood, and small people are easy to find.
+  Acceptance: mist by height in the existing haze (`applyHaze`), no ray marching: over lakes, rivers and valley floors around dawn, by humidity, season and wind from the `World` and weather queries; it thins as the sun climbs; the same on terrain, plants, animals, people and effigies. It cannot be mistaken for the fog of war (pale and see-through against dark and solid) and never hides what the player must tap. A subtle rim light on people and effigies, readable at small sizes by day and night. No extra draw calls or triangles; part of the quality setting (M3-31). Tests for the mist rules; screenshots at dawn, noon and midnight, with the fog's edge in view.
+  Notes: render only, the sim does not know it. Check against M4-09 (nights) if that is done first.
+  Depends on: M3-31, M5-04.
 
 - [x] **M3-16 - Ambient life (close-up detail)**
   Goal: the close-up view feels alive: insects over meadows and water, small fish in clear shallows, birds crossing the sky, falling leaves in autumn forests.
