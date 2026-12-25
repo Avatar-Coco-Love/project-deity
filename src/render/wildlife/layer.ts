@@ -33,7 +33,7 @@ import {
   markerGeometry,
 } from './materials';
 import { type MeshTable, buildMeshTable, meshExtent } from './meshes';
-import { type PickView, addPickPoint, createPickPoints, pickNearest } from './pick';
+import { type PickView, type Picked, addPickPoint, createPickPoints, pickNearest } from './pick';
 import { type HerdTrack, HerdTracks, type HerdsView } from './tracks';
 
 /** Most triangles the animals may draw (docs/ARCHITECTURE.md, "Performance budgets"). */
@@ -197,7 +197,7 @@ export interface WildlifeLayer {
     y: number,
     maxDistance?: number,
     visible?: (x: number, y: number, z: number) => boolean,
-  ): number | null;
+  ): Picked | null;
   /** Displayed position of a group (unit direction), or null if it is not shown. */
   positionOf(id: number): { readonly x: number; readonly y: number; readonly z: number } | null;
   shown(): ShownHerd[];

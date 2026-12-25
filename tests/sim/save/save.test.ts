@@ -226,7 +226,7 @@ describe('the planet generated anew', () => {
     expect(sunk.getView()).toMatchObject({ settling: 'noSite', settlements: [{ home: null }] });
     const later = resume(stored(captureSave({ view: sunk.getView(), camera })));
     let told = 0;
-    later.on('PeopleSettled', (e) => (told = e.count));
+    later.on('PeopleSettled', (e) => (told = e.newcomers ? 0 : e.count));
     for (let i = 0; i < 100; i++) later.tick();
     expect(told).toBe(settled.members.length);
     expect(later.getView().settling).toBeNull();

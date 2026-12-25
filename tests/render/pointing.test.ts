@@ -1,5 +1,5 @@
 import { describe, expect, it } from 'vitest';
-import { type PointingOptions, createPointing } from '../../src/render/pointing';
+import { type PointingOptions, createPointing, meansSettlement } from '../../src/render/pointing';
 import { PLANET_RADIUS_M } from '../../src/shared/scale';
 import type { SurfaceHit } from '../../src/world/surfaceRaycast';
 import type { WaterKind } from '../../src/world/waterFlow';
@@ -80,5 +80,29 @@ describe('pointing at drawn water (M3-30)', () => {
   it('does nothing while no water is drawn', () => {
     const hit = hitAt(20);
     expect(pointing({ terrain: () => null }).hold(hit)).toEqual({ hit, onWater: null });
+  });
+});
+
+describe('a tap near the sign of a settlement (M5-03)', () => {
+  const means = (sign: number | null, herd: number | null) => meansSettlement(sign, herd, 15, 22);
+
+  it('means it on the sign, whatever stands around', () => {
+    expect(means(0, null)).toBe(true);
+    expect(means(15, 0)).toBe(true);
+    expect(means(5, -30)).toBe(true);
+  });
+
+  it('beside the sign it means what is nearer', () => {
+    expect(means(18, null)).toBe(true);
+    expect(means(18, 20)).toBe(true);
+    expect(means(18, 6)).toBe(false);
+    expect(means(18, -3)).toBe(false);
+  });
+
+  it('is about something else out of reach of a finger, or without a sign', () => {
+    expect(means(23, null)).toBe(false);
+    expect(means(23, 24)).toBe(false);
+    expect(means(null, null)).toBe(false);
+    expect(means(null, 3)).toBe(false);
   });
 });

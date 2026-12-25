@@ -128,6 +128,12 @@ describe('effigy layer', () => {
       expect(layer.stats).toEqual({ statues: 0, beacons: 1 });
       expect(array(1, 'iKind')[0]).toBe(3);
       expect(array(1, 'iPos')[3]).toBeGreaterThanOrEqual(12);
+      // East of the middle of the 400 x 800 view, by what it is off at that distance.
+      const px =
+        (400 / Math.tan(Math.PI / 6)) * (Math.sin(0.005) / (distance - 1.01 - 8 / PLANET_RADIUS_M));
+      const near = layer.signNear(200 + px, 403);
+      expect(near?.home).toEqual(latLonToVec3(0, 0.005));
+      expect(near?.px).toBeCloseTo(3, 0);
     }
     expect(layer.triangles).toBe(0);
     layer.setMark({ dirX: 0, dirY: 0, dirZ: 1, refused: false });
@@ -139,6 +145,7 @@ describe('effigy layer', () => {
     layer.setEffigies([]);
     layer.setHomes([]);
     look(1.1);
+    expect(layer.signNear(200, 400)).toBeNull();
     expect(layer.stats.beacons).toBe(0);
   });
 

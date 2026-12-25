@@ -34,6 +34,8 @@ export interface PeopleSettledEvent {
   readonly position: SurfacePoint;
   /** How many they are. */
   readonly count: number;
+  /** False for a group that had lived elsewhere before. */
+  readonly newcomers: boolean;
   readonly tick: Tick;
 }
 

@@ -150,7 +150,7 @@ export interface Sim {
    */
   recheckSettlements(): readonly SettlementView[];
   /**
-   * Does the slow part of the first group's arrival now (up to ~0.1 s), behind a loading box, if
+   * Does the slow part of the first group's arrival now (80-200 ms), behind a loading box, if
    * one is still to come; else it is done when they arrive, with the same outcome (M5-03).
    */
   prepareArrival(): void;
@@ -265,8 +265,15 @@ export function createSim(options: SimOptions = {}): Sim {
     tick = next;
     const settled = settlements.advance(tick);
     if (settled?.home) {
-      const { id: settlementId, home: position, members } = settled;
-      pending.push({ type: 'PeopleSettled', settlementId, position, count: members.length, tick });
+      const { id: settlementId, home: position, members, founded } = settled;
+      pending.push({
+        type: 'PeopleSettled',
+        settlementId,
+        position,
+        count: members.length,
+        newcomers: founded === tick,
+        tick,
+      });
     }
     view = null;
   }

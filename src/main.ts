@@ -29,7 +29,6 @@ import {
   type SaveData,
   type SaveSource,
   type SettlementView,
-  type Settling,
   createFogGrid,
   createSim,
   createSimDriver,
@@ -51,7 +50,12 @@ import { riverFlowAt, sampleWeather } from './sim/weather/view';
 import { wildlifeOverlayChoices, wildlifeOverlayField } from './sim/wildlife/overlay';
 import { createSaveSlot, usesSaveSlot } from './storage/saveSlot';
 import { createIdbSaveStore } from './storage/saveStore';
-import { NO_SITE_NOTICE, settledNotice, settlementRows } from './ui/settlementFormat';
+import {
+  NO_SITE_NOTICE,
+  createNoSiteNews,
+  settledNotice,
+  settlementRows,
+} from './ui/settlementFormat';
 import { weatherRows } from './ui/weatherFormat';
 import { animalRows, herdRow, wildlifeRows } from './ui/wildlifeFormat';
 import { createWeatherClient } from './workers/weatherClient';
@@ -102,9 +106,11 @@ const panel = createInspectorPanel(document.body, { onClose: closeInspector });
 let lastInspectorRefresh = -Infinity;
 /** `scene.skyClearing` the open card was written with (M4-08). */
 let inspectedSky = 0;
-/** The settlement whose middle is within `metres` of a place (M5-03). */
-const settlementAt = ({ dirX: x, dirY: y, dirZ: z }: SurfaceHit, metres: number) =>
-  sim.getView().settlements.find(({ home }) => home && isWithin(home, { x, y, z }, metres));
+/** The settlement whose ground a place is on (M5-03). */
+const settlementAt = ({ dirX: x, dirY: y, dirZ: z }: SurfaceHit) =>
+  sim
+    .getView()
+    .settlements.find(({ home }) => home && isWithin(home, { x, y, z }, SITE_PARAMS.radiusM));
 const refreshInspector = (): void => {
   if (!inspected) return;
   lastInspectorRefresh = performance.now();
@@ -129,7 +135,7 @@ const refreshInspector = (): void => {
   const place = [dirX, dirY, dirZ, tick, inspectedHerd, revealed] as const;
   const deposit = world?.depositAt(dirX, dirY, dirZ) ?? null;
   const fish = world?.fishAt(dirX, dirY, dirZ) ?? null;
-  const settlement = settlementAt(inspected, SITE_PARAMS.radiusM);
+  const settlement = settlementAt(inspected);
   const card = placeCard({
     point,
     deposit,
@@ -337,8 +343,8 @@ document.addEventListener('visibilitychange', () => {
 window.addEventListener('pagehide', saveNow);
 // An effigy is too dear to lose with the seconds until the next regular save.
 sim.on('EffigyBuilt', saveNow);
-sim.on('PeopleSettled', ({ count }) => {
-  tell(settledNotice(count));
+sim.on('PeopleSettled', ({ count, newcomers }) => {
+  tell(settledNotice(count, newcomers));
   refreshInspector();
   saveNow();
 });
@@ -362,22 +368,20 @@ const saveControl = createSaveControl({
 });
 /** How long the player sees news, such as that people came (ms). */
 const NEWS_MS = 12_000;
-/** The latest; its time runs once the player sees the world. */
-let news: { readonly notice: SaveNotice; until: number } | null = null;
+/** Shown one after the other; the time of the first runs once the player sees the world. */
+const news: { readonly notice: SaveNotice; until: number }[] = [];
 function tell(notice: SaveNotice): void {
-  news = { notice, until: Infinity };
+  news.push({ notice, until: Infinity });
 }
-let settling: Settling = null;
+const noSiteNews = createNoSiteNews();
 const updateSaving = (nowMs: number): void => {
   if (playing) slot?.update(nowMs, saveSource());
-  const now = sim.getView().settling;
-  if (now !== settling && now === 'noSite') tell(NO_SITE_NOTICE);
-  settling = now;
-  if (news && playing) news.until = Math.min(news.until, nowMs + NEWS_MS);
-  if (news && nowMs > news.until) news = null;
+  if (noSiteNews.update(sim.getView().settling)) tell(NO_SITE_NOTICE);
+  if (news[0] && nowMs > news[0].until) news.shift();
+  if (news[0] && playing) news[0].until = Math.min(news[0].until, nowMs + NEWS_MS);
   // Out of the way of a question or refusal, whose card may need the place.
   const free = !effigyFlow.mark && shapeFlow.view(false).kind === 'none';
-  saveControl.update(playing && free, (slot && saveNotice(slot.state)) ?? news?.notice ?? null);
+  saveControl.update(playing && free, (slot && saveNotice(slot.state)) ?? news[0]?.notice ?? null);
 };
 
 // `?wildlife=0` keeps the wildlife off (perf comparisons, debugging).
@@ -420,14 +424,9 @@ const scene = createPlanetScene(canvas, {
     playing = true;
     if (wildlifeOn) wildlife.setPlanet(planetView.data);
   },
-  onTap: (tapped, herd, fingerM) => {
+  onTap: (hit, herd) => {
     // Nothing to inspect on the bare ocean globe shown while the world is created (M3-01a).
     if (!planetView || effigyFlow.tap()) return;
-    // The sign of a settlement is larger than its ground: a tap on it means the settlement.
-    const home = tapped && herd === null && settlementAt(tapped, fingerM)?.home;
-    const hit = home
-      ? scene.snapToSurface({ ...tapped, dirX: home.x, dirY: home.y, dirZ: home.z })
-      : tapped;
     inspected = hit;
     inspectedHerd = herd;
     scene.setMarker(hit);
@@ -458,6 +457,7 @@ const resumeGame = ({ planetGenVersion, camera }: SaveData): void => {
       `[save] planet v${planetGenVersion} remade, ${lost} effigies lost, settlement ${people}`,
     );
     tell(remadeNotice(lost, people));
+    if (people === 'homeless') noSiteNews.told = true;
   }
   if (!camera || parseViewParam(window.location.search, PLANET_RADIUS)) return;
   const { lat: pitch, lon: yaw, distance, heading } = camera;

@@ -1,6 +1,6 @@
 import { describe, expect, it } from 'vitest';
 import { RESOURCES, type Store, flowOf, storeOf } from '../../src/sim/settlements';
-import { settledNotice, storesText } from '../../src/ui/settlementFormat';
+import { createNoSiteNews, settledNotice, storesText } from '../../src/ui/settlementFormat';
 
 const hands = { adults: 10, children: 0 };
 /** Stores for so many days of each resource. */
@@ -24,7 +24,23 @@ describe('texts about a settlement', () => {
   });
 
   it('tell that people came', () => {
-    expect(settledNotice(36).text).toMatch(/^36 people came/);
-    expect(settledNotice(1).text).toMatch(/^1 person came/);
+    expect(settledNotice(36, true).text).toMatch(/^36 people came to your effigy/);
+    expect(settledNotice(1, true).text).toMatch(/^1 person came/);
+    expect(settledNotice(36, false).text).toMatch(/^36 people found a new home/);
+  });
+
+  it('tell once that there is no place, however often the search starts again', () => {
+    const news = createNoSiteNews();
+    const dabs = Array.from({ length: 10 }, () => ['coming', 'noSite', 'noSite'] as const).flat();
+    expect([null, 'coming', ...dabs].filter((s) => news.update(s as never))).toHaveLength(1);
+    // Another wait, much later.
+    expect([null, 'coming', 'noSite'].map((s) => news.update(s as never))).toEqual([
+      false,
+      false,
+      true,
+    ]);
+    const known = createNoSiteNews();
+    known.told = true;
+    expect(['coming', 'noSite'].some((s) => known.update(s as never))).toBe(false);
   });
 });

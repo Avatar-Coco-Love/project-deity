@@ -48,8 +48,14 @@ export function addPickPoint(
   p.ids[p.count++] = id;
 }
 
+/** Something the finger may mean, and how far (CSS px) from it the finger is; below 0 on its body. */
+export interface Picked {
+  readonly id: number;
+  readonly px: number;
+}
+
 /**
- * Id of the group with a point nearest to the pixel (`px`, `py`), or null if none is within
+ * The group with a point nearest to the pixel (`px`, `py`), or null if none is within
  * `tolerancePx` of it (plus the point's own size on screen). Points farther from the camera than
  * `maxDistance` are behind the ground and not picked, nor are groups that `accept` refuses.
  */
@@ -61,7 +67,7 @@ export function pickNearest(
   tolerancePx: number,
   maxDistance = Infinity,
   accept: (id: number) => boolean = () => true,
-): number | null {
+): Picked | null {
   const m = v.view;
   const fx = 0.5 * v.width * v.scaleX;
   const fy = 0.5 * v.height * v.scaleY;
@@ -85,5 +91,5 @@ export function pickNearest(
       best = points.ids[i] as number;
     }
   }
-  return best;
+  return best === null ? null : { id: best, px: bestD };
 }

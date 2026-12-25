@@ -1,6 +1,6 @@
 /** What the player reads about a settlement (M5-03). Pure, tested. */
 
-import { RESOURCES, type SettlementView } from '../sim/settlements';
+import { RESOURCES, type SettlementView, type Settling } from '../sim/settlements';
 import type { InspectorRow } from './inspectorFormat';
 import type { SaveNotice } from './saveText';
 
@@ -28,9 +28,12 @@ export function settlementRows(s: SettlementView): readonly InspectorRow[] {
   ];
 }
 
-export function settledNotice(count: number): SaveNotice {
+export function settledNotice(count: number, newcomers: boolean): SaveNotice {
+  const news = newcomers
+    ? 'came to your effigy and settled nearby'
+    : 'found a new home on dry land';
   return {
-    text: `${people(count)} came to your effigy and settled nearby. Tap their tent to see how they live.`,
+    text: `${people(count)} ${news}. Tap their tent to see how they live.`,
     reload: false,
   };
 }
@@ -39,3 +42,19 @@ export const NO_SITE_NOTICE: SaveNotice = {
   text: 'People want to live near your effigy, but there is no dry, gentle ground in sight. Another effigy may help.',
   reload: false,
 };
+
+/**
+ * Whether to tell now that there is no place to live: once per wait, however often the search starts
+ * again. `told`: the player knows already.
+ */
+export function createNoSiteNews(): { update(settling: Settling): boolean; told: boolean } {
+  return {
+    told: false,
+    update(settling) {
+      if (settling === null) this.told = false;
+      if (settling !== 'noSite' || this.told) return false;
+      this.told = true;
+      return true;
+    },
+  };
+}

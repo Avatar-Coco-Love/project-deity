@@ -33,6 +33,8 @@ const BEACON_PX = 13;
 const BEACON_M = 6;
 /** Radius (CSS px) of the tent that marks a settlement, and its height over the ground (metres). */
 const CAMP_PX = 12;
+/** A tap this near its middle (CSS px) is on the tent, its dark edge included. */
+export const CAMP_TAP_PX = 15;
 const CAMP_UP_M = 8;
 /** Radius (CSS px) of the mark at a held place: wider than the finger on it. */
 const MARK_PX = 30;
@@ -71,6 +73,8 @@ export interface EffigyLayer {
   setEffigies(effigies: readonly Effigy[]): void;
   /** Where people live (unit directions), a new array whenever it changes. */
   setHomes(homes: readonly Vec3[]): void;
+  /** The home whose sign was drawn nearest to a CSS pixel in the last frame, and how far (px). */
+  signNear(x: number, y: number): { readonly home: Vec3; readonly px: number } | null;
   /** Marks a place on the ground, or none. */
   setMark(mark: EffigyMark | null): void;
   /** The ground moved (new terrain): heights are looked up again. */
@@ -395,6 +399,9 @@ export function createEffigyLayer(options: EffigyLayerOptions): EffigyLayer {
   let homes: readonly Vec3[] = [];
   /** Ground heights at the homes, looked up when needed. */
   let homeHeights: number[] = [];
+  /** The signs of the last frame, CSS px. */
+  let signs: { home: Vec3; x: number; y: number }[] = [];
+  const projected = new THREE.Vector3();
   let shown = false;
   let clock = 0;
   const frustum = new THREE.Frustum();
@@ -417,6 +424,14 @@ export function createEffigyLayer(options: EffigyLayerOptions): EffigyLayer {
       homes = next;
       homeHeights = [];
     },
+    signNear(x, y) {
+      let near: { home: Vec3; px: number } | null = null;
+      for (const s of signs) {
+        const px = Math.hypot(s.x - x, s.y - y);
+        if (!near || px < near.px) near = { home: s.home, px };
+      }
+      return near;
+    },
     setMark(next) {
       mark = next;
     },
@@ -427,6 +442,7 @@ export function createEffigyLayer(options: EffigyLayerOptions): EffigyLayer {
     update({ camera, width, height, nowS, budget, show }) {
       clock = nowS;
       shown = show;
+      signs = [];
       if (!show || (placed.length === 0 && homes.length === 0 && !mark)) {
         statues.mesh.visible = beacons.mesh.visible = false;
         statues.begin();
@@ -501,7 +517,15 @@ export function createEffigyLayer(options: EffigyLayerOptions): EffigyLayer {
       homes.slice(0, EFFIGY_MAX_BEACONS - 1).forEach((d, i) => {
         const ground = (homeHeights[i] ??= surfaceHeight(d.x, d.y, d.z));
         const at = place(d, ground, CAMP_UP_M, EFFIGY_FLAME_M);
-        if (at) beacon(at, CAMP_PX, 3, 1);
+        if (!at) return;
+        beacon(at, CAMP_PX, 3, 1);
+        projected
+          .set(...at)
+          .divideScalar(toM)
+          .add(cam)
+          .project(camera);
+        const [x, y] = [((1 + projected.x) * width) / 2, ((1 - projected.y) * height) / 2];
+        signs.push({ home: d, x, y });
       });
       if (mark) {
         const d = { x: mark.dirX, y: mark.dirY, z: mark.dirZ };

@@ -29,7 +29,7 @@ import type { WorkerChunkBuilderStats } from '../world/workerChunkBuilder';
 import { createTerrainChunkBuilder, parseChunkWorkers } from '../workers/chunkWorkerClient';
 import { type BrushMark, createBrushRing } from './brushRing';
 import { createSurfaceMarker } from './surfaceMarker';
-import { EFFIGY_CLEARING_M, type EffigyMark, createEffigyLayer } from './effigies';
+import { CAMP_TAP_PX, EFFIGY_CLEARING_M, type EffigyMark, createEffigyLayer } from './effigies';
 import type { Effigy } from '../sim/effigies';
 import { SITE_PARAMS } from '../sim/settlements/params';
 import {
@@ -84,7 +84,7 @@ import {
 import { type AmbientStats, createAmbientLayer } from './ambient/layer';
 import { createWorld } from '../world/worldQuery';
 import { createSurfaceSample, drawnWaterKind } from '../world/chunkSurface';
-import { createPointing, type HoldPlace } from './pointing';
+import { createPointing, type HoldPlace, meansSettlement } from './pointing';
 import { encodeSeasonRain } from '../world/vegetation/snap';
 import { CHUNK_SEASON_RAIN_FIELD } from '../world/terrainChunk';
 
@@ -106,8 +106,7 @@ export interface PlanetSceneOptions {
    * `herd` (M3-08): id of the animal group drawn at or near the tap, or null; if only the group
    * was hit (a flock against the sky), `hit` is the ground below it.
    */
-  // `fingerM`: metres at the hit that a finger covers around it.
-  readonly onTap?: (hit: SurfaceHit | null, herd: number | null, fingerM: number) => void;
+  readonly onTap?: (hit: SurfaceHit | null, herd: number | null) => void;
   /**
    * Called when the player holds still on a point for `HOLD_MS` (M4-02), with the terrain point
    * under the finger (as for `onTap`; null = off the planet) and its client coordinates. `onWater`: see `HoldPlace`. No tap
@@ -447,25 +446,31 @@ export function createPlanetScene(
   });
 
   const onTap = options.onTap;
+  /** The ground at a direction, as if a ray had hit it. */
+  const hitAt = (at: Vec3): SurfaceHit => {
+    const r = PLANET_RADIUS + drawnSurfaceFn(at.x, at.y, at.z);
+    const [x, y, z] = [at.x * r, at.y * r, at.z * r];
+    const t = Math.hypot(x - camera.position.x, y - camera.position.y, z - camera.position.z);
+    return { t, x, y, z, dirX: at.x, dirY: at.y, dirZ: at.z };
+  };
   const tap = (clientX: number, clientY: number): void => {
     let hit = pick(clientX, clientY);
     const rect = canvas.getBoundingClientRect();
-    const herd = wildlife.pick(clientX - rect.left, clientY - rect.top, hit?.t, (x, y, z) =>
-      isRevealedIn(fogView, x, y, z),
-    );
-    const at = herd !== null && !hit ? wildlife.positionOf(herd) : null;
-    if (at) {
-      const r = PLANET_RADIUS + drawnSurfaceFn(at.x, at.y, at.z);
-      const [x, y, z] = [at.x * r, at.y * r, at.z * r];
-      const t = Math.hypot(x - camera.position.x, y - camera.position.y, z - camera.position.z);
-      hit = { t, x, y, z, dirX: at.x, dirY: at.y, dirZ: at.z };
+    const [x, y] = [clientX - rect.left, clientY - rect.top];
+    const animals = wildlife.pick(x, y, hit?.t, (dx, dy, dz) => isRevealedIn(fogView, dx, dy, dz));
+    const sign = effigies.signNear(x, y);
+    if (sign && meansSettlement(sign.px, animals?.px ?? null, CAMP_TAP_PX, FINGER_PX)) {
+      onTap?.(hitAt(sign.home), null);
+      return;
+    }
+    if (!animals) {
+      onTap?.(pointing.tap(hit), null);
+      return;
     }
     // An animal is tapped where it stands.
-    const tanHalf = Math.tan(THREE.MathUtils.degToRad(camera.fov) / 2);
-    const fingerM = hit
-      ? (((hit.t / PLANET_RADIUS) * PLANET_RADIUS_M * 2 * tanHalf) / rect.height) * FINGER_PX
-      : 0;
-    onTap?.(herd === null ? pointing.tap(hit) : hit, herd, fingerM);
+    const at = hit ? null : wildlife.positionOf(animals.id);
+    if (at) hit = hitAt(at);
+    onTap?.(hit, animals.id);
   };
   const input = attachOrbitInput(canvas, orbit, {
     onIntent: (intent) => {

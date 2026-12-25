@@ -9,6 +9,21 @@ import type { PlanetTerrain } from '../world/planetTerrain';
 import type { WaterKind } from '../world/waterFlow';
 import { waterPointedAt } from '../world/waterSeen';
 
+/**
+ * Whether a tap near the sign of a settlement and perhaps a group of animals means the settlement
+ * (M5-03). The arguments are CSS px from the finger to each, null for none. On the sign (`signPx`,
+ * its radius) it always does, within a finger (`fingerPx`) if no animal is nearer.
+ */
+export function meansSettlement(
+  toSign: number | null,
+  toHerd: number | null,
+  signPx: number,
+  fingerPx: number,
+): boolean {
+  if (toSign === null || toSign > fingerPx) return false;
+  return toSign <= signPx || toHerd === null || toSign <= toHerd;
+}
+
 export interface PointingOptions {
   /** The terrain as shown, or null while no water is drawn (no planet yet, an overlay). */
   readonly terrain: () => Pick<PlanetTerrain, 'waterKindAt' | 'nearestRiver'> | null;

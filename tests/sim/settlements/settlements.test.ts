@@ -110,7 +110,14 @@ describe('the first group', () => {
     expect(s?.members.length).toBeGreaterThanOrEqual(30);
     expect(() => readPeople(people, tick)).not.toThrow();
     expect(log).toEqual([
-      { type: 'PeopleSettled', settlementId: 1, position: s?.home, count: s?.members.length, tick },
+      {
+        type: 'PeopleSettled',
+        settlementId: 1,
+        position: s?.home,
+        count: s?.members.length,
+        newcomers: true,
+        tick,
+      },
     ]);
     expect(JSON.parse(JSON.stringify(log))).toEqual(log);
     // Effigies stay the source of faith.
@@ -196,6 +203,31 @@ describe('the first group', () => {
     expect(asked).toBe(before);
   });
 
+  it('looks again when the fog lifts or the land changes', () => {
+    const effigies = [{ id: 1 as never, position: at(0), level: 1, tick: 0 }];
+    const fog = createFogGrid();
+    const { sim } = start(plain(), { fog, effigies });
+    run(sim, 300);
+    expect(sim.getView().settling).toBe('noSite');
+    fog.reveal(at(0), 0.16);
+    run(sim, 50);
+    expect(sim.getView().settlements).toHaveLength(1);
+
+    let shaped = false;
+    const { sim: steep } = start(
+      plain({
+        slopeAt: () => (shaped ? 0 : 0.35),
+        setTerrainEdits: (edits) => void (shaped = edits.length > 0),
+      }),
+    );
+    steep.enqueue(place(0));
+    run(steep, 300);
+    expect(steep.getView().settling).toBe('noSite');
+    steep.enqueue({ type: 'CastMiracle', miracle: 'lowerLand', target: at(300) });
+    run(steep, 50);
+    expect(steep.getView().settlements).toHaveLength(1);
+  });
+
   it('lives near another effigy if there is no room at the first', () => {
     const world = plain({
       standingWaterAt: (x, _y, z) => (eastOf(x, z) < 2000 && eastOf(x, z) > 60 ? 'ocean' : 'none'),
@@ -266,6 +298,14 @@ describe('a site', () => {
     expect(northOf(findSite(search(fertile), at(0))?.y ?? 0)).toBeGreaterThan(100);
     const wet = plain({ freshWaterDistanceM: (_x, y) => (north(y) ? 50 : 2000) });
     expect(northOf(findSite(search(wet), at(0))?.y ?? 0)).toBeGreaterThan(100);
+    // Farther land must be better by a quarter, distance counted: 14% is not enough, 42% is.
+    const better = (fertility: number) => {
+      const fertilityAt = (x: number, y: number, z: number) =>
+        metres({ x, y, z }, at(0)) > 150 ? fertility : 0.5;
+      const site = findSite(search(plain({ fertilityAt })), at(0));
+      return site ? Math.round(metres(site, at(0))) : null;
+    };
+    expect([better(0.7), better(0.9)]).toEqual([120, 180]);
     const p = findSite(search(plain()), at(0));
     expect(p && metres(p, at(0))).toBeCloseTo(SITE_PARAMS.bands[0][0], 0);
     expect(findSite(search(plain()), at(0))).toEqual(p);
@@ -296,6 +336,16 @@ describe('a site', () => {
 });
 
 describe('the ground of a settlement', () => {
+  it('under water sends the people to the nearest good place, however near the old one', () => {
+    const { sim, settlement, home } = settled();
+    sim.setWorld(
+      plain({ standingWaterAt: (x, y, z) => (metres({ x, y, z }, home) < 20 ? 'lake' : 'none') }),
+    );
+    const [moved] = sim.recheckSettlements();
+    expect(moved?.home && metres(moved.home, home)).toBeCloseTo(SITE_PARAMS.bands[0][0], 0);
+    expect(moved?.members).toEqual(settlement.members);
+  });
+
   it('takes no effigy and is not shaped', () => {
     const { sim, home } = settled();
     const [e, n] = [eastOf(home.x, home.z), northOf(home.y)];

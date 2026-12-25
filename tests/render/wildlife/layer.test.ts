@@ -312,7 +312,7 @@ describe('wildlife layer: far and between', () => {
   it('picks the group under a thumb', () => {
     const h = harness(() => ({}), 5000);
     h.run(viewOf([herd('deer', 12)]), 3);
-    expect(h.layer.pick(240 + 15, 400 - 10)).toBe(9);
+    expect(h.layer.pick(240 + 15, 400 - 10)?.id).toBe(9);
     expect(h.layer.pick(240 + 60, 400)).toBeNull();
     // Behind a hill 1 km in front of the camera.
     expect(h.layer.pick(240, 400, 1000 / M)).toBeNull();
