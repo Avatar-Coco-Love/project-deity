@@ -1,7 +1,8 @@
 /**
  * Runs small GLSL functions in tests, so that shader code is checked and not a copy of it. Covers
  * what those functions use: float, bool and vec2..4 values, swizzles, arithmetic, comparisons,
- * `?:`, declarations and `return`, also behind an `if`. Anything else throws.
+ * `?:`, declarations, assignments (`=`, `+=`) and `return`, also behind an `if`. Anything else
+ * throws.
  */
 
 export type GlslValue = number | boolean | readonly number[];
@@ -35,6 +36,16 @@ const BUILTINS: Scope = {
   sqrt: (a) => each(Math.sqrt, a as GlslValue),
   min: (...a) => each(Math.min, ...a),
   max: (...a) => each(Math.max, ...a),
+  floor: (a) => each(Math.floor, a as GlslValue),
+  fract: (a) => each((x) => x - Math.floor(x), a as GlslValue),
+  cos: (a) => each(Math.cos, a as GlslValue),
+  pow: (a, b) => each((x, y) => x ** (y as number), a as GlslValue, b as GlslValue),
+  clamp: (...a) => each((x, lo, hi) => Math.min(hi as number, Math.max(lo as number, x)), ...a),
+  dot: (a, b) => (a as number[]).reduce((sum, x, i) => sum + x * ((b as number[])[i] as number), 0),
+  normalize: (a) => {
+    const l = Math.hypot(...(a as number[]));
+    return (a as number[]).map((x) => x / l);
+  },
   length: (a) => Math.hypot(...(a as number[])),
   smoothstep: (...a) =>
     each(
@@ -65,7 +76,7 @@ const OPERATORS: Record<string, (a: GlslValue, b: GlslValue) => GlslValue>[] = [
 
 /** Value of a GLSL expression, with the variables and functions of `scope`. */
 export function evalGlsl(source: string, scope: Scope): GlslValue {
-  const tokens = source.match(/\d+\.?\d*|\w+|[<>=!]=|&&|\|\||\S/g) ?? [];
+  const tokens = source.match(/\d+\.?\d*(?:e-?\d+)?|\w+|[<>=!]=|&&|\|\||\S/g) ?? [];
   let at = 0;
   const eat = (want: string): void => {
     if (tokens[at++] !== want) throw new Error(`expected ${want} in: ${source}`);
@@ -143,9 +154,14 @@ export function glslFunction(source: string, name: string, globals: Scope = {}):
     for (const s of statements) {
       const early = /^if \((.*)\) return ([\s\S]*)$/.exec(s);
       const declared = /^(?:highp |mediump )?(?:float|bool|vec\d) (\w+) = ([\s\S]*)$/.exec(s);
+      const set = /^(\w+) (\+?)= ([\s\S]*)$/.exec(s);
       if (early) {
         if (evalGlsl(early[1] as string, scope)) return evalGlsl(early[2] as string, scope);
       } else if (declared) scope[declared[1] as string] = evalGlsl(declared[2] as string, scope);
+      else if (set) {
+        const [, name, add, value] = set as unknown as [string, string, string, string];
+        scope[name] = evalGlsl(add ? `${name} + (${value})` : value, scope);
+      } else if (/^(?:highp |mediump )?(?:float|bool|vec\d) \w+$/.test(s)) continue;
       else if (s.startsWith('return ')) return evalGlsl(s.slice(7), scope);
       else throw new Error(`cannot run: ${s}`);
     }

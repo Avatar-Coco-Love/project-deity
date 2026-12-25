@@ -14,7 +14,10 @@ import { PLANET_RADIUS_M } from '../shared/scale';
 import type { Effigy } from '../sim/effigies';
 import { ATMOSPHERE_GLSL, glslFloat as f } from './atmosphere';
 import { InstancePool } from './instancing';
-import type { PlanetUniforms } from './planetMaterials';
+import { CLOUD_SHADOW_GLSL } from './cloudField';
+import { FOG_GLSL } from './fog';
+import { type PlanetUniforms, cloudFieldUniforms } from './planetMaterials';
+import { QUALITY_DEFINE } from './quality';
 
 /** Height of the flame above the ground (metres); trees reach 25 m, rainforest 40 m. */
 const EFFIGY_FLAME_M = 40;
@@ -137,6 +140,11 @@ varying mediump vec3 vUp;
 varying mediump vec4 vTint;
 varying mediump float vHeight;
 varying highp vec3 vWorld;
+#ifdef ${QUALITY_DEFINE}
+varying mediump float vCloudShade;
+${FOG_GLSL}
+${CLOUD_SHADOW_GLSL}
+#endif
 void main() {
   float toWorld = uPlanetRadius / ${f(PLANET_RADIUS_M)};
   vec3 up = normalize(cameraPosition + iPos.xyz * toWorld);
@@ -152,6 +160,9 @@ void main() {
   vTint = tint;
   vHeight = position.y / ${f(EFFIGY_FLAME_M)};
   vWorld = cameraPosition + (iPos.xyz + off) * toWorld;
+#ifdef ${QUALITY_DEFINE}
+  vCloudShade = cloudShade(cameraPosition + iPos.xyz * toWorld);
+#endif
   // Camera-relative: no float jitter however close.
   gl_Position = projectionMatrix * vec4(mat3(viewMatrix) * (iPos.xyz + off) * toWorld, 1.0);
 }
@@ -165,6 +176,9 @@ varying mediump vec4 vTint;
 varying mediump float vHeight;
 varying highp vec3 vWorld;
 ${ATMOSPHERE_GLSL}
+#ifdef ${QUALITY_DEFINE}
+varying mediump float vCloudShade;
+#endif
 void main() {
   highp vec3 facet = cross(dFdx(vOffset), dFdy(vOffset));
   highp float area = length(facet);
@@ -173,7 +187,11 @@ void main() {
   mediump vec3 V = normalize(cameraPosition - vWorld);
   if (dot(n, V) < 0.0) n = -n;
   mediump float cosSun = dot(up, uSunDir);
-  mediump vec3 col = vTint.rgb * (sunlightColor(cosSun) * max(dot(n, uSunDir), 0.0) +
+  mediump vec3 sun = sunlightColor(cosSun);
+#ifdef ${QUALITY_DEFINE}
+  sun *= 1.0 - vCloudShade;
+#endif
+  mediump vec3 col = vTint.rgb * (sun * max(dot(n, uSunDir), 0.0) +
     ambientColor(cosSun) * (0.75 + 0.25 * dot(n, up)));
   // Firelight from above, seen at night and in the shade.
   mediump float near = clamp(vHeight, 0.0, 1.0);
@@ -301,18 +319,24 @@ export function createEffigyLayer(options: EffigyLayerOptions): EffigyLayer {
   const statues = new InstancePool({
     name: 'effigies',
     geometry: statueGeometry,
-    material: new THREE.ShaderMaterial({
-      name: 'effigies',
-      uniforms: {
-        uSunDir: shared.uSunDir,
-        uGround: shared.uGround,
-        uPlanetRadius: shared.uPlanetRadius,
-        uFlicker: flicker,
-      },
-      vertexShader: STATUE_VERTEX,
-      fragmentShader: STATUE_FRAGMENT,
-      side: THREE.DoubleSide,
-    }),
+    material: uniforms.quality.add(
+      new THREE.ShaderMaterial({
+        name: 'effigies',
+        uniforms: {
+          uSunDir: shared.uSunDir,
+          uGround: shared.uGround,
+          uPlanetRadius: shared.uPlanetRadius,
+          uFlicker: flicker,
+          uFogMap: shared.uFogMap,
+          uFogOn: shared.uFogOn,
+          uFogMix: shared.uFogMix,
+          ...cloudFieldUniforms(uniforms),
+        },
+        vertexShader: STATUE_VERTEX,
+        fragmentShader: STATUE_FRAGMENT,
+        side: THREE.DoubleSide,
+      }),
+    ),
     attributes: [{ name: 'iPos', itemSize: 4, type: 'float32' }],
     capacity: EFFIGY_MAX_STATUES,
   });

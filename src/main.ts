@@ -14,6 +14,8 @@ import { createOverlayControl } from './ui/overlayControl';
 import { createPerfHud, type PerfHud } from './ui/perfHud';
 import { placeCard, placeKind, unexploredCard } from './ui/placeCard';
 import { createPowerControl } from './ui/powerControl';
+import { createQualityControl } from './ui/qualityControl';
+import { createQualitySetting } from './ui/qualitySetting';
 import { createSaveControl } from './ui/saveControl';
 import { type SaveNotice, newWorldText, remadeNotice, saveNotice } from './ui/saveText';
 import { ShapeFlow } from './ui/shapeFlow';
@@ -354,7 +356,14 @@ const updateSaving = (nowMs: number): void => {
 const wildlifeOn = new URLSearchParams(window.location.search).get('wildlife') !== '0';
 // `?ambient=0` the same for the insects, small fish, leaves and passing birds (M3-16).
 const ambientOn = new URLSearchParams(window.location.search).get('ambient') !== '0';
+// The light effects (M3-31): the player's choice on this device, or `?quality=low|high`.
+const quality = createQualitySetting({
+  search: window.location.search,
+  storage: () => window.localStorage,
+  touch: window.matchMedia('(pointer: coarse)').matches,
+});
 const scene = createPlanetScene(canvas, {
+  quality: quality.value,
   wildlife: wildlifeOn,
   ambient: ambientOn,
   seed,
@@ -439,6 +448,11 @@ const openGame = (view: PlanetView): void => {
   fog?.reveal(site ?? latLonToVec3(lat, lon), START_GLIMPSE_RAD);
 };
 
+createQualityControl({
+  setting: quality,
+  onChange: (value) => scene.setQuality(value),
+  menu: menu.items,
+});
 perfHud = createPerfHud({
   counters: () => {
     const v = sim.getView();

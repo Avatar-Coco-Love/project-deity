@@ -6,14 +6,13 @@ Task format: `ID - Title` / Goal / Acceptance criteria / Notes.
 
 ## Next up
 The order for "Continue, go ahead with N PRs" (see CLAUDE.md). Remove a task here when it merges and keep at least six listed.
-1. M3-31 - Water and light, with a quality setting
-2. M5-03 - First settlement and stocks
-3. M5-31 - Settlement models from Sculta scripts
-4. M5-04 - Follower movement and rendering
-5. M3-32 - Close-up shadows and ambient occlusion
-6. M3-33 - Mist and rim light
-7. M5-05 - Needs and daily schedule
-8. M5-06 - Activities, job choice and priorities
+1. M5-03 - First settlement and stocks
+2. M5-31 - Settlement models from Sculta scripts
+3. M5-04 - Follower movement and rendering
+4. M3-32 - Close-up shadows and ambient occlusion
+5. M3-33 - Mist and rim light
+6. M5-05 - Needs and daily schedule
+7. M5-06 - Activities, job choice and priorities
 
 Needs the owner and a real phone, so it does not block the list: M1-10, M2-12, and the phone parts of M3-09 and M4-06 (list in "Milestone 4 review", ARCHITECTURE.md).
 
@@ -310,11 +309,12 @@ Design: decisions log entry 2026-12-20 ("Breathtaking world milestone"). Each ta
   Notes: the place card (M4-08) calls such a painted river dry land from afar. Measured in M3-25 and its review (2026-12-23). Before M5-03 and M5-04, which choose sites and paths with these queries.
   Done (2026-12-25): a river is wet inside its channel only, as drawn, for effigies, shaping, fish, plants and the place card alike (`World.standingWaterAt`), within 2.4 m of the close-up picture; from afar a tap or hold on a painted river means the real river. Details in ARCHITECTURE.md "World queries".
 
-- [ ] **M3-31 - Water and light, with a quality setting**
+- [x] **M3-31 - Water and light, with a quality setting**
   Goal: water moves and sparkles, sunlight plays on land and leaves, and a slow phone can turn it off.
   Acceptance: ripples in the water's lighting normal (sea, lakes, rivers) that move the glint and the sky reflection, filtered by pixel footprint so nothing shimmers from afar; caustics on the bed of clear shallows, close up and by day only; leaves that glow with the sun behind them; soft cloud shadows on the ground that match the clouds as drawn (also in the cleared opening); wet sand, ice and snow shine by a simple value, no texture maps. No extra triangles, draw calls or chunk rebuilds. A quality setting (low = today's picture, high) the player can reach, kept on the device and not in the world save, with a URL switch for measuring; off means the shader work is not done, not only hidden. Nothing shows under the fog, overlays unchanged. Tests for the TS mirrors and the setting; before/after screenshots at orbit, coast and ground view, by day and at night.
   Notes: owner request 2026-12-25 ("Visual effects" in DESIGN.md). GPU cost cannot be measured here: until M2-12 has numbers, phones start on low.
   Depends on: M3-30 (same water shader).
+  Done (2026-12-25): "Graphics: low / high" in the menu or `?quality=`, low on touch devices; high adds all of the above by shader maths only, low is the picture as before. Its cost on a real GPU is not measured (M2-12). Details in ARCHITECTURE.md "Light effects and the quality setting".
 
 - [ ] **M3-32 - Close-up shadows and ambient occlusion**
   Goal: trees, animals, people and buildings stand on the ground instead of floating over it.

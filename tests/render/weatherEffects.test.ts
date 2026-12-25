@@ -1,5 +1,6 @@
 import { describe, expect, it } from 'vitest';
-import { CLOUD_FADE_FAR, CLOUD_FADE_NEAR, cloudDensity, cloudFade } from '../../src/render/clouds';
+import { cloudDensity } from '../../src/render/cloudField';
+import { CLOUD_FADE_FAR, CLOUD_FADE_NEAR, cloudFade } from '../../src/render/clouds';
 import {
   PRECIP_FULL_MM,
   precipitationIntensity,

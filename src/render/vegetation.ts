@@ -28,8 +28,11 @@ import {
   type InstanceAttributeSpec,
   type InstanceSource,
 } from './instancing';
+import { CLOUD_SHADOW_GLSL } from './cloudField';
 import { FOG_GLSL } from './fog';
-import type { PlanetUniforms } from './planetMaterials';
+import { type PlanetUniforms, cloudFieldUniforms } from './planetMaterials';
+import { QUALITY_DEFINE } from './quality';
+import { LEAF_GLSL } from './shine';
 import {
   AUTUMN_COLD_C,
   AUTUMN_COLD_FULL_C,
@@ -261,6 +264,12 @@ varying mediump float vSnow;
 varying highp vec3 vWorld;
 ${INSTANCE_GLSL}
 ${FOG_GLSL}
+#ifdef ${QUALITY_DEFINE}
+varying mediump float vCloudShade;
+// Share of the vertex that is leaf (M3-31).
+varying mediump float vLeaf;
+${CLOUD_SHADOW_GLSL}
+#endif
 void main() {
   int t = int(iAttr.x + 0.5);
   vec4 A = uShapeA[t];
@@ -307,6 +316,10 @@ void main() {
   leaf = mix(leaf, ${v3(AUTUMN_COLOR)}, uBare[t].w * cooling * leafWindow);
   vAlbedo = trunk ? uBark[t].rgb : mix(uBare[t].rgb, leaf, fol);
   vSnow = snow * (trunk ? 0.2 : 1.0);
+#ifdef ${QUALITY_DEFINE}
+  vCloudShade = fade > 0.0 ? cloudShade(iPos) : 0.0;
+  vLeaf = trunk ? 0.0 : fol * (1.0 - snow) * (t == ${PlantType.Cactus} ? 0.0 : 1.0);
+#endif
   gl_Position = projectionMatrix * viewMatrix * vec4(world, 1.0);
 }
 `;
@@ -319,6 +332,11 @@ varying mediump vec3 vAlbedo;
 varying mediump float vSnow;
 varying highp vec3 vWorld;
 ${ATMOSPHERE_GLSL}
+#ifdef ${QUALITY_DEFINE}
+varying mediump float vCloudShade;
+varying mediump float vLeaf;
+${LEAF_GLSL}
+#endif
 void main() {
   // Flat faces (low-poly): the triangle's own normal, facing the camera.
   // highp: close up a pixel spans millimetres, and the product of two such steps is 0 in 16 bits.
@@ -332,8 +350,16 @@ void main() {
   // Snow on crowns and branches facing up (conifers in winter).
   mediump vec3 albedo = mix(vAlbedo, ${v3(SNOW_ALBEDO)}, vSnow * 0.85 * smoothstep(0.05, 0.55, nUp));
   mediump float cosSun = dot(up, uSunDir);
-  mediump vec3 col = albedo * (sunlightColor(cosSun) * max(dot(n, uSunDir), 0.0) +
+  mediump vec3 sun = sunlightColor(cosSun);
+#ifdef ${QUALITY_DEFINE}
+  sun *= 1.0 - vCloudShade;
+#endif
+  mediump vec3 col = albedo * (sun * max(dot(n, uSunDir), 0.0) +
     ambientColor(cosSun) * (0.75 + 0.25 * nUp));
+#ifdef ${QUALITY_DEFINE}
+  // Leaves with the sun behind them glow (M3-31).
+  col += albedo * LEAF_LIGHT * sun * (vLeaf * leafLight(dot(n, uSunDir), -dot(V, uSunDir)));
+#endif
   col = applyHaze(col, vWorld, uPlanetRadius, ${f(PLANET_RADIUS_M)} / uPlanetRadius, skyColor(cosSun),
     hazeAmount(dot(up, V)));
   gl_FragColor = vec4(col, 1.0);
@@ -529,27 +555,30 @@ export function createVegetationLayer(options: VegetationLayerOptions): Vegetati
   const fadeFar = [...fullFar];
   const bases = VEGETATION_POOLS.map((_, kind) => shapeGeometry(kind as PlantKind));
   const pools = VEGETATION_POOLS.map((name, kind) => {
-    const material = new THREE.ShaderMaterial({
-      name: `vegetation-${name}`,
-      uniforms: {
-        uSunDir: shared.uSunDir,
-        uGround: shared.uGround,
-        uPlanetRadius: shared.uPlanetRadius,
-        uFogMap: shared.uFogMap,
-        uFogOn: shared.uFogOn,
-        uFogMix: shared.uFogMix,
-        uSeasonW: shared.uSeasonW,
-        uSeasonTrendW: shared.uSeasonTrendW,
-        ...tables,
-        uFade: fades[kind] as THREE.IUniform,
-        uSizeScale: sizeScales[kind] as THREE.IUniform,
-        uTime: time,
-        uWind: wind,
-      },
-      vertexShader: VERTEX,
-      fragmentShader: FRAGMENT,
-      side: kind === PlantKind.Grass ? THREE.DoubleSide : THREE.FrontSide,
-    });
+    const material = options.uniforms.quality.add(
+      new THREE.ShaderMaterial({
+        name: `vegetation-${name}`,
+        uniforms: {
+          uSunDir: shared.uSunDir,
+          uGround: shared.uGround,
+          uPlanetRadius: shared.uPlanetRadius,
+          uFogMap: shared.uFogMap,
+          uFogOn: shared.uFogOn,
+          uFogMix: shared.uFogMix,
+          uSeasonW: shared.uSeasonW,
+          uSeasonTrendW: shared.uSeasonTrendW,
+          ...cloudFieldUniforms(options.uniforms),
+          ...tables,
+          uFade: fades[kind] as THREE.IUniform,
+          uSizeScale: sizeScales[kind] as THREE.IUniform,
+          uTime: time,
+          uWind: wind,
+        },
+        vertexShader: VERTEX,
+        fragmentShader: FRAGMENT,
+        side: kind === PlantKind.Grass ? THREE.DoubleSide : THREE.FrontSide,
+      }),
+    );
     const pool = new InstancePool({
       name: `vegetation-${name}`,
       geometry: bases[kind] as THREE.BufferGeometry,

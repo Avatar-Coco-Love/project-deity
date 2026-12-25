@@ -111,8 +111,9 @@ float oceanPath(highp vec3 ro, highp vec3 rd, highp float tEnd, highp float radi
   oceanEntry = max(-b - s, 0.0);
   return max(0.0, min(-b + s, tEnd) - oceanEntry);
 }
-mediump vec3 waterShade(mediump vec3 floorLit, highp float pathM, mediump vec3 n, mediump vec3 V,
-    mediump vec3 sun, mediump vec3 ambient, mediump vec3 sky) {
+// glint: exponent and strength of the sun's reflection.
+mediump vec3 waterShadeGlint(mediump vec3 floorLit, highp float pathM, mediump vec3 n, mediump vec3 V,
+    mediump vec3 sun, mediump vec3 ambient, mediump vec3 sky, mediump vec2 glint) {
   mediump vec3 T = exp(-${v3(WATER_EXTINCTION)} * min(pathM, 1000.0));
   mediump vec3 light = sun * max(dot(n, uSunDir), 0.0) + ambient;
   mediump vec3 col = floorLit * T + ${v3(WATER_BODY)} * light * (1.0 - T);
@@ -123,7 +124,12 @@ mediump vec3 waterShade(mediump vec3 floorLit, highp float pathM, mediump vec3 n
   mediump float F = ${f(WATER_F0)} + ${f(1 - WATER_F0)} * (m2 * m2 * m);
   col = mix(col, sky * ${f(WATER_SKY_REFLECT)}, F * edge);
   mediump vec3 H = normalize(uSunDir + V);
-  mediump float spec = pow(max(dot(n, H), 0.0), ${f(WATER_SHININESS)});
-  return col + sun * (spec * ${f(WATER_SPECULAR)} * edge);
+  mediump float spec = pow(max(dot(n, H), 0.0), glint.x);
+  return col + sun * (spec * glint.y * edge);
+}
+const mediump vec2 WATER_GLINT = vec2(${f(WATER_SHININESS)}, ${f(WATER_SPECULAR)});
+mediump vec3 waterShade(mediump vec3 floorLit, highp float pathM, mediump vec3 n, mediump vec3 V,
+    mediump vec3 sun, mediump vec3 ambient, mediump vec3 sky) {
+  return waterShadeGlint(floorLit, pathM, n, V, sun, ambient, sky, WATER_GLINT);
 }
 `;

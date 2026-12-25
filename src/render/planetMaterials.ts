@@ -38,7 +38,11 @@ import {
 } from '../world/planetTerrain';
 import { CANOPY_SHADE, CANOPY_TINT } from './canopy';
 import { BRUSH_GLSL, type BrushUniforms, createBrushUniforms } from './brushRing';
+import { CLOUD_SHADOW_GLSL } from './cloudField';
 import { FOG_GLSL, FOG_SURFACE_GLSL } from './fog';
+import { QUALITY_DEFINE, type QualitySwitch, createQualitySwitch } from './quality';
+import { RIPPLE_FRESH, RIPPLE_GLSL } from './ripples';
+import { SHINE_GLSL, WET_SAND_DARKER } from './shine';
 
 /** Uniform values shared by the terrain and sky materials. */
 export interface PlanetUniforms {
@@ -96,7 +100,18 @@ export interface PlanetUniforms {
     readonly uFogOn: THREE.IUniform<number>;
     /** Lifting fog (M4-02): 0 = as before the last reveal, 1 = as after it. */
     readonly uFogMix: THREE.IUniform<number>;
+    /**
+     * The clouds as drawn (M2-10, `cloudField.ts`), set by the cloud layer: the last two weather
+     * textures (null = no clouds), their blend, the shares the opening leaves, the detail's drift.
+     */
+    readonly uCloudA: THREE.IUniform<THREE.Texture | null>;
+    readonly uCloudB: THREE.IUniform<THREE.Texture | null>;
+    readonly uBlend: THREE.IUniform<number>;
+    readonly uKeep: THREE.IUniform<THREE.Vector2>;
+    readonly uDrift: THREE.IUniform<number>;
   };
+  /** The quality setting (M3-31): every material with effects of its own is added to it. */
+  readonly quality: QualitySwitch;
   /** Points the sun along the (normalized) direction. */
   setSunDirection(dir: Vec3): void;
   setOverlay(on: boolean): void;
@@ -136,10 +151,16 @@ export function createPlanetUniforms(radius: number, sun: Vec3): PlanetUniforms 
     uFogMap: { value: null as THREE.CubeTexture | null },
     uFogOn: { value: 0 },
     uFogMix: { value: 1 },
+    uCloudA: { value: null as THREE.Texture | null },
+    uCloudB: { value: null as THREE.Texture | null },
+    uBlend: { value: 1 },
+    uKeep: { value: new THREE.Vector2(1, 1) },
+    uDrift: { value: 0 },
     ...createBrushUniforms(),
   };
   return {
     values,
+    quality: createQualitySwitch(),
     setSunDirection(dir) {
       const v = values.uSunDir.value.set(dir.x, dir.y, dir.z);
       if (v.lengthSq() > 0) v.normalize();
@@ -168,6 +189,17 @@ export function createPlanetUniforms(radius: number, sun: Vec3): PlanetUniforms 
       values.uSeasonTrendW.value.set(W[0] * k, W[1] * k, W[2] * k, W[3] * k);
     },
   };
+}
+
+/** The uniforms of `CLOUD_FIELD_GLSL`, shared by the cloud layer and all that takes its shadows. */
+export function cloudFieldUniforms({
+  values,
+}: PlanetUniforms): Pick<
+  PlanetUniforms['values'],
+  'uCloudA' | 'uCloudB' | 'uBlend' | 'uKeep' | 'uDrift'
+> {
+  const { uCloudA, uCloudB, uBlend, uKeep, uDrift } = values;
+  return { uCloudA, uCloudB, uBlend, uKeep, uDrift };
 }
 
 const TERRAIN_VERTEX = /* glsl */ `
@@ -211,6 +243,11 @@ varying mediump vec3 vClimate;
 varying highp float vFogLift;
 ${WATER_FLOW_GLSL}
 ${FOG_GLSL}
+#ifdef ${QUALITY_DEFINE}
+// Share of the direct sunlight the clouds take (M3-31).
+varying mediump float vCloudShade;
+${CLOUD_SHADOW_GLSL}
+#endif
 void main() {
   float tMax = max(max(seasonT.x, seasonT.y), max(seasonT.z, seasonT.w));
   float tMin = min(min(seasonT.x, seasonT.y), min(seasonT.z, seasonT.w));
@@ -225,6 +262,9 @@ void main() {
     wp.xyz *= uPlanetRadius / r;
     nrm = wp.xyz / uPlanetRadius;
   }
+#ifdef ${QUALITY_DEFINE}
+  vCloudShade = uOverlay > 0.5 ? 0.0 : cloudShade(wp.xyz);
+#endif
   // Hidden relief (M4-01) is flattened to sea level (skirts still hang below it), so no silhouette
   // or parallax shows through; everything else keeps describing the true ground.
   vFogLift = 0.0;
@@ -303,6 +343,11 @@ ${RIVER_GLSL}
 ${FOG_GLSL}
 ${FOG_SURFACE_GLSL}
 ${BRUSH_GLSL}
+#ifdef ${QUALITY_DEFINE}
+varying mediump float vCloudShade;
+${RIPPLE_GLSL}
+${SHINE_GLSL}
+#endif
 void main() {
   // Skirts (M3-10) are shaded as the chunk edge above them (M3-11: lake depth; M3-21: everything):
   // the point the drop lifts the fragment to. With multisampling a pixel only partly covered by a
@@ -333,6 +378,10 @@ void main() {
   mediump float facet = facetAmount(camDist) * (1.0 - uOverlay) * (onSkirt ? 0.0 : 1.0);
   // Ground footprint of a pixel in metres (M3-06 ground detail), in uniform control flow.
   highp float pxM = length(fwidth(vRel)) * (PLANET_RADIUS_M / uPlanetRadius);
+#ifdef ${QUALITY_DEFINE}
+  // Width of a pixel per unit of distance (M3-31 ripples: the water is nearer than the ground).
+  highp float pxPerDist = length(fwidth(normalize(vRel)));
+#endif
   // Fog of war (M4-01): hidden ground is only cloud, and costs no more than that.
   mediump float hidden = 0.0;
   mediump vec3 fogCol = vec3(0.0);
@@ -369,6 +418,10 @@ void main() {
   } else {
     mediump vec3 sun = sunlightColor(cosSun);
     mediump vec3 ambient = ambientColor(cosSun);
+#ifdef ${QUALITY_DEFINE}
+    sun *= 1.0 - vCloudShade;
+    mediump vec3 toSun = normalize(uSunDir + V);
+#endif
     // Lakes and rivers (M2-09): the fragment is under local water when the interpolated signed
     // depth R + level - |p| of its vertices is positive (M3-20: linear across the flat triangle,
     // so dry vertices, 1 m above their level, keep the whole triangle dry; the per-pixel sphere
@@ -402,8 +455,23 @@ void main() {
     mediump float plantsVis = uPlantsHere * (1.0 - smoothstep(uPlantFade.x, uPlantFade.y, tFrag));
     base = mix(base, base * ${v3(CANOPY_SHADE)}, vCanopy * ${f(CANOPY_TINT)} * land * (1.0 - plantsVis));
     mediump vec3 albedo = seasonalAlbedo(base, vClimate, nUp, land);
+#ifdef ${QUALITY_DEFINE}
+    // Wet sand (M3-31): the first metre above the sea or a lake, where little grows.
+    mediump float wet = land * (1.0 - vCover) * (vWaterLevel > 0.0
+      ? wetSand(-waterDepth * (PLANET_RADIUS_M / uPlanetRadius), waterDepthFw)
+      : wetSand(-floorDepthM, floorDepthFw));
+    albedo *= 1.0 - ${f(WET_SAND_DARKER)} * wet;
+#endif
     mediump vec3 nl = tiltNormal(n, up, reliefTilt(camDist, dot(up, V)));
     col = albedo * (sun * max(dot(nl, uSunDir), 0.0) + ambient * (0.75 + 0.25 * dot(nl, up)));
+#ifdef ${QUALITY_DEFINE}
+    if (land > 0.0) {
+      mediump float cosHalf = dot(n, toSun);
+      mediump float face = dot(n, uSunDir);
+      col += sun * (shine(cosHalf, face, SNOW_SHINE) * snowCover(vClimate.x, nUp) +
+        shine(cosHalf, face, WET_SHINE) * wet);
+    }
+#endif
     // Rivers (M3-25): the painted ribbon (M3-10, where its interpolated weight crosses the edge) and
     // drawn river water cover the ground with one river colour, frozen like a river and lit as a
     // level surface, so neither the bed's vertex colours nor its facets show through.
@@ -411,6 +479,15 @@ void main() {
     highp float localDepthM = local ? waterDepth * (PLANET_RADIUS_M / uPlanetRadius) : 0.0;
     highp float seaDepthM = dryTop ? 0.0 : floorDepthM;
     mediump float river = riverCover(ribbon, localDepthM, vFlow, seaDepthM);
+#ifdef ${QUALITY_DEFINE}
+    // Caustics (M3-31) on the bed of clear shallows, not under a river's own colour or murk.
+    highp vec3 bedM = worldPos * (PLANET_RADIUS_M / uPlanetRadius);
+    mediump float caustic = causticAmount(local ? localDepthM : seaDepthM, pxM, cosSun) *
+      (1.0 - river) * (1.0 - vShore.y);
+    if (caustic > 0.0) {
+      col += albedo * sun * (max(dot(nl, uSunDir), 0.0) * caustic * causticWeb(bedM, uWaveTime));
+    }
+#endif
     highp float path = dryTop ? 0.0 : oceanPath(cameraPosition, rd, tFrag, local ? localR : uPlanetRadius);
     mediump vec3 ne = path > 0.0 ? normalize(cameraPosition + rd * oceanEntry) : up;
     if (river > 0.0) {
@@ -423,7 +500,30 @@ void main() {
     if (path > 0.0) {
       // The light at the fragment stands in for the light at the entry point (they differ only
       // at the limb, where the haze dominates).
+#ifdef ${QUALITY_DEFINE}
+      // Ripples (M3-31): by the footprint of the pixel on the water, which is nearer than the bed.
+      mediump float cosV = max(dot(ne, V), 0.02);
+      highp float surfPxM = ripplePixel(pxPerDist * oceanEntry * (PLANET_RADIUS_M / uPlanetRadius),
+        cosV);
+      mediump vec3 nr = ne;
+      mediump vec3 skyR = sky;
+      mediump vec2 glint = WATER_GLINT;
+      mediump float shown = rippleShare(RIPPLE_GLINT_M, surfPxM);
+      if (rippleShare(RIPPLE_LONGEST_M, surfPxM) > 0.0) {
+        highp vec3 at = (cameraPosition + rd * oceanEntry) * (PLANET_RADIUS_M / uPlanetRadius);
+        // Lakes and rivers are calmer; a river's mouth passes into the sea by its flow.
+        mediump float force = mix(${f(RIPPLE_FRESH)}, 1.0, local ? smoothstep(1.0, 2.0, vFlow) : 1.0);
+        nr = rippleNormal(ne, rippleSlope(at, uWaveTime, surfPxM) * force);
+        // The slopes are drawn now: a narrower, brighter glint on each instead of one broad one.
+        glint = mix(glint, RIPPLE_GLINT, shown);
+        // A wave leaning away mirrors the paler sky lower down.
+        skyR *= 1.0 + RIPPLE_SKY * (dot(ne, V) - dot(nr, V));
+      }
+      col = waterShadeGlint(col, path * PLANET_RADIUS_M, nr, V, sun, ambient, skyR, glint);
+      col *= 1.0 + RIPPLE_SHADE * sun.g * dot(nr - ne, uSunDir);
+#else
       col = waterShade(col, path * PLANET_RADIUS_M, ne, V, sun, ambient, sky);
+#endif
       mediump vec3 surfLight = sun * max(dot(ne, uSunDir), 0.0) + ambient;
       mediump float pathEdge = smoothstep(0.0, ${f(WATER_EDGE_M)}, path * PLANET_RADIUS_M);
       highp vec3 pm = worldPos * (PLANET_RADIUS_M / uPlanetRadius);
@@ -459,6 +559,9 @@ void main() {
       if (ice > 0.0) {
         mediump vec3 iceAlbedo = mix(${v3(LAKE_ICE_ALBEDO)}, ${v3(SEA_ICE_ALBEDO)}, sea);
         mediump vec3 iceLit = iceAlbedo * (sun * max(dot(ne, uSunDir), 0.0) + ambient);
+#ifdef ${QUALITY_DEFINE}
+        iceLit += sun * shine(dot(ne, toSun), dot(ne, uSunDir), ICE_SHINE);
+#endif
         col = mix(col, iceLit, ice * smoothstep(0.0, ${f(WATER_EDGE_M)}, path * PLANET_RADIUS_M));
       }
     }
@@ -502,7 +605,7 @@ export function createTerrainMaterial(
     fragmentShader: TERRAIN_FRAGMENT,
     vertexColors: true,
   });
-  return material;
+  return uniforms.quality.add(material);
 }
 
 const SKY_VERTEX = /* glsl */ `
