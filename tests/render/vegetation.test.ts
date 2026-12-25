@@ -523,14 +523,14 @@ describe('vegetation layer', () => {
     const [none, , there] = count();
     expect(none).toBe(0);
     expect(there).toBeGreaterThan(3);
-    const places = [place];
-    layer.setClearings(places, radiusM);
+    const places = [{ at: place, radiusM }];
+    layer.setClearings(places);
     layer.update(camera, planet.drawnKeys, 0, 20);
     expect(layer.stats.repacked).toBe(true);
     const [cleared, elsewhere, left] = count();
     expect(cleared).toBeGreaterThanOrEqual(there);
     expect([elsewhere, left]).toEqual([0, 0]);
-    layer.setClearings(places, radiusM);
+    layer.setClearings(places);
     layer.update(camera, planet.drawnKeys, 0, 20);
     expect(layer.stats.repacked).toBe(false);
     layer.dispose();

@@ -498,6 +498,13 @@ export interface VegetationLayerOptions {
 }
 
 /** The instanced vegetation of the drawn planet. */
+/** A round place without plants. */
+export interface Clearing {
+  /** Unit direction. */
+  readonly at: Vec3;
+  readonly radiusM: number;
+}
+
 export interface VegetationLayer {
   readonly object: THREE.Group;
   /** A chunk mesh arrived (its `plants`, if any, become drawable). */
@@ -520,10 +527,10 @@ export interface VegetationLayer {
   /** Tree fade (near, far) in world units, for the terrain's canopy tint. */
   readonly treeFade: THREE.Vector2;
   /**
-   * Places kept free of plants (M4-02, the feet of the effigies): unit directions and a radius
-   * (metres). Refills the pools when `places` is another array than before.
+   * Places kept free of plants: the feet of the effigies (M4-02) and the settlements (M5-03).
+   * Refills the pools when `places` is another array than before.
    */
-  setClearings(places: readonly Vec3[], radiusM: number): void;
+  setClearings(places: readonly Clearing[]): void;
   /** Wind at the view (world-space vector, m/s). */
   setWind(x: number, y: number, z: number): void;
   /**
@@ -597,11 +604,11 @@ export function createVegetationLayer(options: VegetationLayerOptions): Vegetati
   let clockStart = NaN;
   const treeChunks = new Set<string>();
   const treeFade = new THREE.Vector2();
-  let clearings: readonly Vec3[] = [];
-  let clearingRadius = 0;
+  let clearings: readonly Clearing[] = [];
   /** Plants of `src` standing in a clearing never grow in. */
   const clear = (c: ChunkPlants, src: PoolArrays, born: Float32Array, first: number): void => {
-    for (const p of clearings) {
+    for (const { at: p, radiusM } of clearings) {
+      const clearing = radiusM * toWorld;
       // On the plants' sphere: they stand near the chunk's highest base, not at sea level.
       const r = c.baseRadius;
       const [px, py, pz] = [p.x * r, p.y * r, p.z * r];
@@ -612,7 +619,7 @@ export function createVegetationLayer(options: VegetationLayerOptions): Vegetati
         const z = src.iPos[3 * k + 2] as number;
         const l = Math.hypot(x, y, z);
         const d = Math.hypot(x / l - p.x, y / l - p.y, z / l - p.z) * radius;
-        if (d < clearingRadius) born[first + k] = 1e9;
+        if (d < clearing) born[first + k] = 1e9;
       }
     }
   };
@@ -640,10 +647,9 @@ export function createVegetationLayer(options: VegetationLayerOptions): Vegetati
     treeChunks,
     treeFade,
     setWind,
-    setClearings(places, radiusM) {
+    setClearings(places) {
       if (places === clearings) return;
       clearings = places;
-      clearingRadius = radiusM * toWorld;
       drawnOrder = [];
     },
     setGround(ground) {

@@ -17,6 +17,9 @@ describe('texts about the saved world', () => {
     expect(remadeNotice(0).text).toContain('still stand');
     expect(remadeNotice(1).text).toContain('1 effigy;');
     expect(remadeNotice(2).text).toContain('2 effigies;');
+    expect(remadeNotice(0).text).not.toContain('settlement');
+    expect(remadeNotice(0, 'moved').text).toContain('settlement had to move');
+    expect(remadeNotice(1, 'homeless').text).toMatch(/1 effigy;.*lost their settlement/);
   });
 
   it('say what a new world replaces', () => {

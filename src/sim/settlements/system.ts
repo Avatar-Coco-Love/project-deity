@@ -1,0 +1,217 @@
+/**
+ * The settlements (M5-03): the first group comes to an effigy, finds a place to live and keeps its
+ * stores. Pure and deterministic, stepped from `Sim.tick()`. See docs/ARCHITECTURE.md,
+ * "Settlements".
+ */
+
+import { type EntityId, type SurfacePoint, type Tick, entityId } from '../../shared/types';
+import type { Effigy } from '../effigies';
+import type { FogGrid } from '../fog';
+import {
+  NO_PEOPLE,
+  type People,
+  type Person,
+  generateGroup,
+  isAdult,
+  movePeopleInTime,
+} from '../people';
+import { SETTLEMENT_PARAMS } from './params';
+import { type Hands, RESOURCES, broughtStocks, flowOf, storeOf } from './resources';
+import { type Settlement, type SettlementView, Stage } from './settlement';
+import { type SettlementWorld, type SiteSearch, findSite, isHomeDry } from './site';
+
+/**
+ * What a group without a home is doing: `coming` = on its way, `noSite` = there is no place for it
+ * near any effigy, until the land, the fog or the effigies change.
+ */
+export type Settling = 'coming' | 'noSite' | null;
+
+export interface SettlementSystem {
+  /** Everyone, a new object whenever it changes. */
+  readonly people: People;
+  /** A new array whenever it changes. */
+  readonly settlements: readonly SettlementView[];
+  /** The middles of the settlements that have a place. */
+  readonly homes: readonly SurfacePoint[];
+  readonly settling: Settling;
+  setWorld(world: SettlementWorld | null): void;
+  /** Does the slow part of an arrival ahead of time, if one is to come. Changes no outcome. */
+  prepare(): void;
+  /** Called at every tick the clock reaches. Returns the settlement that found its place now. */
+  advance(tick: Tick): SettlementView | null;
+  /**
+   * For a planet made anew by other code: a settlement whose ground has water in it now moves to the
+   * nearest good place, or looks for one later. Returns those that had to go.
+   */
+  recheck(): readonly SettlementView[];
+}
+
+export interface SettlementSystemOptions {
+  readonly seed: number | string;
+  readonly startTick: Tick;
+  readonly fog: FogGrid | null;
+  readonly effigies: () => readonly Effigy[];
+  /** Compared by identity: a change of the land may make room. */
+  readonly terrainEdits: () => unknown;
+  /** Of a saved world. Default: nobody yet. */
+  readonly people?: People | undefined;
+  readonly settlements?: readonly Settlement[] | undefined;
+}
+
+export function createSettlementSystem(options: SettlementSystemOptions): SettlementSystem {
+  const { fog, effigies } = options;
+  const { stepTicks, arrivalTicks } = SETTLEMENT_PARAMS;
+  let world: SettlementWorld | null = null;
+  let people = options.people ?? NO_PEOPLE;
+  let byId = new Map<EntityId, Person>();
+  /** The first group as if it came at tick 0. */
+  let founders: People | null = null;
+  /** What the last search that found nothing knew, and the effigies tried since. */
+  let tried: { readonly known: readonly unknown[]; readonly at: Set<number> } | null = null;
+
+  const setPeople = (next: People): void => {
+    people = next;
+    byId = new Map(next.persons.map((p) => [p.id, p]));
+  };
+  setPeople(people);
+
+  const handsOf = (members: readonly EntityId[], tick: Tick): Hands => {
+    let adults = 0;
+    for (const id of members) if (isAdult(byId.get(id) as Person, tick)) adults++;
+    return { adults, children: members.length - adults };
+  };
+  /** Ages count from the last step on, so a saved world shows the same as the one it was. */
+  const lastStep = (tick: Tick): Tick => tick - (tick % stepTicks);
+  const viewOf = (s: Settlement, tick: Tick): SettlementView => {
+    const hands = handsOf(s.members, lastStep(tick));
+    const stores = RESOURCES.map((r, i) => {
+      const stock = s.stocks[i] as number;
+      return storeOf(stock, flowOf(r, stock, hands));
+    });
+    return Object.freeze({ ...s, controlled: true, stores: Object.freeze(stores) });
+  };
+
+  let now = options.startTick;
+  let settlements: readonly SettlementView[] = Object.freeze(
+    (options.settlements ?? []).map((s) => viewOf(s, now)),
+  );
+  const homes = (except?: Settlement): SurfacePoint[] =>
+    settlements.flatMap((s) => (s.home && s !== except ? [s.home] : []));
+
+  const search = (w: SettlementWorld, except?: Settlement): SiteSearch => ({
+    world: w,
+    isRevealed: (x, y, z) => !fog || fog.isRevealed(x, y, z),
+    effigies: effigies().map((e) => e.position),
+    homes: homes(except),
+  });
+
+  const makeFounders = (): People => (founders ??= generateGroup({ seed: options.seed, tick: 0 }));
+
+  /**
+   * A place near the first effigy, else near another. One search takes milliseconds, so each step
+   * looks around the first and, in turn, one more. Which one follows from the tick alone, so a world
+   * that was saved in between finds the same.
+   */
+  const findHome = (w: SettlementWorld, tick: Tick): SurfacePoint | null => {
+    const all = effigies();
+    const known = [all, fog?.view, options.terrainEdits()];
+    if (!tried || known.some((x, i) => x !== tried?.known[i])) tried = { known, at: new Set() };
+    const turn = all.length > 1 ? 1 + ((tick / stepTicks) % (all.length - 1)) : 0;
+    for (const i of new Set([0, turn])) {
+      const effigy = all[i];
+      if (!effigy || tried.at.has(i)) continue;
+      const home = findSite(search(w), effigy.position);
+      if (home) {
+        tried = null;
+        return home;
+      }
+      tried.at.add(i);
+    }
+    return null;
+  };
+
+  /** Everyone uses and gathers for the step that ends at `tick`. */
+  const live = (s: SettlementView, tick: Tick): SettlementView => {
+    const hands = handsOf(s.members, tick - stepTicks);
+    const stocks = RESOURCES.map((r, i) => {
+      const stock = s.stocks[i] as number;
+      const { gathered, used } = flowOf(r, stock, hands);
+      return stock + gathered - used;
+    });
+    return viewOf({ ...recordOf(s), stocks: Object.freeze(stocks) }, tick);
+  };
+
+  return {
+    get people() {
+      return people;
+    },
+    get settlements() {
+      return settlements;
+    },
+    get homes() {
+      return homes();
+    },
+    get settling() {
+      const waiting =
+        settlements.length === 0 ? effigies().length > 0 : settlements.some((s) => !s.home);
+      if (!waiting) return null;
+      return tried && tried.at.size >= effigies().length ? 'noSite' : 'coming';
+    },
+    setWorld(next) {
+      world = next;
+      tried = null;
+    },
+    prepare() {
+      if (settlements.length > 0) return;
+      makeFounders();
+      // The distances to fresh water are worked out at the first question.
+      world?.freshWaterDistanceM(0, 0, 1);
+    },
+    advance(tick) {
+      now = tick;
+      if (tick % stepTicks !== 0) return null;
+      if (settlements.length > 0) {
+        settlements = Object.freeze(settlements.map((s) => live(s, tick)));
+      }
+      const homeless = settlements.find((s) => !s.home);
+      if (!world || (settlements.length > 0 && !homeless)) return null;
+      const caller = effigies()[0];
+      if (!caller || (!homeless && tick < caller.tick + arrivalTicks)) return null;
+      const home = findHome(world, tick);
+      if (!home) return null;
+      if (homeless) {
+        const settled = viewOf({ ...recordOf(homeless), home }, tick);
+        settlements = Object.freeze(settlements.map((s) => (s === homeless ? settled : s)));
+        return settled;
+      }
+      setPeople(movePeopleInTime(makeFounders(), tick));
+      founders = null;
+      const members = Object.freeze(people.persons.map((p) => p.id));
+      const stocks = Object.freeze(broughtStocks(handsOf(members, tick)));
+      const first = viewOf(
+        { id: entityId(1), stage: Stage.Band, home, founded: tick, members, stocks },
+        tick,
+      );
+      settlements = Object.freeze([first]);
+      return first;
+    },
+    recheck() {
+      const w = world;
+      if (!w) return [];
+      const gone: SettlementView[] = [];
+      for (const s of settlements) {
+        if (!s.home || isHomeDry(w, s.home)) continue;
+        const moved = viewOf({ ...recordOf(s), home: findSite(search(w, s), s.home) }, now);
+        settlements = Object.freeze(settlements.map((x) => (x === s ? moved : x)));
+        gone.push(moved);
+      }
+      return gone;
+    },
+  };
+}
+
+/** What is saved of a settlement. */
+export function recordOf(s: Settlement): Settlement {
+  const { id, stage, home, founded, members, stocks } = s;
+  return { id, stage, home, founded, members, stocks };
+}

@@ -43,6 +43,7 @@ const facts = (over: Partial<PlaceFacts> = {}): PlaceFacts => ({
   weather,
   deposit: null,
   fish: null,
+  settlement: [],
   flooding: false,
   herd: null,
   animals: [{ label: 'Animals', value: 'Deer' }],
@@ -88,6 +89,11 @@ describe('placeCard', () => {
     expect(read(facts({ point: river, flooding: true }))).toContain(
       'Water: Fresh water, less than 1 m deep, in flood',
     );
+  });
+
+  it('tells who lives there first (M5-03)', () => {
+    const settlement = [{ label: 'Settlement', value: '36 people' }];
+    expect(read(facts({ settlement })).slice(0, 2)).toEqual(['Forest', 'Settlement: 36 people']);
   });
 
   it('tells what the ground holds, on dry land and in rivers (M5-01)', () => {

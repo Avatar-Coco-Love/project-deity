@@ -33,14 +33,25 @@ export function saveNotice(state: SaveSlotState): SaveNotice | null {
   return NOTICES[state] ?? null;
 }
 
-/** After an update of the game generated the saved planet anew; `lost`: effigies now under water. */
-export function remadeNotice(lost: number): SaveNotice {
+/**
+ * After an update of the game generated the saved planet anew; `lost`: effigies now under water;
+ * `people`: what became of a settlement whose ground is (M5-03).
+ */
+export function remadeNotice(
+  lost: number,
+  people: 'stayed' | 'moved' | 'homeless' = 'stayed',
+): SaveNotice {
   const effigies = lost === 1 ? '1 effigy' : `${lost} effigies`;
   const text =
     lost === 0
       ? 'An update of the game reshaped this world. Your effigies still stand.'
       : `An update of the game reshaped this world. The water took ${effigies}; the faith is yours again.`;
-  return { text, reload: false };
+  const home = {
+    stayed: '',
+    moved: ' The settlement had to move to dry land.',
+    homeless: ' The people lost their settlement to the water and look for dry land.',
+  }[people];
+  return { text: text + home, reload: false };
 }
 
 export const NEW_WORLD_TITLE = 'Start a new world?';

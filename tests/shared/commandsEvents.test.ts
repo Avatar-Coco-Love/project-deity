@@ -31,6 +31,8 @@ function describeEvent(ev: GameEvent): string {
       return `built:${ev.effigyId}@${ev.tick}`;
     case 'FogRevealed':
       return `fog:${ev.radius}@${ev.tick}`;
+    case 'PeopleSettled':
+      return `settled:${ev.count}@${ev.tick}`;
     case 'TerrainEdited':
       return `edited:${ev.metres}@${ev.tick}`;
     case 'CommandRejected':
@@ -132,6 +134,7 @@ describe('events', () => {
     expectTypeOf<GameEventType>().toEqualTypeOf<
       | 'EffigyBuilt'
       | 'FogRevealed'
+      | 'PeopleSettled'
       | 'TerrainEdited'
       | 'CommandRejected'
       | 'DayStarted'

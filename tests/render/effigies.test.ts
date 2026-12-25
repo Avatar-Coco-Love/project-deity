@@ -119,6 +119,36 @@ describe('effigy layer', () => {
     expect(layer.stats.beacons).toBe(0);
   });
 
+  it('marks settlements with a sign of their own from any height (M5-03)', () => {
+    const { layer, look, array } = setup();
+    layer.setHomes([latLonToVec3(0, 0.005), latLonToVec3(0, Math.PI)]);
+    for (const distance of [1.05, 3, 6]) {
+      look(distance);
+      // The one behind the planet is not drawn.
+      expect(layer.stats).toEqual({ statues: 0, beacons: 1 });
+      expect(array(1, 'iKind')[0]).toBe(3);
+      expect(array(1, 'iPos')[3]).toBeGreaterThanOrEqual(12);
+      // East of the middle of the 400 x 800 view, by what it is off at that distance.
+      const px =
+        (400 / Math.tan(Math.PI / 6)) * (Math.sin(0.005) / (distance - 1.01 - 8 / PLANET_RADIUS_M));
+      const near = layer.signNear(200 + px, 403);
+      expect(near?.home).toEqual(latLonToVec3(0, 0.005));
+      expect(near?.px).toBeCloseTo(3, 0);
+    }
+    expect(layer.triangles).toBe(0);
+    layer.setMark({ dirX: 0, dirY: 0, dirZ: 1, refused: false });
+    layer.setEffigies(Array.from({ length: 300 }, (_, i) => effigy(i + 1, 0.0002 * i, 0)));
+    look(1.1);
+    // Room is kept for both homes and the mark.
+    expect(layer.stats.beacons).toBe(255);
+    layer.setMark(null);
+    layer.setEffigies([]);
+    layer.setHomes([]);
+    look(1.1);
+    expect(layer.signNear(200, 400)).toBeNull();
+    expect(layer.stats.beacons).toBe(0);
+  });
+
   it('the statue reaches into the ground on the steepest slope and has a glowing flame', () => {
     const g = effigyGeometry();
     g.computeBoundingBox();

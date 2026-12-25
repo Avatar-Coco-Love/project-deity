@@ -19,6 +19,8 @@ import type { World } from '../../world/worldQuery';
 import type { Effigy } from '../effigies';
 import type { FaithStore } from '../faith';
 import type { FogGrid } from '../fog';
+import { SITE_PARAMS } from '../settlements/params';
+import { isWithin } from '../settlements/site';
 import { SHAPE_LAND } from './params';
 
 /** The part of the world this miracle reads and changes. */
@@ -45,18 +47,25 @@ export interface ShapeLandOptions {
   readonly fog: FogGrid | null;
   readonly faith: FaithStore;
   readonly effigies: () => readonly Effigy[];
+  /** The middles of the settlements (M5-03). Default none. */
+  readonly homes?: () => readonly SurfacePoint[];
   /** Edits of a saved world. Default none. */
   readonly edits?: readonly TerrainEdit[] | undefined;
 }
 
 export function createShapeLand(options: ShapeLandOptions): ShapeLandSystem {
-  const { fog, faith, effigies } = options;
+  const { fog, faith, effigies, homes = () => [] } = options;
   let world: ShapeableWorld | null = null;
   let edits = terrainEditList(options.edits ?? []);
-  const clear = 2 * Math.sin(rad(SHAPE_LAND.radiusM + SHAPE_LAND.effigyFootM) / 2);
 
-  const nearEffigy = (c: SurfacePoint): boolean =>
-    effigies().some(({ position: q }) => Math.hypot(q.x - c.x, q.y - c.y, q.z - c.z) < clear);
+  /** The brush would reach the foot of an effigy or the ground of a settlement. */
+  const nearBuilt = (c: SurfacePoint): boolean => {
+    const { radiusM, effigyFootM } = SHAPE_LAND;
+    return (
+      effigies().some((e) => isWithin(e.position, c, radiusM + effigyFootM)) ||
+      homes().some((h) => isWithin(h, c, radiusM + SITE_PARAMS.radiusM))
+    );
+  };
 
   /** The dab and the list after it, or why not. */
   const plan = (
@@ -75,9 +84,9 @@ export function createShapeLand(options: ShapeLandOptions): ShapeLandSystem {
     const metres = kind === 'raiseLand' ? SHAPE_LAND.stepM : -SHAPE_LAND.stepM;
     const asked: TerrainEdit = { center: p, radius: RADIUS, metres };
     const merged = mergedDab(edits, asked, rad(SHAPE_LAND.mergeM));
-    // Moved too near an effigy that was raised after the edit it would join: it stays where asked.
-    const dab = nearEffigy(merged.center) ? asked : merged;
-    if (nearEffigy(dab.center)) return 'occupied';
+    // Moved too near something that came after the edit it would join: it stays where asked.
+    const dab = nearBuilt(merged.center) ? asked : merged;
+    if (nearBuilt(dab.center)) return 'occupied';
     const now = world.elevationM(p.x, p.y, p.z);
     const moved = Math.abs(world.elevationAfterEditM(p.x, p.y, p.z, dab) - now);
     if (moved < SHAPE_LAND.minEffectM) return 'limit';

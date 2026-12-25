@@ -23,7 +23,7 @@ The game combines **Black & White** (indirect god influence, miracles, effigies)
 5. **Every new system states its cost** (worker ms, main-thread ms, draw calls, memory, test time) in its roadmap entry and measures it in its PR, as M3 already does.
 
 ## Settlements: control, planning and survival (owner direction 2026-12-21; design for M5)
-The owner's ideas, refined into one model. Nothing here is built yet. M5 tasks are written from this section.
+The owner's ideas, refined into one model. Built so far: the group with its stage, home, members and stocks (M5-03, "Settlements" in ARCHITECTURE.md). M5 tasks are written from this section.
 
 ### Control
 - **Controlled settlements** (inside the god's reach, with enough devotion; see "Decisions made for the owner") have a per-settlement **planning toggle**:
@@ -75,7 +75,7 @@ The owner's ideas, refined into one model. Nothing here is built yet. M5 tasks a
 Deposits of stone, clay, salt, iron, copper and tin, and the fish each water can hold (M5-01, "Deposits and fish" in ARCHITECTURE.md). Stone or clay is near almost all good land; ores are a journey, tin the longest, so the bronze and iron ages pull people into the mountains.
 
 ## People, daily life and the god's character (owner direction 2026-12-23; design for M5)
-How the ideas the owner likes from other games fit into one design. Nothing here is built yet. It adds to "Settlements" above; it does not replace it.
+How the ideas the owner likes from other games fit into one design. Only the records of persons are built (M5-02). It adds to "Settlements" above; it does not replace it.
 
 - **Dwarf Fortress is the person**: body, mind, history.
 - **Oxygen Not Included is the day**: who does what, and when.

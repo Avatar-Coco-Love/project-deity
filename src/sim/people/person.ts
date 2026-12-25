@@ -1,5 +1,5 @@
 /**
- * The person record (M5-02): plain data, saved from M5-03 on. Nothing that can be worked out is
+ * The person record (M5-02): plain data, part of the save. Nothing that can be worked out is
  * stored: age comes from the birth and the clock, kin from the parents, devotion from the
  * feelings. See docs/ARCHITECTURE.md, "People".
  */
@@ -128,6 +128,15 @@ export interface People {
   readonly houses: readonly House[];
   readonly feuds: readonly Feud[];
 }
+
+/** A world nobody lives in yet. */
+export const NO_PEOPLE: People = Object.freeze({
+  version: PEOPLE_VERSION,
+  persons: Object.freeze([]),
+  dead: Object.freeze([]),
+  houses: Object.freeze([]),
+  feuds: Object.freeze([]),
+});
 
 /** Whole years: one per game year (8 days). */
 export function ageAt(person: Pick<Kin, 'birth'>, tick: Tick): number {

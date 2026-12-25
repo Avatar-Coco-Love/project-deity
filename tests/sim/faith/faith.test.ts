@@ -21,6 +21,8 @@ import {
 const world: SimWorld = {
   standingWaterAt: (x, _y, z) =>
     Math.round((Math.atan2(x, z) * 180) / Math.PI) === 5 ? 'ocean' : 'none',
+  fertilityAt: () => 0.5,
+  freshWaterDistanceM: () => 500,
   slopeAt: () => 0,
   elevationM: () => 100,
   elevationAfterEditM: () => 100,

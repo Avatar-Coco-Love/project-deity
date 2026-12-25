@@ -1,8 +1,8 @@
 /**
  * The god's effigies (M4-02): a low-poly statue holding up a flame, and a beacon at the flame that
  * keeps a readable size on screen from any height, so an effigy is found from orbit. One draw call
- * for all statues, one for all beacons; the second also draws the mark at a place the player holds
- * on. See docs/ARCHITECTURE.md, "Effigies".
+ * for all statues, one for all beacons; the second also draws the sign of a settlement (M5-03) and the mark at a place
+ * the player holds on. See docs/ARCHITECTURE.md, "Effigies".
  *
  * Culling (frustum, horizon) runs per effigy on the main thread: there are few. The horizon test is
  * needed besides the depth test because the far side of the planet may have no chunks to hide them.
@@ -31,6 +31,11 @@ const EFFIGY_MAX_BEACONS = 256;
 /** Beacon radius: this many CSS px, or this many metres (the glow of the flame) if larger. */
 const BEACON_PX = 13;
 const BEACON_M = 6;
+/** Radius (CSS px) of the tent that marks a settlement, and its height over the ground (metres). */
+const CAMP_PX = 12;
+/** A tap this near its middle (CSS px) is on the tent, its dark edge included. */
+export const CAMP_TAP_PX = 15;
+const CAMP_UP_M = 8;
 /** Radius (CSS px) of the mark at a held place: wider than the finger on it. */
 const MARK_PX = 30;
 /** Time a new statue takes to rise (s). */
@@ -66,6 +71,10 @@ export interface EffigyMark {
 export interface EffigyLayer {
   readonly object: THREE.Group;
   setEffigies(effigies: readonly Effigy[]): void;
+  /** Where people live (unit directions), a new array whenever it changes. */
+  setHomes(homes: readonly Vec3[]): void;
+  /** The home whose sign was drawn nearest to a CSS pixel in the last frame, and how far (px). */
+  signNear(x: number, y: number): { readonly home: Vec3; readonly px: number } | null;
   /** Marks a place on the ground, or none. */
   setMark(mark: EffigyMark | null): void;
   /** The ground moved (new terrain): heights are looked up again. */
@@ -209,7 +218,7 @@ const BEACON_VERTEX = /* glsl */ `
 uniform float uPlanetRadius;
 uniform vec2 uHalfViewport;
 attribute vec4 iPos;
-// 0 effigy, 1 mark, 2 refused mark; share of the far sign; depth as a fraction of the distance.
+// 0 effigy, 1 mark, 2 refused mark, 3 settlement; share of the far sign; depth as a fraction of the distance.
 attribute vec3 iKind;
 varying mediump vec2 vAt;
 varying mediump float vPx;
@@ -256,6 +265,16 @@ void main() {
     a = max(max(halo, dark * vKind.y), shape);
     col = mix(vec3(1.0, 0.55, 0.15) * (halo / max(a, 0.001)),
       mix(vec3(1.0, 0.6, 0.15), vec3(1.0, 0.93, 0.7), gem), shape);
+  } else if (vKind.x > 2.5) {
+    // A settlement: a tent with a lit door, dark around it.
+    mediump float x = abs(vAt.x);
+    mediump float tent = max(-0.55 - vAt.y, x * 0.8 + vAt.y * 0.6 - 0.45);
+    mediump float door = max(-0.55 - vAt.y, x * 0.93 + vAt.y * 0.37 - 0.02);
+    mediump float mark = 1.0 - smoothstep(-0.5 * e, 0.5 * e, tent);
+    mediump float rim = 1.0 - smoothstep(0.18, 0.18 + 2.0 * e, tent);
+    a = max(mark, rim * 0.6);
+    col = mix(vec3(0.95, 0.9, 0.78), vec3(1.0, 0.42, 0.08), 1.0 - smoothstep(-0.5 * e, 0.5 * e, door)) *
+      (mark / max(a, 0.001));
   } else {
     // A held place: a pulsing ring, gold, or red with a bar across it when refused.
     bool no = vKind.x > 1.5;
@@ -377,6 +396,12 @@ export function createEffigyLayer(options: EffigyLayerOptions): EffigyLayer {
   let placed: Placed[] = [];
   let source: readonly Effigy[] = [];
   let mark: EffigyMark | null = null;
+  let homes: readonly Vec3[] = [];
+  /** Ground heights at the homes, looked up when needed. */
+  let homeHeights: number[] = [];
+  /** The signs of the last frame, CSS px. */
+  let signs: { home: Vec3; x: number; y: number }[] = [];
+  const projected = new THREE.Vector3();
   let shown = false;
   let clock = 0;
   const frustum = new THREE.Frustum();
@@ -394,16 +419,31 @@ export function createEffigyLayer(options: EffigyLayerOptions): EffigyLayer {
           old.get(effigy.id) ?? { effigy, height: null, since: shown ? clock : -Infinity },
       );
     },
+    setHomes(next) {
+      if (next === homes) return;
+      homes = next;
+      homeHeights = [];
+    },
+    signNear(x, y) {
+      let near: { home: Vec3; px: number } | null = null;
+      for (const s of signs) {
+        const px = Math.hypot(s.x - x, s.y - y);
+        if (!near || px < near.px) near = { home: s.home, px };
+      }
+      return near;
+    },
     setMark(next) {
       mark = next;
     },
     groundChanged() {
       for (const p of placed) p.height = null;
+      homeHeights = [];
     },
     update({ camera, width, height, nowS, budget, show }) {
       clock = nowS;
       shown = show;
-      if (!show || (placed.length === 0 && !mark)) {
+      signs = [];
+      if (!show || (placed.length === 0 && homes.length === 0 && !mark)) {
         statues.mesh.visible = beacons.mesh.visible = false;
         statues.begin();
         statues.end();
@@ -468,12 +508,25 @@ export function createEffigyLayer(options: EffigyLayerOptions): EffigyLayer {
         const lift = LIFT_M + (3 * px * dist) / pxM;
         beacons.array('iKind').set([kind, far, Math.max(0.5, 1 - lift / dist)], 3 * i);
       };
-      for (const s of seen.slice(0, EFFIGY_MAX_BEACONS - 1)) {
+      for (const s of seen.slice(0, Math.max(0, EFFIGY_MAX_BEACONS - 1 - homes.length))) {
         const glow = (BEACON_M * pxM) / s.dist;
         // The sign gives way to the statue as that becomes readable.
         const far = Math.min(1, Math.max(0, 2 - (2 * glow) / BEACON_PX));
         beacon(s.at, Math.max(BEACON_PX, glow) * s.rise, 0, far);
       }
+      homes.slice(0, EFFIGY_MAX_BEACONS - 1).forEach((d, i) => {
+        const ground = (homeHeights[i] ??= surfaceHeight(d.x, d.y, d.z));
+        const at = place(d, ground, CAMP_UP_M, EFFIGY_FLAME_M);
+        if (!at) return;
+        beacon(at, CAMP_PX, 3, 1);
+        projected
+          .set(...at)
+          .divideScalar(toM)
+          .add(cam)
+          .project(camera);
+        const [x, y] = [((1 + projected.x) * width) / 2, ((1 - projected.y) * height) / 2];
+        signs.push({ home: d, x, y });
+      });
       if (mark) {
         const d = { x: mark.dirX, y: mark.dirY, z: mark.dirZ };
         const at = place(d, surfaceHeight(d.x, d.y, d.z), 0, EFFIGY_FLAME_M);

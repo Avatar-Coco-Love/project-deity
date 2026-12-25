@@ -29,8 +29,9 @@ import type { WorkerChunkBuilderStats } from '../world/workerChunkBuilder';
 import { createTerrainChunkBuilder, parseChunkWorkers } from '../workers/chunkWorkerClient';
 import { type BrushMark, createBrushRing } from './brushRing';
 import { createSurfaceMarker } from './surfaceMarker';
-import { EFFIGY_CLEARING_M, type EffigyMark, createEffigyLayer } from './effigies';
+import { CAMP_TAP_PX, EFFIGY_CLEARING_M, type EffigyMark, createEffigyLayer } from './effigies';
 import type { Effigy } from '../sim/effigies';
+import { SITE_PARAMS } from '../sim/settlements/params';
 import {
   createRevealState,
   revealNow,
@@ -83,7 +84,7 @@ import {
 import { type AmbientStats, createAmbientLayer } from './ambient/layer';
 import { createWorld } from '../world/worldQuery';
 import { createSurfaceSample, drawnWaterKind } from '../world/chunkSurface';
-import { createPointing, type HoldPlace } from './pointing';
+import { createPointing, type HoldPlace, meansSettlement } from './pointing';
 import { encodeSeasonRain } from '../world/vegetation/snap';
 import { CHUNK_SEASON_RAIN_FIELD } from '../world/terrainChunk';
 
@@ -180,6 +181,11 @@ export interface PlanetScene {
   readonly cameraState: OrbitState;
   /** The press that is becoming a hold (`GestureTracker.press`), for feedback; null = none. */
   readonly press: { readonly x: number; readonly y: number; readonly progress: number } | null;
+  /**
+   * Marks where people live (M5-03, unit directions) and keeps the ground there free of plants. Does
+   * nothing while the array is the same.
+   */
+  setHomes(homes: readonly Vec3[]): void;
   /** Shows the god's effigies (M4-02). Does nothing while the array is the same: call it every frame. */
   setEffigies(effigies: readonly Effigy[]): void;
   /** Marks a place the player holds on (M4-02), or none. */
@@ -338,6 +344,8 @@ function seasonRainFor(view: PlanetView): Uint8Array | null {
 
 /** Vertical field of view (degrees) on landscape screens. */
 const BASE_FOV = 50;
+/** Half the least size (CSS px) of what a finger can hit. */
+const FINGER_PX = 22;
 /** Longest `onReveal` waits (ms) for the warm-ups (wildlife, ambient life); what is left is dropped. */
 const WARM_UP_WAIT_MS = 3000;
 
@@ -438,21 +446,31 @@ export function createPlanetScene(
   });
 
   const onTap = options.onTap;
+  /** The ground at a direction, as if a ray had hit it. */
+  const hitAt = (at: Vec3): SurfaceHit => {
+    const r = PLANET_RADIUS + drawnSurfaceFn(at.x, at.y, at.z);
+    const [x, y, z] = [at.x * r, at.y * r, at.z * r];
+    const t = Math.hypot(x - camera.position.x, y - camera.position.y, z - camera.position.z);
+    return { t, x, y, z, dirX: at.x, dirY: at.y, dirZ: at.z };
+  };
   const tap = (clientX: number, clientY: number): void => {
     let hit = pick(clientX, clientY);
     const rect = canvas.getBoundingClientRect();
-    const herd = wildlife.pick(clientX - rect.left, clientY - rect.top, hit?.t, (x, y, z) =>
-      isRevealedIn(fogView, x, y, z),
-    );
-    const at = herd !== null && !hit ? wildlife.positionOf(herd) : null;
-    if (at) {
-      const r = PLANET_RADIUS + drawnSurfaceFn(at.x, at.y, at.z);
-      const [x, y, z] = [at.x * r, at.y * r, at.z * r];
-      const t = Math.hypot(x - camera.position.x, y - camera.position.y, z - camera.position.z);
-      hit = { t, x, y, z, dirX: at.x, dirY: at.y, dirZ: at.z };
+    const [x, y] = [clientX - rect.left, clientY - rect.top];
+    const animals = wildlife.pick(x, y, hit?.t, (dx, dy, dz) => isRevealedIn(fogView, dx, dy, dz));
+    const sign = effigies.signNear(x, y);
+    if (sign && meansSettlement(sign.px, animals?.px ?? null, CAMP_TAP_PX, FINGER_PX)) {
+      onTap?.(hitAt(sign.home), null);
+      return;
+    }
+    if (!animals) {
+      onTap?.(pointing.tap(hit), null);
+      return;
     }
     // An animal is tapped where it stands.
-    onTap?.(herd === null ? pointing.tap(hit) : hit, herd);
+    const at = hit ? null : wildlife.positionOf(animals.id);
+    if (at) hit = hitAt(at);
+    onTap?.(hit, animals.id);
   };
   const input = attachOrbitInput(canvas, orbit, {
     onIntent: (intent) => {
@@ -667,6 +685,12 @@ export function createPlanetScene(
   scene.add(effigies.object);
   renderer.compile(effigies.object, camera, scene);
   let effigiesShown: readonly Effigy[] = [];
+  let homesShown: readonly Vec3[] = [];
+  const clearPlants = (): void =>
+    vegetation.setClearings([
+      ...effigiesShown.map((e) => ({ at: e.position, radiusM: EFFIGY_CLEARING_M })),
+      ...homesShown.map((at) => ({ at, radiusM: SITE_PARAMS.radiusM })),
+    ]);
   const brush = createBrushRing(PLANET_RADIUS, drawnSurfaceFn, uniforms.values);
   scene.add(brush.object);
   let editsShown: readonly TerrainEdit[] = [];
@@ -866,10 +890,13 @@ export function createPlanetScene(
       if (next === effigiesShown) return;
       effigiesShown = next;
       effigies.setEffigies(next);
-      vegetation.setClearings(
-        next.map((e) => e.position),
-        EFFIGY_CLEARING_M,
-      );
+      clearPlants();
+    },
+    setHomes(next) {
+      if (next === homesShown) return;
+      homesShown = next;
+      effigies.setHomes(next);
+      clearPlants();
     },
     setEffigyMark: (mark) => effigies.setMark(mark),
     setTerrainEdits(edits) {

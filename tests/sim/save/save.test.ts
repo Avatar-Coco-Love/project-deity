@@ -5,6 +5,7 @@ import type { EntityId } from '../../../src/shared/types';
 import {
   EFFIGY_MAX_ID,
   FAITH_UNITS,
+  NO_PEOPLE,
   MIGRATIONS,
   SAVE_VERSION,
   SHAPE_LAND,
@@ -42,12 +43,17 @@ function plain(wet = Infinity): SimWorld {
   };
   return {
     standingWaterAt: (x, _y, z) => (Math.atan2(x, z) * PLANET_RADIUS_M > wet ? 'ocean' : 'none'),
+    fertilityAt: () => 0.5,
+    freshWaterDistanceM: () => 500,
     slopeAt: () => 0,
     elevationM: (x, y, z) => height(x, y, z),
     elevationAfterEditM: (x, y, z, e) => height(x, y, z, editMetresAt(e, x, y, z)),
     setTerrainEdits: (edits) => field.set(edits),
   };
 }
+
+// eslint-disable-next-line @typescript-eslint/no-explicit-any
+type Mutable = Record<string, any>;
 
 const noEdits = new Float64Array(0);
 const camera = { lat: 0.3, lon: -2, distance: 1.02, heading: 1 };
@@ -122,6 +128,26 @@ describe('a saved world', () => {
     expect(save).toEqual(copy);
   });
 
+  it('saved at any moment around the arrival, goes on the same (M5-03)', () => {
+    const fresh = (): Sim => {
+      const sim = createSim({ seed: 3, startTick: 0, fog: createFogGrid() });
+      sim.setWorld(plain());
+      sim.enqueue({ type: 'PlaceEffigy', position: at(0) });
+      return sim;
+    };
+    const whole = fresh();
+    for (let i = 0; i < 400; i++) whole.tick();
+    expect(whole.getView().settlements).toHaveLength(1);
+    for (const stop of [1, 60, 99, 100, 101, 149, 150, 260]) {
+      const first = fresh();
+      for (let i = 0; i < stop; i++) first.tick();
+      const second = resume(stored(captureSave({ view: first.getView(), camera })));
+      expect(state(second.getView()), `${stop}`).toEqual(state(first.getView()));
+      for (let i = stop; i < 400; i++) second.tick();
+      expect(state(second.getView()), `${stop}`).toEqual(state(whole.getView()));
+    }
+  });
+
   it('knows when nothing changed', () => {
     const sim = played();
     sim.enqueue({ type: 'SetTimeSpeed', speed: 0 });
@@ -172,6 +198,41 @@ describe('the planet generated anew', () => {
     expect(resume(save).recheckEffigies()).toEqual([]);
   });
 
+  it('moves a settlement out of the water, after the effigies (M5-03)', () => {
+    const sim = played();
+    for (let i = 0; i < 200; i++) sim.tick();
+    const [settled] = sim.getView().settlements;
+    if (!settled?.home) throw new Error('nobody came');
+    const save = stored(captureSave({ view: sim.getView(), camera }));
+    const east = Math.atan2(settled.home.x, settled.home.z) * PLANET_RADIUS_M;
+    // Dry ground stays home, also when it is steep now.
+    const same = resume(save, { ...plain(east + 40), slopeAt: () => 2 });
+    expect(same.recheckSettlements()).toEqual([]);
+    expect(state(same.getView())).toEqual(state(sim.getView()));
+    // Water up to 20 m past the middle.
+    const shore = resume(save, plain(east + 20));
+    shore.recheckEffigies();
+    const [moved] = shore.recheckSettlements();
+    expect(moved?.home).not.toBeNull();
+    expect(moved).toMatchObject({ members: settled.members, stocks: settled.stocks });
+    const { x, z } = moved?.home ?? { x: 0, z: 0 };
+    expect(Math.atan2(x, z) * PLANET_RADIUS_M).toBeLessThan(east + 20 - 45);
+    expect(shore.getView().settlements).toEqual([moved]);
+    expect(shore.recheckSettlements()).toEqual([]);
+    // Nothing but water: they wait without a home, live on, are saved so, and settle later.
+    const sunk = resume(save, plain(-Infinity));
+    expect(sunk.recheckSettlements()).toMatchObject([{ home: null }]);
+    for (let i = 0; i < 300; i++) sunk.tick();
+    expect(sunk.getView()).toMatchObject({ settling: 'noSite', settlements: [{ home: null }] });
+    const later = resume(stored(captureSave({ view: sunk.getView(), camera })));
+    let told = 0;
+    later.on('PeopleSettled', (e) => (told = e.newcomers ? 0 : e.count));
+    for (let i = 0; i < 100; i++) later.tick();
+    expect(told).toBe(settled.members.length);
+    expect(later.getView().settling).toBeNull();
+    expect(later.getView().people).toEqual(sim.getView().people);
+  });
+
   it('never leaves a player without an effigy and the faith for one', () => {
     const { view } = { view: played().getView() };
     const broke = { ...stored(captureSave({ view, camera })), faithUnits: 0 };
@@ -188,13 +249,32 @@ describe('versions', () => {
   it('reads a save of version 1', () => {
     const v1 = saveV1();
     const save = stored(v1);
-    expect(save).toEqual({ ...v1, version: SAVE_VERSION });
+    expect(save).toEqual({ ...v1, version: SAVE_VERSION, people: NO_PEOPLE, settlements: [] });
     const view = resume(save).getView();
     expect(view).toMatchObject({ seed: 'atlantis', tick: 34567, timeSpeed: 10 });
     expect(view.faith.units).toBe(12345);
     expect(view.effigies).toEqual(v1['effigies']);
     expect(view.terrainEdits.map((e) => e.metres)).toEqual([24, -8]);
     expect(view.fog?.cells).toEqual((v1['fog'] as SaveData['fog']).cells);
+  });
+
+  it('sends a group to the effigies of a save of version 1 (M5-03)', () => {
+    // The first effigy of the fixture stands in the fog, the second too: lift it.
+    const fog = { n: 64, cells: new Uint8Array(24576).fill(255) };
+    const sim = resume(stored({ ...saveV1(), fog }));
+    const before = sim.getView();
+    for (let i = 0; i < 100; i++) sim.tick();
+    const { settlements, people, effigies, terrainEdits, faith } = sim.getView();
+    expect(settlements).toHaveLength(1);
+    expect(settlements[0]?.members).toHaveLength(people.persons.length);
+    expect(effigies).toBe(before.effigies);
+    expect(terrainEdits).toBe(before.terrainEdits);
+    expect(faith.units).toBeGreaterThan(before.faith.units);
+    expect(faith.perHour).toBe(before.faith.perHour);
+    // And it is saved with everyone.
+    const again = stored(captureSave({ view: sim.getView(), camera }));
+    expect(again.version).toBe(2);
+    expect(state(resume(again).getView())).toEqual(state(sim.getView()));
   });
 
   it('has a migration from every older version', () => {
@@ -301,6 +381,40 @@ describe('data that is not a sound save', () => {
     ['too many edits', { terrainEdits: new Float64Array(5 * (SHAPE_LAND.maxEdits + 1)).fill(0.5) }],
   ])('is refused: %s', (_, wrong) => {
     expect(readSave({ ...saveV1(), ...wrong })).toMatchObject({ kind: 'unreadable' });
+  });
+
+  it.each<[string, (s: Mutable) => void]>([
+    ['no people', (s) => delete s['people']],
+    ['no settlements', (s) => delete s['settlements']],
+    ['a person without a body', (s) => delete s['people'].persons[3].body],
+    ['a person nobody lives with', (s) => s['settlements'][0].members.pop()],
+    ['a member who is nobody', (s) => (s['settlements'][0].members[0] = 9999)],
+    [
+      'a member of two settlements',
+      (s) => s['settlements'].push({ ...s['settlements'][0], id: 2 }),
+    ],
+    [
+      'a settlement of nobody',
+      (s) => s['settlements'].push({ ...s['settlements'][0], id: 2, members: [] }),
+    ],
+    ['a home nowhere', (s) => (s['settlements'][0].home = { x: 0, y: NaN, z: 1 })],
+    ['a home in the sky', (s) => (s['settlements'][0].home = { x: 0, y: 0, z: 2 })],
+    ['a settlement from the future', (s) => (s['settlements'][0].founded = 1e9)],
+    ['an unknown stage', (s) => (s['settlements'][0].stage = 9)],
+    ['a negative stock', (s) => (s['settlements'][0].stocks[0] = -1)],
+    ['a stock that is no number', (s) => (s['settlements'][0].stocks[1] = NaN)],
+    ['part of a unit', (s) => (s['settlements'][0].stocks[1] = 0.5)],
+    ['a missing stock', (s) => s['settlements'][0].stocks.pop()],
+    ['settlements in text', (s) => (s['settlements'] = 'none')],
+  ])('is refused: %s (M5-03)', (_, spoil) => {
+    const sim = played();
+    for (let i = 0; i < 200; i++) sim.tick();
+    const save = structuredClone(
+      captureSave({ view: sim.getView(), camera }),
+    ) as unknown as Mutable;
+    expect(readSave(save).kind).toBe('ok');
+    spoil(save);
+    expect(readSave(save)).toMatchObject({ kind: 'unreadable' });
   });
 
   it.each([undefined, null, 0, '', 'save', [], {}, new Uint8Array(4)])('is refused: %o', (raw) => {

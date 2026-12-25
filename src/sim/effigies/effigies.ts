@@ -5,11 +5,12 @@
 
 import type { CommandRejectionReason } from '../../shared/events';
 import { unitOrNull } from '../../shared/math';
-import { PLANET_RADIUS_M } from '../../shared/scale';
 import { entityId, type EntityId, type SurfacePoint, type Tick } from '../../shared/types';
 import type { World } from '../../world/worldQuery';
 import { type FaithStore, effigyCost } from '../faith';
 import type { FogGrid } from '../fog';
+import { SITE_PARAMS } from '../settlements/params';
+import { isWithin } from '../settlements/site';
 
 /** Steepest ground (rise over run, `World.slopeAt`) an effigy stands on: ~22 degrees. */
 export const EFFIGY_MAX_SLOPE = 0.4;
@@ -105,15 +106,15 @@ export function groundRefusal(
   return world.slopeAt(x, y, z) <= EFFIGY_MAX_SLOPE ? null : 'steep';
 }
 
-/** `saved`: the effigies of a saved world. */
+/** `saved`: the effigies of a saved world; `homes`: the middles of the settlements (M5-03). */
 export function createEffigySystem(
   fog: FogGrid | null,
   faith: FaithStore,
   saved: readonly Effigy[] = [],
+  homes: () => readonly SurfacePoint[] = () => [],
 ): EffigySystem {
   let world: EffigyWorld | null = null;
   let effigies = effigyList(saved);
-  const spacing = 2 * Math.sin(EFFIGY_MIN_SPACING_M / PLANET_RADIUS_M / 2);
 
   const check = (p: SurfacePoint | null): CommandRejectionReason | null => {
     if (!p) return 'invalid';
@@ -122,9 +123,9 @@ export function createEffigySystem(
     if (effigies.length > 0 && fog && !fog.isRevealed(p.x, p.y, p.z)) return 'fog';
     const ground = groundRefusal(world, p);
     if (ground) return ground;
-    const near = effigies.some(
-      ({ position: q }) => Math.hypot(q.x - p.x, q.y - p.y, q.z - p.z) < spacing,
-    );
+    const near =
+      effigies.some((e) => isWithin(e.position, p, EFFIGY_MIN_SPACING_M)) ||
+      homes().some((h) => isWithin(h, p, SITE_PARAMS.effigyClearM));
     if (near) return 'occupied';
     // Last: no use saving up for a place that would be refused anyway.
     return faith.canAfford(effigyCost(effigies.length)) ? null : 'faith';
