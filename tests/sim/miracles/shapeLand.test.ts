@@ -30,6 +30,8 @@ function plain(): SimWorld & { edits: () => readonly TerrainEdit[] } {
   };
   return {
     standingWaterAt: (x, _y, z) => (Math.atan2(x, z) * PLANET_RADIUS_M > 2000 ? 'ocean' : 'none'),
+    fertilityAt: () => 0.5,
+    freshWaterDistanceM: () => 500,
     slopeAt: () => 0,
     elevationM: (x, y, z) => height(x, y, z),
     elevationAfterEditM: (x, y, z, e) => height(x, y, z, editMetresAt(e, x, y, z)),

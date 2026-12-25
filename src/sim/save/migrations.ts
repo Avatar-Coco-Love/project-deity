@@ -3,8 +3,10 @@
  * add the step from the version before it. See docs/ARCHITECTURE.md, "Save system".
  */
 
+import { NO_PEOPLE } from '../people';
+
 /** Version of the saves this code writes. */
-export const SAVE_VERSION = 1;
+export const SAVE_VERSION = 2;
 
 /** A save as it comes from storage: nothing about its fields is known. */
 export type RawSave = Readonly<Record<string, unknown>>;
@@ -16,7 +18,10 @@ export type MigrationTable = Readonly<Record<number, (save: RawSave) => RawSave>
  * One entry per version from 1 to `SAVE_VERSION - 1`. A step may throw on a malformed save, and
  * its result is checked like any other save, so it need not check what it copies.
  */
-export const MIGRATIONS: MigrationTable = {};
+export const MIGRATIONS: MigrationTable = {
+  // M5-03: nobody lives there yet, so the first group comes to the effigies that stand.
+  1: (save) => ({ ...save, people: NO_PEOPLE, settlements: [] }),
+};
 
 /** `raw` (of a version from 1 to `to`) brought up to version `to`. */
 export function migrateSave(

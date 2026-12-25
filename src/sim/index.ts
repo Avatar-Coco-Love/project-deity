@@ -8,4 +8,6 @@ export * from './effigies';
 export * from './faith';
 export * from './miracles';
 export * from './opening';
+export * from './people';
 export * from './save';
+export * from './settlements';

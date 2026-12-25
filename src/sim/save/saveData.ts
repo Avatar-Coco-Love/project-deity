@@ -17,6 +17,8 @@ import { type Effigy, effigyList } from '../effigies';
 import { FAITH_UNITS, effigyCost } from '../faith';
 import { FOG_GRID_N, FOG_HIDDEN, FOG_REVEALED, createFogGrid, fogCellCount } from '../fog';
 import { SHAPE_LAND } from '../miracles';
+import { type People, readPeople } from '../people';
+import { type Settlement, readSettlements, recordOf } from '../settlements';
 import { type SimOptions, type SimView, createSim } from '../sim';
 import { type RawSave, SAVE_VERSION, migrateSave } from './migrations';
 
@@ -46,6 +48,9 @@ export interface SaveData {
   readonly fog: { readonly n: number; readonly cells: Uint8Array };
   /** `packTerrainEdits(SimView.terrainEdits)`. */
   readonly terrainEdits: Float64Array;
+  /** Since version 2 (M5-03). */
+  readonly people: People;
+  readonly settlements: readonly Settlement[];
   readonly camera?: SavedCamera;
 }
 
@@ -67,6 +72,8 @@ export function sameSave(a: SaveSource, b: SaveSource): boolean {
     v.effigies === w.effigies &&
     v.fog === w.fog &&
     v.terrainEdits === w.terrainEdits &&
+    v.people === w.people &&
+    v.settlements === w.settlements &&
     c?.lat === d?.lat &&
     c?.lon === d?.lon &&
     c?.distance === d?.distance &&
@@ -87,6 +94,8 @@ export function captureSave({ view, camera }: SaveSource): SaveData {
     effigies: view.effigies,
     fog: { n: view.fog.n, cells: view.fog.cells },
     terrainEdits: packTerrainEdits(view.terrainEdits),
+    people: view.people,
+    settlements: view.settlements.map(recordOf),
     ...(camera ? { camera } : {}),
   };
 }
@@ -121,6 +130,8 @@ export function savedSimOptions(save: SaveData): SimOptions {
     faithUnits: Math.max(least, save.faithUnits),
     effigies: save.effigies,
     terrainEdits: unpackTerrainEdits(save.terrainEdits),
+    people: save.people,
+    settlements: save.settlements,
   };
 }
 
@@ -227,6 +238,7 @@ export function readSave(raw: unknown): SaveReading {
     const tick = whole(s['tick'], 0, MAX_TICK, 'tick');
     const timeSpeed = s['timeSpeed'];
     const camera = readCamera(s['camera']);
+    const people = readPeople(s['people'], tick);
     return {
       kind: 'ok',
       save: {
@@ -239,6 +251,8 @@ export function readSave(raw: unknown): SaveReading {
         effigies: readEffigies(s['effigies'], tick),
         fog: readFog(s['fog']),
         terrainEdits: readEdits(s['terrainEdits']),
+        people,
+        settlements: readSettlements(s['settlements'], people, tick),
         ...(camera ? { camera } : {}),
       },
     };

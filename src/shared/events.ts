@@ -26,6 +26,17 @@ export interface FogRevealedEvent {
   readonly tick: Tick;
 }
 
+/** A group of people found a place to live (M5-03): the first to come, or one that had lost its home. */
+export interface PeopleSettledEvent {
+  readonly type: 'PeopleSettled';
+  readonly settlementId: EntityId;
+  /** Unit direction of the middle of the settlement. */
+  readonly position: SurfacePoint;
+  /** How many they are. */
+  readonly count: number;
+  readonly tick: Tick;
+}
+
 /** The god raised or lowered land (M4-04): one dab of the brush. */
 export interface TerrainEditedEvent {
   readonly type: 'TerrainEdited';
@@ -45,7 +56,7 @@ export interface TerrainEditedEvent {
  * - `fog`: outside the revealed ground;
  * - `ocean`, `lake`, `river`: under water;
  * - `steep`: the ground is too steep;
- * - `occupied`: too close to an effigy;
+ * - `occupied`: too close to an effigy or a settlement;
  * - `noEffigy`: no effigy stands yet (M4-04, miracles);
  * - `limit`: the land there cannot be raised or lowered any further (M4-04);
  * - `full`: the world holds as many terrain edits as it can (M4-04);
@@ -155,6 +166,7 @@ export type WeatherEvent =
 export type GameEvent =
   | EffigyBuiltEvent
   | FogRevealedEvent
+  | PeopleSettledEvent
   | TerrainEditedEvent
   | CommandRejectedEvent
   | DayStartedEvent

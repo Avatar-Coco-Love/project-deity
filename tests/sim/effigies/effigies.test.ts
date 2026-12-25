@@ -22,6 +22,8 @@ const world: SimWorld = {
     const lon = lonOf(x, z);
     return lon === 5 ? 'ocean' : lon === 6 ? 'lake' : lon === 7 ? 'river' : 'none';
   },
+  fertilityAt: () => 0.5,
+  freshWaterDistanceM: () => 500,
   slopeAt: (x, _y, z) =>
     lonOf(x, z) === 8 ? EFFIGY_MAX_SLOPE + 0.01 : lonOf(x, z) === -5 ? EFFIGY_MAX_SLOPE : 0,
   elevationM: () => 100,

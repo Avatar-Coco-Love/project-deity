@@ -6,13 +6,13 @@ Task format: `ID - Title` / Goal / Acceptance criteria / Notes.
 
 ## Next up
 The order for "Continue, go ahead with N PRs" (see CLAUDE.md). Remove a task here when it merges and keep at least six listed.
-1. M5-03 - First settlement and stocks
-2. M5-31 - Settlement models from Sculta scripts
-3. M5-04 - Follower movement and rendering
-4. M3-32 - Close-up shadows and ambient occlusion
-5. M3-33 - Mist and rim light
-6. M5-05 - Needs and daily schedule
-7. M5-06 - Activities, job choice and priorities
+1. M5-31 - Settlement models from Sculta scripts
+2. M5-04 - Follower movement and rendering
+3. M3-32 - Close-up shadows and ambient occlusion
+4. M3-33 - Mist and rim light
+5. M5-05 - Needs and daily schedule
+6. M5-06 - Activities, job choice and priorities
+7. M5-07 - Building catalog, homes and construction
 
 Needs the owner and a real phone, so it does not block the list: M1-10, M2-12, and the phone parts of M3-09 and M4-06 (list in "Milestone 4 review", ARCHITECTURE.md).
 
@@ -422,10 +422,10 @@ Rules for every task here: state the cost (worker ms, main-thread ms, draw calls
   Done (2026-12-24): see "People" in ARCHITECTURE.md. ~0.5 KB per person, ~97 KB for 150 with their dead.
   Depends on: M4-05.
 
-- [ ] **M5-03 - First settlement and stocks**
+- [x] **M5-03 - First settlement and stocks**
   Goal: a founding group arrives and lives somewhere.
   Acceptance: `sim/settlements/` group model (stage, home, members, stocks and flows for food, water and wood); the first group settles near the first effigy on a site valid for the `World` queries; it counts as controlled until M5-15 brings belief (M5-21 replaces this start); stocks and members in `SimView`. The group comes once an effigy stands and there is none yet, so saved worlds of M4 get one too. The site is inside the revealed area, clear of effigies, and land under it cannot be shaped (`occupied`, as for effigies). First new save fields: `SAVE_VERSION` 2 with a migration and a v1 fixture, people included; save size with 150 people measured (28 KB without). `recheckEffigies` gets its counterpart for a site that another planet version put in water. Effigies stay the source of faith until M5-15. Tests: site rules, conservation of stocks, determinism, a v1 save gets its group.
-  Notes: `generateGroup` and `readPeople` exist (M5-02). People grow older but nobody is born or dies before M5-13; `readPeople` accepts any age. Making a group takes up to 40 ms: behind the loading box or in a worker, not in a frame.
+  Done (2026-12-25): see "Settlements" in ARCHITECTURE.md. Left for M5-06: what people gather is not yet taken from the land, nor does the land limit it. People grow older but nobody is born or dies before M5-13.
   Depends on: M5-01, M5-02, M3-30.
 
 - [ ] **M5-31 - Settlement models from Sculta scripts**
@@ -438,7 +438,7 @@ Rules for every task here: state the cost (worker ms, main-thread ms, draw calls
 - [ ] **M5-04 - Follower movement and rendering**
   Goal: people are seen walking the world.
   Acceptance: paths that respect water, slope and terrain edits; positions interpolated between ticks; instanced low-poly people that vary by age and look, with a walk and an idle motion in the vertex shader, as the animals have (M3-08); work motions come with the activities (M5-06); hidden in fog; 150 people inside the triangle, draw-call and frame budgets, with a sim budget per tier added to ARCHITECTURE.md. People get a fixed share in "Triangle budget split", ahead of the plants (views reach 141k of 150k triangles now). Tests: paths avoid water, follow new edits, determinism at all time speeds.
-  Notes: the sim runs on the main thread, up to 1,000 ticks per second at 100x, and one tick costs 0.15 us today: step people at a fixed coarse interval, and plan paths on a coarse grid, since one exact height costs 1-2 us. Measure turning and shaping close up before and after ("Milestone 4 review").
+  Notes: a tent on a sign stands for the settlement until people and buildings are drawn (`CAMP_PX` in `render/effigies.ts`); decide then from which distance it is still needed. The sim runs on the main thread, up to 1,000 ticks per second at 100x, and one tick costs 0.15 us today: step people at a fixed coarse interval, and plan paths on a coarse grid, since one exact height costs 1-2 us. Measure turning and shaping close up before and after ("Milestone 4 review").
   Depends on: M5-03, M3-30.
 
 - [ ] **M5-05 - Needs and daily schedule**

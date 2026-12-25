@@ -12,7 +12,7 @@ const TEXT: Readonly<Record<Exclude<CommandRejectionReason, 'faith'>, string>> =
   lake: 'An effigy cannot stand in a lake.',
   river: 'An effigy cannot stand in a river.',
   steep: 'Too steep for an effigy. Find flatter ground.',
-  occupied: 'Too close to another effigy.',
+  occupied: 'Too close to another effigy or to where people live.',
   noEffigy: 'Raise an effigy first.',
   limit: 'The land here can change no further.',
   full: 'The world can bear no more changes to its land.',
@@ -24,7 +24,7 @@ const SHAPE_TEXT: Partial<typeof TEXT> = {
   ocean: 'The sea does not obey. Start on land.',
   lake: 'The lake does not obey. Start on land.',
   river: 'The river does not obey. Start on land.',
-  occupied: 'Too close to an effigy. It must stand firm.',
+  occupied: 'Too close to an effigy or to where people live.',
 };
 
 /** `cost`: what the refused effigy costs (M4-03). */

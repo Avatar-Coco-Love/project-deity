@@ -20,6 +20,8 @@ export interface PlaceFacts {
   /** What the ground holds, and the fish the water does (M5-01); null for none. */
   readonly deposit: DepositSample | null;
   readonly fish: FishSample | null;
+  /** The people who live there (`settlementRows`, M5-03). */
+  readonly settlement: readonly InspectorRow[];
   /** The river there is over its banks. */
   readonly flooding: boolean;
   /** The tapped group of animals, if one was tapped. */
@@ -94,6 +96,7 @@ export const PLACE_ROWS: readonly ((
   f: PlaceFacts,
 ) => InspectorRow | readonly InspectorRow[] | null)[] = [
   ({ herd }) => herd,
+  ({ settlement }) => settlement,
   ({ point }) => row('Place', placeWhere(point.latDeg, point.lonDeg)),
   ({ point }) => {
     // The sea is level: its depth says more.

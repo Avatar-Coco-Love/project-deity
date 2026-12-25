@@ -24,9 +24,12 @@ import { createTimeControl } from './ui/timeControl';
 import {
   DEFAULT_START_TICK,
   SHAPE_LAND,
+  SITE_PARAMS,
   START_GLIMPSE_RAD,
   type SaveData,
   type SaveSource,
+  type SettlementView,
+  type Settling,
   createFogGrid,
   createSim,
   createSimDriver,
@@ -34,6 +37,7 @@ import {
   isGroundRemade,
   isRevealedIn,
   isUnopened,
+  isWithin,
   newWorldSave,
   parseStartTick,
   parseTimeSpeed,
@@ -47,6 +51,7 @@ import { riverFlowAt, sampleWeather } from './sim/weather/view';
 import { wildlifeOverlayChoices, wildlifeOverlayField } from './sim/wildlife/overlay';
 import { createSaveSlot, usesSaveSlot } from './storage/saveSlot';
 import { createIdbSaveStore } from './storage/saveStore';
+import { NO_SITE_NOTICE, settledNotice, settlementRows } from './ui/settlementFormat';
 import { weatherRows } from './ui/weatherFormat';
 import { animalRows, herdRow, wildlifeRows } from './ui/wildlifeFormat';
 import { createWeatherClient } from './workers/weatherClient';
@@ -97,6 +102,9 @@ const panel = createInspectorPanel(document.body, { onClose: closeInspector });
 let lastInspectorRefresh = -Infinity;
 /** `scene.skyClearing` the open card was written with (M4-08). */
 let inspectedSky = 0;
+/** The settlement whose middle is within `metres` of a place (M5-03). */
+const settlementAt = ({ dirX: x, dirY: y, dirZ: z }: SurfaceHit, metres: number) =>
+  sim.getView().settlements.find(({ home }) => home && isWithin(home, { x, y, z }, metres));
 const refreshInspector = (): void => {
   if (!inspected) return;
   lastInspectorRefresh = performance.now();
@@ -121,11 +129,13 @@ const refreshInspector = (): void => {
   const place = [dirX, dirY, dirZ, tick, inspectedHerd, revealed] as const;
   const deposit = world?.depositAt(dirX, dirY, dirZ) ?? null;
   const fish = world?.fishAt(dirX, dirY, dirZ) ?? null;
+  const settlement = settlementAt(inspected, SITE_PARAMS.radiusM);
   const card = placeCard({
     point,
     deposit,
     fish,
     weather: w && clearedWeather(w, inspectedSky),
+    settlement: settlement ? settlementRows(settlement) : [],
     flooding: river?.flooding ?? false,
     herd,
     animals: animals ? animalRows(placeKind(point), animals, ...place) : [],
@@ -285,9 +295,14 @@ const updateShaping = (nowMs: number): void => {
   powers.update(playing && effigies.length > 0 && !asking, shapeFlow.power);
 };
 
+let settlementsShown: readonly SettlementView[] = [];
 const updateEffigies = (nowMs: number): void => {
-  const { effigies } = sim.getView();
+  const { effigies, settlements } = sim.getView();
   scene.setEffigies(effigies);
+  if (settlements !== settlementsShown) {
+    settlementsShown = settlements;
+    scene.setHomes(settlements.flatMap((s) => (s.home ? [s.home] : [])));
+  }
   // The first look at the world is not hidden by its weather (M4-08), which returns once the first
   // effigy stands; an open card tells what is seen.
   scene.setOpeningSky(fog !== null && effigies.length === 0);
@@ -322,6 +337,11 @@ document.addEventListener('visibilitychange', () => {
 window.addEventListener('pagehide', saveNow);
 // An effigy is too dear to lose with the seconds until the next regular save.
 sim.on('EffigyBuilt', saveNow);
+sim.on('PeopleSettled', ({ count }) => {
+  tell(settledNotice(count));
+  refreshInspector();
+  saveNow();
+});
 const playUnsaved = (): void => {
   window.location.search = unsavedWorldSearch(window.location.search, randomWorldSeed());
 };
@@ -340,16 +360,24 @@ const saveControl = createSaveControl({
   onReload: () => window.location.reload(),
   menu: menu.items,
 });
-/** How long the news of a remade world stays (ms). */
-const REMADE_MS = 12_000;
-let remade: { notice: SaveNotice; until: number } | null = null;
+/** How long the player sees news, such as that people came (ms). */
+const NEWS_MS = 12_000;
+/** The latest; its time runs once the player sees the world. */
+let news: { readonly notice: SaveNotice; until: number } | null = null;
+function tell(notice: SaveNotice): void {
+  news = { notice, until: Infinity };
+}
+let settling: Settling = null;
 const updateSaving = (nowMs: number): void => {
   if (playing) slot?.update(nowMs, saveSource());
-  if (remade && playing) remade.until = Math.min(remade.until, nowMs + REMADE_MS);
-  if (remade && nowMs > remade.until) remade = null;
+  const now = sim.getView().settling;
+  if (now !== settling && now === 'noSite') tell(NO_SITE_NOTICE);
+  settling = now;
+  if (news && playing) news.until = Math.min(news.until, nowMs + NEWS_MS);
+  if (news && nowMs > news.until) news = null;
   // Out of the way of a question or refusal, whose card may need the place.
   const free = !effigyFlow.mark && shapeFlow.view(false).kind === 'none';
-  saveControl.update(playing && free, (slot && saveNotice(slot.state)) ?? remade?.notice ?? null);
+  saveControl.update(playing && free, (slot && saveNotice(slot.state)) ?? news?.notice ?? null);
 };
 
 // `?wildlife=0` keeps the wildlife off (perf comparisons, debugging).
@@ -392,9 +420,14 @@ const scene = createPlanetScene(canvas, {
     playing = true;
     if (wildlifeOn) wildlife.setPlanet(planetView.data);
   },
-  onTap: (hit, herd) => {
+  onTap: (tapped, herd, fingerM) => {
     // Nothing to inspect on the bare ocean globe shown while the world is created (M3-01a).
     if (!planetView || effigyFlow.tap()) return;
+    // The sign of a settlement is larger than its ground: a tap on it means the settlement.
+    const home = tapped && herd === null && settlementAt(tapped, fingerM)?.home;
+    const hit = home
+      ? scene.snapToSurface({ ...tapped, dirX: home.x, dirY: home.y, dirZ: home.z })
+      : tapped;
     inspected = hit;
     inspectedHerd = herd;
     scene.setMarker(hit);
@@ -419,8 +452,12 @@ const scene = createPlanetScene(canvas, {
 const resumeGame = ({ planetGenVersion, camera }: SaveData): void => {
   if (isGroundRemade(planetGenVersion)) {
     const lost = sim.recheckEffigies().length;
-    console.info(`[save] planet v${planetGenVersion} remade, ${lost} effigies lost`);
-    remade = { notice: remadeNotice(lost), until: Infinity };
+    const gone = sim.recheckSettlements();
+    const people = gone.length === 0 ? 'stayed' : gone.every((s) => s.home) ? 'moved' : 'homeless';
+    console.info(
+      `[save] planet v${planetGenVersion} remade, ${lost} effigies lost, settlement ${people}`,
+    );
+    tell(remadeNotice(lost, people));
   }
   if (!camera || parseViewParam(window.location.search, PLANET_RADIUS)) return;
   const { lat: pitch, lon: yaw, distance, heading } = camera;
@@ -435,6 +472,9 @@ const resumeGame = ({ planetGenVersion, camera }: SaveData): void => {
 const openGame = (view: PlanetView): void => {
   world = createWorld(view, { terrain: scene.terrain });
   sim.setWorld(world);
+  const t0 = performance.now();
+  sim.prepareArrival();
+  console.info(`[people] arrival prepared in ${(performance.now() - t0).toFixed(0)} ms`);
   if (saved && !isUnopened(saved)) {
     resumeGame(saved);
     return;

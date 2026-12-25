@@ -31,6 +31,7 @@ import { type BrushMark, createBrushRing } from './brushRing';
 import { createSurfaceMarker } from './surfaceMarker';
 import { EFFIGY_CLEARING_M, type EffigyMark, createEffigyLayer } from './effigies';
 import type { Effigy } from '../sim/effigies';
+import { SITE_PARAMS } from '../sim/settlements/params';
 import {
   createRevealState,
   revealNow,
@@ -105,7 +106,8 @@ export interface PlanetSceneOptions {
    * `herd` (M3-08): id of the animal group drawn at or near the tap, or null; if only the group
    * was hit (a flock against the sky), `hit` is the ground below it.
    */
-  readonly onTap?: (hit: SurfaceHit | null, herd: number | null) => void;
+  // `fingerM`: metres at the hit that a finger covers around it.
+  readonly onTap?: (hit: SurfaceHit | null, herd: number | null, fingerM: number) => void;
   /**
    * Called when the player holds still on a point for `HOLD_MS` (M4-02), with the terrain point
    * under the finger (as for `onTap`; null = off the planet) and its client coordinates. `onWater`: see `HoldPlace`. No tap
@@ -180,6 +182,11 @@ export interface PlanetScene {
   readonly cameraState: OrbitState;
   /** The press that is becoming a hold (`GestureTracker.press`), for feedback; null = none. */
   readonly press: { readonly x: number; readonly y: number; readonly progress: number } | null;
+  /**
+   * Marks where people live (M5-03, unit directions) and keeps the ground there free of plants. Does
+   * nothing while the array is the same.
+   */
+  setHomes(homes: readonly Vec3[]): void;
   /** Shows the god's effigies (M4-02). Does nothing while the array is the same: call it every frame. */
   setEffigies(effigies: readonly Effigy[]): void;
   /** Marks a place the player holds on (M4-02), or none. */
@@ -338,6 +345,8 @@ function seasonRainFor(view: PlanetView): Uint8Array | null {
 
 /** Vertical field of view (degrees) on landscape screens. */
 const BASE_FOV = 50;
+/** Half the least size (CSS px) of what a finger can hit. */
+const FINGER_PX = 22;
 /** Longest `onReveal` waits (ms) for the warm-ups (wildlife, ambient life); what is left is dropped. */
 const WARM_UP_WAIT_MS = 3000;
 
@@ -452,7 +461,11 @@ export function createPlanetScene(
       hit = { t, x, y, z, dirX: at.x, dirY: at.y, dirZ: at.z };
     }
     // An animal is tapped where it stands.
-    onTap?.(herd === null ? pointing.tap(hit) : hit, herd);
+    const tanHalf = Math.tan(THREE.MathUtils.degToRad(camera.fov) / 2);
+    const fingerM = hit
+      ? (((hit.t / PLANET_RADIUS) * PLANET_RADIUS_M * 2 * tanHalf) / rect.height) * FINGER_PX
+      : 0;
+    onTap?.(herd === null ? pointing.tap(hit) : hit, herd, fingerM);
   };
   const input = attachOrbitInput(canvas, orbit, {
     onIntent: (intent) => {
@@ -667,6 +680,12 @@ export function createPlanetScene(
   scene.add(effigies.object);
   renderer.compile(effigies.object, camera, scene);
   let effigiesShown: readonly Effigy[] = [];
+  let homesShown: readonly Vec3[] = [];
+  const clearPlants = (): void =>
+    vegetation.setClearings([
+      ...effigiesShown.map((e) => ({ at: e.position, radiusM: EFFIGY_CLEARING_M })),
+      ...homesShown.map((at) => ({ at, radiusM: SITE_PARAMS.radiusM })),
+    ]);
   const brush = createBrushRing(PLANET_RADIUS, drawnSurfaceFn, uniforms.values);
   scene.add(brush.object);
   let editsShown: readonly TerrainEdit[] = [];
@@ -866,10 +885,13 @@ export function createPlanetScene(
       if (next === effigiesShown) return;
       effigiesShown = next;
       effigies.setEffigies(next);
-      vegetation.setClearings(
-        next.map((e) => e.position),
-        EFFIGY_CLEARING_M,
-      );
+      clearPlants();
+    },
+    setHomes(next) {
+      if (next === homesShown) return;
+      homesShown = next;
+      effigies.setHomes(next);
+      clearPlants();
     },
     setEffigyMark: (mark) => effigies.setMark(mark),
     setTerrainEdits(edits) {

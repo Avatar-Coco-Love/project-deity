@@ -1,0 +1,41 @@
+/** Numbers of the settlements (M5-03), for tuning. */
+
+export const SETTLEMENT_PARAMS = {
+  /** Stocks move, and a group looks for a place, every so many ticks (1/8 game hour, 5 s at 1x). */
+  stepTicks: 50,
+  /** The first group comes this long after the effigy that calls it was raised. */
+  arrivalTicks: 100,
+} as const;
+
+/** Where a group may live. Metres; distances along the ground. */
+export const SITE_PARAMS = {
+  /** The ground of the settlement: dry, and out of reach of the god's shaping. */
+  radiusM: 35,
+  /** Dry this far beyond it. */
+  dryMarginM: 10,
+  /** Between points asked for water: the narrowest river is twice as wide. */
+  waterStepM: 2.5,
+  maxSlope: 0.25,
+  /** The edge is at most so much higher or lower than the middle: no cliff runs through it. */
+  maxStepM: 10,
+  /** Between the middle of a settlement and any effigy, whichever came first. */
+  effigyClearM: 60,
+  /** Between the middles of two settlements. */
+  spacingM: 400,
+  /**
+   * Rings around an effigy (or a lost home) that are searched, the second only if the first has
+   * nothing. An effigy reveals ~1,000 m.
+   */
+  bands: [
+    [120, 600],
+    [660, 960],
+  ],
+  ringM: 60,
+  /** Between two places compared on one ring. */
+  arcM: 100,
+  /** Fresh water and the effigy count less with distance: to 1/e at so many metres. */
+  freshWaterScaleM: 300,
+  nearScaleM: 400,
+  /** Farther places are only taken if they are better by this factor, which saves most of the search. */
+  worthwhile: 1.25,
+} as const;

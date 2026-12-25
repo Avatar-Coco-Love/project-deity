@@ -2,8 +2,8 @@
  * The simulation (M2-08): the documented `Sim` interface (`enqueue`, `tick`, `on`, `getView`).
  * Pure TypeScript: no three.js, no DOM, no wall-clock time, no `Math.random()`, so it runs
  * headless in tests with a fixed seed and a fixed number of ticks. It owns the world time (tick
- * and time speed), the effigies (M4-02), the faith (M4-03) and the terrain edits (M4-04), emits calendar events and advances the weather (M2-10, a
- * `WeatherSystem`) and the wildlife (M3-07, a `WildlifeSystem`), both worker-backed in the app; later systems (followers M5) become sim systems
+ * and time speed), the effigies (M4-02), the faith (M4-03) and the terrain edits (M4-04), the people and their settlements (M5-03), emits calendar events and advances the weather (M2-10, a
+ * `WeatherSystem`) and the wildlife (M3-07, a `WildlifeSystem`), both worker-backed in the app; later systems become sim systems
  * stepped from {@link Sim.tick}, and heavy ones move to a worker behind the same interface. See docs/ARCHITECTURE.md, "Simulation loop" and "Day/night and seasons".
  */
 
@@ -20,6 +20,14 @@ import { FAITH_UNITS, createFaithStore, effigyCost, effigyFaithPerHour } from '.
 import type { FogGrid, FogView } from './fog';
 import { type ShapeableWorld, createShapeLand } from './miracles';
 import type { TerrainEdit } from '../world/terrainEdits';
+import { type People } from './people';
+import {
+  type Settlement,
+  type SettlementView,
+  type SettlementWorld,
+  type Settling,
+  createSettlementSystem,
+} from './settlements';
 import type { WeatherSystem } from './weather/system';
 import type { WildlifeSystem } from './wildlife/system';
 import type { WildlifeView } from './wildlife/view';
@@ -67,10 +75,13 @@ export interface SimOptions {
   readonly effigies?: readonly Effigy[];
   /** Terrain edits at the start (`SimView.terrainEdits` of a saved world, M4-04). Default: none. */
   readonly terrainEdits?: readonly TerrainEdit[];
+  /** People and settlements at the start, of a saved world (M5-03). Default: none; a group comes. */
+  readonly people?: People;
+  readonly settlements?: readonly Settlement[];
 }
 
 /** What the sim's rules read of the planet, and where it applies the terrain edits. */
-export type SimWorld = EffigyWorld & ShapeableWorld;
+export type SimWorld = EffigyWorld & ShapeableWorld & SettlementWorld;
 
 /** The god's faith (M4-03). */
 export interface FaithView {
@@ -105,6 +116,12 @@ export interface SimView {
   readonly faith: FaithView;
   /** The god's changes to the land (M4-04): a new array whenever they change. */
   readonly terrainEdits: readonly TerrainEdit[];
+  /** Everyone known by name (M5-02): a new object whenever it changes. */
+  readonly people: People;
+  /** Where they live and what they have (M5-03): a new array whenever it changes. */
+  readonly settlements: readonly SettlementView[];
+  /** Whether a group is on its way or finds no place to live. */
+  readonly settling: Settling;
 }
 
 /** The simulation. Commands go in, events and views come out (data flows sim -> render). */
@@ -127,6 +144,16 @@ export interface Sim {
    * effigies that no longer have dry ground, gives their price back and returns them.
    */
   recheckEffigies(): readonly Effigy[];
+  /**
+   * The same for settlements (M5-03), after `recheckEffigies`: those with water in their ground move
+   * to dry land, or look for it from then on. Returns those that had to go.
+   */
+  recheckSettlements(): readonly SettlementView[];
+  /**
+   * Does the slow part of the first group's arrival now (up to ~0.1 s), behind a loading box, if
+   * one is still to come; else it is done when they arrive, with the same outcome (M5-03).
+   */
+  prepareArrival(): void;
   /**
    * One fixed step: applies the queued commands (in order), then advances the tick by one and
    * emits the step's events, unless the time speed is 0 (paused: commands are still applied, the
@@ -157,12 +184,22 @@ export function createSim(options: SimOptions = {}): Sim {
   const wildlife = options.wildlife ?? null;
   const fog = options.fog ?? null;
   const faith = createFaithStore(options.faithUnits);
-  const effigies = createEffigySystem(fog, faith, options.effigies);
+  const effigies = createEffigySystem(fog, faith, options.effigies, () => settlements.homes);
   const land = createShapeLand({
     fog,
     faith,
     effigies: () => effigies.effigies,
+    homes: () => settlements.homes,
     edits: options.terrainEdits,
+  });
+  const settlements = createSettlementSystem({
+    seed,
+    startTick,
+    fog,
+    effigies: () => effigies.effigies,
+    terrainEdits: () => land.edits,
+    people: options.people,
+    settlements: options.settlements,
   });
 
   function apply(command: Command): void {
@@ -226,6 +263,11 @@ export function createSim(options: SimOptions = {}): Sim {
     // An effigy raised at the start of this tick already counts.
     faith.accrue(effigyFaithPerHour(effigies.effigies.length));
     tick = next;
+    const settled = settlements.advance(tick);
+    if (settled?.home) {
+      const { id: settlementId, home: position, members } = settled;
+      pending.push({ type: 'PeopleSettled', settlementId, position, count: members.length, tick });
+    }
     view = null;
   }
 
@@ -254,12 +296,20 @@ export function createSim(options: SimOptions = {}): Sim {
     setWorld(world) {
       effigies.setWorld(world);
       land.setWorld(world);
+      settlements.setWorld(world);
+      view = null;
     },
     recheckEffigies() {
       const lost = effigies.recheck();
       if (lost.length > 0) view = null;
       return lost;
     },
+    recheckSettlements() {
+      const gone = settlements.recheck();
+      if (gone.length > 0) view = null;
+      return gone;
+    },
+    prepareArrival: () => settlements.prepare(),
     tick() {
       if (queue.length > 0) {
         const commands = queue.splice(0, queue.length);
@@ -296,6 +346,9 @@ export function createSim(options: SimOptions = {}): Sim {
           fog: revealed,
           effigies: effigies.effigies,
           terrainEdits: land.edits,
+          people: settlements.people,
+          settlements: settlements.settlements,
+          settling: settlements.settling,
           faith: Object.freeze({
             units: faith.units,
             amount: faith.units / FAITH_UNITS,
