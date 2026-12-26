@@ -278,3 +278,5 @@ Record decisions here as they are made. Format: `YYYY-MM-DD - decision - reason`
 - 2026-12-26 - M5-04 effigies close the ground within 14 m, and nobody has a place while their settlement has none - nobody walks through a statue or stands in the sea.
 - 2026-12-26 - M5-04 people have at most 12,000 triangles ahead of animals and plants, and only as many as those in range can use - a fixed 12,000 took every tree from a dense forest seen from 400 m up.
 - 2026-12-26 - M5-04 three.js is a file of its own, the warning limit now 700 KB per file - the bundle passed 1,000 KB, and three.js changes only with its updates, so it stays cached over releases.
+- 2026-12-26 - M5-04 steep ground is told apart from water, and who has no other way climbs over it at half pace - six dabs make a hill with a steep ring, and whoever stood on it was cut off for good (50 of 50 trials, now none).
+- 2026-12-26 - M5-04 walking remembers per point what no edit changes - looking at the ground again after a dab took up to 17 ms in one tick, now 2.4.

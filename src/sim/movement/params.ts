@@ -25,10 +25,12 @@ export const WALK_GROUND = {
   maxSlope: 0.6,
   /** A slope of 1 makes the way so many times longer. */
   slopeCost: 4,
+  /** Who is cut off climbs over steep ground: how dear a metre of it is, up to 254 (32 = level). */
+  climbCost: 254,
   /** Cells that reach nearer to an effigy are closed: its statue stands there (metres). */
   effigyM: 14,
   /** Cells around each settlement that are looked at ahead of time, and how many per tick. */
-  readyRadiusM: 176,
+  readyRadiusM: 240,
   readyPerTick: 2,
 } as const;
 
@@ -38,6 +40,10 @@ export const PATH = {
   marginCells: 5,
   /** Farther goals are refused (metres). */
   maxM: 1000,
+  /** Open ground of fewer cells is a hilltop or pit among steep ground: left, never sought. */
+  pocketCells: 6,
+  /** Climbing, they walk at this share of their pace. */
+  climbPace: 0.5,
   /** The ground this far ahead of a walker is checked at every step (ticks). */
   watchTicks: 60,
 } as const;

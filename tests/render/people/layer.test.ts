@@ -142,6 +142,18 @@ describe('meshes', () => {
   });
 });
 
+describe('the shader', () => {
+  it('hides people under the fog of war', () => {
+    const { layer } = setup();
+    for (const mesh of layer.object.children) {
+      const { vertexShader, fragmentShader } = (mesh as THREE.Mesh)
+        .material as THREE.ShaderMaterial;
+      expect(vertexShader).toMatch(/vFade = [^;]*\* fogLife\(fogValue\(up\)\);/);
+      expect(fragmentShader).toMatch(/vFade <= grain\) discard;/);
+    }
+  });
+});
+
 describe('people layer', () => {
   it('puts everyone with the feet on the drawn ground', () => {
     const { layer, frame, array, camera } = setup(0.3);

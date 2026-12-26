@@ -34,7 +34,7 @@ So 150 people cost at most 7.2k triangles in the far version, 27k if all were ne
 | Planet from the cache | worker 82-105 ms, request to result 185-250 ms |
 | Main thread at planet arrival (`setPlanet` / weather start) | from the cache ~11 / 3-5 ms, once; freshly generated 95-195 / 8-11 ms, once, behind the loading box (measured in H-02, cause not looked into: M3-26) |
 
-| People (M5-04) | sim 0.010 ms per tick with 150, longest 1.3-2.9 ms, 100 ticks 1 ms (longest 4-7), ground around a home 11-17 ms once; drawing 0.1-0.2 ms per frame |
+| People (M5-04) | sim 0.010 ms per tick with 150, longest 1.0-1.4 ms, 100 ticks 1 ms (longest 2-5), after a dab of land 0.9 ms at p90 and 2.4 at most, ground around a home 20-120 ms once, behind the loading box; drawing 0.1-0.2 ms per frame |
 
 **With people** (M5-04; phone viewport 412 x 860, the first settlement, two runs each, before -> after):
 
@@ -44,7 +44,7 @@ So 150 people cost at most 7.2k triangles in the far version, 27k if all were ne
 | 1.06R, turning | not settled | 3.8-3.9 (10.0) -> 3.7-4.2 (15.1) ms | 10.0-11.4 (20.9) -> 11.6-12.4 (24.2) ms |
 | 1.06R, shaping | 132,021 / 40 -> 133,163 / 40 | 2.9 (7.9) -> 3.1-3.2 (8.5) ms | 8.7-9.3 (13.6) -> 9.0-9.2 (13.7) ms |
 
-The row "People" showed 0.01-0.03 ms per frame, and 0.16-0.19 while land was shaped at the village, one frame 2.6 ms: over 0.1 there, since the ground is looked at again, two cells per tick, and this machine draws so few frames that each holds a tick or more.
+The row "People" showed 0.01-0.03 ms per frame, and 0.16-0.19 while land was shaped at the village, one frame 2.6 ms: over 0.1 there, since the ground is looked at again; measured before what no edit changes was remembered (then up to 17 ms in one tick, now 2.4), and this machine draws so few frames that each holds a tick or more.
 
 Frame rates from these runs say nothing about a real GPU: they are bound by the software rasterizer's fill rate. The first frames after a load take up to 104 ms (shader compile, first uploads), behind or just after the loading box.
 

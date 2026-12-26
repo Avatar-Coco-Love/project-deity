@@ -13,7 +13,7 @@ import { chooseErrand, firstPlace, paceOf, restTicks } from './errands';
 import { type WalkGround, type WalkWorld, createWalkGround } from './ground';
 import { ERRANDS, PATH, THINK, WALK_GROUND } from './params';
 import { isWayOpen, pathRequest } from './path';
-import { type Thinker, createThinker, think } from './thinker';
+import { type Thinker, type ThoughtAnswer, createThinker, think } from './thinker';
 import { type Walk, arrivalTick, createWalkPose, metresBetween, standing, walkPose } from './walk';
 import { type Whereabouts, thoughtId } from './whereabouts';
 
@@ -62,6 +62,18 @@ interface Camp {
 
 const samePlace = (a: SurfacePoint, b: SurfacePoint): boolean =>
   a.x === b.x && a.y === b.y && a.z === b.z;
+
+/** The walk that comes of an answer, or null. */
+function walkOf(
+  answer: ThoughtAnswer | undefined | null,
+  startTick: Tick,
+  pace: number,
+): Walk | null {
+  if (!answer?.path) return null;
+  const { path, by } = answer;
+  const speed = by === 'climb' ? pace * PATH.climbPace : pace;
+  return Object.freeze({ path, startTick, speed, ...(by && { by }) });
+}
 
 const endOf = ({ path }: Walk): SurfacePoint => path[path.length - 1] as SurfacePoint;
 
@@ -180,10 +192,8 @@ export function createMovementSystem(options: MovementSystemOptions): MovementSy
     for (const { to, faces } of goals) {
       if (!ground.isOpen(to)) continue;
       const request = pathRequest(thoughtId(id, tick), ground, here, to);
-      const path = request && thinkNow(request).path;
-      if (!path) continue;
-      const speed = moving ? w.walk.speed : paceOf(person, tick, seed);
-      const walk = Object.freeze({ path, startTick: tick, speed });
+      const walk = walkOf(request && thinkNow(request), tick, paceOf(person, tick, seed));
+      if (!walk) continue;
       set(id, { walk, faces, thought: null });
       return;
     }
@@ -200,12 +210,9 @@ export function createMovementSystem(options: MovementSystemOptions): MovementSy
     const { ground } = camp;
     const { thought } = w;
     if (thought && thought.due <= tick) {
-      const path = thinker.answer(thought.request.id)?.path;
-      const { speed, faces } = thought;
-      const walk = path
-        ? Object.freeze({ path, startTick: tick, speed })
-        : standing(endOf(w.walk), tick);
-      set(id, { walk, faces: path ? faces : w.faces, thought: null });
+      const walk = walkOf(thinker.answer(thought.request.id), tick, thought.speed);
+      const faces = walk ? thought.faces : w.faces;
+      set(id, { walk: walk ?? standing(endOf(w.walk), tick), faces, thought: null });
     }
     if (!ground) return;
     const { walk } = all.get(id) as Whereabouts;
@@ -248,6 +255,8 @@ export function createMovementSystem(options: MovementSystemOptions): MovementSy
       sync(tick);
     },
     isReady(tick) {
+      // A resumed game may run before its world is there: then nobody has a turn yet.
+      if (!seenPeople) sync(tick);
       for (const id of turns[tick % stepTicks] ?? []) {
         const thought = all.get(id)?.thought;
         if (thought && thought.due <= tick && !thinker.answer(thought.request.id)) return false;

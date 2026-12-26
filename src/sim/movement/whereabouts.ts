@@ -72,7 +72,10 @@ function readWalk(raw: unknown, now: Tick): Walk {
   const w = object(raw, 'walk');
   const path = w['path'];
   if (!Array.isArray(path) || path.length < 1 || path.length > MAX_POINTS) return fail('path');
+  const by = w['by'];
+  if (by !== undefined && by !== 'climb' && by !== 'escape') return fail('walk');
   return Object.freeze({
+    ...(by && { by }),
     path: Object.freeze(Array.from(path as unknown[], (p) => readPoint(p, 'path'))),
     startTick: whole(w['startTick'], 0, now, 'start of a walk'),
     speed: readSpeed(w['speed']),

@@ -4,10 +4,11 @@
  */
 
 import { localPlane } from '../../shared/localPlane';
+import type { Vec3 } from '../../shared/math';
 import type { SurfacePoint, Tick } from '../../shared/types';
-import { CLOSED, FLAT, type GroundWindow, type WalkGround } from './ground';
+import { CLOSED, FLAT, type GroundWindow, STEEP, type WalkGround, isOpenCell } from './ground';
 import { PATH, WALK_GROUND } from './params';
-import { type Walk, createWalkPose, walkPose } from './walk';
+import { type Walk, arrivalTick, createWalkPose, metresBetween, walkPose } from './walk';
 
 /** A question to a {@link Thinker}: plain data with everything the answer needs. */
 export interface PathRequest {
@@ -53,7 +54,11 @@ function clear(g: GroundWindow, x0: number, y0: number, x1: number, y1: number):
   const iEnd = Math.floor(x1);
   const jEnd = Math.floor(y1);
   const open = (a: number, b: number): boolean =>
-    a >= 0 && b >= 0 && a < g.width && b < g.height && g.cells[b * g.width + a] !== CLOSED;
+    a >= 0 &&
+    b >= 0 &&
+    a < g.width &&
+    b < g.height &&
+    isOpenCell(g.cells[b * g.width + a] as number);
   const dx = x1 - x0;
   const dy = y1 - y0;
   const di = Math.sign(dx);
@@ -132,9 +137,43 @@ class Queue {
   }
 }
 
+/**
+ * Calls `f(next, diagonal)` for the cells one can go to from cell `c`: open ones, steep ones too if
+ * they `climb`, never across the corner of one that is not.
+ */
+function around(
+  { width: w, height: h, cells }: GroundWindow,
+  c: number,
+  climb: boolean,
+  f: (next: number, diagonal: boolean) => void,
+): void {
+  const goes = (cell: number): boolean => {
+    const value = cells[cell] as number;
+    return value !== CLOSED && (climb || value !== STEEP);
+  };
+  const x = c % w;
+  const y = Math.floor(c / w);
+  for (let j = -1; j <= 1; j++) {
+    for (let i = -1; i <= 1; i++) {
+      if ((i === 0 && j === 0) || x + i < 0 || y + j < 0 || x + i >= w || y + j >= h) continue;
+      const next = c + j * w + i;
+      const diagonal = i !== 0 && j !== 0;
+      if (goes(next) && !(diagonal && !(goes(c + i) && goes(c + j * w)))) f(next, diagonal);
+    }
+  }
+}
+
+/** The cells joined to `start`, itself included. */
+function reachOf(g: GroundWindow, start: number, climb: boolean): Set<number> {
+  const reached = new Set([start]);
+  // A set hands out what is added while it is gone through.
+  for (const c of reached) around(g, c, climb, (next) => reached.add(next));
+  return reached;
+}
+
 /** The cells of the cheapest way from cell `start` to `goal`, or null. */
-function search(g: GroundWindow, start: number, goal: number): number[] | null {
-  const { width: w, height: h, cells } = g;
+function search(g: GroundWindow, start: number, goal: number, climb: boolean): number[] | null {
+  const { width: w, cells } = g;
   const cost = new Float64Array(cells.length).fill(Infinity);
   const from = new Int32Array(cells.length).fill(-1);
   const done = new Uint8Array(cells.length);
@@ -157,36 +196,46 @@ function search(g: GroundWindow, start: number, goal: number): number[] | null {
     }
     if (done[c]) continue;
     done[c] = 1;
-    const x = c % w;
-    const y = Math.floor(c / w);
     const here = cells[c] as number;
-    for (let j = -1; j <= 1; j++) {
-      for (let i = -1; i <= 1; i++) {
-        if ((i === 0 && j === 0) || x + i < 0 || y + j < 0 || x + i >= w || y + j >= h) continue;
-        const next = c + j * w + i;
-        const there = cells[next] as number;
-        if (there === CLOSED || done[next]) continue;
-        // Not across the corner of a closed cell.
-        if (i !== 0 && j !== 0 && (cells[c + i] === CLOSED || cells[c + j * w] === CLOSED))
-          continue;
-        const metres = i !== 0 && j !== 0 ? DIAGONAL : STRAIGHT;
-        const total = (cost[c] as number) + (metres * (here + there)) / (2 * FLAT);
-        if (total >= (cost[next] as number)) continue;
-        cost[next] = total;
-        from[next] = c;
-        queue.push(next, total + least(next));
-      }
-    }
+    around(g, c, climb, (next, diagonal) => {
+      if (done[next]) return;
+      const metres = diagonal ? DIAGONAL : STRAIGHT;
+      const dear = (metres * (here + (cells[next] as number))) / (2 * FLAT);
+      const total = (cost[c] as number) + dear;
+      if (total >= (cost[next] as number)) return;
+      cost[next] = total;
+      from[next] = c;
+      queue.push(next, total + least(next));
+    });
   }
   return null;
 }
 
+/** A way, and how it is gone if not over open ground alone (`Walk.by`). */
+export interface Way {
+  readonly path: readonly SurfacePoint[];
+  readonly by?: Walk['by'];
+}
+
+/**
+ * The way between two cells: over open ground, or, if there is none, climbing over steep ground.
+ * Nobody climbs from good ground into a pocket (`PATH.pocketCells`).
+ */
+function cellWay(g: GroundWindow, start: number, goal: number): [number[], boolean] | null {
+  const way = search(g, start, goal, false);
+  if (way) return [way, g.cells[start] === STEEP];
+  const size = reachOf(g, goal, false).size;
+  if (size < PATH.pocketCells && size < reachOf(g, start, false).size) return null;
+  const climb = search(g, start, goal, true);
+  return climb && [climb, true];
+}
+
 /**
  * The points of the way, `from` and `to` included, or null if there is none within the window.
- * Someone who stands where nobody can (the land changed under them) first goes straight to the
- * nearest open cell, through whatever is there.
+ * Someone who stands in water (the land changed under them) first goes straight to the nearest open
+ * cell from which the goal can be reached, through whatever is there.
  */
-export function findPath(request: PathRequest): readonly SurfacePoint[] | null {
+export function findPath(request: PathRequest): Way | null {
   const { from, to, ground: g } = request;
   const plane = localPlane(g.middle);
   const at = [0, 0];
@@ -206,14 +255,18 @@ export function findPath(request: PathRequest): readonly SurfacePoint[] | null {
     Math.floor(c / g.width) + 0.5,
   ];
   const goal = cellOf(b);
-  if (g.cells[goal] === CLOSED) return null;
+  if (!isOpenCell(g.cells[goal] as number)) return null;
 
   const points: [number, number][] = [a];
   let start = cellOf(a);
-  if (g.cells[start] === CLOSED) {
+  const wet = g.cells[start] === CLOSED;
+  if (wet) {
+    const reach = reachOf(g, goal, true);
+    // An islet: they would never get off it again.
+    if (reach.size < PATH.pocketCells) return null;
     let nearest = Infinity;
     for (let c = 0; c < g.cells.length; c++) {
-      if (g.cells[c] === CLOSED) continue;
+      if (!isOpenCell(g.cells[c] as number) || !reach.has(c)) continue;
       const [x, y] = middleOf(c);
       const d = (x - a[0]) ** 2 + (y - a[1]) ** 2;
       if (d >= nearest) continue;
@@ -222,8 +275,9 @@ export function findPath(request: PathRequest): readonly SurfacePoint[] | null {
     }
     points.push(middleOf(start));
   }
-  const way = search(g, start, goal);
-  if (!way) return null;
+  const found = cellWay(g, start, goal);
+  if (!found) return null;
+  const [way, climbs] = found;
   // From the first to the last cell the real ends count, not the middles.
   const stops = way.map(middleOf);
   if (points.length === 1) stops[0] = a;
@@ -241,24 +295,35 @@ export function findPath(request: PathRequest): readonly SurfacePoint[] | null {
     points.push(stops[next] as [number, number]);
     here = next;
   }
-  return Object.freeze(
+  const path = Object.freeze(
     points.map(([x, y], i) => {
       if (i === 0) return from;
       if (i === points.length - 1) return to;
       return Object.freeze(plane.at((x + g.east0) * cellM, (y + g.north0) * cellM));
     }),
   );
+  return wet ? { path, by: 'escape' } : climbs ? { path, by: 'climb' } : { path };
 }
 
 const pose = createWalkPose();
 
-/** Whether the ground under a walk is open from tick `from` to tick `to`, looked at every ~4 m. */
+/**
+ * Whether the ground under a walk is fit for it from tick `from` to tick `to`, looked at every ~4 m:
+ * open, or steep where they climb, or anything on the first leg out of water.
+ */
 export function isWayOpen(ground: WalkGround, walk: Walk, from: Tick, to: Tick): boolean {
+  const { path, by, speed } = walk;
+  const arrival = arrivalTick(walk);
+  const out = by === 'escape' ? metresBetween(path[0] as Vec3, (path[1] ?? path[0]) as Vec3) : -1;
   // At 10 ticks per second.
-  const step = Math.max(1, Math.floor(40 / walk.speed));
+  const step = Math.max(1, Math.floor(40 / speed));
   for (let t = from; ; t += step) {
-    const last = t >= to;
-    if (!ground.isOpen(walkPose(walk, last ? to : t, pose))) return false;
-    if (last) return true;
+    const at = Math.min(t, to);
+    const p = walkPose(walk, at, pose);
+    if (at >= arrival || p.walked >= out) {
+      const value = ground.at(p);
+      if (value === CLOSED || (value === STEEP && !(by && at < arrival))) return false;
+    }
+    if (t >= to) return true;
   }
 }

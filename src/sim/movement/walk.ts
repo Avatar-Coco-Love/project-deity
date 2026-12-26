@@ -18,6 +18,11 @@ export interface Walk {
   readonly startTick: Tick;
   /** Metres per second at 1x (`SIM_TICKS_PER_SECOND` ticks). */
   readonly speed: number;
+  /**
+   * Missing for a walk over open ground. `climb`: over steep ground too, out of where they were cut
+   * off. `escape`: first straight out of water, whatever is there, then like a climb.
+   */
+  readonly by?: 'climb' | 'escape';
 }
 
 /** What {@link walkPose} writes: a place, the way it leads, and how far along it is. */

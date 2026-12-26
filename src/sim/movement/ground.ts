@@ -7,15 +7,22 @@
 
 import { type LocalPlane, localPlane } from '../../shared/localPlane';
 import type { SurfacePoint } from '../../shared/types';
+import type { GroundMemo } from '../../world/planetTerrain';
 import type { World } from '../../world/worldQuery';
 import { WALK_GROUND } from './params';
 
 /** The world queries walking needs. */
-export type WalkWorld = Pick<World, 'standingWaterAt' | 'elevationM'>;
+export type WalkWorld = Pick<World, 'standingWaterAt' | 'elevationM'> &
+  Partial<Pick<World, 'rememberGround' | 'dryElevationM'>>;
 
-/** Values of a cell: closed (water, too steep), or how dear a metre is, `FLAT` on level ground. */
+/**
+ * Values of a cell: closed (water, an effigy), dry but too steep, or open: how dear a metre is,
+ * `FLAT` on level ground.
+ */
 export const CLOSED = 0;
 export const FLAT = 32;
+export const STEEP = WALK_GROUND.climbCost;
+export const isOpenCell = (value: number): boolean => value !== CLOSED && value !== STEEP;
 /** Not looked at yet; never handed out. */
 const UNKNOWN = 255;
 
@@ -35,6 +42,8 @@ export interface WalkGround {
   readonly plane: LocalPlane;
   /** The value of a cell, by its number of cells east and north of the middle. */
   cell(east: number, north: number): number;
+  /** The value of the cell of a unit direction. */
+  at(p: SurfacePoint): number;
   /** Whether one can stand at a unit direction. */
   isOpen(p: SurfacePoint): boolean;
   window(east0: number, north0: number, width: number, height: number): GroundWindow;
@@ -64,19 +73,48 @@ export function createWalkGround(
   middle: SurfacePoint,
   obstacles: () => readonly SurfacePoint[] = () => [],
 ): WalkGround {
+  /** One number per tile; far more of them than a settlement ever reaches. */
+  const tileKey = (i: number, j: number): number => (i + 2048) * 4096 + (j + 2048);
   const { cellM, tileCells: T, probes, maxSlope, slopeCost, effigyM } = WALK_GROUND;
   const plane = localPlane(middle);
   const tiles = new Map<number, Uint8Array>();
   const heights = new Float64Array(probes * probes);
-  const step = cellM / (probes - 1);
+  /** Probes between two cells: they share those on their edges. */
+  const P = probes - 1;
+  const step = cellM / P;
   const at = [0, 0];
   let ready = 0;
 
+  /** By tile, what is remembered of each probe: the land changes often, what is under it never. */
+  const spots = new Map<number, (GroundMemo | null)[]>();
+  /** Height (metres) of the ground at a probe, by its number east and north; NaN: water. */
+  const probe = (i: number, j: number): number => {
+    const { x, y, z } = plane.at((i * cellM) / P, (j * cellM) / P);
+    const side = T * P;
+    const ti = Math.floor(i / side);
+    const tj = Math.floor(j / side);
+    const key = tileKey(ti, tj);
+    let known = spots.get(key);
+    if (!known) spots.set(key, (known = []));
+    const k = (j - tj * side) * side + (i - ti * side);
+    const memo = (known[k] ??= world.rememberGround?.(x, y, z) ?? null);
+    if (memo && world.dryElevationM) return world.dryElevationM(x, y, z, memo);
+    return world.standingWaterAt(x, y, z) === 'none' ? world.elevationM(x, y, z) : NaN;
+  };
+
+  /** Metres east and north of what stands on the ground within reach of the map. */
+  let taken: [number, number][] | null = null;
+  const standingHere = (): [number, number][] =>
+    (taken ??= obstacles()
+      .filter((p) => p.x * middle.x + p.y * middle.y + p.z * middle.z > 0)
+      .map((p) => {
+        const out: [number, number] = [0, 0];
+        plane.locate(p, out);
+        return out;
+      }));
+
   const isTaken = (east: number, north: number): boolean =>
-    obstacles().some((p) => {
-      if (p.x * middle.x + p.y * middle.y + p.z * middle.z <= 0) return false;
-      plane.locate(p, at);
-      const [e, n] = at as [number, number];
+    standingHere().some(([e, n]) => {
       const de = Math.max(0, east * cellM - e, e - (east + 1) * cellM);
       const dn = Math.max(0, north * cellM - n, n - (north + 1) * cellM);
       return de * de + dn * dn < effigyM * effigyM;
@@ -86,9 +124,9 @@ export function createWalkGround(
     if (isTaken(east, north)) return CLOSED;
     for (let j = 0; j < probes; j++) {
       for (let i = 0; i < probes; i++) {
-        const { x, y, z } = plane.at(east * cellM + i * step, north * cellM + j * step);
-        if (world.standingWaterAt(x, y, z) !== 'none') return CLOSED;
-        heights[j * probes + i] = world.elevationM(x, y, z);
+        const height = probe(east * P + i, north * P + j);
+        if (Number.isNaN(height)) return CLOSED;
+        heights[j * probes + i] = height;
       }
     }
     // Over two probes, so that a bump does not close the way.
@@ -102,11 +140,9 @@ export function createWalkGround(
       }
     }
     const slope = Math.sqrt(steepest) / (2 * step);
-    return slope <= maxSlope ? Math.round(FLAT * (1 + slopeCost * slope)) : CLOSED;
+    return slope <= maxSlope ? Math.round(FLAT * (1 + slopeCost * slope)) : STEEP;
   };
 
-  /** One number per tile; far more of them than a settlement ever reaches. */
-  const tileKey = (i: number, j: number): number => (i + 2048) * 4096 + (j + 2048);
   const cell = (east: number, north: number): number => {
     const ti = Math.floor(east / T);
     const tj = Math.floor(north / T);
@@ -118,15 +154,18 @@ export function createWalkGround(
     return tile[k] as number;
   };
 
+  const valueAt = (p: SurfacePoint): number => {
+    plane.locate(p, at);
+    const [e, n] = at as [number, number];
+    return cell(Math.floor(e / cellM), Math.floor(n / cellM));
+  };
+
   return {
     middle,
     plane,
     cell,
-    isOpen(p) {
-      plane.locate(p, at);
-      const [e, n] = at as [number, number];
-      return cell(Math.floor(e / cellM), Math.floor(n / cellM)) !== CLOSED;
-    },
+    at: valueAt,
+    isOpen: (p) => isOpenCell(valueAt(p)),
     window(east0, north0, width, height) {
       const cells = new Uint8Array(width * height);
       for (let j = 0; j < height; j++) {
@@ -146,6 +185,7 @@ export function createWalkGround(
       return ready < READY.length;
     },
     changed(center, metres) {
+      taken = null;
       plane.locate(center, at);
       const [e, n] = at as [number, number];
       // On the other side of the planet the map says nothing.

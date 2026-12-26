@@ -3,11 +3,11 @@ import { latLonToVec3 } from '../../../src/shared/cubeSphere';
 import { PLANET_RADIUS_M } from '../../../src/shared/scale';
 import type { SurfacePoint } from '../../../src/shared/types';
 import {
-  CLOSED,
   ERRANDS,
   FAITH_UNITS,
   FLAT,
   PATH,
+  STEEP,
   type SaveData,
   type Sim,
   type SimOptions,
@@ -29,6 +29,7 @@ import {
   createWalkPose,
   findPath,
   findStartSite,
+  isOpenCell,
   isStepOf,
   metresBetween,
   pathRequest,
@@ -43,6 +44,7 @@ import { createPlanetTerrain, planetDetailFor } from '../../../src/world/planetT
 import { createTerrain } from '../../../src/world/terrain';
 import { createTerrainEditField, editMetresAt } from '../../../src/world/terrainEdits';
 import { createWorld } from '../../../src/world/worldQuery';
+import { fastExpect } from '../../support/fastExpect';
 import { sharedPlanet } from '../../support/sharedPlanet';
 
 const at = (eastM: number, northM = 0): SurfacePoint =>
@@ -134,11 +136,12 @@ describe('a walk', () => {
 });
 
 describe('paths', () => {
-  const pathOver = (world: SimWorld, from: SurfacePoint, to: SurfacePoint) => {
+  const wayOver = (world: SimWorld, from: SurfacePoint, to: SurfacePoint) => {
     const ground = createWalkGround(world, at(0));
     const request = pathRequest('1@1', ground, from, to);
     return request && findPath(request);
   };
+  const pathOver = (...args: Parameters<typeof wayOver>) => wayOver(...args)?.path ?? null;
   /** Every point of the way, half a metre apart. */
   const along = (path: readonly SurfacePoint[]): SurfacePoint[] => {
     const walk = { path, startTick: 0, speed: 5 };
@@ -195,6 +198,55 @@ describe('paths', () => {
     expect(eastOf(out as SurfacePoint)).toBeGreaterThan(0);
   });
 
+  it('never cut the corner of a closed cell', () => {
+    // From middle to middle of two cells that touch at a corner, beside a wet one.
+    const wet = (e: number, n: number): boolean => e > 16.5 && e < 31.5 && n < 15.5;
+    const { plane } = createWalkGround(land(), at(0));
+    const [a, b] = [plane.at(8, 8), plane.at(24, 24)];
+    expect(pathOver(land(wet), a, b)).toHaveLength(3);
+    expect(pathOver(land(), a, b)).toHaveLength(2);
+  });
+
+  it('climb out of steep ground if there is no other way, but not into it', () => {
+    /** A hill with a flat top of a few cells. */
+    const hill = (e: number, n: number): number =>
+      40 * Math.min(1, Math.max(0, (60 - Math.hypot(e - 8, n - 8)) / 40));
+    const world = land(undefined, hill);
+    const ground = createWalkGround(world, at(0));
+    expect(ground.at(at(8, 8))).toBe(FLAT);
+    expect(ground.at(at(48, 8))).toBe(STEEP);
+    const way = wayOver(world, at(8, 8), at(120, 8));
+    expect(way).toMatchObject({ by: 'climb' });
+    expect(way?.path[way.path.length - 1]).toEqual(at(120, 8));
+    expect(wayOver(world, at(120, 8), at(8, 8))).toBeNull();
+    // Someone on the slope itself also gets away.
+    expect(wayOver(world, at(48, 8), at(120, 8))).toMatchObject({ by: 'climb' });
+    // Water is never climbed through.
+    const moat = land((e, n) => Math.hypot(e - 8, n - 8) > 85, hill);
+    expect(wayOver(moat, at(8, 8), at(140, 8))).toBeNull();
+  });
+
+  it('out of water lead to land from which the goal can be reached, not to an islet', () => {
+    // A strip of water with a dry spot of one cell in it, next to where they stand.
+    const islet = (e: number, n: number): boolean => e > 47.9 && e < 64.1 && n > -0.1 && n < 16.1;
+    const wet = (e: number, n: number): boolean => e > 17 && e < 79 && !islet(e, n);
+    const world = land(wet);
+    const ground = createWalkGround(world, at(0));
+    expect(ground.at(at(56, 8))).toBe(FLAT);
+    for (const [goal, side] of [
+      [at(-40, 8), -1],
+      [at(130, 8), 1],
+    ] as const) {
+      const way = wayOver(world, at(44, 8), goal);
+      expect(way).toMatchObject({ by: 'escape' });
+      const [, out] = way?.path ?? [];
+      expect(Math.sign(eastOf(out as SurfacePoint) - 44)).toBe(side);
+      expect(wet(eastOf(out as SurfacePoint), 8)).toBe(false);
+      expect(islet(eastOf(out as SurfacePoint), 8)).toBe(false);
+    }
+    expect(wayOver(world, at(44, 8), at(56, 8))).toBeNull();
+  });
+
   it('are a pure function of a request of plain data', () => {
     const ground = createWalkGround(
       land((e, n) => Math.abs(e - 20) < 9 && n < 60),
@@ -227,7 +279,7 @@ describe('the ground', () => {
     expect(ground.cell(-4, 3)).toBe(FLAT);
     wall = 53;
     ground.changed(at(56, 40), 5);
-    expect(ground.cell(3, 2)).toBe(CLOSED);
+    expect(ground.cell(3, 2)).toBe(STEEP);
     // Too far from the change to be looked at again.
     expect(ground.cell(3, 9)).toBe(FLAT);
     expect(ground.isOpen(at(56, 40))).toBe(false);
@@ -385,6 +437,20 @@ describe('the people of a settlement', () => {
   });
 });
 
+describe('a resumed game', () => {
+  it('waits for a late answer also before its world is there', () => {
+    const whole = start();
+    run(whole, 700);
+    const save = stored(whole);
+    const due = Math.min(...save.whereabouts.flatMap((w) => w.thought?.due ?? []));
+    expect(due).toBeLessThan(Infinity);
+    const silent: Thinker = { ask: () => {}, answer: () => undefined, forget: () => {} };
+    const sim = createSim({ ...savedSimOptions(save), thinker: silent });
+    run(sim, 300);
+    expect(sim.getView().tick).toBe(due - 1);
+  });
+});
+
 describe('when the land changes', () => {
   it('a walk under way goes around ground that became steep', () => {
     let wall: (east: number, north: number) => number = () => 0;
@@ -440,16 +506,67 @@ describe('when the land changes', () => {
     );
     let closed = 0;
     for (let i = -10; i < 10; i++) {
-      for (let j = -10; j < 10; j++) if (ground.cell(i, j) === CLOSED) closed++;
+      for (let j = -10; j < 10; j++) if (!isOpenCell(ground.cell(i, j))) closed++;
     }
     expect(closed).toBeGreaterThan(10);
     run(sim, 300);
     for (let i = 0; i < 4000; i++) {
       sim.tick();
       const { whereabouts, tick } = sim.getView();
-      for (const { walk } of whereabouts) expect(ground.isOpen(whereIs(walk, tick))).toBe(true);
+      for (const { walk } of whereabouts) {
+        // Only who was cut off among them climbs.
+        const value = ground.at(whereIs(walk, tick));
+        expect(isOpenCell(value) || (walk.by === 'climb' && value === STEEP)).toBe(true);
+      }
     }
   });
+
+  it.each(['raiseLand', 'lowerLand'] as const)(
+    'nobody is cut off for good by %s under their feet, also over a save',
+    (miracle) => {
+      const world = land();
+      const sim = start(world);
+      run(sim, 1500);
+      const free = (w: Whereabouts): boolean => {
+        const target = whereIs(w.walk, sim.getView().tick);
+        return !pose.moving && !sim.check({ type: 'CastMiracle', miracle, target });
+      };
+      let victim: Whereabouts | undefined;
+      while (!(victim = sim.getView().whereabouts.find(free))) sim.tick();
+      const target = whereIs(victim.walk, sim.getView().tick);
+      for (let i = 0; i < 8; i++) sim.enqueue({ type: 'CastMiracle', miracle, target });
+      sim.tick();
+      expect(sim.getView().terrainEdits[0]?.metres).toBe(miracle === 'raiseLand' ? 48 : -48);
+      const ground = createWalkGround(world, homeOf(sim));
+      // Cut off: nowhere to go but over steep ground.
+      const [e, n] = [ground.plane.at(0, 0), target].map((p) => [eastOf(p), northOf(p)]) as [
+        number[],
+        number[],
+      ];
+      expect(Math.hypot(...n.map((v, i) => v - (e[i] as number)))).toBeGreaterThan(20);
+      let resumed: Sim | null = null;
+      let climbed = 0;
+      for (let i = 0; i < 6000; i++) {
+        sim.tick();
+        resumed?.tick();
+        const { whereabouts, tick } = sim.getView();
+        for (const { walk } of whereabouts) if (walk.by === 'climb') climbed++;
+        if (
+          climbed > 0 &&
+          !resumed &&
+          whereabouts.some((w) => w.walk.by && arrivalTick(w.walk) > tick)
+        ) {
+          resumed = createSim(savedSimOptions(stored(sim)));
+          resumed.setWorld(world);
+        }
+      }
+      expect(climbed).toBeGreaterThan(0);
+      expect(resumed && hashOf(resumed.getView())).toBe(hashOf(sim.getView()));
+      const { whereabouts, tick } = sim.getView();
+      const now = whereabouts.find((w) => w.id === victim.id) as Whereabouts;
+      expect(metresBetween(whereIs(now.walk, tick), target)).toBeGreaterThan(30);
+    },
+  );
 
   it('people whose ground becomes water leave it for the nearest land; walks end before it', () => {
     let sea = Infinity;
@@ -548,8 +665,20 @@ describe('on a real planet', () => {
     run(sim, 200);
     const home = homeOf(sim);
     const ground = createWalkGround(world, home);
+    while (ground.prepare(100));
     let dabs = 0;
-    sim.on('TerrainEdited', () => dabs++);
+    sim.on('TerrainEdited', ({ center, radius }) => {
+      dabs++;
+      // What is remembered under the edits gives the same ground as looking at everything anew.
+      ground.changed(center, radius * PLANET_RADIUS_M);
+      const fresh = createWalkGround(
+        { standingWaterAt: world.standingWaterAt, elevationM: world.elevationM },
+        home,
+      );
+      for (let i = -14; i < 14; i++) {
+        for (let j = -14; j < 14; j++) fastExpect(ground.cell(i, j)).toBe(fresh.cell(i, j));
+      }
+    });
     for (let i = 0; i < 6000; i++) {
       if (i % 600 === 300) {
         const angle = i / 700;

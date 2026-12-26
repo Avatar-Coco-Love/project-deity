@@ -75,8 +75,12 @@ export function createEditedGround(
   const toSegment = (k: number, x: number, y: number, z: number): void => {
     const o = k * RIVER_SEGMENT_STRIDE;
     const at = (i: number): number => seg[o + i] as number;
-    const [abx, aby, abz] = [at(3) - at(0), at(4) - at(1), at(5) - at(2)];
-    const [apx, apy, apz] = [x - at(0), y - at(1), z - at(2)];
+    const abx = at(3) - at(0);
+    const aby = at(4) - at(1);
+    const abz = at(5) - at(2);
+    const apx = x - at(0);
+    const apy = y - at(1);
+    const apz = z - at(2);
     const ab2 = abx * abx + aby * aby + abz * abz;
     let t = ab2 > 0 ? (apx * abx + apy * aby + apz * abz) / ab2 : 0;
     t = t < 0 ? 0 : t > 1 ? 1 : t;

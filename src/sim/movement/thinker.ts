@@ -6,6 +6,7 @@
 
 import type { SurfacePoint } from '../../shared/types';
 import { type PathRequest, findPath } from './path';
+import type { Walk } from './walk';
 
 /** Every kind of question; more come with the choice of jobs. */
 export type ThoughtRequest = PathRequest;
@@ -14,12 +15,13 @@ export interface PathAnswer {
   readonly kind: 'path';
   /** Null: no way leads there. */
   readonly path: readonly SurfacePoint[] | null;
+  readonly by?: Walk['by'];
 }
 export type ThoughtAnswer = PathAnswer;
 
 /** The answer: a pure function of the request, in whatever thread. */
 export function think(request: ThoughtRequest): ThoughtAnswer {
-  return { kind: 'path', path: findPath(request) };
+  return { kind: 'path', path: null, ...findPath(request) };
 }
 
 export interface Thinker {
