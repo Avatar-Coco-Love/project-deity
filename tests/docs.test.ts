@@ -24,6 +24,12 @@ const docs = new Map(
   ).map(([path, text]) => [fromRoot(path), text]),
 );
 
+const code = import.meta.glob<string>(['../src/**/*.ts', './**/*.ts'], {
+  query: '?raw',
+  import: 'default',
+  eager: true,
+});
+
 // Never loaded, only listed: what a relative link may point at.
 const files = Object.keys(import.meta.glob(['../*', '../docs/**/*'])).map(fromRoot);
 
@@ -49,6 +55,32 @@ function relativeLinks(path: string, text: string): string[] {
 const namedDocs = (text: string): string[] =>
   [...text.matchAll(/(?<![\w/.-])docs\/[\w/.-]*\.md\b/g)].map((match) => match[0]);
 
+const headings = (text: string): string[] =>
+  [...text.replace(/```[\s\S]*?```/g, '').matchAll(/^## (.+)$/gm)].map((match) => match[1] ?? '');
+
+/** The index: for each system page, the section titles its row lists. */
+function indexRows(): Map<string, string[]> {
+  const rows = new Map<string, string[]>();
+  for (const line of textOf(INDEX).split('\n')) {
+    const [page] = line.startsWith('| [') ? relativeLinks(INDEX, line) : [];
+    if (page === undefined) continue;
+    const titles = line.split('|').at(-2) ?? '';
+    rows.set(
+      page,
+      titles.split(/; | \/ within: /).map((title) => title.trim()),
+    );
+  }
+  return rows;
+}
+
+/** Section titles a source file quotes right after naming ARCHITECTURE.md, also across comment lines. */
+function quotedSections(text: string): string[] {
+  const flat = text.replace(/\s*\n\s*(?:\/\/|\*(?!\/))?\s*/g, ' ');
+  return [
+    ...flat.matchAll(/ARCHITECTURE\.md`?,? \(?("[^"]+"(?:(?:,| and|, and) "[^"]+")*)/g),
+  ].flatMap((match) => [...(match[1] ?? '').matchAll(/"([^"]+)"/g)].map((quote) => quote[1] ?? ''));
+}
+
 describe('docs', () => {
   it('keeps the required reading small', () => {
     const sizes = REQUIRED_READING.map((path) => ({
@@ -67,20 +99,35 @@ describe('docs', () => {
   });
 
   it('lists every system page and its sections in the index', () => {
-    const index = textOf(INDEX);
-    const linked = new Set(relativeLinks(INDEX, index));
+    const rows = indexRows();
     const missing: string[] = [];
     for (const [path, text] of docs) {
       if (!path.startsWith('docs/systems/')) continue;
-      if (!linked.has(path)) missing.push(path);
-      for (const [, title = ''] of text.replace(/```[\s\S]*?```/g, '').matchAll(/^## (.+)$/gm)) {
-        if (!index.includes(title)) missing.push(`${path}, section "${title}"`);
+      const listed = rows.get(path);
+      if (!listed) missing.push(path);
+      for (const title of headings(text)) {
+        if (!listed?.includes(title)) missing.push(`${path}, section "${title}"`);
       }
     }
     expect(
       missing,
       `Add these to the "System index" table in ${INDEX} (one row per page, with the exact ` +
         'section titles), so that they can be found.',
+    ).toEqual([]);
+  });
+
+  it('finds every section that the code refers to', () => {
+    const titles = [...headings(textOf(INDEX)), ...[...indexRows().values()].flat()];
+    const found = (name: string): boolean =>
+      titles.some((title) => title === name || title.startsWith(`${name} (`));
+    const references = Object.entries(code).flatMap(([path, text]) =>
+      quotedSections(text).map((name) => ({ path, name })),
+    );
+    expect(references.length, 'the search for references finds nothing').toBeGreaterThan(100);
+    expect(
+      references.filter(({ name }) => !found(name)).map(({ path, name }) => `${path}: "${name}"`),
+      `These comments name a section that ${INDEX} does not have, as a heading or in its "System ` +
+        'index": correct the comment, or list the title in the row of its page.',
     ).toEqual([]);
   });
 

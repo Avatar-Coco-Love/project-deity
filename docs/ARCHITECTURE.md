@@ -18,6 +18,7 @@ UI (src/ui)  <--  Render (src/render)  <--  World + Sim (src/world, src/sim)
 - Player input becomes a **Command** object (`shared/commands.ts`), e.g. `CastMiracle`, `PlaceEffigy`.
 - The sim processes commands at the start of each tick, advances state, and emits **Events** (e.g. `EffigyBuilt`, `FogRevealed`).
 - Render and UI subscribe to events and read immutable snapshots/views of state.
+- **Saves:** a change to saved state (a new field or a changed meaning) raises `SAVE_VERSION`, adds a migration step from the old version and a test fixture of that old version, in the same PR. Steps: [save](systems/save.md).
 
 ## Simulation loop in short
 - Fixed timestep of 10 ticks per second, decoupled from the frame rate; render interpolates between ticks. The time speed (0, 1, 10, 100) multiplies the ticks, so per-tick work must stay cheap at 1,000 ticks per second.
