@@ -1,7 +1,31 @@
 # Later tasks
-Open tasks after M5 phase A, moved out of [ROADMAP.md](../ROADMAP.md) to keep it short. The rules at the top of the roadmap and those of milestone 5 apply here too. Read this when planning, or when a task from here gets into "Next up".
+Open tasks from M5-08 on, moved out of [ROADMAP.md](../ROADMAP.md) to keep it short. The rules at the top of the roadmap and those of milestone 5 apply here too. Read this when planning, or when a task from here gets into "Next up".
 
 ## Milestone 5: Followers and settlements
+
+### Phase A, the rest
+
+- [ ] **M5-08 - Zones, presets and settlement controls**
+  Goal: rule a settlement with one thumb.
+  Acceptance: painted zones (farming, woodcutting, grazing, storage, no-go) respected by job choice; schedule and priority presets with overrides per person; controls shown by zoom level; every action works by touch at 412 x 860. Tests: zone rules, presets, a settlement whose menus are never opened stays fed in a normal year.
+  Depends on: M5-07.
+
+- [ ] **M5-09 - Person sheet and history**
+  Goal: tap anyone and read their life.
+  Acceptance: the card of M5-35 also shows the job; swipe up for the full sheet described in DESIGN.md, with all beliefs, the history and where each feeling comes from; events turned into sentences only when shown; names are links; favourites. Tests: sentence for every event kind, readable on a phone.
+  Notes: picking, the small card and the chain of who told whom are M5-35.
+  Depends on: M5-35; shows more as later tasks land.
+
+- [ ] **M5-10 - Farming, herding, mining and weather**
+  Goal: the remaining livelihoods exist and weather matters to people.
+  Notes: the deposit overlay is softened at patch edges and its legend names only the two ends beside their colours (review of M5-01); choosing a mine needs exact cells and a legend with a name at every colour.
+  Acceptance: farm building and crops from seasonal temperature, rain and fertility; herding, mining/quarrying and harvesting (reeds, clay) as registry entries; cold, storms and floods affect needs, work and buildings; winter needs stores. Tests: crop response by climate, flood damage, a year in three climates.
+  Depends on: M5-08.
+
+- [ ] **M5-11 - Phase A review**
+  Goal: check that daily life is fun and affordable.
+  Acceptance: phone test by the owner, measured costs, tuning, tasks for phase B adjusted.
+  Depends on: M5-09, M5-10.
 
 ### Phase B: bodies, belief and the hand
 
@@ -21,20 +45,22 @@ Open tasks after M5 phase A, moved out of [ROADMAP.md](../ROADMAP.md) to keep it
   Acceptance: notices that jump to the place; serious events lower the time speed through the sim, with a setting to turn it off; favourites raise more notices; no flood of notices at 100x. Tests: which events trigger, rate limit, setting saved.
   Depends on: M5-12.
 
-- [ ] **M5-15 - Love, fear, awe and faith**
-  Goal: the god is known by deeds.
-  Acceptance: feelings change through witnessed deeds and rumour, each change with a fact behind it; devotion derived as in DESIGN.md and used for control (60 / 40 rule); worship produces faith and replaces the M4-03 effigy rate; repeated miracles lose awe. Tests: loving, fearsome and awesome play each sustain faith, hysteresis of control, neglect creates doubters.
-  Depends on: M5-13.
+- [ ] **M5-15 - Control, neglect and three ways to rule**
+  Goal: the god is known by deeds, and what people feel decides who rules.
+  Acceptance: devotion used for control (60 / 40 rule of DESIGN.md, also for a village won in M5-40); settled feelings fade, so neglect creates doubters; the balance of love, fear and awe with all miracles there are by then. Tests: loving, fearsome and awesome play each sustain faith, hysteresis of control, neglect creates doubters, repeated miracles lose awe over a long run.
+  Notes: done before it: feelings from witnessed deeds and rumour, each with its event (M5-33, M5-34), faith from worship (M5-38).
+  Depends on: M5-13, M5-34, M5-38.
 
 - [ ] **M5-16 - God identity**
   Goal: choose who you are.
   Acceptance: name and god, goddess or neither when a world is created; used in effigies, forms of address, prayers and history sentences; no effect on powers; saved. Tests: sentences for all three, migration of saves without an identity.
   Depends on: M5-15.
 
-- [ ] **M5-17 - Healing and rain miracles**
+- [ ] **M5-17 - Healing, and prayers that conflict**
   Goal: answer a prayer.
-  Acceptance: heal and rain miracles that cost faith; prayers from urgent needs appear as notices; restoring a limb is very expensive; the feelings of witnesses follow. Tests: costs, reach and fog gating, effect on wounds and weather.
-  Depends on: M5-12, M5-15.
+  Acceptance: a heal miracle that costs faith; restoring a limb is very expensive; prayers also for the sick and wounded and out of hunger, shown as notices, and able to conflict (rain for one, dry weather for another); the feelings of witnesses follow from what they believe; the rain of M5-37 counts for fields (M5-10) and rivers if playing asks for it. Tests: costs, reach and fog gating, effect on wounds and weather.
+  Notes: rain and lightning are M5-37, the first prayers M5-38.
+  Depends on: M5-12, M5-15, M5-38.
 
 - [ ] **M5-18 - The hand: lift, place and throw**
   Goal: pick people up and decide what happens.
@@ -51,15 +77,28 @@ Open tasks after M5 phase A, moved out of [ROADMAP.md](../ROADMAP.md) to keep it
   Acceptance: visible warning signs, then hiding, fleeing, refusing worship and tearing down an effigy; each stage can be calmed by more than one kind of play. Tests: no revolt without earlier warnings, recovery paths, a well-run fearful settlement can last.
   Depends on: M5-15, M5-19.
 
-- [ ] **M5-21 - Opening: the lone believer**
-  Goal: the game starts with one worshipper and a village that does not believe yet.
-  Acceptance: opening registry with this as its first entry and default, as described in "Openings" in DESIGN.md; a new world starts with a crude effigy outside a small neutral village whose people all have records, and one believer who built it; the first minutes teach tap, hand, miracle and time through that person, without a separate tutorial; faith from one worshipper pays for a first small miracle; losing the last believer is recoverable; existing saves are untouched. Tests: valid site and village over many seeds, determinism, the village can be won through love, fear or awe, no dead end after the believer dies.
-  Depends on: M5-16, M5-17, M5-18, M5-20.
+- [ ] **M5-21 - Opening: the lone believer, complete**
+  Goal: the small opening of M5-40 becomes the full one of "Openings" in DESIGN.md.
+  Acceptance: the first minutes also teach the hand, through the believer and without a separate tutorial; kin and people who mock are felt in what they do; the name and nature of the god (M5-16) are part of it; the village can be lost again and can turn on the god (M5-20); losing the last believer by death is recoverable; existing saves are untouched. Tests: the village can be won through love, fear or awe, no dead end after the believer dies, valid over many seeds.
+  Notes: registry, site, records, believer, dry spell and the first way to win are M5-40.
+  Depends on: M5-16, M5-17, M5-18, M5-20, M5-40.
 
 - [ ] **M5-22 - Phase B review**
   Goal: check that love and fear are both worth playing.
   Acceptance: phone test by the owner, measured costs, balance runs for each style, tasks for phase C adjusted.
-  Depends on: M5-14, M5-19, M5-21.
+  Depends on: M5-14, M5-19, M5-21, M5-43, M5-44.
+
+- [ ] **M5-43 - Inner life: values, turning points and dreams**
+  Goal: a deed can change who someone is.
+  Acceptance: as in "Memories, inner life and dreams" on the chronicle page: about eight values, each with its effect on readings; turning points that change a trait, as events with a cause; one dream per person that leads to prayers and can come true or be lost; all on the person sheet; saved people get theirs from seed and id. Tests: every value changes a reading, a rescued child can turn devout and never holds opposites, limits per life, migration.
+  Cost: within the people budget; ~40 bytes per person.
+  Depends on: M5-09, M5-13, M5-38.
+
+- [ ] **M5-44 - Legends and customs**
+  Goal: old deeds become what a village is.
+  Acceptance: legends as in "Legends, prayers and notices" on the chronicle page, told in the wording most people hold, also when it is wrong; children grow up with them; at least one custom that follows from a legend (a yearly feast that costs a day's work and gives faith); a list on the settlement's card, each with the truth beside it. Tests: threshold, cap, beliefs replaced without a jump in feelings, custom tied to its legend.
+  Cost: within the people budget, once per season; < 1 KB per settlement.
+  Depends on: M5-13, M5-15.
 
 ### Phase C: settlements that run themselves
 

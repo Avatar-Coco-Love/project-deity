@@ -10,11 +10,21 @@ Task format: `ID - Title` / Goal / Acceptance criteria / Notes.
 The order for "Continue, go ahead with N PRs" (see CLAUDE.md). Remove a task here when it merges and keep at least six listed.
 1. M5-31 - Settlement models from Sculta scripts
 2. M5-04 - Follower movement and rendering
-3. M3-32 - Close-up shadows and ambient occlusion
-4. M3-33 - Mist and rim light
-5. M5-05 - Needs and daily schedule
-6. M5-06 - Activities, job choice and priorities
-7. M5-07 - Building catalog, homes and construction
+3. M5-05 - Needs and daily schedule
+4. M5-32 - Chronicle core
+5. M5-33 - Witnesses, beliefs and feelings
+6. M5-34 - Rumour
+7. M5-35 - Small person card: what they believe and who told them
+8. M5-36 - Weather the village feels
+9. M5-37 - Rain and lightning
+10. M5-38 - Worship, faith and first prayers
+11. M5-39 - Power and the first two zoom ranks
+12. M5-40 - The small opening
+13. M5-41 - Phone test of the opening (**the owner's**; the next three do not wait for it, M5-06 does)
+14. M3-32 - Close-up shadows and ambient occlusion
+15. M3-33 - Mist and rim light
+16. M5-42 - People at 100x: does thinking need a worker?
+17. M5-06 - Activities, job choice and priorities
 
 Needs the owner and a real phone, so it does not block the list: M1-10, M2-12, and the phone parts of M3-09 and M4-06 (list in "Milestone 4 review", ARCHITECTURE.md).
 
@@ -103,9 +113,10 @@ Depends on: Milestone 4.
 Goal: a small settlement of named people whose days, bodies, beliefs and histories make stories, ruled through love, fear or awe.
 Design: "Settlements: control, planning and survival" and "People, daily life and the god's character" in `docs/DESIGN.md`.
 
-Rules for every task here: state the cost (worker ms, main-thread ms, draw calls, memory) and measure it; extend the save format with a migration; document the module on its page in `docs/systems/` and list its interface in ARCHITECTURE.md; tune numbers in params modules.
+Rules for every task here: state the cost (worker ms, main-thread ms, draw calls, memory) and measure it against the budget it names; what people could still tell tomorrow goes into the chronicle ("The event record"), nowhere else; extend the save format with a migration; document the module on its page in `docs/systems/` and list its interface in ARCHITECTURE.md; tune numbers in params modules.
 
-### Phase A: people and their day
+### Phase A: people, belief and a first opening
+In playable slices (D-01): **1** people walk and live (M5-31, 04, 05); **2** they talk about you (M5-32 to 35: shape land near today's settlement and follow the story); **3** the small opening (M5-36 to 41); then daily work and building (M5-42, 06 to 11), in the order the phone test suggests. Design: [chronicle](systems/chronicle.md) and "Where people think" in [simulation](systems/simulation.md). "People budget" below means the table there.
 
 M5-01 to M5-03 (deposits and fish, person records, first settlement) are done, see the [archive](archive/roadmap-done.md).
 
@@ -118,50 +129,95 @@ M5-01 to M5-03 (deposits and fish, person records, first settlement) are done, s
 
 - [ ] **M5-04 - Follower movement and rendering**
   Goal: people are seen walking the world.
-  Acceptance: paths that respect water, slope and terrain edits; positions interpolated between ticks; instanced low-poly people that vary by age and look, with a walk and an idle motion in the vertex shader, as the animals have (M3-08); work motions come with the activities (M5-06); hidden in fog; 150 people inside the triangle, draw-call and frame budgets, with a sim budget per tier added to ARCHITECTURE.md. People get a fixed share in "Triangle budget split", ahead of the plants (views reach 141k of 150k triangles now). Tests: paths avoid water, follow new edits, determinism at all time speeds.
-  Notes: a tent on a sign stands for the settlement until people and buildings are drawn (`CAMP_PX` in `render/effigies.ts`); decide then from which distance it is still needed. The sim runs on the main thread, up to 1,000 ticks per second at 100x, and one tick costs 0.15 us today: step people at a fixed coarse interval, and plan paths on a coarse grid, since one exact height costs 1-2 us. Measure turning and shaping close up before and after ("Milestone 4 review").
+  Acceptance: paths that respect water, slope and terrain edits; positions interpolated between ticks; instanced low-poly people that vary by age and look, with a walk and an idle motion in the vertex shader, as the animals have (M3-08); work motions come with the activities (M5-06); hidden in fog; 150 people inside the triangle, draw-call and frame budgets, with the sim inside the people budget, 0.1 ms per frame at 1x. People get a fixed share in "Triangle budget split", ahead of the plants (views reach 141k of 150k triangles now). Tests: paths avoid water, follow new edits, determinism at all time speeds.
+  Notes: a tent on a sign stands for the settlement until people and buildings are drawn (`CAMP_PX` in `render/effigies.ts`); decide then from which distance it is still needed. The sim runs on the main thread, up to 1,000 ticks per second at 100x, and one tick costs 0.15 us today: follow the seven points of "Where people think" from the start (positions as a function of the tick, steps spread over ticks, paths asked for ahead from an in-process `Thinker`, a "People" row in the perf HUD), and plan paths on a coarse grid, since one exact height costs 1-2 us. Measure turning and shaping close up before and after ("Milestone 4 review").
   Depends on: M5-03, M3-30.
 
 - [ ] **M5-05 - Needs and daily schedule**
   Goal: people have a day.
-  Acceptance: hunger, thirst, rest, warmth and company; blocks for work, worship, free time and sleep following local dawn and dusk, with the clock-time fallback; needs can break the schedule, with the reason in `SimView`. Needs are saved with the person. Tests: winter and summer days, polar day and night, 100x agrees with 1x, save and resume in the middle of a day.
-  Depends on: M5-04.
+  Acceptance: hunger, thirst, rest, warmth and company; blocks for work, worship, free time and sleep following local dawn and dusk, with the clock-time fallback; needs can break the schedule, with the reason in `SimView`. Needs are saved with the person. Until M5-07, places to be: a simple layout worked out from the settlement and not saved (a hut per house, the store, a fire), drawn with the M5-31 models and dry like the site. Tests: winter and summer days, polar day and night, 100x agrees with 1x, save and resume in the middle of a day.
+  Notes: people budget; the layout costs at most 2 draw calls and 5k triangles, out of the plants' share. If it grows too large, the layout is a PR of its own.
+  Depends on: M5-04, M5-31.
+
+- [ ] **M5-32 - Chronicle core**
+  Goal: one record of what happened, before anything reads it.
+  Acceptance: `sim/chronicle/` as in "The event record" and "Forgetting": store, registry `EVENTS`, `record`, merging, daily sweep, caps; `Fact` and `FACTS` moved into it, histories and feuds hold event ids, the generator returns its events; effigies raised, land shaped and people settled are reported; `EventRecorded` signal; `SimView.chronicle`; saved packed, with a migration that turns old facts into events. Nothing to see yet. Tests: migration of a real older save (no fact lost, equal ones joined), merging of a stroke, sweep keeps what is referred to and clears dangling causes, ids and order deterministic, broken links refused.
+  Cost: the chronicle's line of the people budget; size against "Size and cost".
+  Depends on: M5-03.
+
+- [ ] **M5-33 - Witnesses, beliefs and feelings**
+  Goal: people make up their minds about what they saw.
+  Acceptance: beliefs, `READINGS` and the reading function as in "Beliefs", with leanings of the traits (values come with M5-43); witnesses found in the tick of the event; feelings worked out from settled feelings and beliefs, devotion from those; caps and letting go; saved, old saves keep their feelings; a debug hook lists beliefs. Tests: the same deed read differently by a devout, a doubting and a harmed person; the reading never depends on the true author; repeats count less; sleepers; determinism at all speeds and across a save.
+  Cost: the chronicle's line of the people budget (~10 us per event for 150 people).
+  Depends on: M5-05, M5-32.
+
+- [ ] **M5-34 - Rumour**
+  Goal: stories spread and change.
+  Acceptance: telling, trust, changed readings, growing stories and no circles, as in "Beliefs"; feuding houses hardly believe each other; numbers in params. Tests: half of a village of 36 knows a great deed within half a game day; a doubted or feuding teller fails; no chain has a circle over a long run; stories turn at a rate within set bounds over many seeds; 100x agrees with 1x.
+  Cost: the chronicle's line of the people budget (~0.5 ms per game hour for 150, spread).
+  Depends on: M5-33.
+
+- [ ] **M5-35 - Small person card: what they believe and who told them**
+  Goal: being misunderstood is a story, not a riddle.
+  Acceptance: a tap picks a person before the ground; a card with name, age, what they are doing and why, devotion, and the belief that weighs most (reading, how sure, the reason, from whom); the name of the teller leads to that person, step by step to a witness or to someone who has forgotten; what truly happened stands beside it, unless its place is under the fog; the settlement's card says what the village believes, as shares; sentences are made when shown, for every event kind, reading and growth step. Tests: picking, a sentence for every combination, a chain to its end, nothing told from under the fog; readable at 412 x 860.
+  Cost: main thread < 0.2 ms per frame while open, nothing while closed; no draw calls. The full sheet is M5-09.
+  Depends on: M5-34.
+
+- [ ] **M5-36 - Weather the village feels**
+  Goal: nature does things the god can be praised or blamed for.
+  Acceptance: the weather worker watches the settlements' cells and reports storm, rain and dry spell there, compared with what is normal for the place; reports enter the chronicle at a fixed tick and the sim waits for a late worker, not for a failed one ("How a system reports"); in a dry spell people bring home less water and grow thirsty (nobody dies of it yet), rain ends that. Tests: same events at 1x and 100x and with a slow fake worker, a failed worker does not stop the game, a storm read as wrath by some and as chance by others.
+  Cost: worker < 0.05 ms per weather step; main thread nothing measurable; at 100x the wait must not show (time runs at 95 % or more of its speed).
+  Depends on: M5-34.
+
+- [ ] **M5-37 - Rain and lightning**
+  Goal: two small miracles, one kind and one frightening, that look like nature.
+  Acceptance: `CastMiracle` with `rain` and a new `lightning`, by touch at a revealed place, with cost, refusals and `Sim.check` like the others; rain is a local shower of its own in the sim (place, size, end; saved) that is drawn and eases thirst like natural rain, the weather model does not know it; lightning is one bolt with light and a scorched spot, it frightens but hurts nobody before M5-12; both in the chronicle with the right author. Tests: costs and refusals, both readings possible for each, ends of showers across a save; screenshots by day and night.
+  Cost: at most 2 draw calls and 1k triangles from the 2k reserve; full-screen rain is the existing pass.
+  Depends on: M5-36. Split from M5-17.
+
+- [ ] **M5-38 - Worship, faith and first prayers**
+  Goal: faith comes from people.
+  Acceptance: worship hours give faith by the devotion of who prays, in whole units; this replaces the effigy rate of M4-03, but an effigy alone keeps a trickle, so that a world without people is not stuck; a founding group of today gives about what it had before; people with an urgent need pray for it (`Prayed`, open prayers, answered by a miracle, which names the prayer as its cause, or by nature, unanswered after a day, "Legends, prayers and notices"); the readout says where faith comes from. Tests: exact amounts at any speed, one believer's day of worship pays for one rain, prayers close and expire, an old save goes on.
+  Cost: people budget. At 100x faith is still almost free ("Milestone 4 review"): do not solve it here, M5-41 asks the owner.
+  Depends on: M5-37. Split from M5-15.
+
+- [ ] **M5-39 - Power and the first two zoom ranks**
+  Goal: growing in the world can be felt.
+  Acceptance: `SimView.power` apart from faith and never spent, `rank` whisper or village; the rank sets how far the camera can rise (whisper: effigy, path and the smoke of the village; village: the whole village and its fields), with a soft stop and one clear moment when it opens; zoom reached is never taken back (highest rank saved); placing effigies opens with the village rank in worlds that start with an effigy; worlds saved before this and `?view=` keep the whole zoom. What raises power is **open**: use the sum of the adults' devotion / 100 as a trial, in params. Tests: ranks, no way back, old saves; the camera cannot pass the limit by pinch, wheel or a resumed view.
+  Cost: none per frame beyond noise. The higher ranks are not part of this.
+  Depends on: M5-38.
+
+- [ ] **M5-40 - The small opening**
+  Goal: a new world starts with one worshipper and a village that does not believe.
+  Acceptance: opening registry with "the lone believer" as first entry and default: a crude effigy (the straw model of M5-31, small reveal) outside a village of 30-42 people who all have records, almost no devotion, and are not controlled; one believer who built it, with an event as the reason for believing and kin in the village; a dry spell that has begun; the camera starts low at the effigy; one line of text at a time leads to tap, prayer, rain and rumour; the village counts as won when its devotion first reaches 60. No dead end: if nobody believes any more, whoever doubts least starts to visit the effigy. The arrival of M5-03 stays for saved worlds. Tests: valid effigy, path and village over 100 seeds; determinism; scripted runs win the village by rain alone and by lightning alone; a player who does nothing does not win.
+  Cost: people budget; triangles and draw calls of the start view within the split; loading < 0.3 s more on the VM.
+  Depends on: M5-35, M5-36, M5-39. First form of M5-21.
+
+- [ ] **M5-41 - Phone test of the opening**
+  Goal: the owner plays it on a phone and decides what follows.
+  Acceptance: a short list to play through (20 minutes); measured there: the perf HUD at whisper and village height, at 1x and 100x, with "People"; answers written into DESIGN.md: is being misunderstood fun and understandable, does the story spread at a good pace, what raises power, time speeds by rank or "skip until something happens", is attachment to people the first aim; "Next up" reordered (daily work M5-06, the hand and wounds M5-12 and M5-18, inner life M5-43, or a wider first village).
+  Notes: needs the owner. M1-10, M2-12 and the phone parts of M3-09 and M4-06 can be done with it.
+  Depends on: M5-40.
+
+- [ ] **M5-42 - People at 100x: does thinking need a worker?**
+  Goal: a number decides, not a feeling.
+  Acceptance: a repeatable scene with 150 people, real paths and a made-up job choice of 15 kinds of work x 8 places per person and choice; production build, headless Chromium, 100x at the ground view, CPU slowed 4x, on a real phone too if M5-41 brought one. **Pass**: thinking takes <= 1.5 ms per frame on average and <= 4 ms in the longest frame, and people in all <= 4 ms and <= 8 ms: it stays in process. **Fail**: a task "Thinking in a worker" (a client behind `Thinker`, as for the wildlife) goes in before M5-06. Result in [performance](systems/performance.md) either way.
+  Depends on: M5-34.
 
 - [ ] **M5-06 - Activities, job choice and priorities**
   Goal: people choose sensible work.
-  Acceptance: activity registry (forage, hunt, fish, cut wood, collect water, haul first) with yields, capacities used, skill, depletion and regrowth; job scoring by urgency, priority, skill, capacities and distance; one urgent target; `WildlifeModel.adjust` through a worker message applied at a fixed step. What was taken (animals, fish, wood) is saved: today wildlife starts again from the seed at every load, so hunted herds would be back after a reload. Tests: depletion survives save and resume, no idle worker while reachable work exists, reduced capacity changes output and job choice, determinism.
+  Acceptance: activity registry (forage, hunt, fish, cut wood, collect water, haul first) with yields, capacities used, skill, depletion and regrowth; job scoring by urgency, priority, skill, capacities and distance; one urgent target; `WildlifeModel.adjust` through a worker message applied at a fixed step. What was taken (animals, fish, wood) is saved: today wildlife starts again from the seed at every load, so hunted herds would be back after a reload. Tests: depletion survives save and resume, no idle worker while reachable work exists, reduced capacity changes output and job choice, determinism. Job choice is a request to the `Thinker`; people budget.
   Notes: left by M5-01: how much of the fish can be caught (their masses are those of the thin M3-07 numbers, richest in deep water). Left by M5-03: what people gather is not yet taken from the land, nor does the land limit it.
-  Depends on: M5-05.
+  Depends on: M5-05, M5-42.
 
 - [ ] **M5-07 - Building catalog, homes and construction**
   Goal: people build and live in houses.
-  Acceptance: building registry (footprint, cost, era, needs, effects) with shelter, storage, water collector and woodcutter's camp; player placement with refusal reasons, by the rules of effigies (`check` before the command, fog before the ground, cost last); no shaping under buildings; construction as an activity; families assigned to homes, by default and by the player; home quality computed. Tests: placement rules, assignment, cost accounting.
+  Acceptance: building registry (footprint, cost, era, needs, effects) with shelter, storage, water collector and woodcutter's camp; player placement with refusal reasons, by the rules of effigies (`check` before the command, fog before the ground, cost last); no shaping under buildings; construction as an activity; families assigned to homes, by default and by the player; home quality computed; buildings replace the simple huts of M5-05. Tests: placement rules, assignment, cost accounting.
   Notes: house children with their parents (`parents`), not by the name of their house: after a second marriage 4% live with no parent of their own house, and 3% are orphans.
   Depends on: M5-06.
 
-- [ ] **M5-08 - Zones, presets and settlement controls**
-  Goal: rule a settlement with one thumb.
-  Acceptance: painted zones (farming, woodcutting, grazing, storage, no-go) respected by job choice; schedule and priority presets with overrides per person; controls shown by zoom level; every action works by touch at 412 x 860. Tests: zone rules, presets, a settlement whose menus are never opened stays fed in a normal year.
-  Depends on: M5-07.
-
-- [ ] **M5-09 - Person card, sheet and history**
-  Goal: tap anyone and read their life.
-  Acceptance: tap picks a person before the ground; card with name, age, job and current reason; swipe up for the full sheet described in DESIGN.md; facts turned into sentences only when shown; names are links; favourites. Tests: picking, sentence for every fact kind, readable on a phone.
-  Depends on: M5-05; shows more as later tasks land.
-
-- [ ] **M5-10 - Farming, herding, mining and weather**
-  Goal: the remaining livelihoods exist and weather matters to people.
-  Notes: the deposit overlay is softened at patch edges and its legend names only the two ends beside their colours (review of M5-01); choosing a mine needs exact cells and a legend with a name at every colour.
-  Acceptance: farm building and crops from seasonal temperature, rain and fertility; herding, mining/quarrying and harvesting (reeds, clay) as registry entries; cold, storms and floods affect needs, work and buildings; winter needs stores. Tests: crop response by climate, flood damage, a year in three climates.
-  Depends on: M5-08.
-
-- [ ] **M5-11 - Phase A review**
-  Goal: check that daily life is fun and affordable.
-  Acceptance: phone test by the owner, measured costs, tuning, tasks for phase B adjusted.
-  Depends on: M5-09, M5-10.
-
-### Phases B and C, milestone 6 and later layers
-In full in [roadmap/later.md](roadmap/later.md): phase B is M5-12 to M5-22 (bodies, belief and the hand), phase C is M5-23 to M5-30 (settlements that run themselves). Move a phase here when its first task gets near "Next up".
+### Rest of phase A, phases B and C, milestone 6 and later layers
+In full in [roadmap/later.md](roadmap/later.md): the rest of phase A is M5-08 to M5-11 (zones, the person sheet, farming, review), phase B is M5-12 to M5-22, M5-43 and M5-44 (bodies, belief and the hand), phase C is M5-23 to M5-30 (settlements that run themselves). Move a phase here when its first task gets near "Next up".
 
 ---
 

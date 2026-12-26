@@ -334,6 +334,13 @@ Design: "Fog of war" and "Save system" in ARCHITECTURE.md; followers do not exis
   Done (2026-12-25): see "Settlements" in ARCHITECTURE.md. Left for M5-06: what people gather is not yet taken from the land, nor does the land limit it. People grow older but nobody is born or dies before M5-13.
   Depends on: M5-01, M5-02, M3-30.
 
+## Design tasks
+
+- [x] **D-01 - Chronicle, beliefs and where people think**
+  Goal: settle the shared record and the thread of the people before the first task that needs them, and reach a playable opening sooner.
+  Acceptance: a design for events, witnesses, beliefs, rumour, memories, legends, prayers, notices and forgetting with sizes and budgets; a choice of where people are simulated, with what must hold from the first task on; the roadmap in playable slices.
+  Done (2026-12-26): [chronicle](../systems/chronicle.md), "Where people think" in [simulation](../systems/simulation.md); new tasks M5-32 to M5-44. M5-15, M5-17 and M5-21 gave their first parts to M5-33, M5-34 and M5-37 to M5-40, M5-09 its small card to M5-35; M5-08 to M5-11 moved to [later](../roadmap/later.md). No code.
+
 ## Maintenance and health checks
 
 - [x] **H-04 - Docs a session can afford**

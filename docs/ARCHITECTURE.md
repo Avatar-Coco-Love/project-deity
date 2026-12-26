@@ -23,7 +23,7 @@ UI (src/ui)  <--  Render (src/render)  <--  World + Sim (src/world, src/sim)
 ## Simulation loop in short
 - Fixed timestep of 10 ticks per second, decoupled from the frame rate; render interpolates between ticks. The time speed (0, 1, 10, 100) multiplies the ticks, so per-tick work must stay cheap at 1,000 ticks per second.
 - `createSim(options) -> Sim`; `tick()` applies the queued commands, advances one tick, then dispatches the events. `getView()` is a frozen snapshot. No wall clock, no `Math.random()`; headless in tests.
-- The sim runs on the main thread. Heavy systems (weather, wildlife) are stepped from `tick()` while their models run in workers; heavy new ones do the same.
+- The sim runs on the main thread. Heavy systems (weather, wildlife) are stepped from `tick()` while their models run in workers; heavy new ones do the same. People keep their state on the main thread; only slow thinking becomes jobs that can move to a worker ("Where people think", D-01).
 - Full text: "Simulation loop" in [simulation](systems/simulation.md).
 
 ## Planet representation
@@ -54,13 +54,14 @@ Keep these stable; change them only with a doc update in the same PR.
 - `Input`: emits camera and tap/hold intents; no game logic. Implemented by `attachOrbitInput(element, orbit, { onIntent }) -> { update(dt, now), detach() }`; intents are the `GestureIntent` union in `render/gestures.ts` (see "Rendering and camera")
 
 ## Planned systems (not yet built)
-The life of followers (M5; their records and their settlement exist, see "People" and "Settlements"), healing, rain and the other god powers (M5-17, M5-18), volcanoes and disasters, hostile AI (M6). Each will be a module under `src/sim/<system>/` with its own section on a page in `docs/systems/`, listed in the index below, before implementation, stepped from `Sim.tick()`; heavy ones run in a worker like the weather and the wildlife. Built powers: placing effigies ("Effigies") and shaping the land ("Terrain edits").
+The life of followers (M5; their records and their settlement exist, see "People" and "Settlements"), the **chronicle** (designed: one record of events, read by beliefs, rumours, legends, prayers and notices; `record(report)`, `SimView.chronicle`; see "The event record"), healing, rain and the other god powers (M5-17, M5-18), volcanoes and disasters, hostile AI (M6). Each will be a module under `src/sim/<system>/` with its own section on a page in `docs/systems/`, listed in the index below, before implementation, stepped from `Sim.tick()`; heavy ones run in a worker like the weather and the wildlife. Built powers: placing effigies ("Effigies") and shaping the land ("Terrain edits").
 
 ## Performance budgets (mid-range phone, as a starting point; adjust with measurements)
 - 30 FPS minimum, 60 FPS target during rotation/zoom
 - Visible triangles: <= 150k
 - Draw calls: <= 150
 - Main-thread frame work: <= 10 ms
+- People, of that: 0.1 ms per frame at 1x, 1 ms at 100x on the VM (per tier in "Where people think")
 - Chunk generation never blocks a frame (workers only)
 - JS heap: <= 300 MB
 - Initial load: <= 5 MB transferred (excluding cached assets)
@@ -84,7 +85,7 @@ Source comments and other docs name sections by title, like `ARCHITECTURE.md, "F
 
 | Page | Covers | Source | Sections (exact titles) |
 |---|---|---|---|
-| [simulation](systems/simulation.md) | fixed timestep, driver, day and year length, time speeds, sun and seasons | `src/sim/sim.ts`, `loop.ts`, `clock/`, `src/shared/scale.ts` | Simulation loop; Scale and world clock (`src/shared/scale.ts`, `src/sim/clock/`); Day/night and seasons (M2-08, `src/sim/`, `src/render/seasons.ts`, `src/world/seasonalTemperature.ts`, `src/ui/time*.ts`) |
+| [simulation](systems/simulation.md) | fixed timestep, driver, day and year length, time speeds, sun and seasons, where people think | `src/sim/sim.ts`, `loop.ts`, `clock/`, `src/shared/scale.ts` | Simulation loop; Scale and world clock (`src/shared/scale.ts`, `src/sim/clock/`); Day/night and seasons (M2-08, `src/sim/`, `src/render/seasons.ts`, `src/world/seasonalTemperature.ts`, `src/ui/time*.ts`); Where people think |
 | [shared](systems/shared.md) | RNG, math, cube-sphere, coordinates, ids, commands and events | `src/shared` | Shared module (`src/shared`) / within: Coordinate conventions; RNG rules; Commands and events |
 | [planet-generation](systems/planet-generation.md) | stage pipeline, planet worker, planet cache, timings | `src/world/planet/`, `src/workers/planet*.ts` | Living planet (overview); Planet generation (`src/world/planet/`, `src/workers/planet*.ts`) / within: Planet cache (M2-13) |
 | [planet-grid](systems/planet-grid.md) | the coarse grid: cells, neighbours, sampling | `src/world/planetGrid.ts` | Planet grid (`src/world/planetGrid.ts`) |
@@ -101,6 +102,7 @@ Source comments and other docs name sections by title, like `ARCHITECTURE.md, "F
 | [vegetation](systems/vegetation.md) | cover, plants per chunk, instanced drawing, canopy | `src/world/vegetation/`, `src/render/vegetation.ts` | Vegetation (M3-04, `src/world/vegetation/`); Vegetation rendering (M3-05, `src/render/instancing.ts`, `vegetation.ts`, `canopy.ts`, `src/world/vegetation/snap.ts`) |
 | [wildlife](systems/wildlife.md) | animal populations, herds, their drawing; insects, birds, leaves | `src/sim/wildlife/`, `src/render/{wildlife,ambient}/` | Wildlife (M3-07, `src/sim/wildlife/`, `src/workers/wildlife*.ts`); Wildlife rendering (M3-08, `src/render/wildlife/`, `src/world/chunkSurface.ts`); Ambient life (M3-16, `src/render/ambient/`) |
 | [people](systems/people.md) | person records, generator, first settlement, stocks | `src/sim/people/`, `src/sim/settlements/` | People (M5-02, `src/sim/people/`); Settlements (M5-03, `src/sim/settlements/`) |
+| [chronicle](systems/chronicle.md) (designed, not built) | events, witnesses, beliefs, rumour, legends, prayers, forgetting | `src/sim/chronicle/` | The event record; Beliefs; Memories, inner life and dreams; Legends, prayers and notices; Forgetting; Size and cost; Left out on purpose |
 | [save](systems/save.md) | save format, migrations, slot, IndexedDB, resuming | `src/sim/save/`, `src/storage/` | Save system |
 | [performance](systems/performance.md) | CI limits, triangle shares, latest measurements, perf HUD, M4 costs | `src/ui/perfStats.ts`, `perfHud.ts` | Performance budgets: limits in CI, shares, measurements; Perf HUD (M1-08, `src/ui/perfStats.ts`, `src/ui/perfHud.ts`); Milestone 4 review (M4-06, 2026-12-23) / within: Triangle budget split; Latest measurements; Initial load |
 | [testing](systems/testing.md) | budget, water and seam test helpers in detail | `tests/` | Testing strategy: details / within: Cube-face seam scan |

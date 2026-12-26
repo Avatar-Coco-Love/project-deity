@@ -49,7 +49,7 @@ An effigy lifts the fog around it (M4-02).
 **Cost**: +2 triangles and 1 draw call far away, +138 / 2 at the ground view; `findStartSite` up to 40 ms once, behind the loading box.
 
 ## Faith
-What the god spends to act (M4-03). Effigies are its only source until followers worship (M5-15).
+What the god spends to act (M4-03). Effigies are its only source until followers worship (M5-38).
 
 **State** (`src/sim/faith/`, pure): `createFaithStore(units?) -> { units, canAfford(cost), spend(cost), refund(amount), accrue(perHour) }`, made by `createSim`. Everything the god pays for goes through `canAfford` / `spend` (miracles too, M4-04). Costs are whole faith; a negative or fractional cost throws.
 - **Tuning** (`FAITH_PARAMS`): start 100; each effigy yields 15 per game hour (400 ticks, 40 s at 1x); the n-th effigy costs 50 x n. From the second effigy on, the income pays for the next one in 3.3-6.7 game hours (2.2-4.4 minutes at 1x), at any size of the realm.

@@ -8,7 +8,7 @@ Records of persons and the generator of a founding group. The sim holds them as 
 - `Kin { id, name, sex, house, birth, parents (both or none), spouse, history }` is what a family tree needs of anyone. `Dead` adds `death` and `cause`; `Person` (living) adds `body` (soundness 0-100 for 7 parts, 0 = lost), `traits`, `skills` (0-100 by `Skill`), `likes`, `dislikes`, `bonds { to, regard }` (-100 grudge to 100 friend, each side its own) and `feelings { love, fear, awe }`. The living and the dead share one range of ids, houses have theirs.
 - `Feud { houses, began }`: stored once, so both houses tell of the same deed.
 - **Nothing derived is stored**: age from `birth` (often before tick 0) and the clock, kin from `parents`, devotion from the feelings, births, deaths and children not repeated as facts.
-- **History**: `Fact { tick, kind, who, numbers }`, oldest first. `FACTS[kind]` says who takes which part, what the numbers mean and whether it is major. Major facts stay; `rememberFact` drops the oldest minor one past `MAX_MINOR_FACTS` (12).
+- **History**: `Fact { tick, kind, who, numbers }`, oldest first. `FACTS[kind]` says who takes which part, what the numbers mean and whether it is major. Major facts stay; `rememberFact` drops the oldest minor one past `MAX_MINOR_FACTS` (12). M5-32 turns facts into events of the shared [chronicle](chronicle.md) and histories into lists of their ids: do not add a second store, and new fact kinds only there.
 
 **Registries**: `TRAITS`, `LIKES` (what it does to those who like it, and to those who do not), `SKILL_NAMES`, `FACTS`, `NAMING_CUSTOMS`. Ids are saved: append, never renumber. An `Effect` is data on `mood` (at a `Moment`), `workSpeed`, `jobChoice` or `relationships`; an entry without one does not compile.
 
@@ -22,7 +22,7 @@ Records of persons and the generator of a founding group. The sim holds them as 
 A group of people, the place they live at and what they have in store. Pure, on the main thread, stepped from `Sim.tick()`.
 
 **State**: `Settlement { id, stage, home, founded, members, stocks }`, plain data. `stage` is a `Stage` (band, tribe, village, city, civilization; the first group is a band), `home` a unit direction or null (looking for a place), `members` ids of `People.persons` (everyone is a member of exactly one), `stocks` whole `STOCK_UNITS_PER_KG`ths (1/1,920 kg) by `Resource`. Stages and resources are saved ids: append only.
-- `SimView.settlements` adds what follows from it: `controlled` (always true until M5-15) and `stores: Store { kg, roomKg, needPerDay, gatheredPerDay, usedPerDay, days }[]`. `SimView.people` is everyone; `SimView.settling` is `coming`, `noSite` or null.
+- `SimView.settlements` adds what follows from it: `controlled` (always true until M5-40) and `stores: Store { kg, roomKg, needPerDay, gatheredPerDay, usedPerDay, days }[]`. `SimView.people` is everyone; `SimView.settling` is `coming`, `noSite` or null.
 - Everything happens on ticks that are multiples of `stepTicks` (50), so the views stay the same objects in between, and nothing depends on the time speed or on when a world was saved.
 
 **The first group** comes at the first step 100 ticks (10-15 s at 1x) after the first effigy was raised, if there is no settlement: a saved world of M4 gets its group within 5 s. Nobody comes while paused. If the first effigy is gone by then, the next in the list counts; a settlement stays when effigies go.

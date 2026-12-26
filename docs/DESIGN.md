@@ -111,7 +111,7 @@ The systems meet in one question: *who does this job next, and how well?* A floo
 - **Homes** are assigned to families. **Zones** (farming, woodcutting, grazing, storage, no-go) are painted. Unassigned people and unpainted settlements get sensible defaults from the planner.
 
 ### History
-- Persons, houses, effigies, settlements, herds and famous objects have histories. A history is a list of short **facts** (`tick`, kind, ids, numbers); sentences are written only when shown. Nothing stores prose.
+- Persons, houses, effigies, settlements, herds and famous objects have histories. A history is a list of references to short **events** (`tick`, kind, place, ids, numbers, cause) in one shared record, the [chronicle](systems/chronicle.md); sentences are written only when shown. Nothing stores prose.
 - Major facts are permanent; minor memories fade and are dropped past a cap per person.
 - The first settlers arrive with generated ancestors, friendships and feuds. There is always at least one feud between two houses, begun 2 to 55 years ago by a deed both remember (a killing, a stolen herd, a burned store, a broken betrothal), and no marriage crosses it.
 - Names in a history are links: a person leads to a spouse, a famine, a wolf pack.
@@ -146,7 +146,7 @@ A tap on a person opens a small card (name, age, job, what they are doing and wh
 
 ### Openings
 The owner's idea (2026-12-23): start with a single effigy outside a small village, built by your only worshipper, and work your way up from one.
-- **The lone believer** is the default opening. The effigy is crude and stands outside the village because the others do not believe. The believer is a full person with a reason for believing, kin in the village and people who mock them.
+- **The lone believer** is the default opening (a small first form in M5-40, complete in M5-21). The effigy is crude and stands outside the village because the others do not believe. The believer is a full person with a reason for believing, kin in the village and people who mock them.
 - **It starts without control.** The village is neutral and runs itself; its devotion is far below 60. The player has the hand, small miracles and one person's prayers. Belief spreads person by person through witnessed deeds and rumour, and planning controls unlock when the village is won. This also teaches the game one step at a time.
 - **Everyone in the starting village has a permanent record from the start**, an exception to the rule that settlements outside control are aggregates.
 - **Losing the only believer hurts but does not end the game**: after a while someone else is drawn to the effigy.
@@ -169,15 +169,15 @@ A day is 16 minutes at 1x and under 10 seconds at 100x, so an infection could ki
 - Left out: Necesse's hero combat, because the player has no body in the world.
 
 ## Rank, belief and inner life (owner discussion 2026-12-26)
-Agreed in discussion; not built, and not yet split into tasks. It adds to "People, daily life and the god's character".
+Agreed in discussion; not built. Designed in D-01 ([chronicle](systems/chronicle.md)) and split into tasks (M5-32 to M5-44). It adds to "People, daily life and the god's character".
 
 **The arc.** The player starts by knowing one person and ends by holding a world, and can always zoom back to a single life. When goals conflict, attachment to people is the working preference (proposed, not confirmed by the owner).
 
 **Rank and zoom.**
-- *Faith* is spent on miracles. *Power* is the god's rank. What raises it is open; proposed: number of believers, depth of devotion and great deeds together.
+- *Faith* is spent on miracles. *Power* is the god's rank. What raises it is open; proposed: number of believers, depth of devotion and great deeds together. M5-39 tries a simple form (the sum of the adults' devotion); the owner judges it in M5-41.
 - Rank sets how far the camera can rise: whisper (effigy, path, village smoke), village, valley, region (the world's curve), world (the whole planet). Each rank brings a new kind of play, not only a wider view.
-- Zoom is never taken back. Lost power costs miracles or control.
-- Time speeds may also unlock with rank, or give way to "skip until something happens": at 100x faith is almost free ("Milestone 4 review"). Open.
+- The first two ranks come with M5-39, the others later. Zoom is never taken back. Lost power costs miracles or control.
+- Time speeds may also unlock with rank, or give way to "skip until something happens": at 100x faith is almost free ("Milestone 4 review"). Open; asked in M5-41.
 
 **Beliefs about the god (strong form, chosen by the owner).** The religion is what people think the god did.
 - A deed is stored once, as a fact. A person holds only a short belief about it: which deed, how they read it (mercy, wrath, ...), how sure they are, and who told them.
@@ -185,13 +185,16 @@ Agreed in discussion; not built, and not yet split into tasks. It adds to "Peopl
 - Feelings (love, fear, awe) follow the belief, not the truth.
 - The player can always tap a person and see what they believe and who told them. Without that, being misunderstood is only frustrating.
 - Old beliefs settle into legends of the settlement, and may become customs such as festivals.
+- What truly happened, and who did it, stays in the record; the player sees it next to the belief. Every story starts from a real event: the wrong part is who did it, why, and how great it was.
 - Beliefs per person are capped, and rumour spreads at coarse steps, so the cost stays bounded.
 
 **Inner life**, borrowed from Dwarf Fortress in a small form: *memories* that can change a trait for good (a rescued child turns a doubter devout), a few *values* that decide how deeds are read, and one *dream* per person, which gives natural prayers. No tissue layers and no long lists of personality scales: a few strong traits a player can remember.
 
 **Prayers are the quests.** They come from real needs, and they can conflict.
 
-**Build order.** A small playable opening (one devotee, one village, one or two miracles, spreading belief, the first two ranks) should come soon after people walk and have needs, ahead of wounds, sacrifice and revolt.
+**Build order.** People walk and have needs (M5-31, M5-04, M5-05); they see, believe and talk (M5-32 to M5-35); a small playable opening with one devotee, one village, rain and lightning, and the first two ranks (M5-36 to M5-40); then the owner plays it on a phone and decides what follows (M5-41). Wounds, sacrifice and revolt come after that.
+
+**Where people think.** The owner prefers it off the main thread. Settled in D-01: their state and quick rules stay on the main thread, because the hand, the miracles and the saves need them at once; slow thinking (paths, choice of work) is cut into jobs from the first task on and moves to a worker when a measurement says so (M5-42). Reasons and budgets: "Where people think" in [simulation](systems/simulation.md).
 
 ## Decisions made for the owner (2026-12-22)
 The owner delegated these; the owner can change any of them, best before the milestone named.
@@ -202,7 +205,7 @@ The owner delegated these; the owner can change any of them, best before the mil
 
 - **Models are animated in the shader (2026-12-24).** People and moving parts of buildings are animated the way the animals are (M3-08): each vertex knows its part, the vertex shader turns the part about its pivot. No skeletons and no animation files. M5-31 prepares the meshes, M5-04 brings walking and idling, M5-06 working. (Before M5-31.)
 - **Defaults for people and the god (2026-12-23).** Proposed in discussion and accepted by the owner as defaults: reliable obedience with shown reasons, rare permanent limb loss, 30 to 150 named people per settlement, fear as a viable strategy, followers who can turn on the god, dark comedy without gore. (Before M5.)
-- **The default opening is the lone believer (2026-12-23)**: one worshipper, one effigy, a village to win (see "Openings"). It replaces the player placing the first effigy, which stays as a possible other opening. (M5-21.)
+- **The default opening is the lone believer (2026-12-23)**: one worshipper, one effigy, a village to win (see "Openings"). It replaces the player placing the first effigy, which stays as a possible other opening. (M5-40, complete in M5-21.)
 - **Visual effects (2026-12-25).** The owner asked for richer light and water. Chosen, in this order: ripples, caustics, glowing leaves, cloud shadows (M3-31); close-up shadows and baked ambient occlusion (M3-32); mist and rim light (M3-33). Left out because they cost a phone too much for what they show: planar reflection (a second scene pass, and it needs one flat mirror while the sea is curved and lakes lie at many heights), ray-marched fog, screen-space ambient occlusion, true subsurface scattering, texture maps for roughness. All effects sit behind a quality setting.
 
 ## Working efficiently
