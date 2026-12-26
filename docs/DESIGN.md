@@ -168,6 +168,31 @@ A day is 16 minutes at 1x and under 10 seconds at 100x, so an infection could ki
 - Automation expansion: ONI's pipes, gases and machines.
 - Left out: Necesse's hero combat, because the player has no body in the world.
 
+## Rank, belief and inner life (owner discussion 2026-12-26)
+Agreed in discussion; not built, and not yet split into tasks. It adds to "People, daily life and the god's character".
+
+**The arc.** The player starts by knowing one person and ends by holding a world, and can always zoom back to a single life. When goals conflict, attachment to people is the working preference (proposed, not confirmed by the owner).
+
+**Rank and zoom.**
+- *Faith* is spent on miracles. *Power* is the god's rank. What raises it is open; proposed: number of believers, depth of devotion and great deeds together.
+- Rank sets how far the camera can rise: whisper (effigy, path, village smoke), village, valley, region (the world's curve), world (the whole planet). Each rank brings a new kind of play, not only a wider view.
+- Zoom is never taken back. Lost power costs miracles or control.
+- Time speeds may also unlock with rank, or give way to "skip until something happens": at 100x faith is almost free ("Milestone 4 review"). Open.
+
+**Beliefs about the god (strong form, chosen by the owner).** The religion is what people think the god did.
+- A deed is stored once, as a fact. A person holds only a short belief about it: which deed, how they read it (mercy, wrath, ...), how sure they are, and who told them.
+- Witnesses read the same deed differently, by their values and by what it did to them. Stories change as they are passed on, and the god can be loved or feared for things never done.
+- Feelings (love, fear, awe) follow the belief, not the truth.
+- The player can always tap a person and see what they believe and who told them. Without that, being misunderstood is only frustrating.
+- Old beliefs settle into legends of the settlement, and may become customs such as festivals.
+- Beliefs per person are capped, and rumour spreads at coarse steps, so the cost stays bounded.
+
+**Inner life**, borrowed from Dwarf Fortress in a small form: *memories* that can change a trait for good (a rescued child turns a doubter devout), a few *values* that decide how deeds are read, and one *dream* per person, which gives natural prayers. No tissue layers and no long lists of personality scales: a few strong traits a player can remember.
+
+**Prayers are the quests.** They come from real needs, and they can conflict.
+
+**Build order.** A small playable opening (one devotee, one village, one or two miracles, spreading belief, the first two ranks) should come soon after people walk and have needs, ahead of wounds, sacrifice and revolt.
+
 ## Decisions made for the owner (2026-12-22)
 The owner delegated these; the owner can change any of them, best before the milestone named.
 - **v1 ends at an early iron age.** Eras in v1: stone, bronze, iron (shelters, water collectors, docks, farms, workshops). Solar panels and automation come later as entries in the same building catalog plus the "Technology, logistics and automation" layer. This keeps v1 finishable and matches PILLARS.md. (Before M5.)
