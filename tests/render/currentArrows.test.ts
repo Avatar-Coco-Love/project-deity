@@ -12,6 +12,7 @@ import {
   type VectorArrows,
 } from '../../src/render/currentArrows';
 import { createPlanetGrid } from '../../src/world/planetGrid';
+import { fastExpect } from '../support/fastExpect';
 
 const grid = createPlanetGrid(8);
 const n = grid.cellCount;
@@ -35,8 +36,8 @@ describe('vector arrows (M3-03)', () => {
     expect(count).toBeLessThan(2600);
     for (let v = 0; v < pos.length; v += 3) {
       const r = Math.hypot(pos[v] as number, pos[v + 1] as number, pos[v + 2] as number);
-      expect(r).toBeCloseTo(VECTOR_ARROW_DEFAULTS.radius, 6);
-      expect(pos[v + 1] as number).toBeGreaterThan(0.15);
+      fastExpect(r).toBeCloseTo(VECTOR_ARROW_DEFAULTS.radius, 6);
+      fastExpect(pos[v + 1] as number).toBeGreaterThan(0.15);
     }
     expect(vectorArrowPositions(grid, ...field(0.01)).length).toBe(0);
   });
@@ -84,8 +85,8 @@ describe('vector arrows (M3-03)', () => {
     let lifted = 0;
     for (let v = 0; v < pos.length; v += 3) {
       const r = Math.hypot(pos[v] as number, pos[v + 1] as number, pos[v + 2] as number);
-      expect(r).toBeGreaterThanOrEqual(VECTOR_ARROW_DEFAULTS.radius - 1e-6);
-      expect(r).toBeLessThanOrEqual(VECTOR_ARROW_DEFAULTS.radius + 0.04 + 1e-6);
+      fastExpect(r).toBeGreaterThanOrEqual(VECTOR_ARROW_DEFAULTS.radius - 1e-6);
+      fastExpect(r).toBeLessThanOrEqual(VECTOR_ARROW_DEFAULTS.radius + 0.04 + 1e-6);
       if (r > VECTOR_ARROW_DEFAULTS.radius + 0.03) lifted++;
     }
     expect(lifted).toBeGreaterThan(0);

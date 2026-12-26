@@ -7,6 +7,7 @@ import {
   type Place,
 } from '../../../src/render/wildlife/formation';
 import type { Formation } from '../../../src/render/wildlife/looks';
+import { fastExpect } from '../../support/fastExpect';
 
 const KINDS: readonly Formation[] = ['scatter', 'vee', 'circle', 'swarm', 'shoal'];
 
@@ -33,10 +34,10 @@ describe('formations', () => {
         let before = placeOf(kind, 3, k, 0);
         for (let t = 0.1; t < 60; t += 0.1) {
           const p = placeOf(kind, 3, k, t);
-          expect(Math.hypot(p.a, p.b)).toBeLessThan(radius);
+          fastExpect(Math.hypot(p.a, p.b)).toBeLessThan(radius);
           // At most ~40 m/s (birds in a swarm), animals on foot at most walking pace.
           const v = Math.hypot(p.a - before.a, p.b - before.b) / 0.1;
-          expect(v).toBeLessThan(kind === 'scatter' ? 1.2 : 40);
+          fastExpect(v).toBeLessThan(kind === 'scatter' ? 1.2 : 40);
           before = p;
         }
       }

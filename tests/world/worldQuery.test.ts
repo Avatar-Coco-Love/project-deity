@@ -2,7 +2,7 @@ import { describe, expect, it } from 'vitest';
 import { latLonToVec3 } from '../../src/shared/cubeSphere';
 import { elevationToMetres } from '../../src/shared/scale';
 import { Biome } from '../../src/world/biomes';
-import { createPlanetView, generatePlanet, type PlanetView } from '../../src/world/planet';
+import { createPlanetView, type PlanetView } from '../../src/world/planet';
 import type { Terrain } from '../../src/world/terrain';
 import {
   FRESH_WATER_MAX_DISTANCE_M,
@@ -11,8 +11,9 @@ import {
   freshWaterDistanceField,
   type FertilityInputs,
 } from '../../src/world/worldQuery';
+import { sharedPlanet } from '../support/sharedPlanet';
 
-const view: PlanetView = createPlanetView(generatePlanet('deity', { gridN: 16 }));
+const view: PlanetView = createPlanetView(sharedPlanet('deity', 16));
 const world = createWorld(view);
 const { grid } = view;
 const f = view.data.fields;
@@ -238,7 +239,7 @@ describe('createWorld', () => {
   });
 
   it('is deterministic across planets generated from the same seed', () => {
-    const other = createWorld(createPlanetView(generatePlanet('deity', { gridN: 16 })));
+    const other = createWorld(createPlanetView(sharedPlanet('deity', 16)));
     for (const [x, y, z] of points.slice(0, 40)) {
       expect(other.sample(x, y, z)).toEqual(world.sample(x, y, z));
     }

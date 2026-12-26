@@ -10,7 +10,8 @@
     "lint": "eslint . && prettier --check .",
     "format": "prettier --write .",
     "typecheck": "tsc --noEmit",
-    "test": "vitest run"
+    "test": "vitest run",
+    "test:changed": "vitest run --changed origin/main"
   },
   "dependencies": {
     "three": "^0.187.0"

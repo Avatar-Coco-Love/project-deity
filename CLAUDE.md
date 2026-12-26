@@ -25,6 +25,7 @@ The core (this file and the three above) stays under 60 KB in total; `tests/docs
 - `npm install`
 - `npm run dev` - local dev server
 - `npm run lint` / `npm run typecheck` / `npm test`
+- `npm run test:changed` - quick loop while working: only the test files affected by changes against `origin/main` (run `git fetch` first). The full `npm test` still runs before every merge
 - `npm run build` - production build
 
 ## Repo layout

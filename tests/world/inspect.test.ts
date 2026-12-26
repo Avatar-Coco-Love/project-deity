@@ -3,18 +3,14 @@ import { latLonToVec3 } from '../../src/shared/cubeSphere';
 import { elevationToMetres } from '../../src/shared/scale';
 import { BIOME_NAMES } from '../../src/world/biomes';
 import { biomeName, inspectPoint } from '../../src/world/inspect';
-import {
-  PLANET_FIELD_NAMES,
-  createPlanetView,
-  generatePlanet,
-  type PlanetFieldInfo,
-} from '../../src/world/planet';
+import { PLANET_FIELD_NAMES, createPlanetView, type PlanetFieldInfo } from '../../src/world/planet';
 import {
   createPlanetTerrain,
   planetDetailFor,
   type PlanetDetail,
 } from '../../src/world/planetTerrain';
 import { createTerrain } from '../../src/world/terrain';
+import { sharedPlanet } from '../support/sharedPlanet';
 
 const terrain = createTerrain('deity');
 const info = (array: PlanetFieldInfo['array'], units = 'u'): PlanetFieldInfo => ({
@@ -40,7 +36,7 @@ describe('inspectPoint', () => {
   });
 
   it('reports every registry field with the planet view (registry order)', () => {
-    const view = createPlanetView(generatePlanet('deity', { gridN: 16 }));
+    const view = createPlanetView(sharedPlanet('deity', 16));
     const r = inspectPoint(p.x, p.y, p.z, terrain, view);
     expect(r.cell).toBe(view.grid.cellOf(p.x, p.y, p.z));
     expect(r.fields?.map((f) => f.name)).toEqual([...PLANET_FIELD_NAMES]);
@@ -50,7 +46,7 @@ describe('inspectPoint', () => {
   });
 
   it('reads integer fields as the cell value, reports missing and non-finite data as null', () => {
-    const data = generatePlanet('deity', { gridN: 16 });
+    const data = sharedPlanet('deity', 16);
     const fields = data.fields as unknown as Record<string, unknown>;
     const flowTo = new Int32Array(data.cellCount).map((_, i) => i * 3);
     const biome = new Uint8Array(data.cellCount).fill(8); // Rainforest
@@ -86,7 +82,7 @@ describe('inspectPoint', () => {
 
 describe('inspectPoint with the real planet fields', () => {
   it('reads every field; lakeLevel falls back to the cell value at lake shores', () => {
-    const view = createPlanetView(generatePlanet('deity', { gridN: 48 }));
+    const view = createPlanetView(sharedPlanet('deity', 48));
     const lakeLevel = view.data.fields.lakeLevel;
     let lakeCell = -1;
     for (let c = 0; c < lakeLevel.length && lakeCell < 0; c++) {
@@ -106,7 +102,7 @@ describe('inspectPoint with the real planet fields', () => {
 
 describe('inspectPoint over drawn water (M2-09)', () => {
   it('reports the lake surface and water depth on a lake, nothing on dry land', () => {
-    const view = createPlanetView(generatePlanet('deity', { gridN: 48 }));
+    const view = createPlanetView(sharedPlanet('deity', 48));
     const planet = createPlanetTerrain(
       terrain,
       planetDetailFor(view.grid, view.data.fields as never, terrain, 'deity') as PlanetDetail,

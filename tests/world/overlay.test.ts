@@ -31,7 +31,6 @@ import {
   DEPOSITS,
   PLANET_FIELD_INFO,
   PLANET_FIELD_NAMES,
-  generatePlanet,
   type PlanetFieldInfo,
 } from '../../src/world/planet';
 import { PlanetGrid, createPlanetGrid } from '../../src/world/planetGrid';
@@ -40,6 +39,7 @@ import type { ColorFn } from '../../src/world/faceMesh';
 import { PLANT_TYPE_NAMES } from '../../src/world/vegetation';
 import { computeTectonics } from '../../src/world/planet/tectonics';
 import { type Terrain, createTerrain } from '../../src/world/terrain';
+import { sharedPlanet } from '../support/sharedPlanet';
 
 const f32 = (units = 'u', extra: Partial<PlanetFieldInfo> = {}): PlanetFieldInfo => ({
   stage: 's',
@@ -186,7 +186,7 @@ describe('overlayForPlanetField', () => {
 
   it('lists terrain height, then every Float32 and categorical registry field in the data', () => {
     expect(overlayChoices(null).map((o) => o.id)).toEqual(['terrain']);
-    const data = generatePlanet('deity', { gridN: 8 });
+    const data = sharedPlanet('deity', 8);
     const real = overlayChoices(data);
     const f32Names = PLANET_FIELD_NAMES.filter(
       (n) => PLANET_FIELD_INFO[n].array === 'f32' || PLANET_FIELD_INFO[n].categorical,
@@ -306,7 +306,7 @@ describe('createOverlayColorFn', () => {
 
 describe('seasonal winds overlays (M3-15)', () => {
   it('colour the sea-level pressure around 1013 hPa and name the season wind arrows', () => {
-    const data = generatePlanet('deity', { gridN: 8 });
+    const data = sharedPlanet('deity', 8);
     for (const [season, id, p, e, n] of [
       ['summer', WINDS_SUMMER_OVERLAY_ID, 'pressureSummer', 'windEastSummer', 'windNorthSummer'],
       ['winter', WINDS_WINTER_OVERLAY_ID, 'pressureWinter', 'windEastWinter', 'windNorthWinter'],
@@ -339,7 +339,7 @@ describe('seasonal winds overlays (M3-15)', () => {
 describe('ocean currents overlay (M3-03)', () => {
   const terrain = createTerrain('deity');
   it('colours the sea by the SST anomaly (symmetric diverging) and names the arrow fields', () => {
-    const data = generatePlanet('deity', { gridN: 8 });
+    const data = sharedPlanet('deity', 8);
     const spec = currentsOverlay(data);
     expect(spec).toMatchObject({
       id: CURRENTS_OVERLAY_ID,
@@ -558,7 +558,7 @@ describe('overlays of land or water only (M5-01)', () => {
   const plain = [0.5, 0.5, 0.5];
 
   it('colours deposits on land, up to the drawn shore', () => {
-    const data = generatePlanet('deity', { gridN: 8 });
+    const data = sharedPlanet('deity', 8);
     const spec = overlayChoices(data)
       .find((o) => o.id === 'field:deposit')
       ?.spec() as OverlaySpec;
@@ -593,7 +593,7 @@ describe('overlays of land or water only (M5-01)', () => {
 
 describe('vegetation overlays (M3-04)', () => {
   const terrain = createTerrain('deity');
-  const data = generatePlanet('deity', { gridN: 32 });
+  const data = sharedPlanet('deity', 32);
   const grid = PlanetGrid.fromBuffers(data.grid);
   const choices = Object.fromEntries(overlayChoices(data).map((o) => [o.id, o]));
   const fields = data.fields as unknown as Record<string, PlanetFieldArray>;

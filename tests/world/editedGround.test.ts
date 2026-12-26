@@ -7,7 +7,7 @@ import { createFaithStore, createShapeLand } from '../../src/sim';
 import { createConfigurableSyncBuilder } from '../../src/workers/chunkWorkerClient';
 import type { ChunkWorkerSharedData } from '../../src/world/chunkWorkerProtocol';
 import { EDITED_GROUND } from '../../src/world/editedGround';
-import { type PlanetView, createPlanetView, generatePlanet } from '../../src/world/planet';
+import { type PlanetView, createPlanetView } from '../../src/world/planet';
 import {
   type PlanetDetail,
   type PlanetTerrain,
@@ -28,6 +28,7 @@ import {
   packTerrainEdits,
 } from '../../src/world/terrainEdits';
 import { type World, createWorld } from '../../src/world/worldQuery';
+import { sharedPlanet } from '../support/sharedPlanet';
 
 const SEED = 'deity';
 let view: PlanetView;
@@ -40,7 +41,7 @@ let world: World;
 let plainWorld: World;
 
 beforeAll(() => {
-  const data = generatePlanet(SEED, { gridN: 128 });
+  const data = sharedPlanet(SEED, 128);
   view = createPlanetView(data);
   base = createTerrain(SEED);
   const fields = planetDetailFields(data.fields as never, data.cellCount);
@@ -90,15 +91,16 @@ const neighbours = (c: number): number[] =>
   Array.from({ length: 8 }, (_, m) => view.grid.neighbours[8 * c + m] as number).filter(
     (n) => n >= 0,
   );
-/** Well away from sea, lakes and rivers. */
+const isDryCell = (n: number): boolean =>
+  !isLake(n) &&
+  (detail.rivers.bucketStart[n + 1] as number) === (detail.rivers.bucketStart[n] as number) &&
+  (view.data.fields.elevation[n] as number) > 0.06 &&
+  (view.data.fields.elevation[n] as number) < 0.5;
+/** Well away from sea, lakes and rivers: dry two cells around. */
 const isDry = (c: number): boolean =>
-  [c, ...neighbours(c), ...neighbours(c).flatMap(neighbours)].every(
-    (n) =>
-      !isLake(n) &&
-      (detail.rivers.bucketStart[n + 1] as number) === (detail.rivers.bucketStart[n] as number) &&
-      (view.data.fields.elevation[n] as number) > 0.06 &&
-      (view.data.fields.elevation[n] as number) < 0.5,
-  );
+  isDryCell(c) &&
+  neighbours(c).every(isDryCell) &&
+  neighbours(c).every((n) => neighbours(n).every(isDryCell));
 /** Middles of river segments, with the segment's offset. */
 function riverPlaces(count: number): { at: Vec3; o: number }[] {
   const { segments: s } = detail.rivers;

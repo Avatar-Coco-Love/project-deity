@@ -1,5 +1,4 @@
 import { describe, expect, it } from 'vitest';
-import { generatePlanet } from '../../../../src/world/planet';
 import {
   BoundaryType,
   Crust,
@@ -16,6 +15,8 @@ import {
   type TectonicsResult,
 } from '../../../../src/world/planet/tectonics';
 import { NO_NEIGHBOUR, type PlanetGrid, createPlanetGrid } from '../../../../src/world/planetGrid';
+import { sharedPlanet } from '../../../support/sharedPlanet';
+import { fastExpect } from '../../../support/fastExpect';
 
 const N = 48;
 const grid = createPlanetGrid(N);
@@ -60,7 +61,7 @@ describe('plate partition', () => {
       expect(plateId.length).toBe(grid.cellCount);
       const sizes = new Array<number>(plates.length).fill(0);
       for (const p of plateId) {
-        expect(p).toBeLessThan(plates.length);
+        fastExpect(p).toBeLessThan(plates.length);
         sizes[p] = (sizes[p] as number) + 1;
       }
       for (const s of sizes) expect(s).toBeGreaterThan(0);
@@ -142,10 +143,10 @@ describe('boundaries', () => {
           expect(boundary[d]).not.toBe(BoundaryType.None);
         }
       }
-      expect(boundary[c] !== BoundaryType.None).toBe(cross);
+      fastExpect(boundary[c] !== BoundaryType.None).toBe(cross);
       if (!cross) {
-        expect(boundarySpeed[c]).toBe(0);
-        expect(landform[c]).toBe(Landform.None);
+        fastExpect(boundarySpeed[c]).toBe(0);
+        fastExpect(landform[c]).toBe(Landform.None);
       }
     }
   });
@@ -222,8 +223,8 @@ describe('elevation', () => {
     let sea = 0;
     let ns = 0;
     for (let c = 0; c < grid.cellCount; c++) {
-      expect(uplift[c]).toBeGreaterThanOrEqual(0);
-      expect(elevation[c]).toBeGreaterThanOrEqual(-1);
+      fastExpect(uplift[c]).toBeGreaterThanOrEqual(0);
+      fastExpect(elevation[c]).toBeGreaterThanOrEqual(-1);
       if (crust[c] === Crust.Continental) {
         land += elevation[c] as number;
         nl++;
@@ -248,7 +249,7 @@ describe('elevation', () => {
 
 describe('planet ocean/land fraction (documented range 30-50% land)', () => {
   it.each(['deity', 'atlas', 42, 'pangaea', 'thalassa'])('stays in range: seed %s', (seed) => {
-    const data = generatePlanet(seed, { gridN: 48 });
+    const data = sharedPlanet(seed, 48);
     const e = data.fields.elevation;
     let land = 0;
     for (const v of e) if (v > 0) land++;

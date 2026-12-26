@@ -18,6 +18,7 @@ import { createSurfaceSample, type SurfaceSample } from '../../../src/world/chun
 import { viewOf, type TestHerd } from './helpers';
 
 const M = PLANET_RADIUS_M;
+const EMPTY_SAMPLE: Readonly<SurfaceSample> = createSurfaceSample();
 type Ground = (east: number, north: number) => Partial<SurfaceSample> & { heightM?: number };
 
 interface Harness {
@@ -42,12 +43,7 @@ function harness(ground: Ground, range = 60): Harness {
   const fill = (x: number, y: number, z: number, out: SurfaceSample): void => {
     const { heightM = 5, ...rest } = ground((x / z) * M, (y / z) * M);
     const r = 1 + heightM / M;
-    Object.assign(
-      out,
-      createSurfaceSample(),
-      { r, nx: x, ny: y, nz: z, seaDepthM: -heightM },
-      rest,
-    );
+    Object.assign(out, EMPTY_SAMPLE, { r, nx: x, ny: y, nz: z, seaDepthM: -heightM }, rest);
   };
   const scratch = createSurfaceSample();
   const layer = createWildlifeLayer({

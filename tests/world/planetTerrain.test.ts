@@ -25,7 +25,7 @@ import {
   sphereLakeTestAt,
   vertexRadius,
 } from './drawnWaterHelpers';
-import { generatePlanet, type PlanetData } from '../../src/world/planet';
+import { type PlanetData } from '../../src/world/planet';
 import { PlanetGrid } from '../../src/world/planetGrid';
 import { fieldSlopes, sampleSmooth } from '../../src/world/planetGridSmooth';
 import {
@@ -83,6 +83,8 @@ import { createConfigurableSyncBuilder } from '../../src/workers/chunkWorkerClie
 import { metresToElevation } from '../../src/shared/scale';
 import { cliffOffset, cliffProfile } from '../../src/world/coastDetail';
 import { CoastType } from '../../src/world/planet';
+import { sharedPlanet } from '../support/sharedPlanet';
+import { fastExpect } from '../support/fastExpect';
 
 const SEED = 'deity';
 let data: PlanetData;
@@ -92,7 +94,7 @@ let detail: PlanetDetail;
 let planet: Terrain;
 
 beforeAll(() => {
-  data = generatePlanet(SEED, { gridN: 128 });
+  data = sharedPlanet(SEED, 128);
   grid = PlanetGrid.fromBuffers(data.grid);
   base = createTerrain(SEED);
   detail = createPlanetDetail(grid, fieldsOf(data), base, SEED);
@@ -175,9 +177,9 @@ describe('planet elevation = noise detail + interpolated correction', () => {
       const e = f.elevationBase[c] as number;
       if (Math.abs(e) >= 0.999) continue; // clamped
       const [x, y, z] = center(c);
-      expect(Math.abs(noiseAt(x, y, z) - (e - (f.tectonicElevation[c] as number)))).toBeLessThan(
-        1e-6,
-      );
+      fastExpect(
+        Math.abs(noiseAt(x, y, z) - (e - (f.tectonicElevation[c] as number))),
+      ).toBeLessThan(1e-6);
       checked++;
     }
     expect(checked).toBeGreaterThan(10_000);
@@ -205,7 +207,7 @@ describe('planet elevation = noise detail + interpolated correction', () => {
     for (let c = 0; c < grid.cellCount; c += 3) {
       if (rivers[c] || lakes[c] || cliffInfluenced(c)) continue;
       const [x, y, z] = center(c);
-      expect(
+      fastExpect(
         Math.abs(planet.elevationAt(x, y, z) - (data.fields.elevation[c] as number)),
       ).toBeLessThan(1e-6);
       checked++;
@@ -364,11 +366,11 @@ describe('planet elevation = noise detail + interpolated correction', () => {
       const z = rng.next() * 2 - 1;
       const l = Math.hypot(x, y, z);
       const h = planet.heightAt(x / l, y / l, z / l);
-      expect(h).toBeGreaterThanOrEqual(-base.params.oceanRelief);
-      expect(h).toBeLessThanOrEqual(base.params.landRelief);
+      fastExpect(h).toBeGreaterThanOrEqual(-base.params.oceanRelief);
+      fastExpect(h).toBeLessThanOrEqual(base.params.landRelief);
       const e = planet.elevationAt(x / l, y / l, z / l);
-      expect(e).toBeGreaterThanOrEqual(-1);
-      expect(e).toBeLessThanOrEqual(1);
+      fastExpect(e).toBeGreaterThanOrEqual(-1);
+      fastExpect(e).toBeLessThanOrEqual(1);
     }
   });
 });
@@ -756,8 +758,8 @@ describe('drawn lake and river water (M2-09)', () => {
       const d: [number, number, number] = [q[0] / l, q[1] / l, q[2] / l];
       const h = planet.heightAt(...d);
       surface.waterAt(...d, out, 0);
-      expect(out[1] as number).toBeGreaterThanOrEqual(FLOW_LAKE);
-      expect(out[1] as number).toBeLessThanOrEqual(FLOW_SEA);
+      fastExpect(out[1] as number).toBeGreaterThanOrEqual(FLOW_LAKE);
+      fastExpect(out[1] as number).toBeLessThanOrEqual(FLOW_SEA);
       if ((out[0] as number) > h) wet++;
       else dry++;
       // Dry land (no lake or river water at full detail) gets a level below its ground. In the
@@ -766,7 +768,7 @@ describe('drawn lake and river water (M2-09)', () => {
       // a bank (seen on one of 20,000 samples after the M3-03 climate change moved the rivers,
       // and 0.33 m on one sample after the M3-13 ridges moved them again).
       if (h > 0 && planetT().waterLevelAt(...d) !== planetT().waterLevelAt(...d)) {
-        expect(out[0] as number).toBeLessThanOrEqual(h + 1e-4);
+        fastExpect(out[0] as number).toBeLessThanOrEqual(h + 1e-4);
       }
     }
     expect(wet).toBeGreaterThan(2000);
@@ -928,8 +930,8 @@ describe('dry land is never drawn as lake water (M3-20)', () => {
         if (isDryVertex(mesh, a) || isDryVertex(mesh, b) || isDryVertex(mesh, c)) return;
         wetTriangles++;
         for (const w of bary) {
-          expect(drawnLocalWaterAt(mesh, a, b, c, w[0], w[1], w[2])).toBe(true);
-          expect(sphereLakeTestAt(mesh, a, b, c, w)).toBe(true);
+          fastExpect(drawnLocalWaterAt(mesh, a, b, c, w[0], w[1], w[2])).toBe(true);
+          fastExpect(sphereLakeTestAt(mesh, a, b, c, w)).toBe(true);
           const water = mesh.water as Float32Array;
           const p = mesh.positions;
           const at = (k: number): number =>
@@ -945,7 +947,7 @@ describe('dry land is never drawn as lake water (M3-20)', () => {
             w[0] * vertexWaterDepth(mesh, a) +
             w[1] * vertexWaterDepth(mesh, b) +
             w[2] * vertexWaterDepth(mesh, c);
-          expect(Math.abs(sphereDepth - linear) * 6371).toBeLessThan(1e-3);
+          fastExpect(Math.abs(sphereDepth - linear) * 6371).toBeLessThan(1e-3);
         }
       });
     }
@@ -1025,10 +1027,10 @@ describe('lake shorelines (M3-11)', () => {
       for (let d = -80; d <= 160; d += 0.05) {
         const g = lakeShoreProfile(e, level, d);
         // Continuous in d (slope at most ~ LAKE_SHORE_SLOPE plus the blend back to natural).
-        expect(Math.abs(g - prev)).toBeLessThan(0.05 * 1.5 + (0.05 * Math.abs(e - level)) / 8);
+        fastExpect(Math.abs(g - prev)).toBeLessThan(0.05 * 1.5 + (0.05 * Math.abs(e - level)) / 8);
         prev = g;
         // Under the level exactly in the lake, at least the bank rise above it on the bank.
-        if (d > 0) expect(g).toBeLessThan(level);
+        if (d > 0) fastExpect(g).toBeLessThan(level);
         else
           expect(g).toBeGreaterThanOrEqual(
             level + Math.min(LAKE_SHORE_SLOPE * -d, LAKE_BANK_RISE_M) - 1e-9,
@@ -1037,7 +1039,7 @@ describe('lake shorelines (M3-11)', () => {
         if (Math.abs(d) <= LAKE_SHORE_EXACT_M && d > 0) {
           expect(g).toBeLessThanOrEqual(level - LAKE_SHORE_SLOPE * d + 1e-9);
         }
-        if (d > 0) expect(g).toBeLessThanOrEqual(level - lakeShelfDepth(d) + 1e-9);
+        if (d > 0) fastExpect(g).toBeLessThanOrEqual(level - lakeShelfDepth(d) + 1e-9);
       }
     }
     // A lake region's rim (fade 0) leaves the natural ground.
@@ -1056,8 +1058,8 @@ describe('lake shorelines (M3-11)', () => {
       let prev = shapedWaterDepth(-40, trueDepth, slope, band, 0.01);
       for (let dd = -40; dd <= 40; dd += 0.01) {
         const v = shapedWaterDepth(dd, trueDepth, slope, band, 0.01);
-        if (dd > 1e-9) expect(v).toBeGreaterThan(0);
-        if (dd < -1e-9) expect(v).toBeLessThan(0);
+        if (dd > 1e-9) fastExpect(v).toBeGreaterThan(0);
+        if (dd < -1e-9) fastExpect(v).toBeLessThan(0);
         if (Math.abs(dd) <= band) expect(v).toBeCloseTo(slope * dd, 12);
         if (
           Math.abs(dd) >= 2 * band &&
@@ -1066,7 +1068,7 @@ describe('lake shorelines (M3-11)', () => {
         ) {
           expect(v).toBe(trueDepth);
         }
-        expect(Math.abs(v - prev)).toBeLessThan(0.05);
+        fastExpect(Math.abs(v - prev)).toBeLessThan(0.05);
         prev = v;
       }
     }
@@ -1100,7 +1102,7 @@ describe('lake shorelines (M3-11)', () => {
         const t = trueDist(c);
         const v = d[c] as number;
         if (t < -LAKE_SHORE_DIST_MAX_M - 2 * cellM) {
-          expect(v).toBe(-LAKE_SHORE_DIST_MAX_M);
+          fastExpect(v).toBe(-LAKE_SHORE_DIST_MAX_M);
           continue;
         }
         if (Math.abs(t) > LAKE_SHORE_DIST_MAX_M + cellM) continue;
@@ -1130,7 +1132,7 @@ describe('lake shorelines (M3-11)', () => {
     for (let c = 0; c < grid.cellCount; c++) {
       const v = detail.lakeShoreDist[c] as number;
       if (mask[c]) on++;
-      else expect(v).toBe(-LAKE_SHORE_DIST_MAX_M);
+      else fastExpect(v).toBe(-LAKE_SHORE_DIST_MAX_M);
       if ((data.fields.lakeId[c] as number) >= 0) expect(v).toBeGreaterThan(0);
     }
     expect(on).toBeGreaterThan(100);
@@ -1324,7 +1326,7 @@ describe('determinism and purity', () => {
     expect(primePlanetDetail(grid, fields, base, SEED, built)).toBe(true);
     expect(planetDetailFor(grid, fields, base, SEED)).toBe(built);
     expect(primePlanetDetail(grid, {} as never, base, SEED, built)).toBe(false);
-    const small = PlanetGrid.fromBuffers(generatePlanet(SEED, { gridN: 8 }).grid);
+    const small = PlanetGrid.fromBuffers(sharedPlanet(SEED, 8).grid);
     expect(() => planetDetailFromData(small, built, SEED)).toThrow(RangeError);
   });
 
@@ -2117,7 +2119,7 @@ describe('start-up and chunk cost (M3-14)', () => {
       if (mask[c] === 1) near++;
       else {
         for (const f of [detail.coastSand, detail.coastCliff, detail.coastSurf, detail.coastReef]) {
-          expect(f[c]).toBe(0);
+          fastExpect(f[c]).toBe(0);
         }
       }
     }
@@ -2174,7 +2176,7 @@ describe('start-up and chunk cost (M3-14)', () => {
   ] as const)(
     'chunks are identical with and without the shared stencils and coast gating (%s, n = %i)',
     (seed, n) => {
-      const d = seed === SEED ? data : generatePlanet(seed, { gridN: n });
+      const d = seed === SEED ? data : sharedPlanet(seed, n);
       const g = seed === SEED ? grid : PlanetGrid.fromBuffers(d.grid);
       const b = seed === SEED ? base : createTerrain(seed);
       const dd = planetDetailDataFor(d);

@@ -13,13 +13,14 @@ import {
   solarElevation,
 } from '../../../src/sim';
 import { Biome } from '../../../src/world/biomes';
-import { createPlanetView, generatePlanet } from '../../../src/world/planet';
+import { createPlanetView } from '../../../src/world/planet';
 import { createPlanetTerrain, planetDetailFor } from '../../../src/world/planetTerrain';
 import { createTerrain } from '../../../src/world/terrain';
 import { createWorld, type World } from '../../../src/world/worldQuery';
+import { sharedPlanet } from '../../support/sharedPlanet';
 
 function worldOf(seed: number | string, gridN: number): World {
-  const view = createPlanetView(generatePlanet(seed, { gridN }));
+  const view = createPlanetView(sharedPlanet(seed, gridN));
   const base = createTerrain(seed);
   const detail = planetDetailFor(view.grid, view.data.fields as never, base, seed);
   if (!detail) throw new Error('no detail');

@@ -9,10 +9,10 @@ import {
   PLANET_FIELD_NAMES,
   type PlanetData,
   type PlanetFieldName,
-  generatePlanet,
 } from '../../../src/world/planet';
 import { createPlanetGrid } from '../../../src/world/planetGrid';
 import { type SeamEdge, seamEdges, seamRatio } from './seamScan';
+import { sharedPlanet } from '../../support/sharedPlanet';
 
 /** Small grid: ~2 s for all three planets; seams show at any resolution. */
 const N = 64;
@@ -40,9 +40,7 @@ function isCategorical(name: PlanetFieldName): boolean {
 
 /** 1 % of the field's 99th-percentile magnitude (flat and mostly-zero fields read ~1). */
 function fieldEps(field: ArrayLike<number>): number {
-  const a = Array.from(field, Math.abs)
-    .filter(Number.isFinite)
-    .sort((x, y) => x - y);
+  const a = Float64Array.from(field, Math.abs).filter(Number.isFinite).sort();
   return 0.01 * (a[Math.floor(a.length * 0.99)] ?? 0) + 1e-9;
 }
 
@@ -75,7 +73,7 @@ function failsAt(r: ScanResult): number {
 }
 
 beforeAll(() => {
-  for (const seed of SEEDS) planets.set(seed, generatePlanet(seed, { gridN: N }));
+  for (const seed of SEEDS) planets.set(seed, sharedPlanet(seed, N));
 });
 
 describe('cube-face seam scan (M3-12)', () => {

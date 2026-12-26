@@ -1,5 +1,5 @@
 import { beforeAll, describe, expect, it } from 'vitest';
-import { generatePlanet, type PlanetData } from '../../src/world/planet';
+import { type PlanetData } from '../../src/world/planet';
 import { DEFAULT_CLIMATE_PARAMS } from '../../src/world/planet/climate/params';
 import { climateAltitudeKm } from '../../src/world/planet/climate/temperature';
 import { PlanetGrid } from '../../src/world/planetGrid';
@@ -11,6 +11,7 @@ import {
   encodeSeaLevelTemperatures,
 } from '../../src/world/seasonalTemperature';
 import { createTerrain, type Terrain } from '../../src/world/terrain';
+import { sharedPlanet } from '../support/sharedPlanet';
 
 let data: PlanetData;
 let grid: PlanetGrid;
@@ -22,7 +23,7 @@ const seasons = (): Float32Array[] => [
 ];
 
 beforeAll(() => {
-  data = generatePlanet('deity', { gridN: 32 });
+  data = sharedPlanet('deity', 32);
   grid = PlanetGrid.fromBuffers(data.grid);
 });
 

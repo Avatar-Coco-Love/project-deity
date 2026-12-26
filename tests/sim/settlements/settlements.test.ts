@@ -30,10 +30,11 @@ import {
   movePeopleInTime,
   readPeople,
 } from '../../../src/sim';
-import { createPlanetView, generatePlanet } from '../../../src/world/planet';
+import { createPlanetView } from '../../../src/world/planet';
 import { createPlanetTerrain, planetDetailFor } from '../../../src/world/planetTerrain';
 import { createTerrain } from '../../../src/world/terrain';
 import { createWorld } from '../../../src/world/worldQuery';
+import { sharedPlanet } from '../../support/sharedPlanet';
 
 const at = (eastM: number, northM = 0) =>
   latLonToVec3(northM / PLANET_RADIUS_M, eastM / PLANET_RADIUS_M);
@@ -314,7 +315,7 @@ describe('a site', () => {
 
   it('is found around effigies on real planets', () => {
     for (const seed of ['deity', 7]) {
-      const view = createPlanetView(generatePlanet(seed, { gridN: 48 }));
+      const view = createPlanetView(sharedPlanet(seed, 48));
       const base = createTerrain(seed);
       const detail = planetDetailFor(view.grid, view.data.fields as never, base, seed);
       if (!detail) throw new Error('no detail');
