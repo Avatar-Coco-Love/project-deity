@@ -3,6 +3,7 @@ export * from './sim';
 export * from './loop';
 export * from './timeParams';
 export * from './clock';
+export * from './daily';
 export * from './fog';
 export * from './effigies';
 export * from './faith';

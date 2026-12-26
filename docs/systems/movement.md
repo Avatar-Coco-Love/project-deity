@@ -2,12 +2,13 @@
 Part of the [architecture index](../ARCHITECTURE.md). A section named in quotes ("Fog of war") that is not on this page is found through that index.
 
 **Interfaces** (stable: a change updates this list in the same PR):
-- Walks (M5-04, `src/sim/movement/`): `SimView.whereabouts: Whereabouts { id, walk, faces, thought }[]`, `Walk { path, startTick, speed, by? }`, `walkPose(walk, tick, out)` (place, heading, metres walked, moving; `tick` may be a fraction), `arrivalTick(walk)` (see "Movement")
+- Walks (M5-04, `src/sim/movement/`): `SimView.whereabouts: Whereabouts { id, walk, faces, indoors, doing, needs, thought }[]` (the last ones in [daily](daily.md)), `Walk { path, startTick, speed, by? }`, `walkPose(walk, tick, out)` (place, heading, metres walked, moving; `tick` may be a fraction), `arrivalTick(walk)` (see "Movement")
 - Thinking: `Thinker { ask(request), answer(id) -> ThoughtAnswer | undefined, forget(id) }`, `createThinker(work?)` (in process), `think(request)` (pure); `SimOptions.thinker`, `SimOptions.peopleMeter` (a stopwatch for the HUD: the sim has no clock)
-- Ground: `createWalkGround(world, middle, obstacles?) -> WalkGround { cell, at, isOpen, window, prepare, changed }`, `pathRequest(id, ground, from, to)`, `findPath(request) -> { path, by? } | null`
-- Where someone goes next: `chooseErrand(person, tick, place)`, `restTicks`, `paceOf`, `firstPlace` in `errands.ts`, to be replaced by the schedule (M5-05)
+- Ground: `createWalkGround(world, middle, obstacles?) -> WalkGround { cell, at, isOpen, window, prepare, changed, rounds }`, `pathRequest(id, ground, from, to)`, `findPath(request) -> { path, by? } | null`
+- Things smaller than a cell: `Round { east, north, radius }`, `bend(points, rounds, isOpen)`, `isClearOfRounds(ground, walk, tick, indoors)` (`rounds.ts`, `path.ts`)
+- `SimView.layouts: VillageLayout[]` comes from here (see "Settlements"); `MovementSystemOptions.take(settlement, resource, units)` is how meals reach the stores
 - Flat map: `localPlane(p) -> { at(east, north), locate(p, out) }` (`src/shared/localPlane.ts`)
-- Drawing (`src/render/people/`): `createPeopleLayer({ radius, uniforms, surfaceAt, surfaceHeight }) -> PeopleLayer { object, stats, reservedTriangles, update(frame), shown(), dispose() }`, `PEOPLE_TRIANGLES`, `campSignShare(distanceM, focal)`; `PlanetScene.setPeople(people, whereabouts)` every frame
+- Drawing (`src/render/people/`): `createPeopleLayer({ radius, uniforms, surfaceAt, surfaceHeight }) -> PeopleLayer { object, stats, reservedTriangles, update(frame), shown(), dispose() }`, `PEOPLE_TRIANGLES`; `PlanetScene.setPeople(people, whereabouts)` every frame
 
 ## Movement (M5-04, `src/sim/movement/`)
 Everyone in a settlement with a home has a place and walks about. The seven points of "Where people think" hold; this is how.
@@ -16,24 +17,27 @@ Everyone in a settlement with a home has a place and walks about. The seven poin
 
 **A step**, once in 50 ticks per person at `(tick + id) % 50 === 0`:
 1. A thought due now becomes the next walk. No way there: they stay, and rest again before the next try.
-2. The ground under them and 60 ticks ahead is looked at (every ~4 m). If it is closed, they **react at once**: a path from where they are to the same goal, else to another, else they stop. This one rule covers land shaped under a walk, a path found before the edit, and an effigy raised on the way.
-3. Whoever has rested long enough by then asks for the walk that begins 100 ticks later.
+2. The ground under them and 60 ticks ahead is looked at (every ~4 m). If it is closed, they **react at once**: a path from where they are to the same goal, else to another (as a stroll without a need behind it, so that a need still urgent sends them off again), else they stop. This one rule covers land shaped under a walk, a path found before the edit, and an effigy raised on the way.
+   So does whoever would walk into a hut, the store or the fire, or stands in one: the layout has changed.
+3. The needs move on by one step, a meal is taken. If it is time for something else ("Needs and the day"), they ask for the walk that begins 100 ticks later, also in the middle of one.
 
-**Ground**: one byte per 16 m cell of a flat map around the home, closed, steep, or how dear a metre is (32 = level). A cell is `CLOSED` if any of its 4 x 4 probes (5.3 m apart, edges included; the narrowest river is 5 m) is wet (`World.standingWaterAt`) or if it reaches within 14 m of an effigy, and `STEEP` if it is dry but steeper than 0.6 over ~11 m. Only the others are open. It is a function of the world as it is, whenever it is worked out; `TerrainEdited` and a new effigy only forget the cells they touch. What no edit changes is remembered per probe (`World.rememberGround`: the generated height, how far edits may move it), so looking again after an edit costs little and gives exactly the same. Cells within 240 m of the home are looked at ahead, 2 per tick, or all behind the loading box (`Sim.prepareArrival`).
+**Ground**: one byte per 16 m cell of a flat map around the home, closed, steep, or how dear a metre is (32 = level). A cell is `CLOSED` if any of its 4 x 4 probes (5.3 m apart, edges included; the narrowest river is 5 m) is wet (`World.standingWaterAt`) or if it reaches within 14 m of an effigy, and `STEEP` if it is dry but steeper than 0.6 over ~11 m. Only the others are open. It is a function of the world as it is, whenever it is worked out; `TerrainEdited` and a new effigy only forget the cells they touch. What no edit changes is remembered per probe (`World.rememberGround`: the generated height, how far edits may move it), so looking again after an edit costs little and gives exactly the same. Cells within 240 m of the home are looked at ahead, 5 per tick, or all behind the loading box (`Sim.prepareArrival`).
 
 **Paths** (`findPath`): A* over the 8 neighbours in the window sent with the request (the rectangle of both ends and 5 cells around), never across the corner of a closed cell, then pulled straight where every cell crossed is open. A detour longer than the window allows is no way. Goals beyond 1 km are refused.
+
+**Round things** (`rounds.ts`): huts, store and fire are far smaller than a cell, so they do not close any (that would close the village). They are circles in `WalkGround.rounds`, sent with the request, and the way found over the cells is bent round them: along the tangents and an arc, on the shorter side unless that leads over closed ground. Whoever is in one leaves it straight outward. The way into a hut ends before the door, and the last step leads inside (`Thought.into`).
 
 **Cut off**: a few dabs of land make a hill or pit with a steep ring around an open middle. If there is no way over open ground, a second search allows steep cells at 8 times the cost (`Walk.by` = `climb`), and they go at half their pace. Only then, so hills are walked around as long as that is possible. Nobody climbs from larger ground into a pocket of fewer than 6 cells: a hilltop is left, not sought. Water is never crossed: whoever is on an island stays there and walks about on it.
 
 **Land that becomes sea**: miracles cannot do that (lowering stops 1 m above the sea), only a planet made anew by a later version. Whoever stands in water goes straight to the nearest open cell from which the goal can be reached, through whatever is between, and on (`by` = `escape`); a goal on an islet of fewer than 6 cells is refused, and another tried at the next step. If the settlement moves (`recheckSettlements`), all have places at the new home at once; while it has none, nobody has a place and nobody is drawn.
 
-**Errands** until there are needs and a schedule: stand 10-150 s by age, then walk by chance (hash of seed, person and tick) into the ring around the middle, where people face each other, elsewhere on the site, or 45-130 m out (adults, some elders). A goal is at least 2 m from where any other member stands or goes. About a third is walking at any time.
+**Places**: a goal is at least 1.5 m from where any other member stands or goes. Whoever stands somewhere without having walked there (they came just now) thinks of nothing for 15-45 s, by person: meanwhile the ground around a new home is looked at, 5 cells a tick, and nobody pays for it with their first walk. This does not depend on that being finished, so nothing about it needs saving.
 
-**Saved** (since version 3): `whereabouts`, with the open request and its window of ground, so that it is asked again on load. People of older saves get a place as soon as the world is there, also in a paused world.
+**Saved** (since version 3, needs and doings since 4): `whereabouts`, with the open request and its window of ground, so that it is asked again on load. People of older saves get a place as soon as the world is there, also in a paused world.
 
 **Waiting**: `MovementSystem.isReady(tick)` tells whether all answers due then are there; if not, `Sim.tick()` applies commands but the clock stands. A `Thinker` over a worker that has failed must answer in some other way, or the world stands still.
 
-**Cost** (150 people, node, 4-core VM): 0.010 ms per tick, of which 0.0015 thinking (a path 0.01 ms, longest 0.3-1.2), so 0.002 ms per frame at 1x and ~1 ms (longest 2-5) at 100x; all ground around a home 20-50 ms (up to 120 near a lake), behind the loading box or spread over 350 ticks after an arrival. Shaping land (200 dabs on each of three planets, 36-41 people): the longest of the 8 ticks after a dab is 0.1-0.2 ms in the median, 0.9 at p90 and 2.4 at most. Save: 70 KB as text with 150 people.
+**Cost** (150 people in 11 huts, node, 4-core VM, two whole days, needs and meals included): 0.03 ms per tick in the mean (0.010 before there was a day), 0.01 at night and 0.08 in the busiest hour, the morning; so 0.005-0.015 ms per frame at 1x, and at 100x 100 ticks take 3 ms (longest 8-9.5). Longest tick 0.8-2.2 ms, also while everybody gets up or goes to bed. All ground around a home 20-40 ms (up to 120 near a lake), behind the loading box or spread over 150 ticks after an arrival: the longest tick after one is 1.4-2.4 ms on four planets (15-17 before, in the first long walk). Shaping land (200 dabs on each of three planets, 36-41 people, M5-04): the longest of the 8 ticks after a dab is 0.1-0.2 ms in the median, 0.9 at p90 and 2.4 at most. Save: 72 KB as text with 150 people.
 
 ## People rendering (M5-04, `src/render/people/`)
 **Everyone in 2 draw calls**: one pool for the full models, one for the far versions, a table of vertices in a texture with a row per look, as for the animals. `looks.ts` chooses from the record: under 16 the child (0.62 to 1.38 of the model by age), from 60 on the elder, else hunter or gatherer if that is their best skill, else villager. Clothes take the dye of the house, skin is near that of the house, hair turns grey, height varies by sex and person. Nothing of it is stored.
@@ -42,7 +46,7 @@ Everyone in a settlement with a home has a place and walks about. The seven poin
 
 **Size**: the models are true size, which is 12 px at the lowest camera on a phone and 6 px at 130 m. So people are drawn at least 16 px high by up to 2.2 times their size, as the animals are, and are gone below 2.6 px (~600 m on a phone, more on a large screen).
 
-**The tent sign** stays from village height up. It fades out only close up, where people are 4-7.5 px at true size (180-100 m on a phone, 350-190 m on a desktop): in a forest the trees around the clearing hide everybody from farther away. A sign below 40% is not tapped; the ground of the settlement is.
+**In their huts** (`isIndoors`) they are not drawn and leave their triangles to the plants.
 
 **Motion** in the vertex shader, by part and pivot:
 - Legs swing evenly back while on the ground, so the foot keeps its place there: one cycle covers `4 sin(swing)` leg lengths, and the phase follows the metres covered, divided by the size drawn. The hips sink as the legs open. Never more than 2.2 cycles per second, so at 10x and 100x they glide.

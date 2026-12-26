@@ -3,6 +3,9 @@ Part of the [architecture index](../ARCHITECTURE.md). A section named in quotes 
 
 **Interfaces** (stable: a change updates this list in the same PR):
 - People (M5-02, `src/sim/people/`): `generateGroup({ seed, tick, size?, feelings? }) -> People`, `readPeople(raw, now) -> People` (throws on any fault), `rememberFact(history, fact)`, `closeKin(a, b, find)`, `ageAt`, `isAdult`, `devotion(feelings)` (see "People")
+- Layout (M5-05, `src/sim/settlements/layout.ts`): `layoutVillage({ world, settlement, home, houses }) -> VillageLayout { settlement, home, fire, fireRadiusM, store, huts }`, `Hut { at, radiusM, houses, door, inside }`; `SimView.layouts`, a new array only when something moves
+- Stores: `SettlementSystem.take(settlement, resource, units)`, `mealUnits(resource, adult)`
+- Drawing: `createBuildingLayer(options) -> BuildingLayer { object, stats, reservedTriangles, setVillages, setBurning, update, shown, dispose }`, `BUILDING_TRIANGLES`, `campSignShare(distanceM, focal)` (`src/render/buildings.ts`); `PlanetScene.setVillages(layouts, burns)` every frame
 
 ## People (M5-02, `src/sim/people/`)
 Records of persons and the generator of a founding group. The sim holds them as `SimView.people`, and the save keeps them (M5-03).
@@ -21,12 +24,12 @@ Records of persons and the generator of a founding group. The sim holds them as 
 
 **Measured** (node 22, 4-core VM): a person ~0.48 KB, a dead one ~0.18 KB, as JSON or structured clone alike. The default group (36 people, 37 dead) 22 KB; 150 people with 147-155 dead ~97 KB; 150 with every cap full and 20 major facts each ~390 KB. Generation 7 ms on average, 40 ms at worst (150 people: 28 / 53 ms), once per group (when: see "Settlements"). `readPeople` 2 ms for 150.
 
-## Settlements (M5-03, `src/sim/settlements/`)
+## Settlements (M5-03, layout M5-05, `src/sim/settlements/`)
 A group of people, the place they live at and what they have in store. Pure, on the main thread, stepped from `Sim.tick()`.
 
 **State**: `Settlement { id, stage, home, founded, members, stocks }`, plain data. `stage` is a `Stage` (band, tribe, village, city, civilization; the first group is a band), `home` a unit direction or null (looking for a place), `members` ids of `People.persons` (everyone is a member of exactly one), `stocks` whole `STOCK_UNITS_PER_KG`ths (1/1,920 kg) by `Resource`. Stages and resources are saved ids: append only.
-- `SimView.settlements` adds what follows from it: `controlled` (always true until M5-40) and `stores: Store { kg, roomKg, needPerDay, gatheredPerDay, usedPerDay, days }[]`. `SimView.people` is everyone; `SimView.settling` is `coming`, `noSite` or null.
-- Everything happens on ticks that are multiples of `stepTicks` (50), so the views stay the same objects in between, and nothing depends on the time speed or on when a world was saved.
+- `SimView.settlements` adds what follows from it: `controlled` (always true until M5-40) and `stores: Store { kg, roomKg, needPerDay, gatheredPerDay, days }[]`. `SimView.people` is everyone; `SimView.settling` is `coming`, `noSite` or null.
+- Everything but meals happens on ticks that are multiples of `stepTicks` (50); the views stay the same objects until something changes, and nothing depends on the time speed or on when a world was saved.
 
 **The first group** comes at the first step 100 ticks (10-15 s at 1x) after the first effigy was raised, if there is no settlement: a saved world of M4 gets its group within 5 s. Nobody comes while paused. If the first effigy is gone by then, the next in the list counts; a settlement stays when effigies go.
 - Its people are `generateGroup({ seed, tick: 0 })` moved to the tick of arrival (`movePeopleInTime`), which is exactly the group generated for that tick. So `Sim.prepareArrival()` can make them behind the loading box (`openGame`), whenever they come; without it the sim makes them on arrival, with the same outcome.
@@ -34,12 +37,28 @@ A group of people, the place they live at and what they have in store. Pure, on 
 - The first effigy is asked first, then the others in turn, at most two per step. `noSite`: there is no place at any. They look again when the effigies, the fog or the terrain edits change. The player is told once per wait (once more after a reload, as that is not saved).
 - **Its ground**: no effigy within 60 m of the middle, no shaping within 35 m (`occupied`).
 
-**Stocks** (`resources.ts`, registry `RESOURCES`): food, water and wood, each with the need of an adult and a child, what an adult brings home, room and what the group arrives with, in kg or days. Each step `flowOf(resource, stock, hands) -> { need, gathered, used, room }`, all whole numbers; the new stock is `stock + gathered - used`, never below 0. People gather what they use and what still fits, so stores fill to their room (10, 2 and 6 days) and stay there, also with two thirds children. **Until M5-06** this is the same everywhere, takes nothing from the land, and running out would have no effect. A change of the unit, the step or the day needs a save migration.
+**Stocks** (`resources.ts`, registry `RESOURCES`): food, water and wood, each with the need of an adult and a child, what an adult brings home, room and what the group arrives with, in kg or days. Each step `flowOf(resource, stock, hands) -> { need, gathered, used, room }`, all whole numbers; the new stock is `stock + gathered - used`, never below 0. Wood is used evenly; food and water (`meals`) when people eat and drink ("Needs and the day"), which comes to the same need per day. People gather what still fits, so stores fill toward their room (10, 2 and 6 days) and dip with every meal, also with two thirds children. **Until M5-06** this is the same everywhere, takes nothing from the land, and running out only leaves people hungry. A change of the unit, the step or the day needs a save migration.
+
+**The layout** (`layout.ts`, `LAYOUT_PARAMS`), a stopgap until people build (M5-07): a fire near the middle where it is level, and round it the store and a hut per house of living members (at most 13; further houses share). They stand evenly on a ring of 16 m, from eight buildings on also on one of 26 m, a little out of line, doors to the fire, by chance of settlement and place. Where one does not fit it shifts to the nearest place that does: dry, all of it within the settlement's 35 m (where the god cannot shape), 3 m from the others, and height differences under it up to 1 m, else 1.8, else 3.5. A house that finds no place shares.
+- **Not saved**, and nothing depends on when it is worked out: a function of the home, its houses and the ground. That is done again when the houses change or land changes near it (the world made anew, for now); if nothing moves, the objects stay the same.
+- It knows nothing of effigies or the walk map, so a new effigy moves no hut. A hut whose door lies on ground that cannot be walked stands empty.
+- Without a hut they sleep by the fire. The fire burns while there is wood (`stocks`); without it, it warms nobody.
 
 **Another planet version** (`recheckSettlements`): a settlement with water within its 35 m moves to the best place around the old one; if there is none, `home` is null, the people live on, and they settle (`PeopleSettled`) by the rules above. Slope takes no home. The notice of the remade world says so.
 
 **The check** (`readSettlements`) refuses the save, as for everything else in it, if anyone living is in no settlement or in two, or if a home, stage, date or stock is impossible.
 
-**Shown**: a notice on arrival or when there is no place; a tent sign of fixed size, except close up (one more beacon in the effigies' second draw call); the site free of plants; rows "Settlement: 36 people" and "Stores: Food for 10 days, ..." on the card of its ground. A tap on the sign (15 px) means the settlement, and so does one within a finger (22 px) unless a group of animals is nearer to it (`meansSettlement` in `render/pointing.ts`). Notices are shown one after the other.
+**Shown**: a notice on arrival or when there is no place; a tent sign of fixed size (one more beacon in the effigies' second draw call); its huts, store and fire ("Buildings"); the site free of plants, and trees grow back to their full number between 35 and 75 m, so the huts are seen from village height (`Clearing.thinM`, render only: no chunk is rebuilt; which ones are spared follows from each plant's own size, tint and turn, so ground of another height changes nothing); rows "Settlement: 36 people" and "Stores: Food for 10 days, ..." on the card of its ground. A tap on the sign (15 px) means the settlement, and so does one within a finger (22 px) unless a group of animals is nearer to it (`meansSettlement` in `render/pointing.ts`). Notices are shown one after the other.
 
 **Cost** (4-core VM): behind the loading box, only while a group is still to come, 80-200 ms in the browser (generator 15-40, fresh water distances 30-55); arrival, once, one frame with 5-8 ms of sim work (`findSite` median 3.5, p95 11, max 21 ms over 1,600 effigies on 4 planets, all of which found a place); not measured on a phone. A tick 0.3 us with 36 people, 0.7 us with 150 (0.15-0.25 without). +2 triangles, no draw call, ~0.1 MB of records.
+
+## Buildings (M5-05, `src/render/buildings.ts`)
+The layouts of the sim, drawn with the models of M5-31 at 1.4 times their size: in a true-size hut a house of a dozen would not fit, and from 130 m it would be 14 px high.
+
+**2 draw calls**: hut, store and fire in one pool, a table of vertices in a texture with a row per model as for the people; and the glow of the fires. At most 5,000 triangles (15 buildings of 320 and the glows), the nearest first, ahead of people, animals and plants ("Triangle budget split"); nothing beyond ~700 m on a phone.
+
+**On a slope** a building is level: its floor is as high as the ground before its door, or the mean if that is higher, and everything at its foot is drawn out to half a metre below the lowest ground under it. The drawn ground is looked at again for one building per frame, so they follow the level of detail and the land.
+
+**At night** the fire lights the ground around it and the walls that look at it, and has a small halo. By day only the flame is seen. Hidden under the fog of war and while an overlay is on.
+
+**The tent sign** gives way where huts are 14-22 px high (200-127 m on a phone) and is gone below. From farther away it stays: in a forest the trees hide the huts there. A sign below 40% is not tapped; the ground of the settlement is.

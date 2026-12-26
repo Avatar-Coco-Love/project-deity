@@ -8,7 +8,7 @@ import * as THREE from 'three';
 import { PLANET_RADIUS_M } from '../../shared/scale';
 import { PERSON_LOOKS } from '../../shared/models/settlement';
 import type { EntityId } from '../../shared/types';
-import { type Whereabouts, createWalkPose, walkPose } from '../../sim/movement';
+import { type Whereabouts, createWalkPose, isIndoors, walkPose } from '../../sim/movement';
 import { type People, type Person, ageAt } from '../../sim/people';
 import { SIM_TICKS_PER_SECOND } from '../../shared/constants';
 import {
@@ -61,15 +61,6 @@ const boostAt = (distanceM: number, focal: number): number =>
 /** Height (CSS px) a person is drawn with. */
 export function personPx(distanceM: number, focal: number): number {
   return (PERSON_M * boostAt(distanceM, focal) * focal) / Math.max(1, distanceM);
-}
-
-/**
- * How strong the tent sign of a settlement is (M5-03) while its people are drawn: gone where they
- * show by themselves that somebody lives there. That is close up only: from farther away the trees
- * around a clearing hide them (true size counts, not the larger one they are drawn with).
- */
-export function campSignShare(distanceM: number, focal: number): number {
-  return 1 - smooth(4, 7.5, (PERSON_M * focal) / Math.max(1, distanceM));
 }
 
 export interface PeopleFrame {
@@ -382,6 +373,8 @@ export function createPeopleLayer(options: PeopleLayerOptions): PeopleLayer {
       matrix.multiplyMatrices(camera.projectionMatrix, camera.matrixWorldInverse);
       frustum.setFromProjectionMatrix(matrix);
       for (const w of whereabouts) {
+        // In their huts they are not seen, and take nothing from the plants.
+        if (isIndoors(w, renderTick)) continue;
         const c = place(w, f, focal, rate || 0);
         if (c) seen.push(c);
       }

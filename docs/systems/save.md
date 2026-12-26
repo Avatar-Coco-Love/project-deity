@@ -17,7 +17,7 @@ Leave and come back to the same world (M4-05). One slot, saved by itself.
 1. Add it to `SaveData`, `captureSave`, `sameSave` and `savedSimOptions` (with a `SimOptions` entry that restores it).
 2. Check it in `readSave`, with a cap that no honest world can reach: a refused save is a lost world.
 3. Raise `SAVE_VERSION` by one and add `MIGRATIONS[<old version>]` (`migrations.ts`): it returns the old save with the field set as for a world that never had it. The same goes for a change of meaning (tick rate, `FAITH_UNITS`, `FOG_GRID_N`). Steps run one after the other and the result is checked like any save.
-4. Keep `tests/sim/save/v1.ts` and `v2.ts` as they are, add a fixture of the version you leave behind, and extend the round trip in `save.test.ts`.
+4. Keep `tests/sim/save/v1.ts`, `v2.ts` and `v3.ts` as they are, add a fixture of the version you leave behind, and extend the round trip in `save.test.ts`.
 
 **Storing** (`src/storage/`, no DOM): `saveStore.ts` is the thin IndexedDB part (database `deity-save`), `saveSlot.ts` the rules.
 - `SaveSlot.load()` waits at most 5 s and never rejects. `update(now, source)` every frame writes every 10 s of real time if something changed; `flush(source)` writes at once on `visibilitychange` to hidden and on `pagehide`. The write is handed to the browser within that call, so it survives the page.

@@ -39,3 +39,30 @@ export const SITE_PARAMS = {
   /** Farther places are only taken if they are better by this factor, which saves most of the search. */
   worthwhile: 1.25,
 } as const;
+
+/**
+ * The simple village until people build (M5-07): a hut per house, a store and a fire. Metres. The
+ * models are drawn `scale` times their size, so that a house of a dozen fits into a hut and huts
+ * can be told from village height.
+ */
+export const LAYOUT_PARAMS = {
+  scale: 1.4,
+  /** Foot of the models at true size: to the eaves, round the ladder, round the stones. */
+  hutM: 3.2,
+  storeM: 2.2,
+  fireM: 0.8,
+  /** From the middle of a hut to its doorway, at true size: inside the wall, out of sight. */
+  insideM: 1.9,
+  /** Free ground kept round every foot, and between two of them. */
+  passM: 0.3,
+  gapM: 3,
+  /** Middle of the huts from the fire: one ring, or two when there are more than fit. */
+  ringsM: [16, 26],
+  onFirstRing: 7,
+  /** No more: 5,000 triangles. Further houses share. */
+  maxHuts: 13,
+  /** How far each may stand from its even place on the ring: radians, metres. */
+  jitter: [0.12, 1.2],
+  /** Highest less lowest point under the foot: taken in this order. */
+  dropsM: [1, 1.8, 3.5],
+} as const;

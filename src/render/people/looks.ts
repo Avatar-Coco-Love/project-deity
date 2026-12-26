@@ -7,7 +7,7 @@
 import { hash32, hashToUnit } from '../../shared/rng';
 import type { PERSON_LOOKS } from '../../shared/models/settlement';
 import type { Tick } from '../../shared/types';
-import { PACE } from '../../sim/movement';
+import { ELDER_AGE } from '../../sim/daily';
 import { ADULT_AGE, type Person, Sex, Skill, ageAt } from '../../sim/people';
 
 export type PersonLook = (typeof PERSON_LOOKS)[number];
@@ -48,7 +48,7 @@ function childSize(age: number): number {
 export function lookOf(person: Person, tick: Tick): PersonLook {
   const age = ageAt(person, tick);
   if (age < ADULT_AGE) return 'child';
-  if (age >= PACE.elderAge) return 'elder';
+  if (age >= ELDER_AGE) return 'elder';
   let best = 0;
   person.skills.forEach((level, i) => {
     if (level > (person.skills[best] as number)) best = i;
