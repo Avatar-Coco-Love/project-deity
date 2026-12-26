@@ -90,6 +90,7 @@ interface Box {
   name: string;
   material: number;
   translation?: number[];
+  pivot?: string;
 }
 
 /** A GLB scene of tetrahedra, laid out as Sculta writes it. */
@@ -100,7 +101,12 @@ function glb(objects: readonly Box[]): Uint8Array {
   const indices = new Uint16Array([0, 2, 1, 0, 1, 3, 0, 3, 2, 1, 2, 3, 0, 4, 1]);
   const json = new TextEncoder().encode(
     JSON.stringify({
-      nodes: objects.map(({ name, translation }, mesh) => ({ name, mesh, translation })),
+      nodes: objects.map(({ name, translation, pivot }, mesh) => ({
+        name,
+        mesh,
+        translation,
+        extras: { sculta: { pivot: pivot ?? 'origin' } },
+      })),
       meshes: objects.map(({ material }) => ({
         primitives: [{ attributes: { POSITION: 0 }, indices: 1, material }],
       })),
@@ -132,7 +138,7 @@ function glb(objects: readonly Box[]): Uint8Array {
 describe('convertGlb', () => {
   const declared = readDeclarations('#@near post__top\n#@ post: ground\n#@ flame: post');
   const scene = [
-    { name: 'flame', material: 1, translation: [0, 2, 0] },
+    { name: 'flame', material: 1, translation: [0, 2, 0], pivot: 'base' },
     { name: 'post', material: 0 },
     { name: 'post__top', material: 0, translation: [0, 1, 0] },
   ];
@@ -165,7 +171,15 @@ describe('convertGlb', () => {
       convertGlb(glb(objects), readDeclarations(script), false);
     expect(() => convert('#@ post: ground')).toThrow('"flame"');
     expect(() => convert('#@ post: ground\n#@ flame: post', scene.slice(1))).toThrow('"flame"');
-    expect(() => convert('#@ post: flame\n#@ flame: post')).toThrow('do not end on the ground');
+    const turning = scene.map((object) => ({ ...object, pivot: 'base' }));
+    expect(() => convert('#@ post: flame\n#@ flame: post', turning)).toThrow(
+      'do not end on the ground',
+    );
+  });
+
+  it('refuses a part on another part that does not say where it turns', () => {
+    const forgotten = scene.map(({ name, material }) => ({ name, material }));
+    expect(() => convertGlb(glb(forgotten), declared, false)).toThrow('"flame" has no pivot');
   });
 
   it('writes a file that reads back the same', async () => {

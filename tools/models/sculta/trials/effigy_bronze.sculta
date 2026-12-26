@@ -8,8 +8,8 @@
 #@ sun: arm_left, arm_right
 #@ rays: sun
 plinth = stone([box(6,6,1,z0=0), box(4.4,4.4,1,z0=0.95), box(3,3,1.6,z0=1.9)])
-robe = bronze(cone(1.35,0.75,4.6,segs=8,z0=3.4))
-chest = bronze(cone(0.72,1.15,1.7,segs=8,z0=7.8))
+robe = bronze(cone(1.35,0.75,4.6,segs=8,z0=3.4)) | pivot("base")
+chest = bronze(cone(0.72,1.15,1.7,segs=8,z0=7.8)) | pivot("base")
 head = bronze(icosphere(0.72,1) | scale(1,0.9,1.15) | move(0,0,10.4)) | pivot((0,0,9.6))
 arm_left = bronze(tube([(0,1.0,9.2),(0.3,1.7,10.3),(0.2,1.15,12.2)],r=0.26,segs=6)) | pivot((0,1.0,9.2))
 arm_right = bronze(tube([(0,-1.0,9.2),(0.3,-1.7,10.3),(0.2,-1.15,12.2)],r=0.26,segs=6)) | pivot((0,-1.0,9.2))

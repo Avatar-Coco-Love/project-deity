@@ -1,7 +1,7 @@
 {
   "sculta": "0.5.1",
-  "sources": "8ed933021bee05c5f30667b07f7d861b4a0ce1432252dc60e7070fcb00abd9e5",
-  "content": "2efd39abf72111a02ff42672929e85894ee9ed6e7aeb0cf85658c5fec1a46f77",
+  "sources": "8050e6ba73ea6c50e590a4a0ee1e589daea0469a193ff80ef138610f392a516f",
+  "content": "f3ad3518397b7e2da6d91afe93cdfde0ec909b4e484f762261e1e1af1dbf7384",
   "models": {
     "campfire": {
       "triangles": 124,
@@ -164,8 +164,8 @@
         {"name":"wall_back_right","material":"daub","pivot":[-1.557,0,1.155],"heldBy":["post_right","post_back"]},
         {"name":"roof_front","material":"thatch","pivot":[1.516,1.42,0.866],"heldBy":["wall_front_right","lintel","pole_middle"]},
         {"name":"roof_left","material":"thatch","pivot":[0.866,1.42,-1.516],"heldBy":["wall_front_left","pole_middle"]},
-        {"name":"roof_back","material":"thatch","pivot":[-1.516,1.42,-0.866],"heldBy":["wall_back_left","pole_middle"]},
-        {"name":"roof_right","material":"thatch","pivot":[-0.866,1.42,1.516],"heldBy":["wall_back_right","pole_middle"]},
+        {"name":"roof_back","material":"thatch","pivot":[-1.516,1.42,-0.866],"heldBy":["wall_back_left","wall_back_right","pole_middle"]},
+        {"name":"roof_right","material":"thatch","pivot":[-0.866,1.42,1.516],"heldBy":["wall_back_right","wall_front_right","pole_middle"]},
         {"name":"roof_cap","material":"thatch","pivot":[0.048,3.75,0],"heldBy":["roof_front","roof_left","roof_back","roof_right"]}
       ],
       "materials": [

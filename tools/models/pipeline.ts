@@ -5,7 +5,7 @@
  */
 
 import type { Model, ModelFile, ModelMaterial, ModelPart } from '../../src/shared/models/model.ts';
-import { supportProblems } from '../../src/shared/models/model.ts';
+import { GROUND, supportProblems } from '../../src/shared/models/model.ts';
 
 /** The only version the files are built with (tag v0.5.1, commit 6b63c235f32a2a57ebeb0b914f04cd6b4e669208). */
 export const SCULTA_VERSION = '0.5.1';
@@ -67,7 +67,13 @@ type P3 = readonly [number, number, number];
 
 /** The parts of a glTF file this uses; Sculta writes x ahead, y up, z right, as the models want it. */
 interface Gltf {
-  readonly nodes: readonly { name: string; mesh?: number; translation?: P3 }[];
+  readonly nodes: readonly {
+    name: string;
+    mesh?: number;
+    translation?: P3;
+    /** Sculta notes how the pivot was set: `origin` if it was not. */
+    extras?: { sculta?: { pivot?: string } };
+  }[];
   readonly meshes: readonly {
     primitives: readonly { attributes: { POSITION: number }; indices: number; material: number }[];
   }[];
@@ -143,6 +149,11 @@ export function convertGlb(glb: Uint8Array, declared: Declarations, far: boolean
     if (part === undefined) throw new Error(`"${partName}" has no "#@ ${partName}: ..." line`);
     const origin = node.translation ?? [0, 0, 0];
     if (node.name === partName) {
+      // What stands on the ground may turn about the middle of the model; the rest must say where.
+      const free = declared.parts[part]?.heldBy.some((by) => by !== GROUND);
+      if (free && (node.extras?.sculta?.pivot ?? 'origin') === 'origin') {
+        throw new Error(`"${partName}" has no pivot: add "| pivot(...)"`);
+      }
       pivots.set(part, origin.map((c) => Math.round(1000 * c) / 1000 + 0) as unknown as P3);
     }
     for (const primitive of at(gltf.meshes, node.mesh).primitives) {

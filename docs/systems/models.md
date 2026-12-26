@@ -32,7 +32,7 @@ Sculta is GPL-3.0 and stays a tool: none of its code is in this repo, the bundle
 
 What the build reads in a script, besides the language of Sculta:
 - `#@ name: held, by`: a part and its supports, in the order of the part numbers. Every object of the script needs one. An object `name__more` belongs to the part `name`: solids that overlap without being cut into each other cost fewer triangles.
-- `| pivot((x, y, z))` on the object, or `pivot("base")` once for all of them (middle of the underside).
+- `| pivot((x, y, z))` on the object, or `pivot("base")` once for all of them (middle of the underside). The build refuses a part that rests on another part and has none; a test checks that pivots lie at their part.
 - `#@far`: the script is built a second time with `far = 1`; `#@near a, b` lists objects left out then. One script for both versions keeps parts and pivots the same.
 
 **Looking at them:** `npm run dev`, then `/project-deity/tools/models/preview.html`: the light, sky and haze of the game on a flat piece of ground. `?models=home,villager&sun=-35&distance=20`; `spread=0.7` moves the pieces apart, `without=roof_front` takes some away, `back=1` paints faces seen from behind magenta. All options are at the top of `preview.ts`. It is not in the production build.

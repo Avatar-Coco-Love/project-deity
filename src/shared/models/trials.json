@@ -1,15 +1,15 @@
 {
   "sculta": "0.5.1",
-  "sources": "09718e3b2bc3c85a98db4b099177ad161f530946d1af8258fa9edd182d0c58be",
-  "content": "1278f3b08e07b8c3b0014cd133b0e5e73989c234f8623011519fc5827f15ce99",
+  "sources": "9dd837fb743892b75d05523b0e86c3ecfbd859368c26b4a3768912e51a9a2bf9",
+  "content": "1abd1eaccc04fdc7f83fb9da36cf017bb4ff2b3e557dc3b5334800f61d9607ff",
   "models": {
     "altar": {
       "triangles": 200,
       "parts": [
         {"name":"steps","material":"stone","pivot":[0,0,0],"heldBy":["ground"]},
         {"name":"menhirs","material":"stone","pivot":[0,0,0],"heldBy":["ground"]},
-        {"name":"slab","material":"stone","pivot":[0,0,0],"heldBy":["steps"]},
-        {"name":"bowl","material":"bronze","pivot":[0,0,0],"heldBy":["slab"]},
+        {"name":"slab","material":"stone","pivot":[0,0.6,0],"heldBy":["steps"]},
+        {"name":"bowl","material":"bronze","pivot":[0,1.7,0],"heldBy":["slab"]},
         {"name":"flame","material":"fire","pivot":[0,1.95,0],"heldBy":["bowl"]}
       ],
       "materials": [
@@ -17,14 +17,14 @@
         {"name":"fire","color":"#ff8c26","glow":1},
         {"name":"stone","color":"#85827a","glow":0}
       ],
-      "mesh": "AAIgPNj1AAAAANL4XgEuB9j1XgEAANL4AADS+NL4AAAuBygKAAAAAJT4XgEAANL4XgHS+JT4igIAAMD6igJABcD6igLA+kAFigJABQAAXgEoCgAAAAAoCsD6XgFABQAAAADY9cD6XgHA+gAAXgHY9QAAigJsBwAAigKU+AAAXgGU+AAAXgFsBy4HXgEuBy4HAAAuB0AFigLA+i4HAADS+C4HXgHS+EAFXgFABUAFXgHA+mwHigIAACgKXgEAAGwHXgEAAAABAgACAwAEAQAFBAADBQIBBgIHAwIGBwgGCQgKBggJCwgLCgQMAQQNDAQFDQEOBgEMDgMHDwMPBQcGEAcQEQcRDwYOCQYKEAkOEgkSCwoTEAoLExATFBAUEQ4MFQ4VEg0WDA0XFg0FFwwWFRIVCxMYFBMLGA8RGQ8ZBREUGhEaGRUbCxUWGxQYHBQcGgsdGAsbHRgdHBceFhcFHhYeGxsfHRseHxweGhwdHxwfHhkaBRoeBQECKDxg+wAAFfQX/AAAwPZs/PwILfb0+/wIavTC/gAACfYv/vwItPUL/gAAXvO2/fwI8fNQ9wAA9/o79/wITvrL9fwIL/ki9QAARPkD+QAAyvha+PwI3vjW9gAAFvfr9vwIv/cO9gAAYgGV9fwI6QDD8/wI6QBK8wAAYgEO9gAAnv6V9fwIF/9K8wAAnv7D8/wIF/8D+QAANgda+PwIIgfr9vwIQQjW9gAA6ghQ9wAACQU79/wIsgUi9QAAvAbL9fwI0QbC/gAA9wkv/vwITAq2/fwIDwwL/gAAogwX/AAAQAls/PwI0wlg+wAA6wv0+/wIlgsAAQIAAgMBBAUBBQIGBwUGBQQGAAMGAwcGBAEGAQADAgUDBQcICQoICgsIDA0IDQkODw0ODQwOCwoOCg8ODAgOCAsKCQ0KDQ8QERIQEhMQFBUQFREWFxUWFRQWExIWEhcWFBAWEBMSERUSFRcYGRoYGhsYHB0YHRkeHx0eHRweGxoeGh8eHBgeGBsaGR0aHR8gISIgIiMgJCUgJSEmJyUmJSQmIyImIicmJCAmICMiISUiJScCAhgsPv6qBe4CPv6qBRL9Pv5YAhL9Pv5YAu4CwgFYAu4CwgFYAhL9wgGqBRL9wgGqBe4Cdv2qBe4CPv6qBRoEdv2qBRoEdv2qBRL9dv2qBeb7Pv6qBeb7wgGqBRoEwgGqBeb7igKqBe4CigKqBRoEigKqBRL9igKqBeb7dv2kBub7dv2kBhoEigKkBhoEigKkBub7AAECAAIDBAUGBAYHBAcABAADAgEGAgYFCAAJCAkKCwEACwAIDA0BDAELAAcOAA4JDQ8GDQYBBxARBxEOBhIQBhAHDxMSDxIGFAwLFAsIFAgKChUUFhEQFhASFhITExcWFQoJFQkOFQ4RERYVFxMPFw8NFw0MDBQXAwIFAwUEFRYXFRcUAwAMFMgApAYAAGQApAZT//oA0AdP/vQB0AcAAJz/pAZT/wb/0AdP/jj/pAYAAAz+0AcAAJz/pAatAAb/0AexAWQApAatAPoA0AexAQABAgACAwEEBQEFAgQGBwQHBQYICQYJBwgKCwgLCQoAAwoDCwAKCAAIBgAGBAQBAAsDAgsCBQsFBwcJCwQBChBeAZ4HAABsAJ4Hs/4GAL4K7f8UAL4KAADl/p4HMv/w/74K9P/l/p4HzgDw/74KDABsAJ4HTQEGAL4KEwAAAQIAAgMBBAUBBQIEBgcEBwUGCAkGCQcIAAMIAwkACAYABgQEAQAJAwIJAgUFBwk="
+      "mesh": "AAIgPNj1AAAAANL4XgEuB9j1XgEAANL4AADS+NL4AAAuBygKAAAAAJT4XgEAANL4XgHS+JT4igIAAMD6igJABcD6igLA+kAFigJABQAAXgEoCgAAAAAoCsD6XgFABQAAAADY9cD6XgHA+gAAXgHY9QAAigJsBwAAigKU+AAAXgGU+AAAXgFsBy4HXgEuBy4HAAAuB0AFigLA+i4HAADS+C4HXgHS+EAFXgFABUAFXgHA+mwHigIAACgKXgEAAGwHXgEAAAABAgACAwAEAQAFBAADBQIBBgIHAwIGBwgGCQgKBggJCwgLCgQMAQQNDAQFDQEOBgEMDgMHDwMPBQcGEAcQEQcRDwYOCQYKEAkOEgkSCwoTEAoLExATFBAUEQ4MFQ4VEg0WDA0XFg0FFwwWFRIVCxMYFBMLGA8RGQ8ZBREUGhEaGRUbCxUWGxQYHBQcGgsdGAsbHRgdHBceFhcFHhYeGxsfHRseHxweGhwdHxwfHhkaBRoeBQECKDxg+wAAFfQX/AAAwPZs/PwILfb0+/wIavTC/gAACfYv/vwItPUL/gAAXvO2/fwI8fNQ9wAA9/o79/wITvrL9fwIL/ki9QAARPkD+QAAyvha+PwI3vjW9gAAFvfr9vwIv/cO9gAAYgGV9fwI6QDD8/wI6QBK8wAAYgEO9gAAnv6V9fwIF/9K8wAAnv7D8/wIF/8D+QAANgda+PwIIgfr9vwIQQjW9gAA6ghQ9wAACQU79/wIsgUi9QAAvAbL9fwI0QbC/gAA9wkv/vwITAq2/fwIDwwL/gAAogwX/AAAQAls/PwI0wlg+wAA6wv0+/wIlgsAAQIAAgMBBAUBBQIGBwUGBQQGAAMGAwcGBAEGAQADAgUDBQcICQoICgsIDA0IDQkODw0ODQwOCwoOCg8ODAgOCAsKCQ0KDQ8QERIQEhMQFBUQFREWFxUWFRQWExIWEhcWFBAWEBMSERUSFRcYGRoYGhsYHB0YHRkeHx0eHRweGxoeGh8eHBgeGBsaGR0aHR8gISIgIiMgJCUgJSEmJyUmJSQmIyImIicmJCAmICMiISUiJScCAhgsPv6qBe4CPv6qBRL9Pv5YAhL9Pv5YAu4CwgFYAu4CwgFYAhL9wgGqBRL9wgGqBe4Cdv2qBe4CPv6qBRoEdv2qBRoEdv2qBRL9dv2qBeb7Pv6qBeb7wgGqBRoEwgGqBeb7igKqBe4CigKqBRoEigKqBRL9igKqBeb7dv2kBub7dv2kBhoEigKkBhoEigKkBub7AAECAAIDBAUGBAYHBAcABAADAgEGAgYFCAAJCAkKCwEACwAIDA0BDAELAAcOAA4JDQ8GDQYBBxARBxEOBhIQBhAHDxMSDxIGFAwLFAsIFAgKChUUFhEQFhASFhITExcWFQoJFQkOFQ4RERYVFxMPFw8NFw0MDBQXAwIFAwUEFRYXFRcUAwAMFMgApAYAAGQApAZT//oA0AdP/vQB0AcAAJz/pAZT/wb/0AdP/jj/pAYAAAz+0AcAAJz/pAatAAb/0AexAWQApAatAPoA0AexAQABAgACAwEEBQEFAgYHBQYFBAYICQYJBwoLCQoJCAoAAwoDCwAKCAAIBgAGBAQBAAsDAgsCBQsFBwcJCwQBChBeAZ4HAABsAJ4Hs/4GAL4K7f8UAL4KAADl/p4HMv/w/74K9P/l/p4HzgDw/74KDABsAJ4HTQEGAL4KEwAAAQIAAgMBBAUBBQIEBgcEBwUGCAkGCQcIAAMIAwkACAYABgQEAQAJAwIJAgUFBwk="
     },
     "boat": {
       "triangles": 132,
       "parts": [
         {"name":"hull","material":"wood","pivot":[0,0,0],"heldBy":["ground"]},
-        {"name":"seats","material":"wood","pivot":[0,0,0],"heldBy":["hull"]},
-        {"name":"mast","material":"wood","pivot":[0,0,0],"heldBy":["hull"]},
+        {"name":"seats","material":"wood","pivot":[0,0.46,0],"heldBy":["hull"]},
+        {"name":"mast","material":"wood","pivot":[0.2,0,0],"heldBy":["hull"]},
         {"name":"sail","material":"wood","pivot":[0.2,1,0],"heldBy":["mast"]}
       ],
       "materials": [
@@ -37,8 +37,8 @@
       "triangles": 360,
       "parts": [
         {"name":"plinth","material":"stone","pivot":[0,0,0],"heldBy":["ground"]},
-        {"name":"robe","material":"bronze","pivot":[0,0,0],"heldBy":["plinth"]},
-        {"name":"chest","material":"bronze","pivot":[0,0,0],"heldBy":["robe"]},
+        {"name":"robe","material":"bronze","pivot":[0,3.4,0],"heldBy":["plinth"]},
+        {"name":"chest","material":"bronze","pivot":[0,7.8,0],"heldBy":["robe"]},
         {"name":"head","material":"bronze","pivot":[0,9.6,0],"heldBy":["chest"]},
         {"name":"arm_left","material":"bronze","pivot":[0,9.2,-1],"heldBy":["chest"]},
         {"name":"arm_right","material":"bronze","pivot":[0,9.2,1],"heldBy":["chest"]},
@@ -58,10 +58,10 @@
         {"name":"base","material":"stone","pivot":[0,0,0],"heldBy":["ground"]},
         {"name":"chimney","material":"stone","pivot":[0,0,0],"heldBy":["ground"]},
         {"name":"walls","material":"daub","pivot":[0,0,0],"heldBy":["base"]},
-        {"name":"beams","material":"wood","pivot":[0,0,0],"heldBy":["walls"]},
-        {"name":"panes","material":"dark","pivot":[0,0,0],"heldBy":["walls"]},
+        {"name":"beams","material":"wood","pivot":[0.015,0.85,0],"heldBy":["walls"]},
+        {"name":"panes","material":"dark","pivot":[0.83,0.9,1.38],"heldBy":["walls"]},
         {"name":"door","material":"wood","pivot":[3.15,0,-1.25],"heldBy":["walls"]},
-        {"name":"roof_tiles","material":"clay","pivot":[0,0,0],"heldBy":["walls"]}
+        {"name":"roof_tiles","material":"clay","pivot":[0,2.35,0],"heldBy":["walls"]}
       ],
       "materials": [
         {"name":"stone","color":"#85827a","glow":0},
@@ -77,9 +77,9 @@
       "parts": [
         {"name":"posts","material":"wood","pivot":[0,0,0],"heldBy":["ground"]},
         {"name":"walls","material":"daub","pivot":[0,0,0],"heldBy":["posts"]},
-        {"name":"door","material":"dark","pivot":[0,0,0],"heldBy":["walls"]},
-        {"name":"roof_thatch","material":"thatch","pivot":[0,0,0],"heldBy":["posts"]},
-        {"name":"ridge","material":"wood","pivot":[0,0,0],"heldBy":["roof_thatch"]}
+        {"name":"door","material":"dark","pivot":[3.85,0,0],"heldBy":["walls"]},
+        {"name":"roof_thatch","material":"thatch","pivot":[0,1.15,0],"heldBy":["posts"]},
+        {"name":"ridge","material":"wood","pivot":[0,3.91,0],"heldBy":["roof_thatch"]}
       ],
       "materials": [
         {"name":"dark","color":"#2b1f17","glow":0},
@@ -112,14 +112,14 @@
       "parts": [
         {"name":"poles","material":"wood","pivot":[0,0,0],"heldBy":["ground"]},
         {"name":"bed","material":"thatch","pivot":[0,0,0],"heldBy":["ground"]},
-        {"name":"cover","material":"hide","pivot":[0,0,0],"heldBy":["poles","ground"]}
+        {"name":"cover","material":"hide","pivot":[-0.1,0.056,0],"heldBy":["poles","ground"]}
       ],
       "materials": [
         {"name":"thatch","color":"#c29c4d","glow":0},
         {"name":"hide","color":"#a8784d","glow":0},
         {"name":"wood","color":"#664226","glow":0}
       ],
-      "mesh": "AAIwXC4EAAB4BS4E/Ah4BUIEXAhkBX4EAAAoBX4EAADIBUIEXAiMBUIE1AiMBUIE1AhkBX4E/AjIBX4E/AgoBc4E/Ah4BS4EAACI+i4E/AiI+kIEXAh0+n4EAAA4+n4EAADY+kIEXAic+kIE1Aic+n4E/AjY+kIE1Ah0+n4E/Ag4+s4E/AiI+kIEXAhyBkIE1AhyBroE1AhyBn4EXAjIBboEXAhyBn4E1AjIBUIEXAiO+X4EXAg4+kIE1AiO+X4E1Ag4+roEXAiO+boE1AiO+X4EXAjY+n4EXAgoBX4E1AjY+n4E1AgoBc4EAAB4BboEXAiMBboE1AiMBboE1AhkBc4EAACI+roEXAhkBboEXAh0+roEXAic+roE1Aic+roE1Ah0+gABAgADBAEABQEFBgEHAgEGCAEJBwEICgEKCQsMDQsODwwLEAwQEQwREgwTDQwUEwwSFQwVFBYXBRYYFxYFGRYZGhYaGBcGBRcbBhcYGwIHEQIREA0cHQ0dDg0THg0eHBMfHhMUHxweIBwgHR4fIR4hIAIQIgIjAwIiIwckEQcJJQclJAAEGQIDAAsPIg0OCwAZBQsiEAYbCBEkEgQDJhkEJxknGhsoCBsYKAgoCgkpJQkKKQ8OKhIkFRQVHyUpJCMiKyMrAw4dLAMrCg4sFSItKyIPLSQpLiQuFR0gLB8vIR8VLxonGBgnKCcECicKKCstKSspCiktLi0PFS0VLiwhLywvFSwgIQQmCgMKJg8qFQ4VKgEACAyu/MgATATCAcgATATCAcgAtPuu/MgAtPuu/AAATASu/AAAtPvCAQAAtPvCAQAATAQAAQIAAgMEBQYEBgcEBwEEAQAGBQMGAwIFBAAFAAMHBgIHAgECAQgMO/qXAEAGswTECEAGswTECMD5O/qXAMD5hfo4AEAGhfo4AMD5/QRlCMD5/QRlCEAGAAECAAIDBAUGBAYHBAcBBAEABQMCBQIGBQQABQADBwYCBwIB"
+      "mesh": "AAIwXC4EAAB4BS4E/Ah4BUIEXAhkBX4EAAAoBX4EAADIBUIEXAiMBUIE1AiMBUIE1AhkBX4E/AjIBX4E/AgoBc4E/Ah4BS4EAACI+i4E/AiI+kIEXAh0+n4EAAA4+n4EAADY+kIEXAic+kIE1Aic+n4E/AjY+kIE1Ah0+n4E/Ag4+s4E/AiI+kIEXAhyBkIE1AhyBroE1AhyBn4EXAjIBboEXAhyBn4E1AjIBUIEXAiO+X4EXAg4+kIE1AiO+X4E1Ag4+roEXAiO+boE1AiO+X4EXAjY+n4EXAgoBX4E1AjY+n4E1AgoBc4EAAB4BboEXAiMBboE1AiMBboE1AhkBc4EAACI+roEXAhkBboEXAh0+roEXAic+roE1Aic+roE1Ah0+gABAgADBAEABQEFBgEHAgEGCAEJBwEICgEKCQsMDQsODwwLEAwQEQwREgwTDQwUEwwSFQwVFBYXBRYYFxYFGRYZGhYaGBcGBRcbBhcYGwIHEQIREA0cHQ0dDg0THg0eHBMfHhMUHxweIBwgHR4fIR4hIAIQIgIjAwIiIwckEQcJJQclJAAEGQIDAAsPIg0OCwAZBQsiEAYbCBEkEgQDJhkEJxknGhsoCBsYKAgoCgkpJQkKKQ8OKhIkFRQVHyUpJCMiKyMrAw4dLAMrCg4sFSItKyIPLSQpLiQuFR0gLB8vIR8VLxonGBgnKCcECicKKCstKSspCiktLi0PFS0VLiwhLywvFSwgIQQmCgMKJg8qFQ4VKgEACAyu/MgATATCAcgATATCAcgAtPuu/MgAtPuu/AAATASu/AAAtPvCAQAAtPvCAQAATAQAAQIAAgMEBQYEBgcEBwEEAQAGBQMGAwIFBAAFAAMHBgIHAgECAQgMO/qXAEAGswTECEAGswTECMD5O/qXAMD5hfo4AEAGhfo4AMD5/QRlCMD5/QRlCEAGAAECAAIDBAUGBAYHBwEABwAEBgUDBgMCBQQABQADBwYCBwIB"
     },
     "smithy": {
       "triangles": 200,
@@ -128,10 +128,10 @@
         {"name":"posts","material":"wood","pivot":[0,0,0],"heldBy":["ground"]},
         {"name":"forge","material":"stone","pivot":[0,0,0],"heldBy":["ground"]},
         {"name":"block","material":"wood","pivot":[0,0,0],"heldBy":["ground"]},
-        {"name":"roof_thatch","material":"thatch","pivot":[0,0,0],"heldBy":["back","posts"]},
-        {"name":"stack","material":"stone","pivot":[0,0,0],"heldBy":["forge"]},
-        {"name":"coals","material":"fire","pivot":[0,0,0],"heldBy":["forge"]},
-        {"name":"anvil","material":"dark","pivot":[0,0,0],"heldBy":["block"]}
+        {"name":"roof_thatch","material":"thatch","pivot":[0,2.2,0],"heldBy":["back","posts"]},
+        {"name":"stack","material":"stone","pivot":[-1.5,1.6,-1.1],"heldBy":["forge"]},
+        {"name":"coals","material":"fire","pivot":[-1,1,-0.9],"heldBy":["forge"]},
+        {"name":"anvil","material":"dark","pivot":[0.9,0.55,0.4],"heldBy":["block"]}
       ],
       "materials": [
         {"name":"dark","color":"#2b1f17","glow":0},
@@ -147,7 +147,7 @@
       "parts": [
         {"name":"poles","material":"wood","pivot":[0,0,0],"heldBy":["ground"]},
         {"name":"jar","material":"clay","pivot":[0,0,0],"heldBy":["ground"]},
-        {"name":"funnel","material":"hide","pivot":[0,0,0],"heldBy":["poles"]}
+        {"name":"funnel","material":"hide","pivot":[0,1.5,0],"heldBy":["poles"]}
       ],
       "materials": [
         {"name":"hide","color":"#a8784d","glow":0},
@@ -162,7 +162,7 @@
         {"name":"logs","material":"wood","pivot":[0,0,0],"heldBy":["ground"]},
         {"name":"stump","material":"wood","pivot":[0,0,0],"heldBy":["ground"]},
         {"name":"posts","material":"wood","pivot":[0,0,0],"heldBy":["ground"]},
-        {"name":"awning","material":"hide","pivot":[0,0,0],"heldBy":["posts"]},
+        {"name":"awning","material":"hide","pivot":[-0.7,1.889,0],"heldBy":["posts"]},
         {"name":"axe","material":"wood","pivot":[1.14,0.5,-0.2],"heldBy":["stump"]}
       ],
       "materials": [

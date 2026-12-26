@@ -2,6 +2,6 @@
 #@ poles: ground
 #@ bed: ground
 #@ cover: poles, ground
-cover = hide(box(3.4, 3.2, 0.12) | rot(0,-38,0) | move(-0.1,0,1.15))
+cover = hide(box(3.4, 3.2, 0.12) | rot(0,-38,0) | move(-0.1,0,1.15)) | pivot("base")
 poles = wood([pole(1.15,-1.4,2.3), pole(1.15,1.4,2.3), box(0.12,3.3,0.12,at=(1.15,0,2.2))])
 bed = thatch(box(1.3,2.2,0.2,z0=0) | move(-0.2,0,0))

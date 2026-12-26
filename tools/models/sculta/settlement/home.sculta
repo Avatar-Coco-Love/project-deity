@@ -13,8 +13,8 @@
 #@ wall_back_right: post_right, post_back
 #@ roof_front: wall_front_right, lintel, pole_middle
 #@ roof_left: wall_front_left, pole_middle
-#@ roof_back: wall_back_left, pole_middle
-#@ roof_right: wall_back_right, pole_middle
+#@ roof_back: wall_back_left, wall_back_right, pole_middle
+#@ roof_right: wall_back_right, wall_front_right, pole_middle
 #@ roof_cap: roof_front, roof_left, roof_back, roof_right
 pivot("base")
 
