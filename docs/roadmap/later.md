@@ -1,7 +1,99 @@
 # Later tasks
-Open tasks after M5 phase A, moved out of [ROADMAP.md](../ROADMAP.md) to keep it short. The rules at the top of the roadmap and those of milestone 5 apply here too. Read this when planning, or when a task from here gets into "Next up".
+Open tasks that are not next, moved out of [ROADMAP.md](../ROADMAP.md) to keep it short. The rules at the top of the roadmap and those of milestone 5 apply here too. Read this when planning, or when a task from here gets into "Next up".
+
+## Milestone 3: Breathtaking world
+
+- [ ] **M3-26 - Faster first ground**
+  Goal: the real ground appears sooner after the loading box, above all on phones.
+  Acceptance: chunk workers no longer each build their own grid (~65 ms) and derive the terrain detail (~95 ms cold) when the planet cache already holds both (read them from IndexedDB in the worker, no copies through the main thread); chunks bit-identical; time from planet result to first planet chunk before/after; find out why `setPlanet` holds the main thread for 95-195 ms after a fresh generation (~11 ms from the cache) and bring it down; the detail record loses its mostly-zero coast fields if that is simple.
+  Notes: collected in H-02 from M3-14. Worth doing once a phone shows the wait (M2-12).
+
+- [ ] **M3-27 - Rivers that reach the sea and follow the rain**
+  Goal: no river ends in a puddle behind the beach, and floods and droughts can be seen.
+  Acceptance: rivers that end in a one-cell sea pocket cut off by fine noise are carved on to open water (two seeds; `PLANET_GEN_VERSION` bumped only if planet data changes); drawn river levels follow the weather's `riverFlowAt` within the banks, with nothing (effigies, herds, plants) put under water by surprise; tests; budgets met.
+  Notes: collected in H-02 from M3-02, M2-10 and "Rivers and lakes rendering" (`setRiverRise` exists, the app does not call it). Before the floods of M6.
+
+- [ ] **M3-28 - Plants next to the ground camera**
+  Goal: standing in a meadow or a wood looks right once followers are watched from there (M5-04).
+  Acceptance: a crown within a few metres of the eye no longer fills the screen (faded or thinned); grass near the camera at true scale and density, inside its own triangle share taken from the vegetation's; frame budget test extended; before/after screenshots at the ground view.
+  Notes: collected in H-02 from M3-05, M3-06 and M3-16.
+
+- [ ] **M3-29 - Desktop controls and heading**
+  Goal: the game plays well with a keyboard, and nobody loses north.
+  Acceptance: arrow keys / WASD turn or move, keys for zoom, tilt and pause; typing in a field or a dialog is not taken; a small heading indicator when the view is turned away from north, a tap on it turns back to north, also in orbit, where the heading stays after zooming out; touch unchanged. Tests for the key mapping and the heading reset.
+  Notes: collected in H-02 from M3-06. Phone first: not urgent.
+
+- [ ] **M3-32 - Close-up shadows and ambient occlusion**
+  Goal: trees, animals, people and buildings stand on the ground instead of floating over it.
+  Acceptance: one soft directional shadow map around the camera's target, near the ground only, faded out with distance and height and as the sun sets, steady while the camera moves; cast by trees, animals, people and effigies (buildings join in M5-07), received by terrain and models, and matching their vertex-shader motion. The shadow pass counts in the triangle and draw-call budgets: it gets a fixed share in "Triangle budget split" and `PERF_BUDGETS` stays as it is; if the plants would visibly thin out for it, only the nearest objects cast and the rest get a soft blob. Ambient occlusion darkens valleys and gullies, baked per vertex in the chunk workers, continuous across chunks and lods, right after terrain edits, and not doubling the curvature shading (M3-10) or the canopy tint (M3-05); chunk build time before/after. Part of the quality setting (M3-31). Nothing hidden by the fog casts a shadow. Tests: budget over sampled views, seams, fading; screenshots.
+  Notes: views reach ~147k of 150k triangles already, so this is the task most likely to need a split: ambient occlusion can go alone. No screen-space ambient occlusion.
+  Depends on: M3-31, M5-04.
+
+- [ ] **M3-33 - Mist and rim light**
+  Goal: mornings have a mood, and small people are easy to find.
+  Acceptance: mist by height in the existing haze (`applyHaze`), no ray marching: over lakes, rivers and valley floors around dawn, by humidity, season and wind from the `World` and weather queries; it thins as the sun climbs; the same on terrain, plants, animals, people and effigies. It cannot be mistaken for the fog of war (pale and see-through against dark and solid) and never hides what the player must tap. A subtle rim light on people and effigies, readable at small sizes by day and night. No extra draw calls or triangles; part of the quality setting (M3-31). Tests for the mist rules; screenshots at dawn, noon and midnight, with the fog's edge in view.
+  Notes: render only, the sim does not know it. Check against M4-09 (nights) if that is done first.
+  Depends on: M3-31, M5-04.
+
+## Milestone 4: Fog of war and effigies
+
+- [ ] **M4-07 - Water and climate follow edited land**
+  Goal: big changes of the land matter to the water and the weather over them.
+  Acceptance: decide and build what is re-derived from the terrain edits (`SimView.terrainEdits`), off the main thread and without a hitch while shaping: rivers that find a new way or are dammed, lakes that fill or drain, coast and ocean cells (raised sea floor keeps its sea biome, coast fields and lack of plants today), rain shadow, biomes, vegetation cover and wildlife habitat; edits near water no longer held back (`EDITED_GROUND`) where the water can follow; deterministic, and valid for a loaded save.
+  Depends on: M4-04, M4-05. Not urgent: only worth it if playing shows that players miss it.
+
+- [ ] **M4-09 - Nights the player can read**
+  Goal: night looks like night, and one can still play.
+  Acceptance: land, water, fog and effigies can be told apart at midnight from orbit and at ground level on a phone screen; day, dusk and dawn unchanged; no extra draw calls. Before/after screenshots.
+  Notes: found in M4-06, on screenshots only. Wait for the owner's look at a real phone.
+
+- [ ] **M4-10 - Long shaping does not pile up edits**
+  Goal: a player can shape a coast for an hour without reaching the cap or slowing the chunks there.
+  Acceptance: strokes that go back and forth over an area no longer grow the edit list without end (H-02 fixed this for one spot only); the ground the player sees never jumps when edits are merged; old saves load; chunk build time and edit count for a scripted long session before/after.
+  Notes: found in M4-05 and H-02. The cap is 2,048 edits.
 
 ## Milestone 5: Followers and settlements
+
+### Phase A, the rest
+
+- [ ] **M5-42 - People at 100x: does thinking need a worker?**
+  Goal: a number decides, not a feeling.
+  Acceptance: a repeatable scene with 150 people, real paths and a made-up job choice of 15 kinds of work x 8 places per person and choice; production build, headless Chromium, 100x at the ground view, CPU slowed 4x, on a real phone too if M5-41 brought one. **Pass**: thinking takes <= 1.5 ms per frame on average and <= 4 ms in the longest frame, and people in all <= 4 ms and <= 8 ms: it stays in process. **Fail**: a task "Thinking in a worker" (a client behind `Thinker`, as for the wildlife) goes in before M5-06. Result in [performance](../systems/performance.md) either way.
+  Depends on: M5-34.
+
+- [ ] **M5-06 - Activities, job choice and priorities**
+  Goal: people choose sensible work.
+  Acceptance: activity registry (forage, hunt, fish, cut wood, collect water, haul first) with yields, capacities used, skill, depletion and regrowth; job scoring by urgency, priority, skill, capacities and distance; one urgent target; `WildlifeModel.adjust` through a worker message applied at a fixed step. What was taken (animals, fish, wood) is saved: today wildlife starts again from the seed at every load, so hunted herds would be back after a reload. Tests: depletion survives save and resume, no idle worker while reachable work exists, reduced capacity changes output and job choice, determinism. Job choice is a request to the `Thinker`; people budget.
+  Notes: left by M5-01: how much of the fish can be caught (their masses are those of the thin M3-07 numbers, richest in deep water). Left by M5-03: what people gather is not yet taken from the land, nor does the land limit it.
+  Depends on: M5-05, M5-42.
+
+- [ ] **M5-07 - Building catalog, homes and construction**
+  Goal: people build and live in houses.
+  Acceptance: building registry (footprint, cost, era, needs, effects) with shelter, storage, water collector and woodcutter's camp; player placement with refusal reasons, by the rules of effigies (`check` before the command, fog before the ground, cost last); no shaping under buildings; construction as an activity; families assigned to homes, by default and by the player; home quality computed; buildings replace the simple huts of M5-05. Tests: placement rules, assignment, cost accounting.
+  Notes: house children with their parents (`parents`), not by the name of their house: after a second marriage 4% live with no parent of their own house, and 3% are orphans.
+  Depends on: M5-06.
+
+- [ ] **M5-08 - Zones, presets and settlement controls**
+  Goal: rule a settlement with one thumb.
+  Acceptance: painted zones (farming, woodcutting, grazing, storage, no-go) respected by job choice; schedule and priority presets with overrides per person; controls shown by zoom level; every action works by touch at 412 x 860. Tests: zone rules, presets, a settlement whose menus are never opened stays fed in a normal year.
+  Depends on: M5-07.
+
+- [ ] **M5-09 - Person sheet and history**
+  Goal: tap anyone and read their life.
+  Acceptance: the card of M5-35 also shows the job; swipe up for the full sheet described in DESIGN.md, with all beliefs, the history and where each feeling comes from; events turned into sentences only when shown; names are links; favourites. Tests: sentence for every event kind, readable on a phone.
+  Notes: picking, the small card and the chain of who told whom are M5-35.
+  Depends on: M5-35; shows more as later tasks land.
+
+- [ ] **M5-10 - Farming, herding, mining and weather**
+  Goal: the remaining livelihoods exist and weather matters to people.
+  Notes: the deposit overlay is softened at patch edges and its legend names only the two ends beside their colours (review of M5-01); choosing a mine needs exact cells and a legend with a name at every colour.
+  Acceptance: farm building and crops from seasonal temperature, rain and fertility; herding, mining/quarrying and harvesting (reeds, clay) as registry entries; cold, storms and floods affect needs, work and buildings; winter needs stores. Tests: crop response by climate, flood damage, a year in three climates.
+  Depends on: M5-08.
+
+- [ ] **M5-11 - Phase A review**
+  Goal: check that daily life is fun and affordable.
+  Acceptance: phone test by the owner, measured costs, tuning, tasks for phase B adjusted.
+  Depends on: M5-09, M5-10.
 
 ### Phase B: bodies, belief and the hand
 
@@ -12,8 +104,8 @@ Open tasks after M5 phase A, moved out of [ROADMAP.md](../ROADMAP.md) to keep it
 
 - [ ] **M5-13 - Mood, stress and relationships**
   Goal: people care about each other.
-  Acceptance: mood from the listed sources with reasons; stress outbreaks by trait; friendships, grudges, births, deaths and grief; all shown in the sheet. Tests: every like and dislike has a measurable effect, no runaway stress spiral in a well-run settlement.
-  Notes: keep to what `readPeople` requires (parents 16 or older, marriages mutual among the living, caps). The dead no living person's family or facts lead to have to be forgotten, or a long game grows without end; a parent is forgotten only together with the other (`parents` is both or none).
+  Acceptance: mood from the listed sources with reasons; stress outbreaks by trait; friendships, grudges, births, deaths and grief; all shown in the sheet. Tests: every like and dislike has a measurable effect, no runaway stress spiral in a well-run settlement; a dead person and an event that only name each other both go, and over 100 game years the numbers of the dead and of events level off.
+  Notes: keep to what `readPeople` requires (parents 16 or older, marriages mutual among the living, caps). The dead have to be forgotten, or a long game grows without end, by the sweep in "Forgetting" on the chronicle page: marked from the living, never from the dead themselves; a parent is forgotten only together with the other (`parents` is both or none).
   Depends on: M5-11.
 
 - [ ] **M5-14 - Notices and event slowdown**
@@ -21,20 +113,22 @@ Open tasks after M5 phase A, moved out of [ROADMAP.md](../ROADMAP.md) to keep it
   Acceptance: notices that jump to the place; serious events lower the time speed through the sim, with a setting to turn it off; favourites raise more notices; no flood of notices at 100x. Tests: which events trigger, rate limit, setting saved.
   Depends on: M5-12.
 
-- [ ] **M5-15 - Love, fear, awe and faith**
-  Goal: the god is known by deeds.
-  Acceptance: feelings change through witnessed deeds and rumour, each change with a fact behind it; devotion derived as in DESIGN.md and used for control (60 / 40 rule); worship produces faith and replaces the M4-03 effigy rate; repeated miracles lose awe. Tests: loving, fearsome and awesome play each sustain faith, hysteresis of control, neglect creates doubters.
-  Depends on: M5-13.
+- [ ] **M5-15 - Control, neglect and three ways to rule**
+  Goal: the god is known by deeds, and what people feel decides who rules.
+  Acceptance: devotion used for control (60 / 40 rule of DESIGN.md, also for a village won in M5-40); settled feelings fade, so neglect creates doubters; the balance of love, fear and awe with all miracles there are by then. Tests: loving, fearsome and awesome play each sustain faith, hysteresis of control, neglect creates doubters, repeated miracles lose awe over a long run.
+  Notes: done before it: feelings from witnessed deeds and rumour, each with its event (M5-33, M5-34), faith from worship (M5-38).
+  Depends on: M5-13, M5-34, M5-38.
 
 - [ ] **M5-16 - God identity**
   Goal: choose who you are.
   Acceptance: name and god, goddess or neither when a world is created; used in effigies, forms of address, prayers and history sentences; no effect on powers; saved. Tests: sentences for all three, migration of saves without an identity.
   Depends on: M5-15.
 
-- [ ] **M5-17 - Healing and rain miracles**
+- [ ] **M5-17 - Healing, and prayers that conflict**
   Goal: answer a prayer.
-  Acceptance: heal and rain miracles that cost faith; prayers from urgent needs appear as notices; restoring a limb is very expensive; the feelings of witnesses follow. Tests: costs, reach and fog gating, effect on wounds and weather.
-  Depends on: M5-12, M5-15.
+  Acceptance: a heal miracle that costs faith; restoring a limb is very expensive; prayers also for the sick and wounded and out of hunger, shown as notices, and able to conflict (rain for one, dry weather for another); the feelings of witnesses follow from what they believe; the rain of M5-37 counts for fields (M5-10) and rivers if playing asks for it. Tests: costs, reach and fog gating, effect on wounds and weather.
+  Notes: rain and lightning are M5-37, the first prayers M5-38.
+  Depends on: M5-12, M5-15, M5-38.
 
 - [ ] **M5-18 - The hand: lift, place and throw**
   Goal: pick people up and decide what happens.
@@ -51,15 +145,28 @@ Open tasks after M5 phase A, moved out of [ROADMAP.md](../ROADMAP.md) to keep it
   Acceptance: visible warning signs, then hiding, fleeing, refusing worship and tearing down an effigy; each stage can be calmed by more than one kind of play. Tests: no revolt without earlier warnings, recovery paths, a well-run fearful settlement can last.
   Depends on: M5-15, M5-19.
 
-- [ ] **M5-21 - Opening: the lone believer**
-  Goal: the game starts with one worshipper and a village that does not believe yet.
-  Acceptance: opening registry with this as its first entry and default, as described in "Openings" in DESIGN.md; a new world starts with a crude effigy outside a small neutral village whose people all have records, and one believer who built it; the first minutes teach tap, hand, miracle and time through that person, without a separate tutorial; faith from one worshipper pays for a first small miracle; losing the last believer is recoverable; existing saves are untouched. Tests: valid site and village over many seeds, determinism, the village can be won through love, fear or awe, no dead end after the believer dies.
-  Depends on: M5-16, M5-17, M5-18, M5-20.
+- [ ] **M5-21 - Opening: the lone believer, complete**
+  Goal: the small opening of M5-40 becomes the full one of "Openings" in DESIGN.md.
+  Acceptance: the first minutes (M5-45: tap, prayer, miracle, rumour, time) also teach the hand, through the believer and without a separate tutorial; kin and people who mock are felt in what they do; the name and nature of the god (M5-16) are part of it; the village can be lost again and can turn on the god (M5-20); losing the last believer by death is recoverable; existing saves are untouched. Tests: the village can be won through love, fear or awe, no dead end after the believer dies, valid over many seeds.
+  Notes: registry, site, records, believer, dry spell and winning are M5-40, the hints M5-45.
+  Depends on: M5-16, M5-17, M5-18, M5-20, M5-45.
 
 - [ ] **M5-22 - Phase B review**
   Goal: check that love and fear are both worth playing.
   Acceptance: phone test by the owner, measured costs, balance runs for each style, tasks for phase C adjusted.
-  Depends on: M5-14, M5-19, M5-21.
+  Depends on: M5-14, M5-19, M5-21, M5-43, M5-44.
+
+- [ ] **M5-43 - Inner life: values, turning points and dreams**
+  Goal: a deed can change who someone is.
+  Acceptance: as in "Memories, inner life and dreams" on the chronicle page: about eight values, each with its effect on readings; turning points that change a trait, as events with a cause; one dream per person that leads to prayers and can come true or be lost; all on the person sheet; saved people get theirs from seed and id. Tests: every value changes a reading, a rescued child can turn devout and never holds opposites, limits per life, migration.
+  Cost: within the people budget; ~40 bytes per person.
+  Depends on: M5-09, M5-13, M5-38.
+
+- [ ] **M5-44 - Legends and customs**
+  Goal: old deeds become what a village is.
+  Acceptance: legends as in "Legends, prayers and notices" on the chronicle page, told in the wording most people hold, also when it is wrong; children grow up with them; at least one custom that follows from a legend (a yearly feast that costs a day's work and gives faith); a list on the settlement's card, each with the truth beside it. Tests: threshold, cap, beliefs replaced without a jump in feelings, custom tied to its legend.
+  Cost: within the people budget, once per season; < 1 KB per settlement.
+  Depends on: M5-13, M5-15.
 
 ### Phase C: settlements that run themselves
 

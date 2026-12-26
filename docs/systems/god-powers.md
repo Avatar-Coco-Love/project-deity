@@ -1,6 +1,11 @@
 # Fog, effigies, faith and shaping the land
 Part of the [architecture index](../ARCHITECTURE.md). A section named in quotes ("Fog of war") that is not on this page is found through that index.
 
+**Interfaces** (stable: a change updates this list in the same PR):
+- `FogGrid` / `FogView` (M4-01, `src/sim/fog/`): `reveal(center, radiusRad) -> newly revealed cells`, `isRevealed`, `revealedFraction`, `view`; passed to `createSim({ fog })`, read as `SimView.fog` (see "Fog of war")
+- `FaithStore` / `FaithView` (M4-03, `src/sim/faith/`, `src/sim/sim.ts`): `units`, `canAfford(cost)`, `spend(cost)`, `refund(amount)`, `accrue(perHour)`; read as `SimView.faith` (see "Faith")
+- Terrain edits (M4-04, `src/world/terrainEdits.ts`): `applyTerrainEdit(edits, edit) -> edits`, `TerrainEditField`; read as `SimView.terrainEdits` (see "Terrain edits")
+
 ## Fog of war
 The planet starts hidden; effigies (M4-02) reveal discs of it. **`?fog=0`** leaves the fog out (everything visible, the picture without fog): add it to the `?view=` URLs in these docs that look at more than the ground around the start point.
 
@@ -49,7 +54,7 @@ An effigy lifts the fog around it (M4-02).
 **Cost**: +2 triangles and 1 draw call far away, +138 / 2 at the ground view; `findStartSite` up to 40 ms once, behind the loading box.
 
 ## Faith
-What the god spends to act (M4-03). Effigies are its only source until followers worship (M5-15).
+What the god spends to act (M4-03). Effigies are its only source until followers worship (M5-38).
 
 **State** (`src/sim/faith/`, pure): `createFaithStore(units?) -> { units, canAfford(cost), spend(cost), refund(amount), accrue(perHour) }`, made by `createSim`. Everything the god pays for goes through `canAfford` / `spend` (miracles too, M4-04). Costs are whole faith; a negative or fractional cost throws.
 - **Tuning** (`FAITH_PARAMS`): start 100; each effigy yields 15 per game hour (400 ticks, 40 s at 1x); the n-th effigy costs 50 x n. From the second effigy on, the income pays for the next one in 3.3-6.7 game hours (2.2-4.4 minutes at 1x), at any size of the realm.

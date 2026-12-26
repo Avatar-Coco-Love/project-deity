@@ -1,13 +1,16 @@
 # Simulation, clock and seasons
 Part of the [architecture index](../ARCHITECTURE.md). A section named in quotes ("Fog of war") that is not on this page is found through that index.
 
+**Interfaces** (stable: a change updates this list in the same PR):
+- `Sim`: `enqueue(command)`, `check(command) -> CommandRejectionReason | null` and `setWorld(world)` (M4-02), `recheckEffigies() -> lost effigies` (M4-05), `tick()`, `on(type, handler) -> unsubscribe`, `getView() -> SimView` (implemented in M2-08, `src/sim/sim.ts`; see "Simulation loop"); driver `createSimDriver(sim) -> { frame(dtSeconds), renderTick, alpha }` (`src/sim/loop.ts`)
+
 ## Simulation loop
 - Fixed timestep (start: 10 ticks/second), decoupled from render frame rate.
 - Render interpolates between ticks.
 - Sim must be runnable headless in tests with a fixed seed and a fixed number of ticks.
 - **Implemented (M2-08, `src/sim/sim.ts`, `src/sim/loop.ts`)**: `createSim({ seed?, startTick?, timeSpeed?, weather?, wildlife?, fog?, faithUnits?, effigies?, terrainEdits?, people?, settlements? }) -> Sim`. `tick()` applies the queued commands in order, then advances the tick by one and emits that step's events, unless the time speed is 0 (a paused tick applies commands but does not advance). Events are collected during the step and dispatched after it, so handlers see the advanced `getView()`; anything a handler enqueues belongs to a later tick. `getView()` is a frozen `SimView { seed, tick, timeSpeed, paused, clock: worldClock(tick), wildlife: WildlifeView | null, fog: FogView | null, effigies, faith, terrainEdits, people, settlements, settling }`, cached until something in it changes. No wall clock, no `Math.random()`.
 - **Driver** (`loop.ts`, pure, tested headless): `createFixedStep({ ticksPerSecond?, maxFrameSeconds? }).advance(dtSeconds, speed) -> ticksToRun`: `acc += min(dt, MAX_FRAME_SECONDS) * 10 * speed`, run `floor(acc)` (with a 1e-9 epsilon for float drift), keep the fraction as `alpha` in [0, 1). The **catch-up clamp** `MAX_FRAME_SECONDS` = 0.25 s caps what one frame feeds in (a backgrounded tab returning after 30 s runs 2.5 ticks at 1x, 250 at 100x, never a spiral); negative / NaN `dt` counts as 0. `createSimDriver(sim).frame(dt)` runs the due ticks (returns how many advanced the clock); while paused it still calls `sim.tick()` once per frame so an unpause command applies, and `alpha` holds. `renderTick = view.tick + alpha` is what render draws (the sun moves smoothly between ticks).
-- **Where it runs**: on the main thread. `PlanetScene` takes `beforeFrame(dtSeconds)`, called at the start of every animation frame; `main.ts` steps the driver there, calls `scene.setTime(driver.renderTick)` and updates the time widget, so the sim's cost counts in the frame's main-thread time (0.03-0.1 ms per frame). The sim holds the time, faith, effigies, fog, terrain edits, people and settlements itself; the weather and the wildlife are systems stepped from `tick()` whose models run in workers, and heavier follower systems (M5) go the same way, behind the same `Sim` interface (commands in, events and views out, all plain JSON). At 100x the sim runs 1,000 ticks/s, so per-tick systems must stay cheap or step coarsely (the weather steps at ~1 Hz of sim time).
+- **Where it runs**: on the main thread. `PlanetScene` takes `beforeFrame(dtSeconds)`, called at the start of every animation frame; `main.ts` steps the driver there, calls `scene.setTime(driver.renderTick)` and updates the time widget, so the sim's cost counts in the frame's main-thread time (0.03-0.1 ms per frame). The sim holds the time, faith, effigies, fog, terrain edits, people and settlements itself; the weather and the wildlife are systems stepped from `tick()` whose models run in workers; for people see "Where people think"; all behind the same `Sim` interface (commands in, events and views out, all plain JSON). At 100x the sim runs 1,000 ticks/s, so per-tick systems must stay cheap or step coarsely (the weather steps at ~1 Hz of sim time).
 
 ## Scale and world clock (`src/shared/scale.ts`, `src/sim/clock/`)
 One source of truth for physical size and time. Both are pure (no three.js, no DOM, no state).
@@ -52,3 +55,40 @@ The planet turns through days and years: the sim owns the world time, render dra
 **Time widget** (`ui/timeControl.ts`, text from `ui/timeFormat.ts`, pure, tested): bottom left (the inspector sheet now sits 64 px higher, above it). One row: `HH:MM · Season` over `Day D · Year Y`, then 44 px buttons pause / 1x / 10x / 100x (`aria-pressed` marks the active speed) that enqueue `SetTimeSpeed`. Decision: the clock reads at the **view centre** (the point under the camera, `PlanetScene.viewCenter`): local solar time `localTimeOfDay(tick, lon)` (a sundial: rotating the planet changes it), the local date (rolls over at local midnight), the local season (`seasonAt(tick, lat)`, opposite in the south). Text is rewritten at most every 200 ms (`TIME_TEXT_REFRESH_MS`).
 
 **Not built**: a little noise on the snow line and patchy autumn colours.
+
+## Where people think
+**Decided in D-01 (2026-12-26), not built.** The owner prefers people's thinking off the main thread, settled early. Compared for 150 people with records:
+
+| | All on the main thread, coarse steps | The whole people model in a worker, like the weather | **Chosen: state on the main thread, slow thinking as jobs** |
+|---|---|---|---|
+| Hand, miracles, `check` | answered in the next frame | the worker's people are one message behind: a grab acts on where someone was, `check` becomes asynchronous, and so do the UI flows built on it | as on the main thread |
+| Saves | one `SimView`, one tick, also on `pagehide` | two halves of different ticks; `pagehide` cannot wait for a worker, so the last moments are lost or do not fit together | one tick; open jobs are part of it |
+| Determinism | given | people feed faith and faith decides commands, so both threads must agree on every tick; at 100x one waits for the other | an answer takes effect at a fixed tick |
+| 100x | everything counts in the frame | free of it | only quick rules count in the frame |
+| Phone cost | the most main-thread time | a clone of the people per snapshot (~1 ms for 150), a second copy in memory | small messages |
+
+Weather and wildlife fit a worker because nothing answers back to them. People do, all the time.
+
+- **On the main thread**: the state, and rules that take microseconds: needs, schedule, following a walk, witnessing, beliefs, rumour, reactions to danger.
+- **As jobs**: what takes long and can be known ahead: paths, job choice, later site planning. `Thinker { ask(request), answer(id) -> Answer | undefined }`: a request is plain data with everything the answer needs, and the answer is a pure function of it.
+- **The first `Thinker` runs in process.** A worker client replaces it when M5-42 measures that thinking is too dear for the frame; no other code changes. **What this costs against the owner's wish:** until then the thinking does use the main thread, and the quick rules always will. In return the opening comes sooner, and the hand and the saves stay simple. A path for an immediate reaction is worked out at once by the same function, a few per tick at most.
+
+**True from the first task on** (M5-04), so that the move stays cheap:
+1. A position is a function of the tick. A person has a `Walk { path, startTick, speed }`; nothing is moved per tick, and render asks for the position at `renderTick`.
+2. Each person is stepped every 50 ticks at their own tick, `(tick + id) % 50 === 0`: three of 150 per tick, never all at once.
+3. A thought is asked for at least `THINK_LEAD_TICKS` (100) before it is needed, for example the next job while this one ends, and takes effect exactly at its `due` tick, also if the answer was there earlier.
+4. **The sim waits for late answers.** If a worker's answer due now is missing, `tick()` applies commands but does not advance, as when paused. This holds for the reports of the weather too, whose worker has to tell its progress per slice for that, not only with a snapshot (see "The event record" in [chronicle](chronicle.md)). A worker that has failed is not waited for.
+5. Open requests are saved with their input and asked again on load, or a resumed game would go another way.
+6. Thinking sees only its request. Walkability is such data: one byte per 16 m cell, made from the `World` on the main thread in tiles when first needed, so a thinking worker needs no terrain of its own (~160 ms of start-up and its memory).
+7. The perf HUD gets a row "People", with quick rules and thinking apart.
+
+**Budgets per tier** (4-core VM; in brackets with the CPU slowed 4x, our stand-in for a phone until one is measured). They are part of the 10 ms of main-thread work per frame.
+
+| Tier | Main thread per frame, mean at 1x | at 100x | Longest single frame | Worker | Save |
+|---|---|---|---|---|---|
+| Village with records, up to 150 people: quick rules, beliefs, thinking in process | 0.1 (0.4) ms | 1 (4) ms | 3 (8) ms | none | 350 KB, the whole file |
+| of which the chronicle (events, beliefs, rumour, sweep) | 0.02 ms | 0.2 (0.8) ms | 1 (4) ms | none | 140 KB |
+| Thinking, once in a worker | messages, < 0.05 ms | 0.2 (0.8) ms | 1 ms | 100 ms per second | none |
+| Aggregate settlements, all together (M5-27) | 0 | 0.1 (0.4) ms | 1 ms | with the thinking | 1 KB each |
+
+Low flight with the CPU slowed 4x is already at 11.9 of 10 ms ("Milestone 4 review"), so the figures at 1x matter most; at 100x nobody watches single steps. Drawing people has its own share in "Triangle budget split" (M5-04).

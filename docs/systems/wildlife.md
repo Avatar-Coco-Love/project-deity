@@ -1,6 +1,9 @@
 # Wildlife and ambient life
 Part of the [architecture index](../ARCHITECTURE.md). A section named in quotes ("Fog of war") that is not on this page is found through that index.
 
+**Interfaces** (stable: a change updates this list in the same PR):
+- `WildlifeSystem` (M3-07): `advanceTo(tick)`, `getView() -> WildlifeView | null`, `stats`, `dispose()`; passed to `createSim({ wildlife })`, its view is `SimView.wildlife`; implementations `createInProcessWildlife`, `createWildlifeClient` (see "Wildlife")
+
 ## Wildlife (M3-07, `src/sim/wildlife/`, `src/workers/wildlife*.ts`)
 Animals as numbers per region plus a bounded set of herds, flocks and shoals drawn from those numbers. Pure sim code in its own worker; drawing them is the render layer's job (see "Wildlife rendering").
 

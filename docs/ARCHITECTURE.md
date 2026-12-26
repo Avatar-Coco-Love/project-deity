@@ -23,7 +23,7 @@ UI (src/ui)  <--  Render (src/render)  <--  World + Sim (src/world, src/sim)
 ## Simulation loop in short
 - Fixed timestep of 10 ticks per second, decoupled from the frame rate; render interpolates between ticks. The time speed (0, 1, 10, 100) multiplies the ticks, so per-tick work must stay cheap at 1,000 ticks per second.
 - `createSim(options) -> Sim`; `tick()` applies the queued commands, advances one tick, then dispatches the events. `getView()` is a frozen snapshot. No wall clock, no `Math.random()`; headless in tests.
-- The sim runs on the main thread. Heavy systems (weather, wildlife) are stepped from `tick()` while their models run in workers; heavy new ones do the same.
+- The sim runs on the main thread. Heavy systems (weather, wildlife) are stepped from `tick()` while their models run in workers; heavy new ones do the same. People keep their state on the main thread; only slow thinking becomes jobs that can move to a worker ("Where people think", D-01).
 - Full text: "Simulation loop" in [simulation](systems/simulation.md).
 
 ## Planet representation
@@ -35,32 +35,17 @@ UI (src/ui)  <--  Render (src/render)  <--  World + Sim (src/world, src/sim)
 - The world seed fully determines the generated planet. Player edits are a delta layer on top (`SimView.terrainEdits`).
 
 ## Module interfaces
-Keep these stable; change them only with a doc update in the same PR.
-- `generatePlanet(seed, options) -> PlanetData`, `createPlanetView(data) -> PlanetView` (see "Planet generation"); in the app through `requestPlanet` (`workers/planetClient.ts`)
-- `ChunkBuilder`: `setWanted(ids)`, `poll() -> ChunkMeshData[]`, `dispose()` (the M1-06/M1-07 seam; implementations: `createSyncChunkBuilder`, `createWorkerChunkBuilder`, picked by `createTerrainChunkBuilder`; see "Chunk generation pipeline")
-- Chunk worker protocol: `ChunkWorkerRequest` (`init`, `configure`, `edits`, `build`) / `ChunkWorkerResponse` (`built`, `error`) over a `ChunkWorkerTransport` (see "Chunk generation pipeline")
-- LOD: `LodSelector.select(view) -> LodSelection`, `ChunkLod.update(view) -> ChunkLodStats` (see "Quadtree LOD")
-- `World` (`src/world/worldQuery.ts`): `createWorld(view, { terrain?, slopeStepRad? }) -> World { depositAt, fishAt, fishStocks, cellAt, elevationM, waterAt, isOcean, dischargeAt, freshWaterDistanceM, temperatureC(dir, season?), precipitationMm(dir, season?), biomeAt, slopeAt, fertilityAt, standingWaterAt (M3-30), coastAt, coastExposureAt (M3-02), currentAt(dir, out?), seaTemperatureAnomalyAt (M3-03), vegetationAt(dir, season?, out?) (M3-04), sample(dir) -> WorldSample, sampleLatLon(lat, lon) }`, read-only (see "World queries") but for `setTerrainEdits(edits)`, with `elevationAfterEditM(dir, edit)` (M4-04). Chunk data stays behind `ChunkBuilder`; `Terrain.getHeightAt(lat, lon)` is the render height.
-- `FogGrid` / `FogView` (M4-01, `src/sim/fog/`): `reveal(center, radiusRad) -> newly revealed cells`, `isRevealed`, `revealedFraction`, `view`; passed to `createSim({ fog })`, read as `SimView.fog` (see "Fog of war")
-- `FaithStore` / `FaithView` (M4-03, `src/sim/faith/`, `src/sim/sim.ts`): `units`, `canAfford(cost)`, `spend(cost)`, `refund(amount)`, `accrue(perHour)`; read as `SimView.faith` (see "Faith")
-- Terrain edits (M4-04, `src/world/terrainEdits.ts`): `applyTerrainEdit(edits, edit) -> edits`, `TerrainEditField`; read as `SimView.terrainEdits` (see "Terrain edits")
-- `Sim`: `enqueue(command)`, `check(command) -> CommandRejectionReason | null` and `setWorld(world)` (M4-02), `recheckEffigies() -> lost effigies` (M4-05), `tick()`, `on(type, handler) -> unsubscribe`, `getView() -> SimView` (implemented in M2-08, `src/sim/sim.ts`; see "Simulation loop"); driver `createSimDriver(sim) -> { frame(dtSeconds), renderTick, alpha }` (`src/sim/loop.ts`)
-- People (M5-02, `src/sim/people/`): `generateGroup({ seed, tick, size?, feelings? }) -> People`, `readPeople(raw, now) -> People` (throws on any fault), `rememberFact(history, fact)`, `closeKin(a, b, find)`, `ageAt`, `isAdult`, `devotion(feelings)` (see "People")
-- Saves (M4-05, `src/sim/save/`, `src/storage/`): `captureSave(source) -> SaveData`, `readSave(raw) -> SaveReading`, `savedSimOptions(save) -> SimOptions`; `SaveSlot { load, update, flush, replace, state }` over a `SaveStore { claim(signal?), write, replace }` (see "Save system")
-- `WeatherSystem`: `advanceTo(tick) -> WeatherEvent[]`, `getView() -> WeatherView | null`, `stats`, `dispose()`; passed to `createSim({ weather })` (M2-10; implementations `createInProcessWeather`, `createWeatherClient`; see "Weather")
-- `WildlifeSystem` (M3-07): `advanceTo(tick)`, `getView() -> WildlifeView | null`, `stats`, `dispose()`; passed to `createSim({ wildlife })`, its view is `SimView.wildlife`; implementations `createInProcessWildlife`, `createWildlifeClient` (see "Wildlife")
-- Weather worker protocol: `WeatherWorkerRequest` (`init`, `advance`) / `WeatherWorkerResponse` (`ready`, `update`, `error`) (see "Weather")
-- `PlanetScene` (`render/planetScene.ts`, `createPlanetScene(canvas, options)`): the only way into the renderer; `main.ts` passes it views every frame (`setTime`, `setPlanet`, `setFog`, `setEffigies`, `setTerrainEdits`, `setWeather`, `setOpeningSky`, `setWildlife`, `setOverlay`) and the player's `setQuality('low' | 'high')`, it hands back taps and frame callbacks (see "Rendering and camera")
-- `Input`: emits camera and tap/hold intents; no game logic. Implemented by `attachOrbitInput(element, orbit, { onIntent }) -> { update(dt, now), detach() }`; intents are the `GestureIntent` union in `render/gestures.ts` (see "Rendering and camera")
+Modules talk only through the interfaces at the top of their system page ("**Interfaces**"): [simulation](systems/simulation.md) (`Sim`, its driver), [rendering](systems/rendering.md) (`PlanetScene`, `Input`, LOD), [world-queries](systems/world-queries.md) (`World`), [planet-generation](systems/planet-generation.md), [chunks](systems/chunks.md), [god-powers](systems/god-powers.md) (fog, faith, edits), [people](systems/people.md), [save](systems/save.md), [weather](systems/weather.md), [wildlife](systems/wildlife.md). Keep them stable; change or add one only with an update of that list in the same PR.
 
 ## Planned systems (not yet built)
-The life of followers (M5; their records and their settlement exist, see "People" and "Settlements"), healing, rain and the other god powers (M5-17, M5-18), volcanoes and disasters, hostile AI (M6). Each will be a module under `src/sim/<system>/` with its own section on a page in `docs/systems/`, listed in the index below, before implementation, stepped from `Sim.tick()`; heavy ones run in a worker like the weather and the wildlife. Built powers: placing effigies ("Effigies") and shaping the land ("Terrain edits").
+The life of followers (M5; their records and their settlement exist, see "People" and "Settlements"), the **chronicle** (designed: one record of events, read by beliefs, rumours, legends, prayers and notices; `record(report)`, `SimView.chronicle`; see "The event record"), healing, rain and the other god powers (M5-17, M5-18), volcanoes and disasters, hostile AI (M6). Each will be a module under `src/sim/<system>/` with its own section on a page in `docs/systems/`, listed in the index below, before implementation, stepped from `Sim.tick()`; heavy ones run in a worker like the weather and the wildlife. Built powers: placing effigies ("Effigies") and shaping the land ("Terrain edits").
 
 ## Performance budgets (mid-range phone, as a starting point; adjust with measurements)
 - 30 FPS minimum, 60 FPS target during rotation/zoom
 - Visible triangles: <= 150k
 - Draw calls: <= 150
 - Main-thread frame work: <= 10 ms
+- People, of that: 0.1 ms per frame at 1x, 1 ms at 100x on the VM (per tier in "Where people think")
 - Chunk generation never blocks a frame (workers only)
 - JS heap: <= 300 MB
 - Initial load: <= 5 MB transferred (excluding cached assets)
@@ -84,7 +69,7 @@ Source comments and other docs name sections by title, like `ARCHITECTURE.md, "F
 
 | Page | Covers | Source | Sections (exact titles) |
 |---|---|---|---|
-| [simulation](systems/simulation.md) | fixed timestep, driver, day and year length, time speeds, sun and seasons | `src/sim/sim.ts`, `loop.ts`, `clock/`, `src/shared/scale.ts` | Simulation loop; Scale and world clock (`src/shared/scale.ts`, `src/sim/clock/`); Day/night and seasons (M2-08, `src/sim/`, `src/render/seasons.ts`, `src/world/seasonalTemperature.ts`, `src/ui/time*.ts`) |
+| [simulation](systems/simulation.md) | fixed timestep, driver, day and year length, time speeds, sun and seasons, where people think | `src/sim/sim.ts`, `loop.ts`, `clock/`, `src/shared/scale.ts` | Simulation loop; Scale and world clock (`src/shared/scale.ts`, `src/sim/clock/`); Day/night and seasons (M2-08, `src/sim/`, `src/render/seasons.ts`, `src/world/seasonalTemperature.ts`, `src/ui/time*.ts`); Where people think |
 | [shared](systems/shared.md) | RNG, math, cube-sphere, coordinates, ids, commands and events | `src/shared` | Shared module (`src/shared`) / within: Coordinate conventions; RNG rules; Commands and events |
 | [planet-generation](systems/planet-generation.md) | stage pipeline, planet worker, planet cache, timings | `src/world/planet/`, `src/workers/planet*.ts` | Living planet (overview); Planet generation (`src/world/planet/`, `src/workers/planet*.ts`) / within: Planet cache (M2-13) |
 | [planet-grid](systems/planet-grid.md) | the coarse grid: cells, neighbours, sampling | `src/world/planetGrid.ts` | Planet grid (`src/world/planetGrid.ts`) |
@@ -101,6 +86,7 @@ Source comments and other docs name sections by title, like `ARCHITECTURE.md, "F
 | [vegetation](systems/vegetation.md) | cover, plants per chunk, instanced drawing, canopy | `src/world/vegetation/`, `src/render/vegetation.ts` | Vegetation (M3-04, `src/world/vegetation/`); Vegetation rendering (M3-05, `src/render/instancing.ts`, `vegetation.ts`, `canopy.ts`, `src/world/vegetation/snap.ts`) |
 | [wildlife](systems/wildlife.md) | animal populations, herds, their drawing; insects, birds, leaves | `src/sim/wildlife/`, `src/render/{wildlife,ambient}/` | Wildlife (M3-07, `src/sim/wildlife/`, `src/workers/wildlife*.ts`); Wildlife rendering (M3-08, `src/render/wildlife/`, `src/world/chunkSurface.ts`); Ambient life (M3-16, `src/render/ambient/`) |
 | [people](systems/people.md) | person records, generator, first settlement, stocks | `src/sim/people/`, `src/sim/settlements/` | People (M5-02, `src/sim/people/`); Settlements (M5-03, `src/sim/settlements/`) |
+| [chronicle](systems/chronicle.md) (designed, not built) | events, witnesses, beliefs, rumour, legends, prayers, forgetting | `src/sim/chronicle/` | The event record; Beliefs; Memories, inner life and dreams; Legends, prayers and notices; Forgetting; Size and cost; Left out on purpose |
 | [save](systems/save.md) | save format, migrations, slot, IndexedDB, resuming | `src/sim/save/`, `src/storage/` | Save system |
 | [performance](systems/performance.md) | CI limits, triangle shares, latest measurements, perf HUD, M4 costs | `src/ui/perfStats.ts`, `perfHud.ts` | Performance budgets: limits in CI, shares, measurements; Perf HUD (M1-08, `src/ui/perfStats.ts`, `src/ui/perfHud.ts`); Milestone 4 review (M4-06, 2026-12-23) / within: Triangle budget split; Latest measurements; Initial load |
 | [testing](systems/testing.md) | budget, water and seam test helpers in detail | `tests/` | Testing strategy: details / within: Cube-face seam scan |
