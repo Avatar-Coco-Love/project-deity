@@ -3,10 +3,12 @@
  * add the step from the version before it. See docs/ARCHITECTURE.md, "Save system".
  */
 
-import { NO_PEOPLE } from '../people';
+import { Author, type ChronicleEvent, type EventId } from '../../shared/chronicle';
+import { packChronicle } from '../chronicle';
+import { type NamedThings, idsAbove } from '../ids';
 
 /** Version of the saves this code writes. */
-export const SAVE_VERSION = 4;
+export const SAVE_VERSION = 5;
 
 /** A save as it comes from storage: nothing about its fields is known. */
 export type RawSave = Readonly<Record<string, unknown>>;
@@ -20,7 +22,11 @@ export type MigrationTable = Readonly<Record<number, (save: RawSave) => RawSave>
  */
 export const MIGRATIONS: MigrationTable = {
   // M5-03: nobody lives there yet, so the first group comes to the effigies that stand.
-  1: (save) => ({ ...save, people: NO_PEOPLE, settlements: [] }),
+  1: (save) => ({
+    ...save,
+    people: { version: 1, persons: [], dead: [], houses: [], feuds: [] },
+    settlements: [],
+  }),
   // M5-04: everyone gets a place in their settlement when the world is there.
   2: (save) => ({ ...save, whereabouts: [] }),
   // M5-05: people have a day and needs. They stay where they are or walk on, with the needs of an
@@ -38,7 +44,64 @@ export const MIGRATIONS: MigrationTable = {
       thought: null,
     })),
   }),
+  // M5-32: what histories and feuds held themselves is one record now, and ids are counted.
+  4: (save) => ({
+    ...save,
+    ...factsToEvents(save),
+    nextIds: idsAbove(save as unknown as NamedThings),
+  }),
 };
+
+/** Up to version 4 a history held these, and everyone who took part had a copy. */
+type OldFact = Pick<ChronicleEvent, 'tick' | 'kind' | 'who' | 'numbers'>;
+interface OldKin {
+  readonly history: readonly OldFact[];
+}
+interface OldPeople {
+  readonly persons: readonly OldKin[];
+  readonly dead: readonly OldKin[];
+  readonly feuds: readonly { readonly began: OldFact }[];
+}
+
+/** Equal facts become one event, numbered in order of time. */
+function factsToEvents(save: RawSave) {
+  const people = save['people'] as OldPeople;
+  const { persons, dead, feuds } = people;
+  const keyOf = ({ tick, kind, who, numbers }: OldFact): string =>
+    JSON.stringify([tick, kind, who, numbers]);
+  const facts = new Map<string, OldFact>();
+  for (const fact of [
+    ...persons.flatMap((p) => p.history),
+    ...dead.flatMap((p) => p.history),
+    ...feuds.map((f) => f.began),
+  ]) {
+    // Packing cuts what is not a 32 bit integer: refuse it rather than change what happened.
+    if (![fact.tick, fact.kind, ...fact.who, ...fact.numbers].every(Number.isSafeInteger)) {
+      throw new RangeError('malformed fact');
+    }
+    facts.set(keyOf(fact), fact);
+  }
+  const events = [...facts.values()]
+    .sort((a, b) => a.tick - b.tick)
+    .map(({ tick, kind, who, numbers }, i): ChronicleEvent => {
+      const id = (i + 1) as EventId;
+      return { id, tick, kind, by: Author.People, at: null, who, numbers, cause: null };
+    });
+  const ids = new Map(events.map((e) => [keyOf(e), e.id]));
+  const idOf = (fact: OldFact) => ids.get(keyOf(fact));
+  const withIds = <T extends OldKin>(list: readonly T[]) =>
+    list.map((x) => ({ ...x, history: x.history.map(idOf) }));
+  return {
+    people: {
+      ...people,
+      version: 2,
+      persons: withIds(persons),
+      dead: withIds(dead),
+      feuds: feuds.map((f) => ({ ...f, began: idOf(f.began) })),
+    },
+    chronicle: packChronicle({ nextId: (events.length + 1) as EventId, events }),
+  };
+}
 
 /** `raw` (of a version from 1 to `to`) brought up to version `to`. */
 export function migrateSave(

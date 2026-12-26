@@ -34,7 +34,7 @@ const AT_EASE = {
 
 const M = PLANET_RADIUS_M;
 const at = (east: number, north = 0) => latLonToVec3(north / M, east / M);
-const people = generateGroup({ seed: 5, tick: 0, size: 150 });
+const { people } = generateGroup({ seed: 5, tick: 0, size: 150 });
 const [first] = people.persons as readonly [Person];
 
 const stand = (id: Whereabouts['id'], east: number, north: number): Whereabouts => ({

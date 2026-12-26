@@ -4,11 +4,12 @@
  * docs/ARCHITECTURE.md, "Terrain edits".
  */
 
+import { Author, EventKind } from '../../shared/chronicle';
 import type { ShapeLandKind } from '../../shared/commands';
 import type { CommandRejectionReason } from '../../shared/events';
 import { unitOrNull } from '../../shared/math';
 import { PLANET_RADIUS_M } from '../../shared/scale';
-import type { SurfacePoint } from '../../shared/types';
+import type { SurfacePoint, Tick } from '../../shared/types';
 import {
   type TerrainEdit,
   applyTerrainEdit,
@@ -16,6 +17,7 @@ import {
   terrainEditList,
 } from '../../world/terrainEdits';
 import type { World } from '../../world/worldQuery';
+import type { RecordEvent } from '../chronicle';
 import type { Effigy } from '../effigies';
 import type { FaithStore } from '../faith';
 import type { FogGrid } from '../fog';
@@ -36,8 +38,8 @@ export interface ShapeLandSystem {
   setWorld(world: ShapeableWorld | null): void;
   /** Why a dab at `target` would be refused now, or null. Changes nothing. */
   refusal(kind: ShapeLandKind, target: SurfacePoint): CommandRejectionReason | null;
-  /** Changes the land and pays for it: the dab, or why not (then nothing changed). */
-  cast(kind: ShapeLandKind, target: SurfacePoint): TerrainEdit | CommandRejectionReason;
+  /** Changes the land, pays for it and reports it: the dab, or why not (then nothing changed). */
+  cast(kind: ShapeLandKind, target: SurfacePoint, tick: Tick): TerrainEdit | CommandRejectionReason;
 }
 
 const rad = (m: number): number => m / PLANET_RADIUS_M;
@@ -51,6 +53,8 @@ export interface ShapeLandOptions {
   readonly homes?: () => readonly SurfacePoint[];
   /** Edits of a saved world. Default none. */
   readonly edits?: readonly TerrainEdit[] | undefined;
+  /** Told of every dab, with the whole metres the ground at its target moved. */
+  readonly record?: RecordEvent;
 }
 
 export function createShapeLand(options: ShapeLandOptions): ShapeLandSystem {
@@ -71,7 +75,7 @@ export function createShapeLand(options: ShapeLandOptions): ShapeLandSystem {
   const plan = (
     kind: ShapeLandKind,
     target: SurfacePoint,
-  ): { dab: TerrainEdit; next: readonly TerrainEdit[] } | CommandRejectionReason => {
+  ): { dab: TerrainEdit; next: readonly TerrainEdit[]; moved: number } | CommandRejectionReason => {
     const p = unitOrNull(target);
     if (!p) return 'invalid';
     if (!world) return 'notReady';
@@ -93,7 +97,7 @@ export function createShapeLand(options: ShapeLandOptions): ShapeLandSystem {
     const next = applyTerrainEdit(edits, dab);
     if (next.length > SHAPE_LAND.maxEdits) return 'full';
     // Last, as for effigies: no use saving up for a dab that would be refused anyway.
-    return faith.canAfford(SHAPE_LAND.cost) ? { dab, next } : 'faith';
+    return faith.canAfford(SHAPE_LAND.cost) ? { dab, next, moved } : 'faith';
   };
 
   return {
@@ -108,12 +112,20 @@ export function createShapeLand(options: ShapeLandOptions): ShapeLandSystem {
       const planned = plan(kind, target);
       return typeof planned === 'string' ? planned : null;
     },
-    cast(kind, target) {
+    cast(kind, target, tick) {
       const planned = plan(kind, target);
       if (typeof planned === 'string') return planned;
       faith.spend(SHAPE_LAND.cost);
       edits = planned.next;
       world?.setTerrainEdits(edits);
+      options.record?.({
+        tick,
+        kind: kind === 'raiseLand' ? EventKind.LandRaised : EventKind.LandLowered,
+        by: Author.God,
+        at: planned.dab.center,
+        who: [],
+        numbers: [Math.round(planned.moved)],
+      });
       return planned.dab;
     },
   };

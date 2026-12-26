@@ -34,7 +34,7 @@ import {
   generateGroup,
   isHomeDry,
   isSite,
-  movePeopleInTime,
+  moveGroup,
   readPeople,
 } from '../../../src/sim';
 import { createPlanetView } from '../../../src/world/planet';
@@ -109,14 +109,14 @@ describe('the first group', () => {
     run(sim, 98);
     expect(sim.getView().settlements).toEqual([]);
     sim.tick();
-    const { settlements, people, settling, tick } = sim.getView();
+    const { settlements, people, chronicle, settling, tick } = sim.getView();
     expect(tick).toBe(500 + SETTLEMENT_PARAMS.arrivalTicks);
     expect(settling).toBeNull();
     const [s] = settlements;
     expect(s).toMatchObject({ id: 1, stage: 0, founded: tick, controlled: true });
     expect(s?.members).toEqual(people.persons.map((p) => p.id));
     expect(s?.members.length).toBeGreaterThanOrEqual(30);
-    expect(() => readPeople(people, tick)).not.toThrow();
+    expect(() => readPeople(people, tick, chronicle)).not.toThrow();
     expect(log).toEqual([
       {
         type: 'PeopleSettled',
@@ -466,7 +466,7 @@ describe('stocks', () => {
 
 describe('people moved in time', () => {
   it('are the group that lived later', () => {
-    const later = movePeopleInTime(generateGroup({ seed: 3, tick: 0 }), 12_345);
+    const later = moveGroup(generateGroup({ seed: 3, tick: 0 }), { ticks: 12_345 });
     expect(later).toEqual(generateGroup({ seed: 3, tick: 12_345 }));
     expect(broughtStocks({ adults: 1, children: 0 })[0]).toBe(5 * STOCK_UNITS_PER_KG);
     expect(ADULT_AGE).toBe(16);

@@ -545,7 +545,7 @@ describe('an urgent need', () => {
 describe('somebody who must step aside', () => {
   it('while every place at the store is taken eats once there is one again', () => {
     const v = start(20, 0).getView();
-    const persons = generateGroup({ seed: 5, tick: v.tick, size: 150 }).persons;
+    const persons = generateGroup({ seed: 5, tick: v.tick, size: 150 }).people.persons;
     const people = { ...v.people, persons };
     const settlements = v.settlements.map((s) => ({
       ...s,

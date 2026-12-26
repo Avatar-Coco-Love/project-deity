@@ -4,9 +4,12 @@
  * long game may bring about (great age, unmarried parents, friends across a feud) is not.
  */
 
+import type { ChronicleEvent, EventId } from '../../shared/chronicle';
 import { type EntityId, type Tick, entityId } from '../../shared/types';
+import { type Chronicle, eventInfo, findEvent } from '../chronicle';
 import { TICKS_PER_YEAR } from '../clock';
-import { FACTS, type Fact, type FactInfo, type FactKind, MAX_MINOR_FACTS } from './facts';
+import { MAX_ID } from '../ids';
+import { MAX_MAJOR_EVENTS, MAX_MINOR_EVENTS } from './history';
 import { LIKES, type Like } from './likes';
 import { ADULT_AGE, MAX_BONDS, MAX_LIKES, MAX_TRAITS } from './params';
 import {
@@ -28,8 +31,6 @@ import { TRAITS, type Trait, traitsClash } from './traits';
 
 /** Far more than any world can have. */
 const MAX_PEOPLE = 200_000;
-const MAX_FACTS = 10_000;
-const MAX_ID = 1e9;
 const MAX_NAME_LENGTH = 40;
 const FIRST_TICK = -1e12;
 
@@ -73,34 +74,24 @@ function readKinds<T extends number>(x: unknown, max: number, count: number, wha
   return new Set(kinds).size === kinds.length ? kinds : fail(what);
 }
 
-function readFact(x: unknown, now: Tick): Fact {
-  const { tick, kind, who, numbers } = object(x, 'fact');
-  const info: FactInfo = FACTS[whole(kind, 0, FACTS.length - 1, 'fact kind') as FactKind];
-  const ids = list(who, info.who.length, 'fact persons', readId);
-  let n = 0;
-  const values = list(numbers, info.numbers.length, 'fact numbers', (v) =>
-    whole(v, 0, info.numbers[n++]?.max ?? 0, 'fact number'),
-  );
-  if (ids.length !== info.who.length || new Set(ids).size !== ids.length) fail('fact persons');
-  if (values.length !== info.numbers.length) fail('fact numbers');
-  return Object.freeze({
-    tick: whole(tick, FIRST_TICK, now, 'fact time'),
-    kind: kind as FactKind,
-    who: ids,
-    numbers: values,
-  });
+type FindEvent = (id: unknown) => ChronicleEvent;
+
+function readHistory(x: unknown, birth: Tick, find: FindEvent): readonly EventId[] {
+  const ids = list(x, MAX_MAJOR_EVENTS + MAX_MINOR_EVENTS, 'history', (id) => find(id).id);
+  if (new Set(ids).size !== ids.length) fail('event twice');
+  let last = birth;
+  let major = 0;
+  for (const id of ids) {
+    const { tick, kind } = find(id);
+    if (tick < last) fail('history out of order');
+    last = tick;
+    if (eventInfo(kind).major) major++;
+  }
+  if (major > MAX_MAJOR_EVENTS || ids.length - major > MAX_MINOR_EVENTS) fail('history too long');
+  return ids;
 }
 
-function readHistory(x: unknown, birth: Tick, now: Tick): readonly Fact[] {
-  const history = list(x, MAX_FACTS, 'history', (f) => readFact(f, now));
-  history.forEach((f, i) => {
-    if (f.tick < (history[i - 1]?.tick ?? birth)) fail('history out of order');
-  });
-  const minor = history.filter((f) => !FACTS[f.kind].major).length;
-  return minor <= MAX_MINOR_FACTS ? history : fail('too many minor facts');
-}
-
-function readKin(raw: Raw, now: Tick): Kin {
+function readKin(raw: Raw, now: Tick, find: FindEvent): Kin {
   const birth = whole(raw['birth'], FIRST_TICK, now, 'birth');
   const parents = list(raw['parents'], 2, 'parents', readId);
   if (parents.length === 1 || (parents.length === 2 && parents[0] === parents[1])) fail('parents');
@@ -112,7 +103,7 @@ function readKin(raw: Raw, now: Tick): Kin {
     birth,
     parents: parents as Kin['parents'],
     spouse: raw['spouse'] === null ? null : readId(raw['spouse']),
-    history: readHistory(raw['history'], birth, now),
+    history: readHistory(raw['history'], birth, find),
   };
 }
 
@@ -121,9 +112,9 @@ function readBond(x: unknown): Bond {
   return Object.freeze({ to: readId(to), regard: level(regard, -100, 'regard') });
 }
 
-function readPerson(x: unknown, now: Tick): Person {
+function readPerson(x: unknown, now: Tick, find: FindEvent): Person {
   const raw = object(x, 'person');
-  const kin = readKin(raw, now);
+  const kin = readKin(raw, now, find);
   const body = list(raw['body'], BODY_PART_COUNT, 'body', (v) => level(v, 0, 'body'));
   if (body.length !== BODY_PART_COUNT) fail('body');
   const traits = readKinds<Trait>(raw['traits'], MAX_TRAITS, TRAITS.length, 'traits');
@@ -152,9 +143,9 @@ function readPerson(x: unknown, now: Tick): Person {
   });
 }
 
-function readDead(x: unknown, now: Tick): Dead {
+function readDead(x: unknown, now: Tick, find: FindEvent): Dead {
   const raw = object(x, 'dead person');
-  const kin = readKin(raw, now);
+  const kin = readKin(raw, now, find);
   return Object.freeze({
     ...kin,
     death: whole(raw['death'], kin.birth, now, 'death'),
@@ -167,14 +158,13 @@ function readHouse(x: unknown): House {
   return Object.freeze({ id: readId(id), name: readName(name) });
 }
 
-function readFeud(x: unknown, now: Tick): Feud {
+function readFeud(x: unknown, find: FindEvent): Feud {
   const raw = object(x, 'feud');
   const houses = list(raw['houses'], 2, 'feud houses', readId);
   if (houses.length !== 2 || houses[0] === houses[1]) fail('feud houses');
-  const began = readFact(raw['began'], now);
-  const info: FactInfo = FACTS[began.kind];
-  if (!info.startsFeud) fail('feud without a reason');
-  return Object.freeze({ houses: houses as Feud['houses'], began });
+  const began = find(raw['began']);
+  if (!eventInfo(began.kind).startsFeud) fail('feud without a reason');
+  return Object.freeze({ houses: houses as Feud['houses'], began: began.id });
 }
 
 /** By id, each only once. */
@@ -201,7 +191,6 @@ function checkLinks({ persons, dead, houses, feuds }: People): void {
         fail('impossible parent');
       }
     }
-    for (const f of x.history) known(f.who);
     if (x.spouse === null) continue;
     known([x.spouse]);
     if (x.spouse === x.id) fail('married to themselves');
@@ -214,27 +203,29 @@ function checkLinks({ persons, dead, houses, feuds }: People): void {
     if (bonds.some((b) => b.to === id)) fail('bond with themselves');
   }
   const pairs = new Set<string>();
-  for (const { houses: pair, began } of feuds) {
+  for (const { houses: pair } of feuds) {
     if (!pair.every((id) => houseIds.has(id))) fail('link to no house');
-    known(began.who);
     pairs.add([...pair].sort((a, b) => a - b).join());
   }
   if (pairs.size !== feuds.length) fail('feud twice');
 }
 
 /**
- * Checked, frozen copy of what a save holds as people at tick `now`, with known fields only.
- * Throws on the first fault, for `readSave` to catch.
+ * Checked, frozen copy of what a save holds as people at tick `now`, with known fields only; their
+ * histories and feuds speak of events of `chronicle`. Throws on the first fault, for `readSave` to
+ * catch.
  */
-export function readPeople(raw: unknown, now: Tick): People {
+export function readPeople(raw: unknown, now: Tick, chronicle: Chronicle): People {
+  const find: FindEvent = (id) =>
+    findEvent(chronicle, whole(id, 1, MAX_ID, 'event') as EventId) ?? fail('link to no event');
   const x = object(raw, 'people');
   if (x['version'] !== PEOPLE_VERSION) fail('version of the people');
   const people: People = Object.freeze({
     version: PEOPLE_VERSION,
-    persons: list(x['persons'], MAX_PEOPLE, 'persons', (p) => readPerson(p, now)),
-    dead: list(x['dead'], MAX_PEOPLE, 'dead', (p) => readDead(p, now)),
+    persons: list(x['persons'], MAX_PEOPLE, 'persons', (p) => readPerson(p, now, find)),
+    dead: list(x['dead'], MAX_PEOPLE, 'dead', (p) => readDead(p, now, find)),
     houses: list(x['houses'], MAX_PEOPLE, 'houses', readHouse),
-    feuds: list(x['feuds'], MAX_PEOPLE, 'feuds', (f) => readFeud(f, now)),
+    feuds: list(x['feuds'], MAX_PEOPLE, 'feuds', (f) => readFeud(f, find)),
   });
   checkLinks(people);
   return people;

@@ -6,6 +6,7 @@
  * Skeletons only; fields will grow as systems are built.
  */
 
+import type { ChronicleEvent } from './chronicle';
 import type { Command, TimeSpeed } from './commands';
 import type { EntityId, SurfacePoint, Tick } from './types';
 
@@ -77,6 +78,15 @@ export type CommandRejectionReason =
   | 'limit'
   | 'full'
   | 'faith';
+
+/**
+ * Something happened that people could still tell tomorrow (M5-32), for notices and effects. Not
+ * sent again when a later report is added to the event, nor for the past that a group arrives with.
+ */
+export interface EventRecordedEvent {
+  readonly type: 'EventRecorded';
+  readonly event: ChronicleEvent;
+}
 
 /** A command was refused; it changed nothing. */
 export interface CommandRejectedEvent {
@@ -170,6 +180,7 @@ export type GameEvent =
   | FogRevealedEvent
   | PeopleSettledEvent
   | TerrainEditedEvent
+  | EventRecordedEvent
   | CommandRejectedEvent
   | DayStartedEvent
   | SeasonChangedEvent

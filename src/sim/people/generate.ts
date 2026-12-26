@@ -3,15 +3,16 @@
  * `lineage.ts`; here everyone gets a name, a character, skills, friends and enemies.
  */
 
+import { Author, type ChronicleEvent, EventKind, type EventId } from '../../shared/chronicle';
 import { clamp } from '../../shared/math';
 import { type Rng, createRng } from '../../shared/rng';
 import { type EntityId, type Tick, entityId } from '../../shared/types';
 import { TICKS_PER_YEAR } from '../clock';
 import type { Effects } from './effects';
-import { type Fact, FactKind, rememberFact } from './facts';
 import { closeKin } from './family';
+import { type Group, remember } from './history';
 import { LIKES, type Like } from './likes';
-import { type LineageFact, type LineagePerson, liveLineage } from './lineage';
+import { type LineageEvent, type LineagePerson, liveLineage } from './lineage';
 import { HOUSE_NAMES, NAMING_CUSTOMS, pickName } from './names';
 import {
   ADULT_AGE,
@@ -25,10 +26,8 @@ import {
   BODY_PART_COUNT,
   type Bond,
   type Dead,
-  type Feud,
   type Kin,
   PEOPLE_VERSION,
-  type People,
   type Person,
   ageAt,
 } from './person';
@@ -46,9 +45,20 @@ export interface GroupOptions {
   readonly feelings?: FeelingRanges;
 }
 
+/** An event before it has an id. The same object for everyone who took part. */
+interface Deed extends Pick<ChronicleEvent, 'tick' | 'kind' | 'numbers'> {
+  readonly who: readonly EntityId[];
+}
+/** With the events themselves instead of their ids. */
+type Past<T extends Kin> = Omit<T, 'history'> & { readonly history: readonly Deed[] };
+interface PastFeud {
+  readonly houses: readonly [EntityId, EntityId];
+  readonly began: Deed;
+}
+
 /** A living person while the parts are put together. */
-interface Draft extends Kin {
-  history: readonly Fact[];
+interface Draft extends Past<Kin> {
+  history: readonly Deed[];
   readonly age: number;
   readonly traits: readonly Trait[];
   readonly skills: number[];
@@ -132,8 +142,10 @@ function pickSkills(
   return skills.map((level) => Math.round(level * practice));
 }
 
-/** Makes a group whose records are complete and agree with each other. */
-export function generateGroup(options: GroupOptions): People {
+const asIs = (deed: Deed): Deed => deed;
+
+/** Makes a group whose records are complete and agree with each other, and the events of its past. */
+export function generateGroup(options: GroupOptions): Group {
   const { seed, tick, feelings: ranges = FOUNDING_FEELINGS } = options;
   const root = createRng(seed).fork('people');
   const size = options.size ?? root.fork('size').int(...FOUNDING_SIZE);
@@ -152,12 +164,13 @@ export function generateGroup(options: GroupOptions): People {
   const idOf = (x: LineagePerson): EntityId | undefined => ids.get(x);
   const idsOf = (list: readonly LineagePerson[]): EntityId[] =>
     list.map(idOf).filter((id) => id !== undefined);
-  const factOf = ({ tick: at, kind, who, numbers }: LineageFact): Fact => ({
-    tick: at,
-    kind,
-    who: idsOf(who),
-    numbers,
-  });
+  const deeds = new Map<LineageEvent, Deed>();
+  const deedOf = (e: LineageEvent): Deed => {
+    const { tick: at, kind, who, numbers } = e;
+    const deed = deeds.get(e) ?? { tick: at, kind, who: idsOf(who), numbers };
+    deeds.set(e, deed);
+    return deed;
+  };
 
   const naming = root.fork('names');
   const custom = naming.pick(NAMING_CUSTOMS);
@@ -170,7 +183,7 @@ export function generateGroup(options: GroupOptions): People {
   }));
   const houseId = (house: number): EntityId => entityId(usedHouses.indexOf(house) + 1);
 
-  const kinOf = (x: LineagePerson): Kin => {
+  const kinOf = (x: LineagePerson): Past<Kin> => {
     const parents = idsOf(x.parents);
     return {
       id: idOf(x) as EntityId,
@@ -180,18 +193,18 @@ export function generateGroup(options: GroupOptions): People {
       birth: x.birth,
       parents: parents.length === 2 ? (parents as [EntityId, EntityId]) : [],
       spouse: (x.spouse && idOf(x.spouse)) ?? null,
-      // Facts about someone nobody remembers are gone with them.
-      history: x.facts
-        .map(factOf)
-        .filter((f) => f.who.length === 2)
-        .sort((a, b) => a.tick - b.tick),
+      // Deeds of someone nobody remembers are gone with them.
+      history: x.events
+        .map(deedOf)
+        .filter((e) => e.who.length === 2)
+        .reduce<readonly Deed[]>((history, e) => remember(history, e, asIs), []),
     };
   };
 
   const minds = root.fork('minds');
   const trades = minds.shuffle(Array.from({ length: SKILL_COUNT }, (_, i) => i as Skill));
   const drafts = new Map<EntityId, Draft>();
-  const dead: Dead[] = [];
+  const dead: Past<Dead>[] = [];
   for (const x of everyone) {
     const kin = kinOf(x);
     if (x.death) {
@@ -207,14 +220,14 @@ export function generateGroup(options: GroupOptions): People {
     drafts.set(kin.id, { ...kin, age, ...mind, skills, bonds: [] });
   }
 
-  const feuds: Feud[] = lineage.feuds.map(({ houses: [a, b], began }) => ({
+  const feuds: PastFeud[] = lineage.feuds.map(({ houses: [a, b], began }) => ({
     houses: [houseId(a), houseId(b)],
-    began: factOf(began),
+    began: deedOf(began),
   }));
   tieBonds(root.fork('bonds'), [...drafts.values()], dead, feuds, tick);
 
   const heart = root.fork('feelings');
-  const persons = [...drafts.values()].map(({ age, ...rest }): Person => {
+  const persons = [...drafts.values()].map(({ age, ...rest }): Past<Person> => {
     // Small children know nothing of gods yet.
     const share = age < 5 ? 0 : age < ADULT_AGE ? 0.6 : 1;
     const feel = (range: readonly [number, number]): number =>
@@ -225,20 +238,43 @@ export function generateGroup(options: GroupOptions): People {
       feelings: { love: feel(ranges.love), fear: feel(ranges.fear), awe: feel(ranges.awe) },
     };
   });
-  return { version: PEOPLE_VERSION, persons, dead, houses, feuds };
+
+  // Events in order of time; what several people took part in is one of them.
+  const all = new Set<Deed>([
+    ...persons.flatMap((x) => x.history),
+    ...dead.flatMap((x) => x.history),
+    ...feuds.map((f) => f.began),
+  ]);
+  const past = [...all].sort((a, b) => a.tick - b.tick);
+  const eventIds = new Map(past.map((deed, i) => [deed, (i + 1) as EventId]));
+  const eventId = (deed: Deed): EventId => eventIds.get(deed) as EventId;
+  const withIds = <T extends Kin>(x: Past<T>): T =>
+    ({ ...x, history: x.history.map(eventId) }) as unknown as T;
+  return {
+    people: {
+      version: PEOPLE_VERSION,
+      persons: persons.map((x) => withIds<Person>(x)),
+      dead: dead.map((x) => withIds<Dead>(x)),
+      houses,
+      feuds: feuds.map((f) => ({ ...f, began: eventId(f.began) })),
+    },
+    events: past.map((deed) =>
+      Object.freeze({ id: eventId(deed), ...deed, by: Author.People, at: null, cause: null }),
+    ),
+  };
 }
 
-/** Friendships, grudges and lessons, each with the fact it comes from where there is one. */
+/** Friendships, grudges and lessons, each with the event it comes from where there is one. */
 function tieBonds(
   rng: Rng,
   drafts: readonly Draft[],
-  dead: readonly Dead[],
-  feuds: readonly Feud[],
+  dead: readonly Past<Dead>[],
+  feuds: readonly PastFeud[],
   tick: Tick,
 ): void {
-  const known = new Map<EntityId, Kin>([...drafts, ...dead].map((x) => [x.id, x]));
-  const kin = (a: Kin, b: Kin): boolean => closeKin(a.id, b.id, (id) => known.get(id));
-  const feudOf = (a: Kin, b: Kin): Feud | undefined =>
+  const known = new Map<EntityId, Past<Kin>>([...drafts, ...dead].map((x) => [x.id, x]));
+  const kin = (a: Past<Kin>, b: Past<Kin>): boolean => closeKin(a.id, b.id, (id) => known.get(id));
+  const feudOf = (a: Past<Kin>, b: Past<Kin>): PastFeud | undefined =>
     feuds.find((f) => f.houses.includes(a.house) && f.houses.includes(b.house));
   const open = (a: Draft, b: Draft): boolean =>
     a !== b &&
@@ -247,10 +283,10 @@ function tieBonds(
     b.bonds.length < MAX_BONDS &&
     !a.bonds.some((x) => x.to === b.id);
   /** Since when they live among the others: from birth, but for those who came as strangers. */
-  const since = (x: Kin): Tick =>
+  const since = (x: Past<Kin>): Tick =>
     x.parents.length === 0 ? (x.history[0]?.tick ?? x.birth) : x.birth;
   /** A time at which both were there and at least `age` years old, or null. */
-  const together = (a: Kin, b: Kin, age: number, until = tick): Tick | null => {
+  const together = (a: Past<Kin>, b: Past<Kin>, age: number, until = tick): Tick | null => {
     const first = Math.max(...[a, b].flatMap((x) => [since(x), x.birth + age * TICKS_PER_YEAR]));
     return first < until ? rng.int(first, until - 1) : null;
   };
@@ -263,12 +299,12 @@ function tieBonds(
       x.bonds.push({ to: y.id, regard: Math.sign(regard) * clamp(Math.abs(felt), 5, 100) });
     }
   };
-  const remember = (fact: Fact, ...who: readonly Draft[]): void => {
-    for (const x of who) x.history = rememberFact(x.history, fact);
+  const befalls = (deed: Deed, ...who: readonly Draft[]): void => {
+    for (const x of who) x.history = remember(x.history, deed, asIs);
   };
-  const share = (kind: FactKind, a: Draft, b: Draft, age: number): void => {
+  const share = (kind: EventKind, a: Draft, b: Draft, age: number): void => {
     const at = together(a, b, age);
-    if (at !== null) remember({ tick: at, kind, who: [a.id, b.id], numbers: [] }, a, b);
+    if (at !== null) befalls({ tick: at, kind, who: [a.id, b.id], numbers: [] }, a, b);
   };
 
   const old = drafts.filter((x) => x.age >= 5);
@@ -287,7 +323,7 @@ function tieBonds(
     if (!rng.bool(0.06)) continue;
     const rescuer = rng.pick(grown);
     if (!open(x, rescuer) || kin(x, rescuer) || rescuer.age < x.age - 5) continue;
-    share(FactKind.SavedLife, rescuer, x, Math.min(16, x.age - 1));
+    share(EventKind.SavedLife, rescuer, x, Math.min(16, x.age - 1));
     tie(rescuer, x, rng.float(55, 85));
   }
 
@@ -308,7 +344,7 @@ function tieBonds(
     if (!rng.bool(0.15)) continue;
     const other = rng.pick(grown);
     if (!open(x, other)) continue;
-    share(FactKind.Quarrelled, x, other, 14);
+    share(EventKind.Quarrelled, x, other, 14);
     tie(x, other, rng.float(-60, -20));
   }
 
@@ -327,7 +363,7 @@ function tieBonds(
     );
     for (const y of near.filter((z) => open(x, z)).slice(0, wanted)) {
       if (!open(x, y)) break;
-      if (rng.bool(0.5)) share(FactKind.Befriended, x, y, 5);
+      if (rng.bool(0.5)) share(EventKind.Befriended, x, y, 5);
       tie(x, y, rng.float(25, 75));
     }
   }
@@ -337,12 +373,12 @@ function tieBonds(
     const level = Math.max(...x.skills);
     if (x.age < 12 || level < 20 || !rng.bool(0.6)) continue;
     const skill = x.skills.indexOf(level) as Skill;
-    const mayTeach = (t: Kin & { readonly death?: Tick }, at: Tick): boolean =>
+    const mayTeach = (t: Past<Kin> & { readonly death?: Tick }, at: Tick): boolean =>
       ageAt(t, at) >= 20 && at >= since(t) && (t.death === undefined || t.death > at);
     const at = x.birth + Math.floor(rng.float(8, Math.min(16, x.age)) * TICKS_PER_YEAR);
     if (at < since(x)) continue;
     // Of the living it is known whether they can.
-    const family = x.parents.flatMap((id) => [id, ...(known.get(id) as Kin).parents]);
+    const family = x.parents.flatMap((id) => [id, ...(known.get(id) as Past<Kin>).parents]);
     const teachers = [
       ...drafts.filter(
         (t) =>
@@ -354,10 +390,10 @@ function tieBonds(
     ].filter((t) => mayTeach(t, at));
     if (teachers.length === 0) continue;
     const teacher = rng.pick(teachers);
-    remember({ tick: at, kind: FactKind.Taught, who: [teacher.id, x.id], numbers: [skill] }, x);
+    befalls({ tick: at, kind: EventKind.Taught, who: [teacher.id, x.id], numbers: [skill] }, x);
   }
 
-  function kinTo(x: Kin, id: EntityId): boolean {
+  function kinTo(x: Past<Kin>, id: EntityId): boolean {
     const other = known.get(id);
     return other !== undefined && kin(x, other);
   }

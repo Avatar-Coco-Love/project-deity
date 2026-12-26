@@ -1,0 +1,61 @@
+/**
+ * The record of an event (M5-32): plain data, shared so that signals, render and UI can speak of it.
+ * What each kind means is in `sim/chronicle/events.ts`. See docs/ARCHITECTURE.md, "The event record".
+ */
+
+import type { EntityId, Tick } from './types';
+
+/**
+ * From 1 up, never used twice. Not in order of time: a group arrives with an old past. A branded
+ * number, so nobody takes it for the id of a person.
+ */
+export type EventId = number & { readonly __brand: 'EventId' };
+
+/** Who really did it. The truth, which no person in the world can read. Saved: append only. */
+export const Author = {
+  Nature: 0,
+  God: 1,
+  People: 2,
+  /** Only by merging reports of different authors. */
+  Mixed: 3,
+} as const;
+export type Author = (typeof Author)[keyof typeof Author];
+
+/**
+ * What happened, as people see it, never who did it. Saved: append new ones at the end, keep
+ * retired ones.
+ */
+export const EventKind = {
+  Married: 0,
+  TakenIn: 1,
+  SavedLife: 2,
+  Slew: 3,
+  Jilted: 4,
+  StoleHerd: 5,
+  BurnedStore: 6,
+  Befriended: 7,
+  Quarrelled: 8,
+  Taught: 9,
+  EffigyRaised: 10,
+  LandRaised: 11,
+  LandLowered: 12,
+  PeopleSettled: 13,
+} as const;
+export type EventKind = (typeof EventKind)[keyof typeof EventKind];
+
+/** One thing that happened. Plain JSON, frozen. */
+export interface ChronicleEvent {
+  readonly id: EventId;
+  /** When it began; may lie before tick 0. */
+  readonly tick: Tick;
+  readonly kind: EventKind;
+  readonly by: Author;
+  /** Unit direction with 5 decimals (~6 cm); null = far away or long ago. */
+  readonly at: readonly [number, number, number] | null;
+  /** In the order of `EVENTS[kind].who`; null where that part is optional and nobody had it. */
+  readonly who: readonly (EntityId | null)[];
+  /** Whole numbers, in the order of `EVENTS[kind].numbers`. */
+  readonly numbers: readonly number[];
+  /** What brought it about, if a system knows. */
+  readonly cause: EventId | null;
+}
