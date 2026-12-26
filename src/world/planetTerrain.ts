@@ -1119,8 +1119,26 @@ export interface PlanetTerrain extends Terrain {
    * query sees the new one at once.
    */
   readonly edits: TerrainEditField;
+  /** What {@link dryElevationWith} needs to answer for this point again, whatever the edits. */
+  rememberGround(x: number, y: number, z: number): GroundMemo;
+  /**
+   * `elevationAt` with the present edits, or NaN where `waterKindAt` finds water: exactly the same,
+   * but for a small part of the work. `memo`: of the same point.
+   */
+  dryElevationWith(x: number, y: number, z: number, memo: GroundMemo): number;
   /** `elevationAt` as it would be with `metres` more of edits at this point. */
   elevationIfEditedAt(x: number, y: number, z: number, metres: number): number;
+}
+
+/** The part of a point's height that no edit changes ({@link PlanetTerrain.rememberGround}). */
+export interface GroundMemo {
+  /** Generated height (normalized), without edits. */
+  readonly e: number;
+  /** How far edits can move it (metres). */
+  readonly lo: number;
+  readonly hi: number;
+  /** Dry, and no lake, river or cliff shapes it: edits are simply added. */
+  readonly plain: boolean;
 }
 
 /** True for a terrain made by {@link createPlanetTerrain}. */
@@ -1331,6 +1349,8 @@ export function createPlanetTerrain(
   const edits = options.edits ?? createTerrainEditField();
   let editedGround: EditedGround | null = null;
   let extraM = 0;
+  /** What is remembered of the point asked for. */
+  let known: GroundMemo | null = null;
   let cRevision = -1;
 
   // One-entry cache (mesh building asks for the height, then the colour, of a vertex).
@@ -1350,10 +1370,19 @@ export function createPlanetTerrain(
   let cRiverP = 0;
   let cRiverS = NaN;
   let cRiverHalf = 0;
+  /** Height as generated, before the edits; and whether neither lake nor river shapes it. */
+  let cGenerated = 0;
+  let cPlain = false;
   /** Height before the cliff profile, lake beds and channels (coast bands, M3-02). */
   let cE0 = 0;
   /** True when the point is within the coast band (cE0 in [bandLow, bandHigh]). */
   let cCoast = false;
+
+  const limits = (): EditedGround =>
+    (editedGround ??= createEditedGround(detail, params.landRelief, {
+      beachM: LAKE_SHORE_EXACT_M,
+      bankM: LAKE_BANK_RISE_M,
+    }));
 
   function evaluate(x: number, y: number, z: number): void {
     if (x === cx && y === cy && z === cz && cRevision === edits.revision) return;
@@ -1381,15 +1410,13 @@ export function createPlanetTerrain(
       const sd = smoothAtVertex(lakeShoreDist, lakeShoreDistSlopes);
       if (sd > -LAKE_SHORE_DIST_MAX_M) lakeD = sd + LAKE_SHORE_NOISE_M * shoreNoise(x, y, z);
     }
+    const generated = e;
     const moves = edits.gatherAt(x, y, z) | (extraM > 0 ? RAISES : extraM < 0 ? LOWERS : 0);
     if (moves !== 0) {
-      editedGround ??= createEditedGround(detail, params.landRelief, {
-        beachM: LAKE_SHORE_EXACT_M,
-        bankM: LAKE_BANK_RISE_M,
-      });
       // The limits are looked up only for the ways the edits go.
-      const hi = moves & RAISES ? editedGround.highest(x, y, z, lakeD) : 0;
-      const lo = moves & LOWERS ? editedGround.lowest(x, y, z, e * metresPerE, lakeD) : 0;
+      const hi = moves & RAISES ? (known?.hi ?? limits().highest(x, y, z, lakeD)) : 0;
+      const lo =
+        moves & LOWERS ? (known?.lo ?? limits().lowest(x, y, z, e * metresPerE, lakeD)) : 0;
       e += edits.foldGathered(lo, hi, extraM) / metresPerE;
     }
     const e0 = e;
@@ -1436,6 +1463,8 @@ export function createPlanetTerrain(
     cy = y;
     cz = z;
     cRevision = edits.revision;
+    cGenerated = generated;
+    cPlain = generated > 0 && w === 0 && riverP === 0;
     cE0 = e0;
     cCoast = nearCoast && e0 >= cliffP.bandLow && e0 <= cliffP.bandHigh;
     cE = e < -1 ? -1 : e > 1 ? 1 : e;
@@ -1452,6 +1481,28 @@ export function createPlanetTerrain(
   function elevationAt(x: number, y: number, z: number): number {
     evaluate(x, y, z);
     return cE;
+  }
+
+  function rememberGround(x: number, y: number, z: number): GroundMemo {
+    evaluate(x, y, z);
+    const e = cGenerated;
+    // Not beside a cliff at any height: an edit may bring the ground into its reach.
+    const plain = cPlain && !(smoothAtVertex(coastCliff, coastCliffSlopes) > 0);
+    const hi = limits().highest(x, y, z, cLakeD);
+    const lo = limits().lowest(x, y, z, e * metresPerE, cLakeD);
+    return { e, lo, hi, plain };
+  }
+
+  function dryElevationWith(x: number, y: number, z: number, memo: GroundMemo): number {
+    if (memo.plain) {
+      let { e } = memo;
+      if (edits.gatherAt(x, y, z) !== 0) e += edits.foldGathered(memo.lo, memo.hi, 0) / metresPerE;
+      return e > 1 ? 1 : e;
+    }
+    known = memo;
+    const wet = waterKindAt(x, y, z) !== 'none';
+    known = null;
+    return wet ? NaN : cE;
   }
 
   function elevationIfEditedAt(x: number, y: number, z: number, metres: number): number {
@@ -2024,5 +2075,7 @@ export function createPlanetTerrain(
     chunkSurface,
     edits,
     elevationIfEditedAt,
+    rememberGround,
+    dryElevationWith,
   };
 }

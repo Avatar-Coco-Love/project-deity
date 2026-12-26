@@ -17,6 +17,7 @@ import { type Effigy, effigyList } from '../effigies';
 import { FAITH_UNITS, effigyCost } from '../faith';
 import { FOG_GRID_N, FOG_HIDDEN, FOG_REVEALED, createFogGrid, fogCellCount } from '../fog';
 import { SHAPE_LAND } from '../miracles';
+import { type Whereabouts, readWhereabouts } from '../movement';
 import { type People, readPeople } from '../people';
 import { type Settlement, readSettlements, recordOf } from '../settlements';
 import { type SimOptions, type SimView, createSim } from '../sim';
@@ -51,6 +52,8 @@ export interface SaveData {
   /** Since version 2 (M5-03). */
   readonly people: People;
   readonly settlements: readonly Settlement[];
+  /** Since version 3 (M5-04): the walks under way and the thoughts still open. */
+  readonly whereabouts: readonly Whereabouts[];
   readonly camera?: SavedCamera;
 }
 
@@ -74,6 +77,7 @@ export function sameSave(a: SaveSource, b: SaveSource): boolean {
     v.terrainEdits === w.terrainEdits &&
     v.people === w.people &&
     v.settlements === w.settlements &&
+    v.whereabouts === w.whereabouts &&
     c?.lat === d?.lat &&
     c?.lon === d?.lon &&
     c?.distance === d?.distance &&
@@ -96,6 +100,7 @@ export function captureSave({ view, camera }: SaveSource): SaveData {
     terrainEdits: packTerrainEdits(view.terrainEdits),
     people: view.people,
     settlements: view.settlements.map(recordOf),
+    whereabouts: view.whereabouts,
     ...(camera ? { camera } : {}),
   };
 }
@@ -132,6 +137,7 @@ export function savedSimOptions(save: SaveData): SimOptions {
     terrainEdits: unpackTerrainEdits(save.terrainEdits),
     people: save.people,
     settlements: save.settlements,
+    whereabouts: save.whereabouts,
   };
 }
 
@@ -253,6 +259,7 @@ export function readSave(raw: unknown): SaveReading {
         terrainEdits: readEdits(s['terrainEdits']),
         people,
         settlements: readSettlements(s['settlements'], people, tick),
+        whereabouts: readWhereabouts(s['whereabouts'], people, tick),
         ...(camera ? { camera } : {}),
       },
     };

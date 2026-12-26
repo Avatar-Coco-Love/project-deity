@@ -32,6 +32,16 @@ import { createSurfaceMarker } from './surfaceMarker';
 import { CAMP_TAP_PX, EFFIGY_CLEARING_M, type EffigyMark, createEffigyLayer } from './effigies';
 import type { Effigy } from '../sim/effigies';
 import { SITE_PARAMS } from '../sim/settlements/params';
+import type { Whereabouts } from '../sim/movement';
+import { NO_PEOPLE, type People } from '../sim/people';
+import {
+  PEOPLE_TRIANGLES,
+  type PeopleStats,
+  type ShownPerson,
+  campSignShare,
+  createPeopleLayer,
+  focalPx,
+} from './people/layer';
 import {
   createRevealState,
   revealNow,
@@ -186,6 +196,8 @@ export interface PlanetScene {
    * nothing while the array is the same.
    */
   setHomes(homes: readonly Vec3[]): void;
+  /** Shows the people where they are at the time of `setTime` (M5-04). */
+  setPeople(people: People, whereabouts: readonly Whereabouts[]): void;
   /** Shows the god's effigies (M4-02). Does nothing while the array is the same: call it every frame. */
   setEffigies(effigies: readonly Effigy[]): void;
   /** Marks a place the player holds on (M4-02), or none. */
@@ -297,6 +309,8 @@ export interface PlanetScene {
     fogUploads(): number;
     /** Statues and beacons drawn last frame (M4-02). */
     effigies(): { statues: number; beacons: number; triangles: number };
+    /** The people drawn last frame (M5-04). */
+    people(): PeopleStats & { readonly shown: ShownPerson[] };
     /**
      * The camera after the last frame (M3-06): position, tilt and ground blend, height above the
      * ground under it (metres), clip planes and the terrain leaf cap.
@@ -578,6 +592,31 @@ export function createPlanetScene(
     });
     ambientTick = renderTick;
   };
+  // The people (M5-04), after the effigies and before the animals.
+  const people = createPeopleLayer({
+    radius: PLANET_RADIUS,
+    uniforms,
+    surfaceAt: (x, y, z, season, rise, out) => planet.surfaceAt(x, y, z, season, rise, out),
+    surfaceHeight: surfaceFn,
+  });
+  scene.add(people.object);
+  renderer.compile(people.object, camera, scene);
+  let peopleView: People = NO_PEOPLE;
+  let whereabouts: readonly Whereabouts[] = [];
+  const peopleShown = (): boolean =>
+    planet.object.visible && uniforms.values.uReveal.value >= 1 && !overlayOn;
+  const updatePeople = (dt: number, usedTriangles: number): void => {
+    people.update({
+      camera,
+      height: canvas.clientHeight,
+      people: peopleView,
+      whereabouts,
+      renderTick,
+      dt: Math.min(dt, 0.25),
+      budget: FRAME_TRIANGLE_BUDGET - VEGETATION_TRIANGLE_RESERVE - usedTriangles,
+      show: peopleShown(),
+    });
+  };
   const updateWildlife = (dt: number, now: number, terrainTriangles: number): void => {
     if (!wildlifeWarm) {
       // The frame's own picture is drawn over the warm-up's.
@@ -840,8 +879,8 @@ export function createPlanetScene(
     }
     marker.update(camera);
     camera.updateMatrixWorld();
-    // Budget split: terrain first, then the ambient life's fixed share, the effigies, the animals,
-    // the plants.
+    // Budget split: terrain first, then the ambient life's fixed share, the effigies, the people's
+    // fixed share, the animals, the plants.
     const terrainTriangles = planet.object.visible ? planet.visibleTriangles(camera) : 0;
     if (revealStarted !== null && !revealTold && wildlifeWarm && (ambientWarm || !ambient)) {
       revealTold = true;
@@ -856,10 +895,14 @@ export function createPlanetScene(
       width: canvas.clientWidth,
       height: canvas.clientHeight,
       nowS: now / 1000,
-      budget: FRAME_TRIANGLE_BUDGET - VEGETATION_TRIANGLE_RESERVE - before,
+      budget: FRAME_TRIANGLE_BUDGET - VEGETATION_TRIANGLE_RESERVE - before - PEOPLE_TRIANGLES,
+      ...(peopleShown() && whereabouts.length > 0
+        ? { campShare: (m: number) => campSignShare(m, focalPx(camera, canvas.clientHeight)) }
+        : {}),
       show: planet.object.visible && uniforms.values.uReveal.value >= 1,
     });
-    const used = before + effigies.triangles;
+    updatePeople((now - frameStart) / 1000, before + effigies.triangles);
+    const used = before + effigies.triangles + people.reservedTriangles;
     updateWildlife((now - frameStart) / 1000, now, used);
     updateVegetation(now, used + wildlife.reservedTriangles);
     updateSkyCamera(uniforms, camera);
@@ -897,6 +940,10 @@ export function createPlanetScene(
       homesShown = next;
       effigies.setHomes(next);
       clearPlants();
+    },
+    setPeople(all, places) {
+      peopleView = all;
+      whereabouts = places;
     },
     setEffigyMark: (mark) => effigies.setMark(mark),
     setTerrainEdits(edits) {
@@ -1016,6 +1063,7 @@ export function createPlanetScene(
       ambient: () => ambient?.stats ?? null,
       fogUploads: () => fog.uploads,
       effigies: () => ({ ...effigies.stats, triangles: effigies.triangles }),
+      people: () => ({ ...people.stats, shown: people.shown() }),
       camera: () => ({
         position: [camera.position.x, camera.position.y, camera.position.z],
         tilt: orbit.pose.tilt,
@@ -1052,6 +1100,7 @@ export function createPlanetScene(
       (sky.material as THREE.Material).dispose();
       marker.dispose();
       effigies.dispose();
+      people.dispose();
       brush.dispose();
       arrows.dispose();
       clouds.dispose();

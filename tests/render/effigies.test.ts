@@ -149,6 +149,26 @@ describe('effigy layer', () => {
     expect(layer.stats.beacons).toBe(0);
   });
 
+  it('lets the sign of a settlement give way to its people, for the eye and the finger (M5-04)', () => {
+    const { layer, array } = setup();
+    layer.setHomes([latLonToVec3(0, 0)]);
+    const camera = new THREE.PerspectiveCamera(60, 0.5, 1e-4, 100);
+    camera.position.set(0, 0, 1.05);
+    camera.lookAt(0, 0, 0);
+    camera.updateMatrixWorld();
+    const frame = { camera, width: 400, height: 800, nowS: 1, budget: 0, show: true };
+    let asked = 0;
+    layer.update({ ...frame, campShare: (m) => ((asked = m), 0.7) });
+    expect(asked).toBeCloseTo((1.05 - 1.01) * PLANET_RADIUS_M - 8, 0);
+    expect(array(1, 'iKind')[1]).toBeCloseTo(0.7, 5);
+    expect(layer.signNear(200, 400)).not.toBeNull();
+    layer.update({ ...frame, campShare: () => 0.1 });
+    expect(layer.stats.beacons).toBe(1);
+    expect(layer.signNear(200, 400)).toBeNull();
+    layer.update({ ...frame, campShare: () => 0 });
+    expect(layer.stats.beacons).toBe(0);
+  });
+
   it('the statue reaches into the ground on the steepest slope and has a glowing flame', () => {
     const g = effigyGeometry();
     g.computeBoundingBox();

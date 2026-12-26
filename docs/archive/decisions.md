@@ -271,3 +271,12 @@ Record decisions here as they are made. Format: `YYYY-MM-DD - decision - reason`
 - 2026-12-26 - M5-31 near and far version of a person come from one script with the same parts and pivots - one animation fits both, and they cannot drift apart.
 - 2026-12-26 - M5-31 the first home is the round hut of the trial, the store its granary on legs; a child and a campfire were added - a third of the people are children, and M5-05 draws a fire.
 - 2026-12-26 - M5-31 trial models no task draws yet are in a second file - they are not downloaded before they are used.
+- 2026-12-26 - M5-04 people are drawn up to 2.2 times their size, at least 16 px high - true size is 12 px at the lowest camera and 6 px at 130 m on a phone; the animals do the same.
+- 2026-12-26 - M5-04 the settlement's tent sign stays, except close up where people are 4-7.5 px at true size - trees around the clearing hide everybody from farther away.
+- 2026-12-26 - M5-04 until the schedule people go on errands by chance, a third of them at a time, in one file that M5-05 replaces - they are seen walking and idling without a half-made schedule.
+- 2026-12-26 - M5-04 one rule for land that changes: every step looks 60 ticks ahead, and what is closed there makes a person choose a new way at once - covers shaping, late paths and new effigies alike.
+- 2026-12-26 - M5-04 effigies close the ground within 14 m, and nobody has a place while their settlement has none - nobody walks through a statue or stands in the sea.
+- 2026-12-26 - M5-04 people have at most 12,000 triangles ahead of animals and plants, and only as many as those in range can use - a fixed 12,000 took every tree from a dense forest seen from 400 m up.
+- 2026-12-26 - M5-04 three.js is a file of its own, the warning limit now 700 KB per file - the bundle passed 1,000 KB, and three.js changes only with its updates, so it stays cached over releases.
+- 2026-12-26 - M5-04 steep ground is told apart from water, and who has no other way climbs over it at half pace - six dabs make a hill with a steep ring, and whoever stood on it was cut off for good (50 of 50 trials, now none).
+- 2026-12-26 - M5-04 walking remembers per point what no edit changes - looking at the ground again after a dab took up to 17 ms in one tick, now 2.4.

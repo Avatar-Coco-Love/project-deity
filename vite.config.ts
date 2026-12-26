@@ -6,9 +6,13 @@ export default defineConfig({
   base: '/project-deity/',
   build: {
     target: 'es2022',
-    // One main bundle on purpose (~900 kB minified, three.js is ~500 kB of it): almost all of it is
-    // needed for the first frame. The real budget is 5 MB transferred. See "Performance budgets".
-    chunkSizeWarningLimit: 1000,
+    // Two bundles, loaded side by side: three.js, which stays in the browser's cache when the game
+    // changes, and the game. Both are needed for the first frame, so nothing more is split. The
+    // real budget is 5 MB transferred. See "Performance budgets".
+    rolldownOptions: {
+      output: { codeSplitting: { groups: [{ name: 'three', test: /node_modules\/three\// }] } },
+    },
+    chunkSizeWarningLimit: 700,
   },
   test: {
     include: ['tests/**/*.test.ts'],

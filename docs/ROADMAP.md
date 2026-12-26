@@ -8,28 +8,27 @@ Task format: `ID - Title` / Goal / Acceptance criteria / Notes.
 
 ## Next up
 The order for "Continue, go ahead with N PRs" (see CLAUDE.md). Remove a task here when it merges and keep at least six listed.
-1. M5-04 - Follower movement and rendering
-2. M5-05 - Needs and daily schedule
-3. M5-32 - Chronicle core
-4. M5-33 - Witnesses, beliefs and feelings
-5. M5-34 - Rumour
-6. M5-35 - Small person card: what they believe and who told them
-7. M5-47 - Talk that can be seen
-8. M5-46 - First phone look (**the owner's, 10 minutes**; nothing waits for it)
-9. M5-36 - Weather the village feels
-10. M5-37 - Rain and lightning
-11. M5-38 - Worship, faith and first prayers
-12. M5-39 - Power and the first two zoom ranks
-13. M5-40 - The small opening: a world that starts with one believer
-14. M5-45 - The small opening: the first minutes
-15. M5-48 - Time speeds for players
-16. M5-41 - Phone test of the opening (**the owner's**; the next three do not wait for it, M5-06 and what follows do)
+1. M5-05 - Needs and daily schedule
+2. M5-32 - Chronicle core
+3. M5-33 - Witnesses, beliefs and feelings
+4. M5-34 - Rumour
+5. M5-35 - Small person card: what they believe and who told them
+6. M5-47 - Talk that can be seen
+7. M5-46 - First phone look (**the owner's, 10 minutes**; nothing waits for it)
+8. M5-36 - Weather the village feels
+9. M5-37 - Rain and lightning
+10. M5-38 - Worship, faith and first prayers
+11. M5-39 - Power and the first two zoom ranks
+12. M5-40 - The small opening: a world that starts with one believer
+13. M5-45 - The small opening: the first minutes
+14. M5-48 - Time speeds for players
+15. M5-41 - Phone test of the opening (**the owner's**; the next three do not wait for it, M5-06 and what follows do)
 
 After the opening is built, full text in [later](roadmap/later.md) (bring it here when it is next):
 
-17. M3-32 - Close-up shadows and ambient occlusion
-18. M3-33 - Mist and rim light
-19. M5-42 - Does thinking need a worker?
+16. M3-32 - Close-up shadows and ambient occlusion
+17. M3-33 - Mist and rim light
+18. M5-42 - Does thinking need a worker?
 
 Needs the owner and a real phone, so it does not block the list: M1-10, M2-12, and the phone parts of M3-09 and M4-06 (list in "Milestone 4 review", ARCHITECTURE.md).
 
@@ -76,18 +75,12 @@ Rules for every task here: state the cost (worker ms, main-thread ms, draw calls
 ### Phase A: people, belief and a first opening
 In playable slices (D-01): **1** people walk and live (M5-31, 04, 05); **2** they talk about you (M5-32 to 35, 47, 46: shape land near today's settlement and follow the story); **3** the small opening (M5-36 to 40, 45, 41); then daily work and building (M5-42, 06 to 11), in the order the phone test suggests. Design: [chronicle](systems/chronicle.md) and "Where people think" in [simulation](systems/simulation.md). "People budget" below means the table there.
 
-M5-01 to M5-03 (deposits and fish, person records, first settlement) and M5-31 (settlement models) are done, see the [archive](archive/roadmap-done.md).
-
-- [ ] **M5-04 - Follower movement and rendering**
-  Goal: people are seen walking the world.
-  Acceptance: paths that respect water, slope and terrain edits; positions interpolated between ticks; instanced low-poly people that vary by age and look, with a walk and an idle motion in the vertex shader, as the animals have (M3-08); work motions come with the activities (M5-06); hidden in fog; 150 people inside the triangle, draw-call and frame budgets, with the sim inside the people budget, 0.1 ms per frame at 1x. People get a fixed share in "Triangle budget split", ahead of the plants (views reach 141k of 150k triangles now). Tests: paths avoid water, follow new edits, determinism at all time speeds.
-  Notes: a tent on a sign stands for the settlement until people and buildings are drawn (`CAMP_PX` in `render/effigies.ts`); decide then from which distance it is still needed. The sim runs on the main thread, up to 1,000 ticks per second at 100x (test tool), and one tick costs 0.15 us today: follow the seven points of "Where people think" from the start (positions as a function of the tick, steps spread over ticks, paths asked for ahead from an in-process `Thinker`, a "People" row in the perf HUD), and plan paths on a coarse grid, since one exact height costs 1-2 us. Measure turning and shaping close up before and after ("Milestone 4 review"). The people are drawn from `SETTLEMENT_MODELS`, five looks, each with a far version; what each part moves with is `heldBy` ("Settlement models"). The models are true size: decide whether they must be larger to be seen.
-  Depends on: M5-03, M3-30.
+M5-01 to M5-04 (deposits and fish, person records, first settlement, walking) and M5-31 (settlement models) are done, see the [archive](archive/roadmap-done.md).
 
 - [ ] **M5-05 - Needs and daily schedule**
   Goal: people have a day.
   Acceptance: hunger, thirst, rest, warmth and company; blocks for work, worship, free time and sleep following local dawn and dusk, with the clock-time fallback; needs can break the schedule, with the reason in `SimView`. Needs are saved with the person. Until M5-07, places to be: a simple layout worked out from the settlement and not saved (a hut per house, the store, a fire), drawn with the M5-31 models and dry like the site. Tests: winter and summer days, polar day and night, 100x agrees with 1x, save and resume in the middle of a day.
-  Notes: people budget; the layout costs at most 2 draw calls and 5k triangles, out of the plants' share. If it grows too large, the layout is a PR of its own. These huts are a stopgap: they cannot be damaged and hold no goods; real buildings come with M5-07.
+  Notes: the schedule replaces `errands.ts` ("Movement"), which sends people about by chance; huts close their cells like effigies do (`obstacles`), and the tent sign may give way to them from farther away. People stand in the open day and night, also in rain. People budget; the layout costs at most 2 draw calls and 5k triangles, out of the plants' share. If it grows too large, the layout is a PR of its own. These huts are a stopgap: they cannot be damaged and hold no goods; real buildings come with M5-07.
   Depends on: M5-04, M5-31.
 
 - [ ] **M5-32 - Chronicle core**

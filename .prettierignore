@@ -6,3 +6,4 @@ CLAUDE.md
 docs/
 SETUP.md
 src/shared/models/*.json
+tests/sim/save/*.json

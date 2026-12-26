@@ -3,7 +3,7 @@
  * effigies and the other homes. See docs/ARCHITECTURE.md, "Settlements".
  */
 
-import { localEastNorth } from '../../shared/cubeSphere';
+import { localPlane } from '../../shared/localPlane';
 import { PLANET_RADIUS_M } from '../../shared/scale';
 import type { SurfacePoint } from '../../shared/types';
 import type { World } from '../../world/worldQuery';
@@ -26,23 +26,6 @@ export interface SiteSearch {
 /** Whether two unit directions are nearer than `metres` along the ground. */
 export function isWithin(a: SurfacePoint, b: SurfacePoint, metres: number): boolean {
   return Math.hypot(a.x - b.x, a.y - b.y, a.z - b.z) < 2 * Math.sin(metres / PLANET_RADIUS_M / 2);
-}
-
-/** Calls of `at(east, north)` give the point so many metres from `p`. */
-function around(p: SurfacePoint): (east: number, north: number) => SurfacePoint {
-  const f = [0, 0, 0, 0, 0, 0];
-  localEastNorth(p.x, p.y, p.z, f);
-  const [ex, ey, ez, nx, ny, nz] = f as [number, number, number, number, number, number];
-  return (east, north) => {
-    // Gnomonic: straight lines stay straight, and distances agree to 1% within 1 km.
-    const e = east / PLANET_RADIUS_M;
-    const n = north / PLANET_RADIUS_M;
-    const x = p.x + ex * e + nx * n;
-    const y = p.y + ey * e + ny * n;
-    const z = p.z + ez * e + nz * n;
-    const l = Math.hypot(x, y, z);
-    return { x: x / l, y: y / l, z: z / l };
-  };
 }
 
 const gcd = (a: number, b: number): number => (b === 0 ? a : gcd(b, a % b));
@@ -70,7 +53,7 @@ function isDry(
   home: SurfacePoint,
   offsets: readonly (readonly [number, number])[],
 ): boolean {
-  const at = around(home);
+  const { at } = localPlane(home);
   return offsets.every(([e, n]) => {
     const { x, y, z } = at(e, n);
     return world.standingWaterAt(x, y, z) === 'none';
@@ -95,7 +78,7 @@ function isFit({ world, isRevealed, effigies, homes }: SiteSearch, p: SurfacePoi
   if (homes.some((h) => isWithin(h, p, spacingM))) return false;
   if (world.standingWaterAt(p.x, p.y, p.z) !== 'none') return false;
   if (!(world.slopeAt(p.x, p.y, p.z) <= maxSlope)) return false;
-  const at = around(p);
+  const { at } = localPlane(p);
   const middle = world.elevationM(p.x, p.y, p.z);
   return EDGE.every(([e, n]) => {
     const q = at(e, n);
@@ -117,7 +100,7 @@ export function isSite(search: SiteSearch, p: SurfacePoint): boolean {
 export function findSite(search: SiteSearch, near: SurfacePoint): SurfacePoint | null {
   const { bands, ringM, arcM, freshWaterScaleM, nearScaleM, worthwhile } = SITE_PARAMS;
   const { world } = search;
-  const at = around(near);
+  const { at } = localPlane(near);
   for (const [from, to] of bands) {
     const places: { p: SurfacePoint; most: number }[] = [];
     for (let r = from; r <= to; r += ringM) {

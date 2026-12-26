@@ -2,7 +2,7 @@
 Part of the [architecture index](../ARCHITECTURE.md). A section named in quotes ("Fog of war") that is not on this page is found through that index.
 
 ## Settlement models (M5-31, `src/shared/models/`, `src/render/models.ts`, `tools/models/`)
-Buildings, people and the first effigy, written as small text scripts for [Sculta](https://github.com/wrong-nebula/sculta) and committed as compact data. Nothing in the app draws them yet: people come with M5-04, huts, store and fire with M5-05, buildings with M5-07, the straw effigy with M5-40.
+Buildings, people and the first effigy, written as small text scripts for [Sculta](https://github.com/wrong-nebula/sculta) and committed as compact data. The people are drawn since M5-04 ("People rendering"); still to come: huts, store and fire with M5-05, buildings with M5-07, the straw effigy with M5-40.
 
 **Interfaces**
 - `src/shared/models/model.ts` (pure, for sim and render): `Model { triangles, parts, materials, mesh }`, `ModelPart { name, material, pivot, heldBy }`, `GROUND`, `supportProblems(parts) -> string[]` (empty if every part is carried by the ground; finds unknown supports and cycles).

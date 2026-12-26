@@ -6,7 +6,7 @@
 import { NO_PEOPLE } from '../people';
 
 /** Version of the saves this code writes. */
-export const SAVE_VERSION = 2;
+export const SAVE_VERSION = 3;
 
 /** A save as it comes from storage: nothing about its fields is known. */
 export type RawSave = Readonly<Record<string, unknown>>;
@@ -21,6 +21,8 @@ export type MigrationTable = Readonly<Record<number, (save: RawSave) => RawSave>
 export const MIGRATIONS: MigrationTable = {
   // M5-03: nobody lives there yet, so the first group comes to the effigies that stand.
   1: (save) => ({ ...save, people: NO_PEOPLE, settlements: [] }),
+  // M5-04: everyone gets a place in their settlement when the world is there.
+  2: (save) => ({ ...save, whereabouts: [] }),
 };
 
 /** `raw` (of a version from 1 to `to`) brought up to version `to`. */

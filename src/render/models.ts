@@ -16,6 +16,8 @@ export interface ModelVertices {
   readonly tint: Float32Array;
   /** Index into `Model.parts`, 1 per vertex. */
   readonly part: Float32Array;
+  /** Index into `Model.materials`, 1 per vertex. */
+  readonly material: Uint8Array;
 }
 
 const BYTES_PER_VERTEX = 6;
@@ -27,6 +29,7 @@ export function decodeModel(model: Model): ModelVertices {
   const position = new Float32Array(3 * vertices);
   const tint = new Float32Array(4 * vertices);
   const part = new Float32Array(vertices);
+  const materials = new Uint8Array(vertices);
   const colors = model.materials.map(({ color, glow }) => [
     ...hexToLinearRgb(Number.parseInt(color.slice(1), 16)),
     glow,
@@ -45,9 +48,10 @@ export function decodeModel(model: Model): ModelVertices {
       for (let k = 0; k < 3; k++) position[3 * v + k] = view.getInt16(from + 2 * k, true) / 1000;
       tint.set(colors[material] ?? [], 4 * v);
       part[v] = partIndex;
+      materials[v] = material;
     }
   }
-  return { position, tint, part };
+  return { position, tint, part, material: materials };
 }
 
 /** Attributes `position` (metres), `tint` (linear colour, glow) and `part`. */

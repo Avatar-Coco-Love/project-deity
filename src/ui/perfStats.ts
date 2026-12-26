@@ -17,6 +17,10 @@ export const PERF_BUDGETS = {
   drawCalls: 150,
   /** Main-thread work per frame (ms). */
   frameWorkMs: 10,
+  /** People on the main thread (ms per frame): mean at 1x, mean faster, longest frame (M5-04). */
+  peopleMs: 0.1,
+  peopleFastMs: 1,
+  peopleFrameMs: 3,
   /** JS heap (MB, 2^20 bytes). */
   heapMb: 300,
   /** Initial load, transferred (MB). */
@@ -169,6 +173,17 @@ export interface PerfSimStats {
   readonly stepMaxMs: number;
 }
 
+/** What the people cost the main thread per frame (M5-04): mean and max of the last seconds. */
+export interface PerfPeopleStats {
+  readonly count: number;
+  /** Settlements and the steps of the people. */
+  readonly rulesMeanMs: number;
+  readonly rulesMaxMs: number;
+  /** What could move to a worker: finding paths. */
+  readonly thinkingMeanMs: number;
+  readonly thinkingMaxMs: number;
+}
+
 /** Renderer and chunk counters (the scene's `PlanetScene.perf` fits this structurally). */
 export interface PerfCounters {
   readonly triangles: number;
@@ -178,6 +193,8 @@ export interface PerfCounters {
   readonly pool: PerfPoolStats | null;
   /** Sim stepping cost, when the app reports it (M2-08). */
   readonly sim?: PerfSimStats | null;
+  /** People counters (M5-04), once there are people. */
+  readonly people?: PerfPeopleStats | null;
   /** Weather worker counters (M2-10), once the weather runs. */
   readonly weather?: PerfWeatherStats | null;
 }
@@ -223,10 +240,18 @@ export const PERF_ROW_LABELS = [
   'Workers',
   'Chunk build',
   'Sim',
+  'People',
   'Weather',
   'Heap',
   'Planet gen',
 ] as const;
+
+/** Over what people may cost (docs/ARCHITECTURE.md, "Where people think"). */
+function isPeopleSlow(p: PerfPeopleStats, speed: number, budgets: typeof PERF_BUDGETS): boolean {
+  const mean = p.rulesMeanMs + p.thinkingMeanMs;
+  const most = speed > 1 ? budgets.peopleFastMs : budgets.peopleMs;
+  return mean > most || Math.max(p.rulesMaxMs, p.thinkingMaxMs) > budgets.peopleFrameMs;
+}
 
 /** Smoothed FPS this far under the target still counts as on target. */
 const FPS_TARGET_SLACK = 5;
@@ -313,6 +338,15 @@ export function perfRows(s: PerfSnapshot, budgets = PERF_BUDGETS): PerfRow[] {
         ? `x${s.sim.speed}: ${fixed(s.sim.stepMeanMs, 3)} ms/frame (max ${fixed(s.sim.stepMaxMs, 2)})`
         : '-',
       level: 'ok',
+    },
+    {
+      label: 'People',
+      value: s.people
+        ? `${s.people.count}: rules ${fixed(s.people.rulesMeanMs, 3)} (max ` +
+          `${fixed(s.people.rulesMaxMs, 2)}), thinking ${fixed(s.people.thinkingMeanMs, 3)} (max ` +
+          `${fixed(s.people.thinkingMaxMs, 2)}) ms/frame`
+        : '-',
+      level: s.people && isPeopleSlow(s.people, s.sim?.speed ?? 1, budgets) ? 'warn' : 'ok',
     },
     {
       label: 'Weather',
