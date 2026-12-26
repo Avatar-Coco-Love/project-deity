@@ -7,6 +7,7 @@ export * from './fog';
 export * from './effigies';
 export * from './faith';
 export * from './miracles';
+export * from './movement';
 export * from './opening';
 export * from './people';
 export * from './save';

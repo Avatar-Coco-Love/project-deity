@@ -2,7 +2,8 @@
  * The simulation (M2-08): the documented `Sim` interface (`enqueue`, `tick`, `on`, `getView`).
  * Pure TypeScript: no three.js, no DOM, no wall-clock time, no `Math.random()`, so it runs
  * headless in tests with a fixed seed and a fixed number of ticks. It owns the world time (tick
- * and time speed), the effigies (M4-02), the faith (M4-03) and the terrain edits (M4-04), the people and their settlements (M5-03), emits calendar events and advances the weather (M2-10, a
+ * and time speed), the effigies (M4-02), the faith (M4-03) and the terrain edits (M4-04), the people, their settlements
+ * (M5-03) and where they walk (M5-04), emits calendar events and advances the weather (M2-10, a
  * `WeatherSystem`) and the wildlife (M3-07, a `WildlifeSystem`), both worker-backed in the app; later systems become sim systems
  * stepped from {@link Sim.tick}, and heavy ones move to a worker behind the same interface. See docs/ARCHITECTURE.md, "Simulation loop" and "Day/night and seasons".
  */
@@ -20,6 +21,14 @@ import { FAITH_UNITS, createFaithStore, effigyCost, effigyFaithPerHour } from '.
 import type { FogGrid, FogView } from './fog';
 import { type ShapeableWorld, createShapeLand } from './miracles';
 import type { TerrainEdit } from '../world/terrainEdits';
+import {
+  type Thinker,
+  type WalkWorld,
+  type Whereabouts,
+  createMovementSystem,
+  createThinker,
+  think,
+} from './movement';
 import { type People } from './people';
 import {
   type Settlement,
@@ -31,6 +40,7 @@ import {
 import type { WeatherSystem } from './weather/system';
 import type { WildlifeSystem } from './wildlife/system';
 import type { WildlifeView } from './wildlife/view';
+import { PLANET_RADIUS_M } from '../shared/scale';
 import { assertNever, type Tick } from '../shared/types';
 import {
   TICKS_PER_DAY,
@@ -78,10 +88,23 @@ export interface SimOptions {
   /** People and settlements at the start, of a saved world (M5-03). Default: none; a group comes. */
   readonly people?: People;
   readonly settlements?: readonly Settlement[];
+  /** Where they are (M5-04). Default: everyone gets a place in their settlement. */
+  readonly whereabouts?: readonly Whereabouts[];
+  /** Works out what people think (M5-04). Default: at once, in this thread. */
+  readonly thinker?: Thinker;
+  /** Told what the people cost (the perf HUD); changes nothing. */
+  readonly peopleMeter?: PeopleMeter;
+}
+
+/** A stopwatch from outside: the sim has no clock. Parts may be nested. */
+export interface PeopleMeter {
+  /** `rules`: settlements and the steps of the people; `thinking`: what may move to a worker. */
+  start(part: 'rules' | 'thinking'): void;
+  stop(part: 'rules' | 'thinking'): void;
 }
 
 /** What the sim's rules read of the planet, and where it applies the terrain edits. */
-export type SimWorld = EffigyWorld & ShapeableWorld & SettlementWorld;
+export type SimWorld = EffigyWorld & ShapeableWorld & SettlementWorld & WalkWorld;
 
 /** The god's faith (M4-03). */
 export interface FaithView {
@@ -120,6 +143,11 @@ export interface SimView {
   readonly people: People;
   /** Where they live and what they have (M5-03): a new array whenever it changes. */
   readonly settlements: readonly SettlementView[];
+  /**
+   * Where everyone is and goes (M5-04; `walkPose` for any moment), by person id: a new array
+   * whenever it changes. Whoever is missing has no place and is not to be seen.
+   */
+  readonly whereabouts: readonly Whereabouts[];
   /** Whether a group is on its way or finds no place to live. */
   readonly settling: Settling;
 }
@@ -150,14 +178,16 @@ export interface Sim {
    */
   recheckSettlements(): readonly SettlementView[];
   /**
-   * Does the slow part of the first group's arrival now (80-200 ms), behind a loading box, if
-   * one is still to come; else it is done when they arrive, with the same outcome (M5-03).
+   * Does what is slow at first now, behind a loading box: the first group's arrival, if it is still
+   * to come (80-200 ms, M5-03), else a look at the ground around the settlements (M5-04). If not
+   * called, it is done when needed, with the same outcome.
    */
   prepareArrival(): void;
   /**
    * One fixed step: applies the queued commands (in order), then advances the tick by one and
    * emits the step's events, unless the time speed is 0 (paused: commands are still applied, the
-   * tick does not move). How many steps run per real second is the driver's job (`sim/loop.ts`).
+   * tick does not move). It also stands still for a step if a thought
+   * that takes effect in it is not answered yet (`Thinker`, M5-04). How many steps run per real second is the driver's job (`sim/loop.ts`).
    */
   tick(): void;
   /** Subscribes to events of type `type`; returns the unsubscribe function. */
@@ -201,6 +231,22 @@ export function createSim(options: SimOptions = {}): Sim {
     people: options.people,
     settlements: options.settlements,
   });
+  const meter = options.peopleMeter;
+  const metered = <T>(part: 'rules' | 'thinking', work: () => T): T => {
+    meter?.start(part);
+    const result = work();
+    meter?.stop(part);
+    return result;
+  };
+  const movement = createMovementSystem({
+    seed,
+    people: () => settlements.people,
+    settlements: () => settlements.settlements,
+    effigies: () => effigies.effigies,
+    whereabouts: options.whereabouts,
+    thinker: options.thinker ?? createThinker((r) => metered('thinking', () => think(r))),
+    thinkNow: (r) => metered('thinking', () => think(r)),
+  });
 
   function apply(command: Command): void {
     switch (command.type) {
@@ -236,6 +282,7 @@ export function createSim(options: SimOptions = {}): Sim {
           pending.push({ type: 'CommandRejected', command, reason: dab, tick });
           return;
         }
+        movement.landChanged(dab.center, dab.radius * PLANET_RADIUS_M);
         pending.push({ type: 'TerrainEdited', ...dab, tick });
         view = null;
         return;
@@ -263,7 +310,10 @@ export function createSim(options: SimOptions = {}): Sim {
     // An effigy raised at the start of this tick already counts.
     faith.accrue(effigyFaithPerHour(effigies.effigies.length));
     tick = next;
+    meter?.start('rules');
     const settled = settlements.advance(tick);
+    movement.advance(tick);
+    meter?.stop('rules');
     if (settled?.home) {
       const { id: settlementId, home: position, members, founded } = settled;
       pending.push({
@@ -304,6 +354,7 @@ export function createSim(options: SimOptions = {}): Sim {
       effigies.setWorld(world);
       land.setWorld(world);
       settlements.setWorld(world);
+      movement.setWorld(world, tick);
       view = null;
     },
     recheckEffigies() {
@@ -313,16 +364,22 @@ export function createSim(options: SimOptions = {}): Sim {
     },
     recheckSettlements() {
       const gone = settlements.recheck();
-      if (gone.length > 0) view = null;
+      if (gone.length > 0) {
+        movement.resettle(tick);
+        view = null;
+      }
       return gone;
     },
-    prepareArrival: () => settlements.prepare(),
+    prepareArrival() {
+      settlements.prepare();
+      movement.prepare();
+    },
     tick() {
       if (queue.length > 0) {
         const commands = queue.splice(0, queue.length);
         for (const c of commands) apply(c);
       }
-      if (speed > 0) advance();
+      if (speed > 0 && movement.isReady(tick + 1)) advance();
       if (weather) for (const e of weather.advanceTo(tick)) pending.push(e);
       wildlife?.advanceTo(tick);
       if (pending.length > 0) emit();
@@ -355,6 +412,7 @@ export function createSim(options: SimOptions = {}): Sim {
           terrainEdits: land.edits,
           people: settlements.people,
           settlements: settlements.settlements,
+          whereabouts: movement.whereabouts,
           settling: settlements.settling,
           faith: Object.freeze({
             units: faith.units,

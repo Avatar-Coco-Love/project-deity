@@ -18,6 +18,7 @@ import {
   createSim,
   effigyCost,
   isGroundRemade,
+  metresBetween,
   isUnopened,
   migrateSave,
   newWorldSave,
@@ -30,6 +31,7 @@ import { PLANET_GEN_VERSION, createPlanetView } from '../../../src/world/planet'
 import { createWorld } from '../../../src/world/worldQuery';
 import { createTerrainEditField, editMetresAt } from '../../../src/world/terrainEdits';
 import { saveV1 } from './v1';
+import { saveV2 } from './v2';
 import { sharedPlanet } from '../../support/sharedPlanet';
 
 const at = (eastM: number, northM = 0) =>
@@ -250,7 +252,13 @@ describe('versions', () => {
   it('reads a save of version 1', () => {
     const v1 = saveV1();
     const save = stored(v1);
-    expect(save).toEqual({ ...v1, version: SAVE_VERSION, people: NO_PEOPLE, settlements: [] });
+    expect(save).toEqual({
+      ...v1,
+      version: SAVE_VERSION,
+      people: NO_PEOPLE,
+      settlements: [],
+      whereabouts: [],
+    });
     const view = resume(save).getView();
     expect(view).toMatchObject({ seed: 'atlantis', tick: 34567, timeSpeed: 10 });
     expect(view.faith.units).toBe(12345);
@@ -274,8 +282,25 @@ describe('versions', () => {
     expect(faith.perHour).toBe(before.faith.perHour);
     // And it is saved with everyone.
     const again = stored(captureSave({ view: sim.getView(), camera }));
-    expect(again.version).toBe(2);
+    expect(again.version).toBe(SAVE_VERSION);
     expect(state(resume(again).getView())).toEqual(state(sim.getView()));
+  });
+
+  it('gives everyone in a save of version 2 a place, the same every time (M5-04)', () => {
+    const v2 = saveV2();
+    const save = stored(v2);
+    expect(save).toEqual({ ...v2, version: SAVE_VERSION, whereabouts: [] });
+    const view = resume(save).getView();
+    expect(view.people).toEqual(v2['people']);
+    expect(view.settlements).toMatchObject(v2['settlements'] as object[]);
+    // Also in a paused world, before any time passes.
+    expect(view.whereabouts.map((w) => w.id)).toEqual(view.people.persons.map((p) => p.id));
+    const home = view.settlements[0]?.home ?? { x: 0, y: 0, z: 0 };
+    for (const { walk } of view.whereabouts) {
+      expect(metresBetween(walk.path[0] ?? home, home)).toBeLessThan(35);
+    }
+    const again = resume(stored(captureSave({ view, camera })));
+    expect(state(again.getView())).toEqual(state(resume(save).getView()));
   });
 
   it('has a migration from every older version', () => {
@@ -415,6 +440,32 @@ describe('data that is not a sound save', () => {
     ) as unknown as Mutable;
     expect(readSave(save).kind).toBe('ok');
     spoil(save);
+    expect(readSave(save)).toMatchObject({ kind: 'unreadable' });
+  });
+
+  it.each<[string, (w: Mutable) => void]>([
+    ['nobody', (w) => (w['id'] = 9999)],
+    ['someone twice', (w) => (w['id'] += 1)],
+    ['no walk', (w) => delete w['walk']],
+    ['a walk to nowhere', (w) => (w['walk'].path = [])],
+    ['a walk through the sky', (w) => w['walk'].path.push({ x: 2, y: 0, z: 0 })],
+    ['a walk from the future', (w) => (w['walk'].startTick = 1e9)],
+    ['a walk without end', (w) => (w['walk'].speed = 0)],
+    ['a look at nothing', (w) => (w['faces'] = 7)],
+    ['a thought from the past', (w) => (w['thought'].due = 5)],
+    ['a thought nobody waits for', (w) => (w['thought'].due += 1)],
+    ['a thought of another', (w) => (w['thought'].request.id = 'x')],
+    ['ground in a plain list', (w) => (w['thought'].request.ground.cells = [1, 2])],
+    ['ground of another size', (w) => (w['thought'].request.ground.width += 1)],
+  ])('is refused: %s (M5-04)', (_, spoil) => {
+    const sim = played();
+    const first = (): Mutable | undefined => sim.getView().whereabouts[0];
+    for (let i = 0; i < 5000 && !first()?.['thought']; i++) sim.tick();
+    const save = structuredClone(
+      captureSave({ view: sim.getView(), camera }),
+    ) as unknown as Mutable;
+    expect(readSave(save).kind).toBe('ok');
+    spoil(save['whereabouts'][0]);
     expect(readSave(save)).toMatchObject({ kind: 'unreadable' });
   });
 
