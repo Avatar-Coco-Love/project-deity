@@ -8,7 +8,7 @@ The game combines **Black & White** (indirect god influence, miracles, effigies)
 - **Detail when zoomed in close**: forests, plants, animals, bugs, fish. The close-up view should feel alive, not just look sharp.
 - **Many kinds of peoples**: nomadic bands, tribes, villages, cities, civilizations.
 - **Many things to build**: from early needs (shelters, water collectors, docks, farms) to advanced ones (solar panels, automation). The list will be long and will keep growing.
-- **Quality over speed**: a big, beautiful, fun, high-quality game. Decisions should be deliberate, and they should be written down here or in ARCHITECTURE.md.
+- **Quality over speed**: a big, beautiful, fun, high-quality game. Decisions should be deliberate, and they should be written down here or on the page of the system (index in ARCHITECTURE.md).
 - **Optimise as we go**: implementation time, test time and session context are costs too (see "Working efficiently").
 
 ## Structural decisions this implies
@@ -206,6 +206,6 @@ The owner delegated these; the owner can change any of them, best before the mil
 - **Visual effects (2026-12-25).** The owner asked for richer light and water. Chosen, in this order: ripples, caustics, glowing leaves, cloud shadows (M3-31); close-up shadows and baked ambient occlusion (M3-32); mist and rim light (M3-33). Left out because they cost a phone too much for what they show: planar reflection (a second scene pass, and it needs one flat mirror while the sea is curved and lakes lie at many heights), ray-marched fog, screen-space ambient occlusion, true subsurface scattering, texture maps for roughness. All effects sit behind a quality setting.
 
 ## Working efficiently
-- Keep docs as memory, but keep them lean: each session reads PILLARS, ARCHITECTURE and ROADMAP in full. Put long measurement tables and history in PR descriptions; the docs keep the latest numbers and the decisions.
+- Keep docs as memory, but keep them lean: each session reads CLAUDE.md, PILLARS, ARCHITECTURE and ROADMAP in full (under 60 KB together, checked by `tests/docs.test.ts`), then only the pages in `docs/systems/` its task touches. Aim for pages under ~25 KB. Put long measurement tables and history in PR descriptions; the system pages keep the latest numbers, `docs/archive/` the decisions and finished tasks.
 - Tests: share full-planet fixtures and prefer small synthetic fixtures (H-01). Watch the suite time (~41 s at 1,228 tests after H-02).
 - Stack tasks whose data changes overlap (`PLANET_GEN_VERSION` and snapshot hashes) instead of running them in parallel.

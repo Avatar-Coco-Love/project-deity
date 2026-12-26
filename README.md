@@ -2,7 +2,7 @@
 
 Working title. A phone-first, fully 3D, procedurally generated, rotatable-world god game. You are a god; followers build effigies that extend your reach through fog of war.
 
-Built with TypeScript, Vite, and Three.js. See [`CLAUDE.md`](CLAUDE.md) and [`docs/`](docs/) for pillars, architecture, and the roadmap.
+Built with TypeScript, Vite, and Three.js. See [`CLAUDE.md`](CLAUDE.md) and [`docs/`](docs/) for pillars, architecture (with one page per system), and the roadmap.
 
 ## Commands
 
