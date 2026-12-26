@@ -1,6 +1,9 @@
 # Planet generation
 Part of the [architecture index](../ARCHITECTURE.md). A section named in quotes ("Fog of war") that is not on this page is found through that index.
 
+**Interfaces** (stable: a change updates this list in the same PR):
+- `generatePlanet(seed, options) -> PlanetData`, `createPlanetView(data) -> PlanetView` (see "Planet generation"); in the app through `requestPlanet` (`workers/planetClient.ts`)
+
 ## Living planet (overview)
 The world exists in full before any follower. Unlike Minecraft, whose per-point noise rivers do not need to flow anywhere because players only see ~200 blocks, a god game shows the whole planet, so drainage and climate must be globally consistent. Rivers, lakes and rain shadows depend on non-local information (everything uphill or upwind), which pure per-point noise cannot provide. The world therefore has two scales:
 

@@ -1,6 +1,10 @@
 # Weather
 Part of the [architecture index](../ARCHITECTURE.md). A section named in quotes ("Fog of war") that is not on this page is found through that index.
 
+**Interfaces** (stable: a change updates this list in the same PR):
+- `WeatherSystem`: `advanceTo(tick) -> WeatherEvent[]`, `getView() -> WeatherView | null`, `stats`, `dispose()`; passed to `createSim({ weather })` (M2-10; implementations `createInProcessWeather`, `createWeatherClient`; see "Weather")
+- Weather worker protocol: `WeatherWorkerRequest` (`init`, `advance`) / `WeatherWorkerResponse` (`ready`, `update`, `error`) (see "Weather")
+
 ## Weather (M2-10, `src/sim/weather/`, `src/workers/weather*.ts`, `src/render/clouds.ts`, `src/render/precipitation.ts`)
 Weather that moves, follows the seasons and the day, and feeds the rivers. Pure model in `src/sim/weather/` (no three/DOM, seeded, typed arrays), stepped in a worker; the main thread only posts the target tick and receives events and snapshots.
 

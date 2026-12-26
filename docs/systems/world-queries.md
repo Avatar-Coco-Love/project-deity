@@ -1,6 +1,9 @@
 # World queries and inspector
 Part of the [architecture index](../ARCHITECTURE.md). A section named in quotes ("Fog of war") that is not on this page is found through that index.
 
+**Interfaces** (stable: a change updates this list in the same PR):
+- `World` (`src/world/worldQuery.ts`): `createWorld(view, { terrain?, slopeStepRad? }) -> World { depositAt, fishAt, fishStocks, cellAt, elevationM, waterAt, isOcean, dischargeAt, freshWaterDistanceM, temperatureC(dir, season?), precipitationMm(dir, season?), biomeAt, slopeAt, fertilityAt, standingWaterAt (M3-30), coastAt, coastExposureAt (M3-02), currentAt(dir, out?), seaTemperatureAnomalyAt (M3-03), vegetationAt(dir, season?, out?) (M3-04), sample(dir) -> WorldSample, sampleLatLon(lat, lon) }`, read-only (see "World queries") but for `setTerrainEdits(edits)`, with `elevationAfterEditM(dir, edit)` (M4-04). Chunk data stays behind `ChunkBuilder`; `Terrain.getHeightAt(lat, lon)` is the render height.
+
 ## World queries (M2-11, `src/world/worldQuery.ts`)
 The stable read-side interface for followers (M5) and later systems: what the world is like at a point. Pure, deterministic, worker-safe (no DOM, three.js or randomness); built from a `PlanetView`, so it works on any thread that has the planet data (the sim worker later). It never mutates the planet.
 - `createWorld(view, { terrain?, slopeStepRad? }) -> World`. Arguments `(x, y, z)` are **unit** directions; `sampleLatLon(latRad, lonRad)` uses the shared lat/lon conventions. Seasons are `WorldSeason` 0..3, the `sim/clock` `Season` ids (`world` does not import `sim`).

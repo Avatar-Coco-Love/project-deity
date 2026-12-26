@@ -1,6 +1,9 @@
 # Simulation, clock and seasons
 Part of the [architecture index](../ARCHITECTURE.md). A section named in quotes ("Fog of war") that is not on this page is found through that index.
 
+**Interfaces** (stable: a change updates this list in the same PR):
+- `Sim`: `enqueue(command)`, `check(command) -> CommandRejectionReason | null` and `setWorld(world)` (M4-02), `recheckEffigies() -> lost effigies` (M4-05), `tick()`, `on(type, handler) -> unsubscribe`, `getView() -> SimView` (implemented in M2-08, `src/sim/sim.ts`; see "Simulation loop"); driver `createSimDriver(sim) -> { frame(dtSeconds), renderTick, alpha }` (`src/sim/loop.ts`)
+
 ## Simulation loop
 - Fixed timestep (start: 10 ticks/second), decoupled from render frame rate.
 - Render interpolates between ticks.
@@ -74,7 +77,7 @@ Weather and wildlife fit a worker because nothing answers back to them. People d
 1. A position is a function of the tick. A person has a `Walk { path, startTick, speed }`; nothing is moved per tick, and render asks for the position at `renderTick`.
 2. Each person is stepped every 50 ticks at their own tick, `(tick + id) % 50 === 0`: three of 150 per tick, never all at once.
 3. A thought is asked for at least `THINK_LEAD_TICKS` (100) before it is needed, for example the next job while this one ends, and takes effect exactly at its `due` tick, also if the answer was there earlier.
-4. **The sim waits for late answers.** If a worker's answer due now is missing, `tick()` applies commands but does not advance, as when paused. This holds for the reports of the weather too (see "The event record" in [chronicle](chronicle.md)). A worker that has failed is not waited for.
+4. **The sim waits for late answers.** If a worker's answer due now is missing, `tick()` applies commands but does not advance, as when paused. This holds for the reports of the weather too, whose worker has to tell its progress per slice for that, not only with a snapshot (see "The event record" in [chronicle](chronicle.md)). A worker that has failed is not waited for.
 5. Open requests are saved with their input and asked again on load, or a resumed game would go another way.
 6. Thinking sees only its request. Walkability is such data: one byte per 16 m cell, made from the `World` on the main thread in tiles when first needed, so a thinking worker needs no terrain of its own (~160 ms of start-up and its memory).
 7. The perf HUD gets a row "People", with quick rules and thinking apart.

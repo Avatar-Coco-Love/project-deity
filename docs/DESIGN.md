@@ -146,7 +146,7 @@ A tap on a person opens a small card (name, age, job, what they are doing and wh
 
 ### Openings
 The owner's idea (2026-12-23): start with a single effigy outside a small village, built by your only worshipper, and work your way up from one.
-- **The lone believer** is the default opening (a small first form in M5-40, complete in M5-21). The effigy is crude and stands outside the village because the others do not believe. The believer is a full person with a reason for believing, kin in the village and people who mock them.
+- **The lone believer** is the default opening (a small first form in M5-40 and M5-45, complete in M5-21). The effigy is crude and stands outside the village because the others do not believe. The believer is a full person with a reason for believing, kin in the village and people who mock them.
 - **It starts without control.** The village is neutral and runs itself; its devotion is far below 60. The player has the hand, small miracles and one person's prayers. Belief spreads person by person through witnessed deeds and rumour, and planning controls unlock when the village is won. This also teaches the game one step at a time.
 - **Everyone in the starting village has a permanent record from the start**, an exception to the rule that settlements outside control are aggregates.
 - **Losing the only believer hurts but does not end the game**: after a while someone else is drawn to the effigy.
@@ -169,7 +169,7 @@ A day is 16 minutes at 1x and under 10 seconds at 100x, so an infection could ki
 - Left out: Necesse's hero combat, because the player has no body in the world.
 
 ## Rank, belief and inner life (owner discussion 2026-12-26)
-Agreed in discussion; not built. Designed in D-01 ([chronicle](systems/chronicle.md)) and split into tasks (M5-32 to M5-44). It adds to "People, daily life and the god's character".
+Agreed in discussion; not built. Designed in D-01 ([chronicle](systems/chronicle.md)) and split into tasks (M5-32 to M5-47). It adds to "People, daily life and the god's character".
 
 **The arc.** The player starts by knowing one person and ends by holding a world, and can always zoom back to a single life. When goals conflict, attachment to people is the working preference (proposed, not confirmed by the owner).
 
@@ -185,14 +185,15 @@ Agreed in discussion; not built. Designed in D-01 ([chronicle](systems/chronicle
 - Feelings (love, fear, awe) follow the belief, not the truth.
 - The player can always tap a person and see what they believe and who told them. Without that, being misunderstood is only frustrating.
 - Old beliefs settle into legends of the settlement, and may become customs such as festivals.
-- What truly happened, and who did it, stays in the record; the player sees it next to the belief. Every story starts from a real event: the wrong part is who did it, why, and how great it was.
+- What truly happened, and who did it, stays in the record; the player sees it next to the belief. The god can be credited or blamed for what nature or people did (a rescue, a burned store). For now every story starts from a real event, and the wrong part is who did it, why, and how great it was.
+- Open, for the owner: may stories also change *whom* it happened to, or be invented outright? Stronger and more like real rumour, but harder to show and to understand on a phone. To decide after the first phone look (M5-46).
 - Beliefs per person are capped, and rumour spreads at coarse steps, so the cost stays bounded.
 
 **Inner life**, borrowed from Dwarf Fortress in a small form: *memories* that can change a trait for good (a rescued child turns a doubter devout), a few *values* that decide how deeds are read, and one *dream* per person, which gives natural prayers. No tissue layers and no long lists of personality scales: a few strong traits a player can remember.
 
 **Prayers are the quests.** They come from real needs, and they can conflict.
 
-**Build order.** People walk and have needs (M5-31, M5-04, M5-05); they see, believe and talk (M5-32 to M5-35); a small playable opening with one devotee, one village, rain and lightning, and the first two ranks (M5-36 to M5-40); then the owner plays it on a phone and decides what follows (M5-41). Wounds, sacrifice and revolt come after that.
+**Build order.** People walk and have needs (M5-31, M5-04, M5-05); they see, believe and talk (M5-32 to M5-35, M5-47), and the owner has a first short look (M5-46); a small playable opening with one devotee, one village, rain and lightning, and the first two ranks (M5-36 to M5-40, M5-45); then the owner plays it on a phone and decides what follows (M5-41). Wounds, sacrifice and revolt come after that.
 
 **Where people think.** The owner prefers it off the main thread. Settled in D-01: their state and quick rules stay on the main thread, because the hand, the miracles and the saves need them at once; slow thinking (paths, choice of work) is cut into jobs from the first task on and moves to a worker when a measurement says so (M5-42). Reasons and budgets: "Where people think" in [simulation](systems/simulation.md).
 

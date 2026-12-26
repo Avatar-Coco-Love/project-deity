@@ -1,6 +1,9 @@
 # Save system
 Part of the [architecture index](../ARCHITECTURE.md). A section named in quotes ("Fog of war") that is not on this page is found through that index.
 
+**Interfaces** (stable: a change updates this list in the same PR):
+- Saves (M4-05, `src/sim/save/`, `src/storage/`): `captureSave(source) -> SaveData`, `readSave(raw) -> SaveReading`, `savedSimOptions(save) -> SimOptions`; `SaveSlot { load, update, flush, replace, state }` over a `SaveStore { claim(signal?), write, replace }` (see "Save system")
+
 ## Save system
 Leave and come back to the same world (M4-05). One slot, saved by itself.
 

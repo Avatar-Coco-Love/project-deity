@@ -1,6 +1,11 @@
 # Rendering and camera
 Part of the [architecture index](../ARCHITECTURE.md). A section named in quotes ("Fog of war") that is not on this page is found through that index.
 
+**Interfaces** (stable: a change updates this list in the same PR):
+- LOD: `LodSelector.select(view) -> LodSelection`, `ChunkLod.update(view) -> ChunkLodStats` (see "Quadtree LOD")
+- `PlanetScene` (`render/planetScene.ts`, `createPlanetScene(canvas, options)`): the only way into the renderer; `main.ts` passes it views every frame (`setTime`, `setPlanet`, `setFog`, `setEffigies`, `setTerrainEdits`, `setWeather`, `setOpeningSky`, `setWildlife`, `setOverlay`) and the player's `setQuality('low' | 'high')`, it hands back taps and frame callbacks (see "Rendering and camera")
+- `Input`: emits camera and tap/hold intents; no game logic. Implemented by `attachOrbitInput(element, orbit, { onIntent }) -> { update(dt, now), detach() }`; intents are the `GestureIntent` union in `render/gestures.ts` (see "Rendering and camera")
+
 ## Rendering and camera (`src/render`)
 - `planetMesh.ts`: `chunkMeshToGeometry(data) -> BufferGeometry` (adds a `color` attribute when `data.colors` is set; always a `seasonT` attribute, M2-08, and a `water` attribute, M2-09: zeros = sea only when the mesh has none). Always a `ribbon` attribute (normalized Uint8 vec2; zeros when absent) and a `skirt` attribute, M3-11: `skirt` is the Float32 drop below the edge vertex (`skirtDrops`, 0 on the grid, +4 B per vertex), so skirts under lake or river water are drawn as water and dry-topped ones as land. M3-21: the terrain fragment shader shades every skirt fragment (`vSkirt != 0`) at the chunk-edge point above it (`vWorldPos * (1 + vSkirt / |vWorldPos|)`, used for the view ray, floor depth, land / sea test, ocean path and grain), so a skirt pixel looks like the edge. With multisampling a pixel partly covered by a thin skirt triangle is shaded at its centre, often outside the triangle and above its top edge (`vSkirt < 0`), which showed as dotted lines along every chunk border.
 - **Quadtree LOD (M1-06)**, pure core in `src/world` (no three.js, unit-tested headless) plus a thin three.js adapter:

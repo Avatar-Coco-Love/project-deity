@@ -1,6 +1,10 @@
 # Chunks
 Part of the [architecture index](../ARCHITECTURE.md). A section named in quotes ("Fog of war") that is not on this page is found through that index.
 
+**Interfaces** (stable: a change updates this list in the same PR):
+- `ChunkBuilder`: `setWanted(ids)`, `poll() -> ChunkMeshData[]`, `dispose()` (the M1-06/M1-07 seam; implementations: `createSyncChunkBuilder`, `createWorkerChunkBuilder`, picked by `createTerrainChunkBuilder`; see "Chunk generation pipeline")
+- Chunk worker protocol: `ChunkWorkerRequest` (`init`, `configure`, `edits`, `build`) / `ChunkWorkerResponse` (`built`, `error`) over a `ChunkWorkerTransport` (see "Chunk generation pipeline")
+
 ## Chunk generation pipeline
 1. The LOD manager (`world/chunkLod.ts`) passes the chunks it is missing, most urgent first (the 6 roots, then fallback ancestors, then coarse to fine lods, then larger screen-space error, then the build-ahead chunks just outside the view), to a `ChunkBuilder` (`world/chunkBuilder.ts`): `setWanted(ids)` replaces the queue, `poll() -> ChunkMeshData[]` returns finished meshes, `dispose()`. The LOD manager calls both once per frame and creates a resource for every mesh `poll()` returns.
 2. **Terrain chunk build** (`world/terrainChunk.ts`): `TerrainChunkConfig { seed, radius, resolution }` (plain, structured-cloneable) and `createTerrainChunkBuild(config, terrain?) -> (id) => ChunkMeshData` (`buildChunkMesh` with `radius * terrain.heightAt`, `terrain.colorAt` and `skirtDepthForLod(lod, res, R)`). The workers and the main-thread fallback both use it, so they produce bit-identical meshes (tested).

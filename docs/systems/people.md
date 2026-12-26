@@ -1,6 +1,9 @@
 # People and settlements
 Part of the [architecture index](../ARCHITECTURE.md). A section named in quotes ("Fog of war") that is not on this page is found through that index.
 
+**Interfaces** (stable: a change updates this list in the same PR):
+- People (M5-02, `src/sim/people/`): `generateGroup({ seed, tick, size?, feelings? }) -> People`, `readPeople(raw, now) -> People` (throws on any fault), `rememberFact(history, fact)`, `closeKin(a, b, find)`, `ageAt`, `isAdult`, `devotion(feelings)` (see "People")
+
 ## People (M5-02, `src/sim/people/`)
 Records of persons and the generator of a founding group. The sim holds them as `SimView.people`, and the save keeps them (M5-03).
 
