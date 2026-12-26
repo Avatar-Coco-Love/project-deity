@@ -8,6 +8,19 @@ The limits themselves are in ARCHITECTURE.md, "Performance budgets".
 
 **Triangle budget split (M3-05, camera-dependent since M3-06):** terrain first, capped at `terrainLeafCap(g)` = round(64 - 24 g) leaves (`LOD_MAX_LEAVES` 64 at orbit, `LOD_GROUND_MAX_LEAVES` 40 at the full ground view, `g` = the camera's ground blend: 0 at and above 1.5R, so orbit views are unchanged), passed to the selector as `LodView.maxLeaves` (the drawn cover and the build-ahead scale with it); then the ambient life's (M3-16) fixed 2,560 while the camera is within 480 m (else 0); then the effigies' statues (M4-02), at most 16 x 136 = 2,176 and only what still fits; then animals (M3-08), at most `min(14k, 150k - 2k reserve - visible terrain - ambient)`; vegetation gets `min(90k, 150k - 2k reserve - visible terrain - ambient - animals)`. So in every camera state terrain <= cap x 2,304 triangles and the frame <= 150k triangles and <= cap + 8 + ~6 draw calls; at the ground view the plants are guaranteed >= 150k - 2k - 2.6k - 14k - 40 x 2,304 = 39,280 triangles (~3,000 trees; 53,280 with no animals in sight; 2,176 less among 16 effigies), and in practice get 79-90k because many of the 40 chunks are outside the frustum.
 
+**Triangles per settlement model** (M5-31, `triangleLimit` in `tools/models/pipeline.ts`, checked by the build and `tests/tools/models.test.ts`):
+
+| Model | Limit | Now |
+|---|---|---|
+| Person, near | 180 | 124-172 |
+| Person, far version | 48 | 38-42 |
+| Home / storage | 320 each | 308 / 320 |
+| Straw effigy | 280 | 264 |
+| Campfire | 130 | 124 |
+| Trial models, not drawn yet | 380 | 116-360 |
+
+So 150 people cost at most 7.2k triangles in the far version, 27k if all were near: M5-04 sets how many may be near. Five homes and a store are 1.9k.
+
 **Latest measurements** (4-core VM, headless Chromium with SwiftShader or node 22, seed `deity`, n = 128; the only real phone so far is under "Real phones" below). Before/after tables of single tasks are in their pull requests.
 
 | | |
@@ -31,7 +44,7 @@ Frame rates from these runs say nothing about a real GPU: they are bound by the 
 
 Well over the 60 FPS target, but this is a flagship: it says nothing yet about the mid-range phone the budgets are written for, so budgets and the `low` default on touch devices stay as they are (M2-12).
 
-**Initial load** (H-02, 2026-12-23, gzip): `index.html` 0.5 KB, `index` 286 KB (958 KB minified; three.js is ~500 KB of it; M5-03 added 13 KB, mostly the people and their generator), `planetWorker` 40 KB, `chunkWorker` 28 KB, `wildlifeWorker` 17 KB, `weatherWorker` 12 KB: **~390 KB**, 7% of the 5 MB budget. The main bundle stays one file: almost everything in it is needed for the first frame, so splitting would only add requests, and the workers are separate files already. Vite warns above 1,000 KB minified (`chunkSizeWarningLimit`): when it does, look at what grew before raising the limit.
+**Initial load** (H-02, 2026-12-23, gzip): `index.html` 0.5 KB, `index` 286 KB (958 KB minified; three.js is ~500 KB of it; M5-03 added 13 KB, mostly the people and their generator), `planetWorker` 40 KB, `chunkWorker` 28 KB, `wildlifeWorker` 17 KB, `weatherWorker` 12 KB: **~390 KB**, 7% of the 5 MB budget. M5-31 adds nothing until its models are drawn (Vite leaves them out), then 11.6 KB for the settlement's models with their decoder; the trial models would be another 12.5 KB. That use brings the main bundle to ~990 KB minified, just under the warning below. The main bundle stays one file: almost everything in it is needed for the first frame, so splitting would only add requests, and the workers are separate files already. Vite warns above 1,000 KB minified (`chunkSizeWarningLimit`): when it does, look at what grew before raising the limit.
 
 ## Perf HUD (M1-08, `src/ui/perfStats.ts`, `src/ui/perfHud.ts`)
 - `perfStats.ts` (pure, no DOM/three, tested): `FrameStats(capacity = 1200)` ring buffer of frame start time and main-thread work (`record(timeMs, workMs)`, O(1), allocation-free) with `summary(nowMs?) -> FrameSummary { fps, fpsLow1, worstFrameMs, workMeanMs, workMaxMs, frames }`: `fps` over the last `FPS_WINDOW_MS` 1 s; the rest over `LOW_WINDOW_MS` 5 s; "1% low" = 1000 / the 99th-percentile frame interval. `PERF_BUDGETS` (the list in [ARCHITECTURE.md](../ARCHITECTURE.md), "Performance budgets"), `perfRows(snapshot) -> PerfRow { label, value, level: 'ok' | 'warn' | 'over' }[]` (one per `PERF_ROW_LABELS`: FPS, Frame, Main thread, Triangles, Draw calls, Chunks, Workers, Chunk build, Sim, Weather, Heap, Planet gen), `parsePerfFlag(search)`, `heapMbFrom(performance)`. Levels: FPS over when the smoothed FPS or the 1% low is < 30, warn when the smoothed FPS is more than `FPS_TARGET_SLACK` 5 under 60; main thread over when the mean > 10 ms, warn when one frame is; triangles/draw calls/heap over their budgets; worst frame > 33 ms warn; chunks built on the main thread (no pool or fallback) warn.

@@ -8,29 +8,28 @@ Task format: `ID - Title` / Goal / Acceptance criteria / Notes.
 
 ## Next up
 The order for "Continue, go ahead with N PRs" (see CLAUDE.md). Remove a task here when it merges and keep at least six listed.
-1. M5-31 - Settlement models from Sculta scripts
-2. M5-04 - Follower movement and rendering
-3. M5-05 - Needs and daily schedule
-4. M5-32 - Chronicle core
-5. M5-33 - Witnesses, beliefs and feelings
-6. M5-34 - Rumour
-7. M5-35 - Small person card: what they believe and who told them
-8. M5-47 - Talk that can be seen
-9. M5-46 - First phone look (**the owner's, 10 minutes**; nothing waits for it)
-10. M5-36 - Weather the village feels
-11. M5-37 - Rain and lightning
-12. M5-38 - Worship, faith and first prayers
-13. M5-39 - Power and the first two zoom ranks
-14. M5-40 - The small opening: a world that starts with one believer
-15. M5-45 - The small opening: the first minutes
-16. M5-48 - Time speeds for players
-17. M5-41 - Phone test of the opening (**the owner's**; the next three do not wait for it, M5-06 and what follows do)
+1. M5-04 - Follower movement and rendering
+2. M5-05 - Needs and daily schedule
+3. M5-32 - Chronicle core
+4. M5-33 - Witnesses, beliefs and feelings
+5. M5-34 - Rumour
+6. M5-35 - Small person card: what they believe and who told them
+7. M5-47 - Talk that can be seen
+8. M5-46 - First phone look (**the owner's, 10 minutes**; nothing waits for it)
+9. M5-36 - Weather the village feels
+10. M5-37 - Rain and lightning
+11. M5-38 - Worship, faith and first prayers
+12. M5-39 - Power and the first two zoom ranks
+13. M5-40 - The small opening: a world that starts with one believer
+14. M5-45 - The small opening: the first minutes
+15. M5-48 - Time speeds for players
+16. M5-41 - Phone test of the opening (**the owner's**; the next three do not wait for it, M5-06 and what follows do)
 
 After the opening is built, full text in [later](roadmap/later.md) (bring it here when it is next):
 
-18. M3-32 - Close-up shadows and ambient occlusion
-19. M3-33 - Mist and rim light
-20. M5-42 - Does thinking need a worker?
+17. M3-32 - Close-up shadows and ambient occlusion
+18. M3-33 - Mist and rim light
+19. M5-42 - Does thinking need a worker?
 
 Needs the owner and a real phone, so it does not block the list: M1-10, M2-12, and the phone parts of M3-09 and M4-06 (list in "Milestone 4 review", ARCHITECTURE.md).
 
@@ -77,19 +76,12 @@ Rules for every task here: state the cost (worker ms, main-thread ms, draw calls
 ### Phase A: people, belief and a first opening
 In playable slices (D-01): **1** people walk and live (M5-31, 04, 05); **2** they talk about you (M5-32 to 35, 47, 46: shape land near today's settlement and follow the story); **3** the small opening (M5-36 to 40, 45, 41); then daily work and building (M5-42, 06 to 11), in the order the phone test suggests. Design: [chronicle](systems/chronicle.md) and "Where people think" in [simulation](systems/simulation.md). "People budget" below means the table there.
 
-M5-01 to M5-03 (deposits and fish, person records, first settlement) are done, see the [archive](archive/roadmap-done.md).
-
-- [ ] **M5-31 - Settlement models from Sculta scripts**
-  Goal: buildings and people have a shared look, made from small text scripts instead of hand-placed geometry.
-  Acceptance: [Sculta](https://github.com/wrong-nebula/sculta) scripts and a shared palette in the repo for the trial models; a build-time script turns them into one merged mesh per model (position plus `tint` with glow, as `effigyGeometry()` makes) in a compact committed file, same input same bytes; no GLB loader and nothing of Sculta in the shipped bundle; at least a home, a storage building, the straw effigy (the crude one of M5-40) and four people of different age and look; a triangle limit per model documented in "Performance budgets" and checked by a test, with a cheaper far version for people (150 of them at 180 triangles would be 27k); added download size measured; screenshots in the game's own light. Ready to animate (owner, 2026-12-24): moving parts (arms, legs, head, a carried tool; flames, a sail) are separate parts in the script, and the merged mesh carries a part number per vertex with a pivot per part, so a vertex shader can move them without extra draw calls. Ready to break (owner, 2026-12-26): the home and the storage building are made of 8-20 pieces ("A grounded world" in DESIGN.md), each a part of its own with a name, a material and the pieces that hold it up, in the committed file; the closed side of a piece is modelled where it shows once its neighbour is gone. A test checks the count, that every support exists, and that every chain of supports ends on the ground.
-  Notes: Sculta is GPL-3.0, so it stays a development tool at a pinned version. It exports one mesh per material, z up and in metres. Trial of 2026-12-24: 17 models of 116-378 triangles; the bronze effigy has 360 and the straw one 378, against 136 for today's statue (16 may be drawn). Tokens for the same three models: 839 in Sculta, 1,037 in three.js, plus about 1,370 against 340 for the language reference and helpers, so it pays off only over many models or shapes that need cutting. Replacing the statue of today's effigies is not part of this task. M5-04 (people) and M5-07 (buildings) draw the models; do this before them, or they use placeholders.
-  The owner liked the trial models (2026-12-24). Their scripts are `sources.txt` of the owner's private artifact "Sculta model set" (https://claude.ai/artifact/SVnitaNbSztoBMiSucebW9); start from those.
-  Depends on: no other task.
+M5-01 to M5-03 (deposits and fish, person records, first settlement) and M5-31 (settlement models) are done, see the [archive](archive/roadmap-done.md).
 
 - [ ] **M5-04 - Follower movement and rendering**
   Goal: people are seen walking the world.
   Acceptance: paths that respect water, slope and terrain edits; positions interpolated between ticks; instanced low-poly people that vary by age and look, with a walk and an idle motion in the vertex shader, as the animals have (M3-08); work motions come with the activities (M5-06); hidden in fog; 150 people inside the triangle, draw-call and frame budgets, with the sim inside the people budget, 0.1 ms per frame at 1x. People get a fixed share in "Triangle budget split", ahead of the plants (views reach 141k of 150k triangles now). Tests: paths avoid water, follow new edits, determinism at all time speeds.
-  Notes: a tent on a sign stands for the settlement until people and buildings are drawn (`CAMP_PX` in `render/effigies.ts`); decide then from which distance it is still needed. The sim runs on the main thread, up to 1,000 ticks per second at 100x (test tool), and one tick costs 0.15 us today: follow the seven points of "Where people think" from the start (positions as a function of the tick, steps spread over ticks, paths asked for ahead from an in-process `Thinker`, a "People" row in the perf HUD), and plan paths on a coarse grid, since one exact height costs 1-2 us. Measure turning and shaping close up before and after ("Milestone 4 review").
+  Notes: a tent on a sign stands for the settlement until people and buildings are drawn (`CAMP_PX` in `render/effigies.ts`); decide then from which distance it is still needed. The sim runs on the main thread, up to 1,000 ticks per second at 100x (test tool), and one tick costs 0.15 us today: follow the seven points of "Where people think" from the start (positions as a function of the tick, steps spread over ticks, paths asked for ahead from an in-process `Thinker`, a "People" row in the perf HUD), and plan paths on a coarse grid, since one exact height costs 1-2 us. Measure turning and shaping close up before and after ("Milestone 4 review"). The people are drawn from `SETTLEMENT_MODELS`, five looks, each with a far version; what each part moves with is `heldBy` ("Settlement models"). The models are true size: decide whether they must be larger to be seen.
   Depends on: M5-03, M3-30.
 
 - [ ] **M5-05 - Needs and daily schedule**
