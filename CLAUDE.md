@@ -2,12 +2,18 @@
 
 Working title: **Project Deity**. A phone-first, fully 3D, procedurally generated, rotatable-world god game (Black & White inspired). You are a god; followers build effigies that extend your reach through fog of war.
 
-Read these before any work, in order:
+Read this small core before any work, in order:
 1. `docs/PILLARS.md` - what the game is and is not
-2. `docs/ARCHITECTURE.md` - how the code is structured
+2. `docs/ARCHITECTURE.md` - how the code is structured, and the index of system pages
 3. `docs/ROADMAP.md` - the task queue; your task comes from here
 
-When planning a milestone or designing a new system, also read `docs/DESIGN.md` (long-term direction, structural decisions, decisions made for the owner).
+Then read only what the task touches:
+- `docs/systems/<topic>.md` - the pages of the systems you change or call (index in ARCHITECTURE.md)
+- `docs/DESIGN.md` - the sections that matter when planning a milestone or designing a new system (long-term direction, structural decisions, decisions made for the owner)
+- `docs/roadmap/later.md` - open tasks after the current phase, when planning
+- `docs/archive/` - the decisions log and finished tasks: search it, do not read it through
+
+The core (this file and the three above) stays under 60 KB in total; `tests/docs.test.ts` checks that. New detail goes to a system page, history to the archive.
 
 ## Stack
 - TypeScript (strict), Vite, Three.js
@@ -30,7 +36,7 @@ src/
   ui/         HUD and menus
   workers/    Web worker entry points
   shared/     Types, math, seeded RNG, constants
-docs/         Design docs (source of truth)
+docs/         Design docs (source of truth): core, systems/, roadmap/, archive/
 tests/        Mirrors src/
 ```
 
@@ -48,7 +54,7 @@ tests/        Mirrors src/
 - Stay in scope. If you find unrelated problems, note them in the PR description or add a task to the roadmap; do not fix them in the same PR.
 - Every PR must: pass CI, include tests for new logic, update docs if behavior or interfaces changed, tick off its task in the ROADMAP, and have a short description (what, why, how to verify).
 - Subagents: delegate one self-contained task per subagent with the task text, relevant doc sections, and acceptance criteria. The main conversation plans, reviews, and merges; it does not carry implementation detail.
-- Context hygiene: docs are the memory. When a decision is made, write it into the docs (see "Decisions log" in ARCHITECTURE.md) instead of relying on chat history.
+- Context hygiene: docs are the memory. When a decision is made, write it into the docs (the page of the system it concerns, plus one line in `docs/archive/decisions.md`; see "Decisions log" in ARCHITECTURE.md) instead of relying on chat history.
 
 ## "Continue, go ahead with N PRs"
 The owner starts a fresh conversation with this (N is usually 3, sometimes 6). It means: do the next N tasks of "Next up" in `docs/ROADMAP.md`, one PR each, through to merged and deployed, without waiting for the owner.

@@ -1,0 +1,86 @@
+# Fog, effigies, faith and shaping the land
+Part of the [architecture index](../ARCHITECTURE.md). A section named in quotes ("Fog of war") that is not on this page is found through that index.
+
+## Fog of war
+The planet starts hidden; effigies (M4-02) reveal discs of it. **`?fog=0`** leaves the fog out (everything visible, the picture without fog): add it to the `?view=` URLs in these docs that look at more than the ground around the start point.
+
+**State** (M4-01, `src/sim/fog/`, pure): `createFogGrid(n = 64, savedCells?) -> FogGrid { view, reveal(center, radiusRad), isRevealed(x, y, z), revealedFraction() }` on a `PlanetGrid` of its own (24,576 cells of ~160 m).
+- `FogView { n, cells: Uint8Array (0 hidden / 255 revealed), version }` is an immutable snapshot: a reveal that changes something makes a new one (a 24 KB copy) with the next version. `isRevealedIn(view | null, x, y, z)` reads it; null = no fog, all revealed.
+- `reveal` marks the cells whose **centre** is within the great-circle radius and returns how many were hidden. Below about 3 cells (0.07 rad) a disc hardly shows once blurred.
+- The sim gets it as `createSim({ fog })` and exposes `SimView.fog` (null without one). A save keeps `view.cells` and passes them back as `savedCells`.
+- Effigies lift it; a glimpse is open from the start (see "Effigies").
+
+**Drawing** (`src/render/fog.ts`): `createFogMap(uniforms) -> { setView(view), update(nowMs), valueAt(x, y, z), uploads }`; `PlanetScene.setFog(view)` is called every frame and does nothing while the view is the same.
+- **Lifting** (M4-02): a reveal takes `FOG_LIFT_MS` (1.4 s of real time, also while paused). The texture holds the fog after (red) and before (green) the last change and `uFogMix` blends them, so it is still one fetch and one upload; a reveal during another starts from what is on screen. The first fog is there at once.
+- **Texture:** an RG8 cube texture (6 x 64 x 64), one upload per change, no chunk rebuilds. WebGL2 filters cube maps across edges and corners in hardware, so one fetch is seamless; `fogCubeDir` in `FOG_GLSL` undoes the spherified mapping, so texel centres are cell centres. The cells are blurred twice (3 x 3) first, so discs look round.
+- **Value** v: 0 hidden, 1 revealed, ~0.5 on the rim. The cloud covers the ground from v = 0.75 to 0.3, shifted by up to 0.15 by wisps (about one cell).
+- **Relief** is flattened to sea level under the fog (vertex shader, v = 0.4 to 0.08), so no silhouette or parallax shows. The shader keeps the true position for shading what is still visible. Camera height, picking and the marker use the same flattened surface (`drawnSurfaceFn`).
+- **Culling** must allow for that move: the sky pass cannot fill a missing chunk at ground level. With a fog (`PlanetLod.setFogged(true)`) a chunk's bounding sphere covers its vertices both in their true place and flattened, skirts included (`fogBoundingSphere`), so it holds for any fog and a reveal recomputes nothing; without one it is that of the true relief. The LOD selector needs no change (its shell caps `[R + minHeight, R + maxHeight]` contain sea level), nor do the plants (gone before their ground sinks).
+
+| Layer | Hidden by |
+|---|---|
+| Ground, rivers, lakes, sea, data overlays | terrain shader: solid cloud, returns before any other shading |
+| Sea where no chunk is drawn | sky pass draws the same cloud on the sea sphere |
+| Plants, animals, group dots, insects / fish / leaves / birds | vertex shader: `fogLife(v)` scales or fades them out by v = 0.45, before the ground under them sinks |
+| Clouds; rain and snow | cloud shader (no noise where hidden); intensity at the view centre |
+| Current and wind arrows | discarded in the line shader (`onBeforeCompile`) |
+| Place card | hidden cell: its place and "Hidden by the fog" only, also with `?perf`; hidden groups are neither picked nor named as the nearest, and a tapped group loses its row when it walks into the fog |
+
+Still visible: time of day and season, the overlay legend's range, and the perf HUD and debug hooks.
+
+**Cost** (headless Chromium): triangles, draw calls and main-thread work per frame unchanged; a reveal costs ~0.1 ms, its blur and texture update ~1.1 ms (max 2.2) and one 48 KB upload, 0 chunks built; ~5 ms once at start. On the GPU it is one texture lookup per terrain vertex plus the cloud noise (not measured on a phone). The GPU lookup was read back on 65,536 directions around cube edges and corners: continuous, and within 0.07 of `valueAt`.
+
+## Effigies
+An effigy lifts the fog around it (M4-02).
+
+**State** (`src/sim/effigies/`, pure): `createEffigySystem(fog)`, made by `createSim`. `SimView.effigies` is a list of plain `Effigy { id, position, level, tick }` in the order they were raised, a new array when it changes; `createSim({ effigies })` restores it.
+- `PlaceEffigy` is applied at the start of a tick. Accepted: `EffigyBuilt`, then `FogRevealed { center, radius }` (none without a fog), radius `effigyRevealRadius(level)` = 0.16 rad (~1 km) x sqrt(level). Refused: `CommandRejected { command, reason, tick }` and nothing changes.
+- Reasons, in the order checked: `invalid`, `notReady` (no planet yet), `fog` (all but the first effigy; before the ground, so a refusal tells nothing of what is hidden), `ocean` / `lake` / `river` (`World.standingWaterAt`: water at that very point, banks are fine, see "World queries"), `steep` (`World.slopeAt` > `EFFIGY_MAX_SLOPE` 0.4; ~5% of the land), `occupied` (within `EFFIGY_MIN_SPACING_M` 80 m of another, or 60 m of the middle of a settlement, M5-03), `faith` (M4-03: too little for the cost, see "Faith"). Player texts: `ui/rejectionText.ts`.
+- `Sim.check(command) -> reason | null` answers without applying; `Sim.setWorld(world)` hands the planet over. Both paths share one rule (`check` in `effigies.ts`), the cost included.
+- **Paused:** the driver runs one `tick()` per frame at speed 0, which applies commands without moving the clock, so a placement is answered in the next frame. The result does not depend on how long the pause lasts.
+- **Before the planet exists** commands are refused, not kept: they never act on ground the player has not seen. Rendering plays no part in the answer.
+
+**Opening** (`src/sim/opening/`): `findStartSite(world) -> SurfacePoint | null`, a function of the planet alone: 3,000 spread points scored on the planet fields (living conditions, land around, flatness, a river, morning at the default start tick), the best checked on the detailed terrain (slope <= 0.12). The score also counts how much land a chain of effigies can reach from there (`effigyReach`; full marks from half of the planet's land on), so a game does not open on an island it cannot leave (on 2 of 40 seeds tried the reachable share is still under half: seed 5 37%, seed 13 44%; the search samples 3,000 points, so it can miss narrow links). `openGame` in `main.ts` puts the camera over it at 1.3R and reveals `START_GLIMPSE_RAD` (0.09). `?view=` keeps its camera and gets the glimpse there.
+
+**Placing** (`ui/effigyFlow.ts` pure, `ui/effigyPrompt.ts` DOM): hold 500 ms (a ring fills at the finger) -> `Sim.check` -> a card with the cost and Cancel / Raise effigy, or the refusal for 4 s; the place is marked in the world meanwhile. On painted water the place is the real water beside it (M3-30, "Tap flow"), so from afar too it is refused there. A tap elsewhere closes the question and does nothing else. The hint shows until the first effigy stands. The hold is `GestureTracker`'s: a move over 10 px, a second finger, a cancel or a lift ends it, and it counts from when the page *received* the press (on slow frames the lift may still be queued).
+
+**Drawing** (`src/render/effigies.ts`, 2 draw calls): statues (136 triangles, 44 m, foot 12 m into the ground for slopes) nearer than 1,200 m, at most the 16 nearest and only while they fit the triangles left; a beacon at every flame, at least 13 px in radius, over the clouds, turning into the flame's glow close up (at most 256, 2 triangles each, in the 2k reserve). The mark at a held place is one more beacon, and so is the tent that marks a settlement (M5-03). Horizon and frustum are tested on the main thread. Plants are kept off 22 m around (`VegetationLayer.setClearings([{ at, radiusM }])`).
+
+**Cost**: +2 triangles and 1 draw call far away, +138 / 2 at the ground view; `findStartSite` up to 40 ms once, behind the loading box.
+
+## Faith
+What the god spends to act (M4-03). Effigies are its only source until followers worship (M5-15).
+
+**State** (`src/sim/faith/`, pure): `createFaithStore(units?) -> { units, canAfford(cost), spend(cost), refund(amount), accrue(perHour) }`, made by `createSim`. Everything the god pays for goes through `canAfford` / `spend` (miracles too, M4-04). Costs are whole faith; a negative or fractional cost throws.
+- **Tuning** (`FAITH_PARAMS`): start 100; each effigy yields 15 per game hour (400 ticks, 40 s at 1x); the n-th effigy costs 50 x n. From the second effigy on, the income pays for the next one in 3.3-6.7 game hours (2.2-4.4 minutes at 1x), at any size of the realm.
+- **Exact amount**: an integer count of `FAITH_UNITS`ths (1/400 faith, one per tick of an hour), so N faith per hour is N units per tick: no drift, no dependence on how ticks are batched. `units` is all there is to save (M4-05), restored with `createSim({ faithUnits })`. A change of the tick rate or the day length changes the unit, so it needs a save migration.
+- **Order in a tick**: commands (and their cost), then, if not paused, one tick of income. An effigy raised at tick t yields from the step t -> t+1 on; two raised in one tick are paid one after the other. A paused tick charges but accrues nothing.
+- **Refusal** `faith` is checked last: a place that is no good is reported as such, and nothing under the fog is told. A refused placement costs nothing.
+
+`SimView.faith` is a plain `FaithView { units, amount, perHour, effigyCost }`: `amount` in faith with its fraction, `effigyCost` of the next effigy.
+
+**Readout** (`ui/faithFormat.ts` pure, `ui/faithReadout.ts` DOM): top left, shown once the player sees the planet. The amount is rounded down, so what is shown can be spent. The rate is per hour of the clock in the time widget, so it reads the same at every speed and while paused. Text is written only when it changes, at most every 200 ms; spending shows at once. The second line (M4-08, `effigyOffer`) tells what the next effigy costs and when it can be paid: "can be raised now" (gold, from exactly the tick `canAfford` says yes), a wait in real time at the speed that is on, rounded up so it is never promised early (`ticksUntilAffordable`), or "waits while paused".
+
+## Terrain edits
+The god raises and lowers land (M4-04), a miracle that costs faith.
+
+**Data** (`src/world/terrainEdits.ts`): the sim owns a list of plain `TerrainEdit { center (unit), radius (radians), metres }`. `SimView.terrainEdits` is a new frozen array when it changes (compare by identity); a save keeps it and `createSim({ terrainEdits })` restores it (checked by `terrainEditList`). The generated planet is never changed.
+- **`applyTerrainEdit(edits, edit) -> edits`**, pure: adds the metres to an earlier edit with exactly the same centre, radius and direction, unless one of the other direction that overlaps it came in between; else appends. Then back and forth on that spot is folded: +A, -B, +C on one centre and radius, with |B| no larger than its neighbours, become one edit of their sum. Neither ever changes the ground. `mergedDab` first moves a dab within `SHAPE_LAND.mergeM` (27 m) onto the centre of a near edit of its radius: one it can be added to, else the nearest of either direction; a dab that this would bring too near an effigy stays where it was asked. So a finger that rests, trembles or goes up and down on one spot keeps a few edits. **Known limit**: going back and forth over a *stroke* (several overlapping dabs) still adds edits with every change of direction, toward the cap of 2,048.
+- `createTerrainEditField() -> { edits, revision, set(edits), gatherAt(dir), foldGathered(lo, hi, extraM) }`: the list indexed in ~160 m bins. The brush is `(1 - (d/r)^2)^2`: value and slope 0 at the rim. **The order counts**: at every point the edits are applied one after the other, each stopping at the limits of the ground there (`lo` <= 0 <= `hi`, at most +-`TERRAIN_EDIT_MAX_M`, 48 m). Nothing piles up unseen behind a limit, so a dab the other way always moves what is shown, and no dab moves any point by more than its 8 m (up to ~16 m on coastal cliffs, whose shape is applied afterwards).
+
+**Ground** (`src/world/editedGround.ts`, gives those limits; called in `planetTerrain`'s `evaluate` only where an edit reaches; otherwise the height is bit-identical to the generated one). Edits move the ground *before* cliffs, lake shores and river channels, and the limits near water keep it as generated:
+- Raising: at most a slope of `valleySlope` 0.75 up from the edge of a channel or from the beach of a lake, so beds do not move and the river runs in a valley. The sea has no such limit: a raised coast grows.
+- Lowering: never under `seaMarginM` (1 m) and nothing at or below that height. Beside a river the ground stays 1 m + 2 river depths above its water, beside a lake at its bank height, both fading out ~90-125 m away: no water is left hanging. Digging therefore makes no lakes.
+- Not re-derived: rivers, lakes, climate, biomes, vegetation cover, habitat (M4-07).
+
+**Interfaces**: `PlanetTerrain.edits` (the field; set it and every query follows) and `elevationIfEditedAt(dir, metres)`; `World.setTerrainEdits(edits)` (called by the sim alone) and `World.elevationAfterEditM(dir, edit)`. Elevation, slope, standing water and fertility see edits at once, for commands later in the same tick too.
+
+**Rules** (`src/sim/miracles/`, tuning `SHAPE_LAND`): one `CastMiracle { miracle: 'raiseLand' | 'lowerLand', target }` is one dab: 8 m at the centre, 80 m radius, 5 faith. Accepted: `TerrainEdited { center, radius, metres, tick }`. Refusals in order: `invalid`, `notReady`, `noEffigy` (the first effigy must stand: faith spent before it would never come back), `fog` (the *target* must be revealed; the rim may reach under the fog, and nothing about the ground there is told), `ocean` / `lake` / `river` (at the target), `occupied` (the brush would reach within 12 m of an effigy or into the 35 m of a settlement: that ground never moves), `limit` (the target would move by less than 1 m), `full` (2,048 edits; those that exist can still be changed), `faith` last.
+
+**Drawing**: `PlanetScene.setTerrainEdits(edits)` every frame (nothing while the array is the same). It finds the changed edits, sets the main-thread field, posts the packed list (40 bytes per edit) to the workers and marks the chunks for which `chunkTouchesEdits` is true (every lod, cached ones and roots included; margin: 2 vertex spacings + 25 m for normals, shading and plants). They stay drawn until replaced; plants keep their age. Main thread and workers use the same code on the same numbers.
+
+**The brush on the ground** (`render/brushRing.ts`): the ring at its true size (1 draw call while shown), and since at ground level it is wider than the view, a tint on the ground itself (M4-08): the terrain shader colours what a dab would move, most where it moves most, with a circle every quarter of the radius curving around the middle, and darkens the ground just outside the edge so that the edge shows on any ground. Uniforms `uBrush` (direction, radius; 0 = off) and `uBrushColor`; no triangles, and one branch on a uniform while no finger is down. Plants are not tinted.
+
+**Shaping** (`ui/shapeFlow.ts` pure, `ui/powerControl.ts` DOM): Raise / Lower at the right edge once an effigy stands; a tap on the active one leaves it. With a power on, `GestureTracker.holdDrags` makes a hold keep its pointer (`holdMove`, `holdEnd` instead of `drag`): a stroke. A drag begun before the hold fires still turns the world; a second finger ends the stroke and pinches. One dab is out at a time: the next waits for the sim's answer, for 250 ms, and up to 1 s more until the last one is drawn. A still finger keeps its place though the ground rises under it. Refusals are checked with `Sim.check` and shown once while the finger rests.
+
+**Cost** (4-core VM): `elevationAt` in the edited area with 0 / 100 / 2,048 edits 1.3-2.0 / 1.9-2.2 / 2.5-3.5 us, elsewhere unchanged; a finest chunk 4.2 / 5.7 / 5.8 ms, but 7-12 ms with 300 and 17-38 ms with 2,000 edits piled on one spot (only a stroke's back and forth can still do that). Setting the list: 0.7 ms at 2,048, plus 0.1 ms to pack. A dab touches 7.7 finest chunks (max 10) and 17 with their ancestors; dab to fully drawn 175-223 ms with software GL. Not measured on a phone.

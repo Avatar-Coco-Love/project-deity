@@ -1,0 +1,47 @@
+# Save system
+Part of the [architecture index](../ARCHITECTURE.md). A section named in quotes ("Fog of war") that is not on this page is found through that index.
+
+## Save system
+Leave and come back to the same world (M4-05). One slot, saved by itself.
+
+**What is saved** (`src/sim/save/`, pure): `SaveData { version, seed, planetGenVersion, tick, timeSpeed, faithUnits, effigies, fog { n, cells }, terrainEdits (packed), people, settlements, camera? }`, plain data and typed arrays. The planet is not in it: it is generated from the seed (or comes from the planet cache) and the rest is laid over it.
+- `captureSave({ view, camera }) -> SaveData` takes it from one immutable `SimView`, so it is always one whole tick. Commands still waiting for a tick are not in it. It shares the view's arrays; storing clones them. `sameSave(a, b)` tells for free whether anything changed.
+- `readSave(raw) -> { kind: 'ok', save } | 'newer' | 'unreadable'` believes nothing: types, ranges, lengths, caps, unit vectors, unique ids. One fault refuses the whole save; only a bad `camera` is dropped alone. It never throws.
+- `savedSimOptions(save)` are the `createSim` options to go on from. `newWorldSave(seed)` is a world nobody has seen: `isUnopened(save)`, so it gets the opening.
+- **Not saved:** weather and wildlife. They start again from the seed and the saved tick, always the same for that tick, but not as they were before closing (a storm may be gone, a herd elsewhere). Nor an open question, a selected power or overlay, or the fraction of a tick.
+
+**To add a field** (every M5 system with state):
+1. Add it to `SaveData`, `captureSave`, `sameSave` and `savedSimOptions` (with a `SimOptions` entry that restores it).
+2. Check it in `readSave`, with a cap that no honest world can reach: a refused save is a lost world.
+3. Raise `SAVE_VERSION` by one and add `MIGRATIONS[<old version>]` (`migrations.ts`): it returns the old save with the field set as for a world that never had it. The same goes for a change of meaning (tick rate, `FAITH_UNITS`, `FOG_GRID_N`). Steps run one after the other and the result is checked like any save.
+4. Keep `tests/sim/save/v1.ts` as it is, add a fixture of the version you leave behind, and extend the round trip in `save.test.ts`.
+
+**Storing** (`src/storage/`, no DOM): `saveStore.ts` is the thin IndexedDB part (database `deity-save`), `saveSlot.ts` the rules.
+- `SaveSlot.load()` waits at most 5 s and never rejects. `update(now, source)` every frame writes every 10 s of real time if something changed; `flush(source)` writes at once on `visibilitychange` to hidden and on `pagehide`. The write is handed to the browser within that call, so it survives the page.
+- Nothing is written before the slot was read, nor before the player sees the world (`playing` in `main.ts`).
+- **Order:** transactions of one store run in the order they were made. While a regular write is unanswered no other is added.
+- **Effigies** are saved the moment they are raised, and so is the arrival of people.
+- **Two tabs:** loading a save draws a **turn**, a number higher than any before (`max(highest + 1, clock)`), and the tab writes one record under that key: `{ rev, save }`. The highest turn counts, whatever the order of the writes, so nothing has to be asked before a write. The older tab learns at its next write that there is a higher turn, says so and stops. If the later tab leaves before it saved any world, the older one's is found.
+- **Deleted database** (cleared site data during play): the tab goes on writing under its turn, and the same rule holds; the clock makes sure that a tab opened afterwards outranks it. A paused, untouched world is written again only when something changes.
+- **Full storage at the start:** taking the save over is a write, so it fails; the save is then only read and played, in the state `failing`. The first write that succeeds draws the turn, in one transaction that checks that the record read is still the one that counts and that its `rev` (raised by every write) is the same. If not, another tab has gone on with the world and keeps it (`taken`).
+- **Slow storage:** a write that hangs for 5 s is given up. A new world whose transaction is already being committed is waited for instead, so the player is never told it failed when it may still land.
+
+| State | Slot | Player reads |
+|---|---|---|
+| `saving` | written | nothing |
+| `failing` (full, also at the start; cut off; hangs) | last good save stays, tried again | progress is not being saved |
+| `taken` (opened in a later tab) | left to that tab | no longer saved, and Reload drops it |
+| `unreadable`, `newer` (later `SAVE_VERSION` or `PLANET_GEN_VERSION`) | kept as it is, never written | it is kept, this world is not saved |
+| `unavailable` (none, refused, no answer in 5 s) | may hold a save: never written | saved worlds cannot be reached |
+
+In the last three the default world starts instead.
+
+**Going on** (`main.ts`): the slot is read before the scene and the sim are made. The edits reach the chunk workers before the first chunk is asked for, so the ground never shows without them. No glimpse is opened and the camera is where it was. The clock is held behind the loading box, for every world (a time button pressed there acts when the box goes): no time passes unseen. The world goes on paused if it was paused, else at 1x (`resumeSpeed`): at 100x a day would pass while the player looks around.
+
+**Another `PLANET_GEN_VERSION`:** the planet is generated anew. Fog and edits stay (an edit is relative to the ground and has its limits everywhere). `Sim.recheckEffigies()` takes away the effigies that now stand in water and gives their price back; a slope alone takes none, as the statue's foot goes 12 m deep. `Sim.recheckSettlements()`, called after it, moves a settlement whose ground has water in it (see "Settlements"). The player is told for 12 s. None of that happens when only data was added to the planet: a save from `PLANET_GROUND_VERSION` or later finds the ground it left (`isGroundRemade`). The refund always pays for a first effigy, and `savedSimOptions` sees to that for any save without one.
+
+**New world** (`ui/saveControl.ts`; texts in `saveText.ts`): a button in the menu, hidden while a question or refusal is shown; it asks first. On yes `SaveSlot.replace(newWorldSave(seed))` stops all saving of this session, swaps the slot in one transaction under a new turn, and the page loads again; a late write of the old world has a lower one. If it fails, nothing was changed and the player may play a new world unsaved (`?seed=`).
+
+**Addresses:** `?seed=`, `?tick=`, `?fog=0` and `?save=0` neither read nor write the slot. `?view=` and `?speed=` override the saved ones, and what is played then is saved.
+
+**Measured** (2026-12-23, headless Chromium / node 22, 4-core VM; 0 -> 2,048 edits): capture 0.001 -> 0.13 ms, with handing it to IndexedDB 0.7-1.0 ms at 2,048, on one frame in 10 s; size 28 -> 110 KB, of which 24 KB fog; people and settlement add 21 KB for 36 persons and 88 KB for 150 with 168 dead (M5-03: 45 and 113 KB in all without edits; copying them for storage 0.2 / 1.0 ms, checking the save 1.2 / 2.4 ms); reading the slot 5 ms (26 ms when the database is new), checking it 0.7 -> 1.1 ms, making the sim 0.1 -> 0.5 ms. Main bundle 260.7 -> 265.7 KB gzip. Not measured on a phone.
