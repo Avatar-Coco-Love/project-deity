@@ -56,6 +56,11 @@ export interface EffigyFrame {
   readonly nowS: number;
   /** Triangles left for statues; the nearest are drawn while they fit. */
   readonly budget: number;
+  /**
+   * Strength (0..1) of the sign of a settlement so many metres away: it gives way to the people who
+   * can be seen there (M5-04). Default: always full.
+   */
+  readonly campShare?: (distanceM: number) => number;
   /** False until the terrain is shown. */
   readonly show: boolean;
 }
@@ -275,6 +280,7 @@ void main() {
     a = max(mark, rim * 0.6);
     col = mix(vec3(0.95, 0.9, 0.78), vec3(1.0, 0.42, 0.08), 1.0 - smoothstep(-0.5 * e, 0.5 * e, door)) *
       (mark / max(a, 0.001));
+    a *= vKind.y;
   } else {
     // A held place: a pulsing ring, gold, or red with a bar across it when refused.
     bool no = vKind.x > 1.5;
@@ -439,7 +445,7 @@ export function createEffigyLayer(options: EffigyLayerOptions): EffigyLayer {
       for (const p of placed) p.height = null;
       homeHeights = [];
     },
-    update({ camera, width, height, nowS, budget, show }) {
+    update({ camera, width, height, nowS, budget, campShare, show }) {
       clock = nowS;
       shown = show;
       signs = [];
@@ -518,7 +524,11 @@ export function createEffigyLayer(options: EffigyLayerOptions): EffigyLayer {
         const ground = (homeHeights[i] ??= surfaceHeight(d.x, d.y, d.z));
         const at = place(d, ground, CAMP_UP_M, EFFIGY_FLAME_M);
         if (!at) return;
-        beacon(at, CAMP_PX, 3, 1);
+        const share = campShare?.(Math.hypot(...at)) ?? 1;
+        if (share <= 0.01) return;
+        beacon(at, CAMP_PX, 3, share);
+        // A sign that is hardly seen is not what a tap means.
+        if (share < 0.4) return;
         projected
           .set(...at)
           .divideScalar(toM)

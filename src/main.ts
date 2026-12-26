@@ -11,6 +11,7 @@ import { createInspectorPanel } from './ui/inspectorPanel';
 import { createMenu } from './ui/menu';
 import { randomWorldSeed, unsavedWorldSearch } from './ui/newWorld';
 import { createOverlayControl } from './ui/overlayControl';
+import { createPeopleStopwatch } from './ui/peopleMeter';
 import { createPerfHud, type PerfHud } from './ui/perfHud';
 import { placeCard, placeKind, unexploredCard } from './ui/placeCard';
 import { createPowerControl } from './ui/powerControl';
@@ -202,8 +203,10 @@ const savedOptions = saved && savedSimOptions(saved);
 const fog =
   savedOptions?.fog ??
   (new URLSearchParams(window.location.search).get('fog') === '0' ? null : createFogGrid());
+const peopleMeter = createPeopleStopwatch(() => performance.now());
 const sim = createSim({
   ...savedOptions,
+  peopleMeter,
   seed,
   startTick,
   weather,
@@ -407,6 +410,7 @@ const scene = createPlanetScene(canvas, {
     const view = sim.getView();
     scene.setWildlife(view.wildlife);
     scene.setFog(view.fog);
+    scene.setPeople(view.people, view.whereabouts);
     updateShaping(t0);
     updateEffigies(t0);
     updateSaving(t0);
@@ -414,6 +418,7 @@ const scene = createPlanetScene(canvas, {
     const { lat, lon } = scene.viewCenter;
     timeControl.update(driver.renderTick, view.timeSpeed, lat, lon, t0);
     simStats.record(t0, performance.now() - t0);
+    peopleMeter.frame(t0);
   },
   onFrame: (start, work) => perfHud?.frame(start, work),
   // The "Creating world..." overlay stays up until the terrain fades in (M3-01a).
@@ -474,7 +479,7 @@ const openGame = (view: PlanetView): void => {
   sim.setWorld(world);
   const t0 = performance.now();
   sim.prepareArrival();
-  console.info(`[people] arrival prepared in ${(performance.now() - t0).toFixed(0)} ms`);
+  console.info(`[people] prepared in ${(performance.now() - t0).toFixed(0)} ms`);
   if (saved && !isUnopened(saved)) {
     resumeGame(saved);
     return;
@@ -500,6 +505,7 @@ perfHud = createPerfHud({
     return {
       ...scene.perf,
       sim: { tick: v.tick, speed: v.timeSpeed, stepMeanMs: s.workMeanMs, stepMaxMs: s.workMaxMs },
+      people: v.whereabouts.length > 0 ? peopleMeter.stats(v.whereabouts.length) : null,
       weather: weather.getView() ? weather.stats : null,
     };
   },
@@ -546,6 +552,8 @@ if (perfFlag) {
     fogUploads: () => scene.debug.fogUploads(),
     // M4-02: what is drawn of the effigies, and the sim's own list.
     effigies: () => ({ ...scene.debug.effigies(), all: sim.getView().effigies }),
+    // M5-04: who is drawn, and where.
+    people: () => scene.debug.people(),
     // M4-05: the save slot; and the sim's whole view.
     slot: () => slot && { state: slot.state, ...slot.stats },
     view: () => sim.getView(),

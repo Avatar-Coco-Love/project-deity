@@ -29,10 +29,14 @@ import {
   wildlifeBudget,
 } from '../../src/render/wildlife/layer';
 import { AMBIENT_TRIANGLES, createAmbientLayer } from '../../src/render/ambient/layer';
+import { PEOPLE_TRIANGLES, createPeopleLayer } from '../../src/render/people/layer';
+import { generateGroup } from '../../src/sim/people';
+import type { Whereabouts } from '../../src/sim/movement';
 import { meadow } from './ambient/helpers';
 import type { WildlifeView } from '../../src/sim/wildlife';
 import { chunkUvBounds, type ChunkId } from '../../src/shared/chunk';
 import { faceUvToSphere } from '../../src/shared/cubeSphere';
+import { localPlane } from '../../src/shared/localPlane';
 import { PLANET_RADIUS_M } from '../../src/shared/scale';
 import { createPlanetGrid } from '../../src/world/planetGrid';
 import { createSyncChunkBuilder } from '../../src/world/chunkBuilder';
@@ -75,6 +79,18 @@ function crowdAt(d: { x: number; y: number; z: number }): WildlifeView {
   };
   const snapshot = { step: 1, tick: 100, populations: new Float32Array(0), herds };
   return { grid: createPlanetGrid(2), previous: snapshot, current: snapshot };
+}
+
+const TOWNSFOLK = generateGroup({ seed: 5, tick: 0, size: 150 });
+/** 150 people, half of them walking, within ~60 m of a direction. */
+function villageAt(d: { x: number; y: number; z: number }): readonly Whereabouts[] {
+  const { at } = localPlane(new THREE.Vector3(d.x, d.y, d.z).normalize());
+  return TOWNSFOLK.persons.map(({ id }, i) => {
+    const place = (k: number) =>
+      at(5 * Math.sqrt(k) * Math.cos(2.4 * k), 5 * Math.sqrt(k) * Math.sin(2.4 * k));
+    const path = i % 2 === 0 ? [place(i)] : [place(i), place(i + 9)];
+    return { id, walk: { path, startTick: 95, speed: 1.2 }, faces: null, thought: null };
+  });
 }
 
 function makeCamera(aspect: number): THREE.PerspectiveCamera {
@@ -226,11 +242,13 @@ describe('vegetation layer', () => {
     leafCap?: number,
     wildlife?: ReturnType<typeof createWildlifeLayer>,
     ambient?: ReturnType<typeof createAmbientLayer>,
+    people?: ReturnType<typeof createPeopleLayer>,
   ): {
     terrain: number;
     plants: number;
     animals: number;
     ambience: number;
+    people: number;
     calls: number;
     instances: number;
   } {
@@ -239,6 +257,7 @@ describe('vegetation layer', () => {
     camera.updateMatrixWorld();
     let terrain = 0;
     const crowd = wildlife && crowdAt(lookedAt(camera));
+    const village = people && villageAt(lookedAt(camera));
     // A few frames so the fade distances follow the budget (the plan never depends on them).
     for (let f = 0; f < 12; f++) {
       terrain = planet.visibleTriangles(camera);
@@ -253,7 +272,20 @@ describe('vegetation layer', () => {
         wind: new THREE.Vector3(),
         show: true,
       });
-      const used = terrain + (ambient?.reservedTriangles ?? 0);
+      let used = terrain + (ambient?.reservedTriangles ?? 0);
+      if (people && village) {
+        people.update({
+          camera,
+          height: 800,
+          people: TOWNSFOLK,
+          whereabouts: village,
+          renderTick: 100 + f,
+          dt: 0.25,
+          budget: FRAME_TRIANGLE_BUDGET - VEGETATION_TRIANGLE_RESERVE - used,
+          show: true,
+        });
+        used += people.reservedTriangles;
+      }
       if (wildlife && crowd) {
         wildlife.update({
           camera,
@@ -287,6 +319,7 @@ describe('vegetation layer', () => {
       ...layer.object.children,
       ...(wildlife?.object.children ?? []),
       ...(ambient ? [ambient.object] : []),
+      ...(people?.object.children ?? []),
     ].filter((m) => m.visible).length;
     for (const child of planet.object.children) {
       const mesh = child as THREE.Mesh;
@@ -299,6 +332,7 @@ describe('vegetation layer', () => {
       plants,
       animals,
       ambience,
+      people: drawn(people?.object.children ?? []),
       calls,
       instances: s.instances[0] + s.instances[1] + s.instances[2],
     };
@@ -322,7 +356,7 @@ describe('vegetation layer', () => {
     ['ground', 0.46, groundStates],
     ['ground', 1.6, groundStates],
   ] as const)(
-    'keeps terrain + ambient life + animals + plants within the triangle and draw-call budgets at every sampled %s camera state, aspect %f',
+    'keeps terrain + ambient life + 150 people + animals + plants within the triangle and draw-call budgets at every sampled %s camera state, aspect %f',
     (kind, aspect, states) => {
       let lowest = 0;
       let groundPlants = 0;
@@ -358,20 +392,32 @@ describe('vegetation layer', () => {
         surfaceHeight: () => 0,
       });
       ambient.setWorld(meadow());
+      const people = createPeopleLayer({
+        radius: 1,
+        uniforms,
+        surfaceAt: (x, y, z, season, rise, out) => planet.surfaceAt(x, y, z, season, rise, out),
+        surfaceHeight: () => 0,
+      });
+      let groundPeople = 0;
       let groundAmbience = 0;
       let t = 0;
       for (const { distance, pitch, heading } of states) {
         orbit.state = { yaw: pitch * 2, pitch, distance, heading };
         const cap = terrainLeafCap(orbit.groundBlend());
         if (distance >= 1.5) expect(cap).toBe(64);
-        const d = settle(planet, layer, camera, t, cap, wildlife, ambient);
+        const d = settle(planet, layer, camera, t, cap, wildlife, ambient, people);
         t += 10;
         expect(
-          d.terrain + d.ambience + d.animals + d.plants + VEGETATION_TRIANGLE_RESERVE,
+          d.terrain + d.ambience + d.people + d.animals + d.plants + VEGETATION_TRIANGLE_RESERVE,
         ).toBeLessThanOrEqual(FRAME_TRIANGLE_BUDGET);
         // Ambient life keeps to its share, and from orbit costs and takes nothing.
         expect(d.ambience).toBeLessThanOrEqual(ambient.reservedTriangles);
         if (distance >= 1.1) expect(ambient.reservedTriangles).toBe(0);
+        // So do the people.
+        expect(d.people).toBeLessThanOrEqual(people.reservedTriangles);
+        if (distance >= 1.5) expect(people.reservedTriangles).toBe(0);
+        if (distance === MIN_DISTANCE_FACTOR)
+          expect(people.reservedTriangles).toBe(PEOPLE_TRIANGLES);
         expect(d.animals).toBeLessThanOrEqual(WILDLIFE_TRIANGLE_CAP);
         expect(wildlife.stats.dotTriangles).toBeLessThanOrEqual(2 * 68);
         // The terrain stays within its share; the rest is the vegetation's.
@@ -383,6 +429,7 @@ describe('vegetation layer', () => {
               VEGETATION_TRIANGLE_RESERVE -
               WILDLIFE_TRIANGLE_CAP -
               AMBIENT_TRIANGLES -
+              PEOPLE_TRIANGLES -
               cap * LOD_TRIANGLES_PER_CHUNK,
           ),
         );
@@ -394,6 +441,7 @@ describe('vegetation layer', () => {
           groundPlants += d.instances;
           groundAnimals += d.animals;
           groundAmbience += d.ambience;
+          groundPeople += d.people;
         }
         // Tree chunks use the plant variant of the terrain material, whole chunks only.
         for (const key of layer.treeChunks) expect(planet.drawnKeys.has(key)).toBe(true);
@@ -408,12 +456,14 @@ describe('vegetation layer', () => {
       layer.dispose();
       wildlife.dispose();
       ambient.dispose();
+      people.dispose();
       planet.dispose();
       // Plants are drawn near the ground (the dense synthetic forest fills the budget there).
       if (kind === 'orbit') expect(lowest).toBeGreaterThan(500);
       else {
         expect(groundAnimals).toBeGreaterThan(10_000);
         expect(groundAmbience).toBeGreaterThan(200);
+        expect(groundPeople).toBeGreaterThan(5000);
         expect(groundPlants).toBeGreaterThan(500);
       }
     },

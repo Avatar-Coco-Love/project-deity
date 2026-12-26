@@ -33,7 +33,7 @@ export function settledNotice(count: number, newcomers: boolean): SaveNotice {
     ? 'came to your effigy and settled nearby'
     : 'found a new home on dry land';
   return {
-    text: `${people(count)} ${news}. Tap their tent to see how they live.`,
+    text: `${people(count)} ${news}. Tap their settlement to see how they live.`,
     reload: false,
   };
 }

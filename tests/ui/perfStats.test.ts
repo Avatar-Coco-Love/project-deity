@@ -141,6 +141,24 @@ describe('perfRows', () => {
     expect(row(snapshot(), 'Sim').value).toBe('-');
     const sim = { tick: 5, speed: 100, stepMeanMs: 0.0123, stepMaxMs: 0.25 };
     expect(row({ ...snapshot(), sim }, 'Sim').value).toBe('x100: 0.012 ms/frame (max 0.25)');
+    expect(row(snapshot(), 'People').value).toBe('-');
+    const people = {
+      count: 41,
+      rulesMeanMs: 0.02,
+      rulesMaxMs: 0.3,
+      thinkingMeanMs: 0.004,
+      thinkingMaxMs: 0.5,
+    };
+    expect(row({ ...snapshot(), people }, 'People')).toMatchObject({
+      value: '41: rules 0.020 (max 0.30), thinking 0.004 (max 0.50) ms/frame',
+      level: 'ok',
+    });
+    const busy = { ...people, thinkingMeanMs: 0.2 };
+    expect(row({ ...snapshot(), sim, people: busy }, 'People').level).toBe('ok');
+    const normal = { ...sim, speed: 1 };
+    expect(row({ ...snapshot(), sim: normal, people: busy }, 'People').level).toBe('warn');
+    const jerky = { ...people, thinkingMaxMs: 4 };
+    expect(row({ ...snapshot(), people: jerky }, 'People').level).toBe('warn');
     expect(row(snapshot(), 'Weather').value).toBe('-');
     const weather = { step: 4000, stepMs: 0.734, lagSteps: 3 };
     expect(row({ ...snapshot(), weather }, 'Weather')).toMatchObject({

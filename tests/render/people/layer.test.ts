@@ -1,0 +1,245 @@
+import * as THREE from 'three';
+import { describe, expect, it } from 'vitest';
+import {
+  PEOPLE_TRIANGLES,
+  campSignShare,
+  createPeopleLayer,
+  focalPx,
+  personPx,
+} from '../../../src/render/people/layer';
+import { lookOf, styleOf } from '../../../src/render/people/looks';
+import { CYCLE_LEGS } from '../../../src/render/people/material';
+import { PAINT, PART_COUNT, peopleMeshes } from '../../../src/render/people/meshes';
+import { createPlanetUniforms } from '../../../src/render/planetMaterials';
+import { latLonToVec3 } from '../../../src/shared/cubeSphere';
+import { PERSON_LOOKS, PERSON_PART } from '../../../src/shared/models/settlement';
+import { PLANET_RADIUS_M } from '../../../src/shared/scale';
+import {
+  type Person,
+  Skill,
+  TICKS_PER_YEAR,
+  type Walk,
+  type Whereabouts,
+  ageAt,
+  generateGroup,
+} from '../../../src/sim';
+
+const M = PLANET_RADIUS_M;
+const at = (east: number, north = 0) => latLonToVec3(north / M, east / M);
+const people = generateGroup({ seed: 5, tick: 0, size: 150 });
+const [first] = people.persons as readonly [Person];
+
+const stand = (id: Whereabouts['id'], east: number, north: number): Whereabouts => ({
+  id,
+  walk: { path: [at(east, north)], startTick: 0, speed: 1 },
+  faces: at(east + 10, north),
+  thought: null,
+});
+/** Everyone in rows, 3 m apart. */
+const crowd = people.persons.map((p, i) => stand(p.id, 3 * (i % 15) - 21, 3 * Math.floor(i / 15)));
+
+/** Ground 100 m high that rises by `slope` to the east. */
+function setup(slope = 0) {
+  const drawnAt = (x: number, z: number): number => 1 + (100 + slope * Math.atan2(x, z) * M) / M;
+  const layer = createPeopleLayer({
+    radius: 1,
+    uniforms: createPlanetUniforms(1, { x: 0, y: 0, z: 1 }),
+    surfaceAt(x, y, z, _season, _rise, out) {
+      out.r = drawnAt(x, z);
+      const n = new THREE.Vector3(x - slope * z, y, z + slope * x).normalize();
+      out.nx = n.x;
+      out.ny = n.y;
+      out.nz = n.z;
+      return true;
+    },
+    surfaceHeight: () => 100 / M,
+  });
+  const camera = new THREE.PerspectiveCamera(60, 0.5, 1e-5, 100);
+  let tick = 0;
+  /** `rate` times real time, the camera `up` metres over the ground at (0, 0), looking down. */
+  const frame = (
+    whereabouts: readonly Whereabouts[],
+    { up = 60, dt = 1 / 60, rate = 1, budget = 1e6, show = true, north = 0 } = {},
+  ): void => {
+    tick += dt * 10 * rate;
+    const c = at(0, north);
+    const r = 1 + (100 + up) / M;
+    camera.position.set(c.x * r, c.y * r, c.z * r);
+    camera.up.set(0, 1, 0);
+    camera.lookAt(0, 0, 0);
+    camera.updateMatrixWorld();
+    layer.update({ camera, height: 800, people, whereabouts, renderTick: tick, dt, budget, show });
+  };
+  const array = (pool: number, name: string): Float32Array =>
+    (layer.object.children[pool] as THREE.Mesh).geometry.getAttribute(name).array as Float32Array;
+  return { layer, frame, array, camera };
+}
+
+describe('looks', () => {
+  it('follow age and trade, and stay the same', () => {
+    const born = (years: number): Person => ({ ...first, birth: -years * TICKS_PER_YEAR });
+    const skilled = (skill: number): Person => ({
+      ...born(30),
+      skills: first.skills.map((_, i) => (i === skill ? 90 : 10)),
+    });
+    expect(lookOf(born(9), 0)).toBe('child');
+    expect(lookOf(born(70), 0)).toBe('elder');
+    expect(lookOf(skilled(Skill.Hunting), 0)).toBe('hunter');
+    expect(lookOf(skilled(Skill.Foraging), 0)).toBe('gatherer');
+    expect(lookOf(skilled(Skill.Building), 0)).toBe('villager');
+    expect(styleOf(born(2), 0).size).toBeLessThan(styleOf(born(9), 0).size);
+    expect(styleOf(born(9), 0).size).toBeLessThan(styleOf(born(15), 0).size);
+    expect(styleOf(first, 0)).toEqual(styleOf(first, 0));
+    expect(styleOf(first, 0)).toEqual(styleOf(first, 100));
+  });
+
+  it('are all there in a group, with clothes by house', () => {
+    const styles = people.persons.map((p) => ({ p, s: styleOf(p, 0) }));
+    expect(new Set(styles.map(({ s }) => s.look)).size).toBe(PERSON_LOOKS.length);
+    expect(new Set(styles.map(({ s }) => s.skin)).size).toBeGreaterThan(2);
+    for (const { p, s } of styles) {
+      const relative = styles.find((o) => o.p.house === p.house);
+      expect(s.cloth).toBe(relative?.s.cloth);
+      expect(s.look === 'child').toBe(ageAt(p, 0) < 16);
+    }
+  });
+});
+
+describe('meshes', () => {
+  it('hold every look in a row, padded with points without area', () => {
+    for (const far of [false, true]) {
+      const m = peopleMeshes(far);
+      expect(m.rows).toBe(PERSON_LOOKS.length);
+      expect(m.texels).toHaveLength(8 * m.rows * m.vertexCount);
+      expect(m.texels.every(Number.isFinite)).toBe(true);
+      expect(m.vertexCount / 3).toBeLessThanOrEqual(far ? 60 : 200);
+      const paints = new Set<number>();
+      for (let v = 0; v < m.vertexCount; v++) {
+        paints.add(m.texels[4 * (m.vertexCount + v) + 3] as number);
+      }
+      for (const paint of [PAINT.Skin, PAINT.Cloth, PAINT.Hair]) expect(paints).toContain(paint);
+    }
+  });
+
+  it('swing free arms, hardly one that holds a tool, not one that holds up a basket', () => {
+    const { swing, pivots, legs } = peopleMeshes(false);
+    const row = (look: (typeof PERSON_LOOKS)[number]) => PERSON_LOOKS.indexOf(look);
+    const arms = (look: (typeof PERSON_LOOKS)[number]) =>
+      Array.from(swing.subarray(3 * row(look), 3 * row(look) + 3));
+    expect(arms('villager')).toEqual([0.5, 0.5, 0]);
+    expect(arms('gatherer')).toEqual([0.5, 0, 0]);
+    const [left, right, carried] = arms('hunter');
+    expect(left).toBe(0.5);
+    expect(right).toBeLessThan(0.2);
+    // The spear turns with the hand that holds it.
+    expect(carried).toBe(right);
+    const pivot = (part: number) => {
+      const i = 3 * (PART_COUNT * row('hunter') + part);
+      return Array.from(pivots.subarray(i, i + 3));
+    };
+    expect(pivot(PERSON_PART.Carried)).toEqual(pivot(PERSON_PART.ArmRight));
+    for (const leg of legs) expect(leg).toBeGreaterThan(0.4);
+  });
+});
+
+describe('people layer', () => {
+  it('puts everyone with the feet on the drawn ground', () => {
+    const { layer, frame, array, camera } = setup(0.3);
+    const some = crowd.slice(0, 20);
+    frame(some);
+    expect(layer.stats.near).toBe(20);
+    const iPos = array(0, 'iPos');
+    for (let i = 0; i < 20; i++) {
+      const p = [0, 1, 2].map(
+        (k) => camera.position.getComponent(k) + (iPos[4 * i + k] as number) / M,
+      ) as [number, number, number];
+      const ground = 1 + (100 + 0.3 * Math.atan2(p[0], p[2]) * M) / M;
+      expect((Math.hypot(...p) - ground) * M).toBeCloseTo(0, 2);
+      // They look east, uphill.
+      expect(array(0, 'iFacing')[4 * i]).toBeGreaterThan(0.99);
+      expect(array(0, 'iMotion')[4 * i + 2]).toBeCloseTo(0.3, 2);
+      expect(array(0, 'iMotion')[4 * i + 3]).toBeCloseTo(0, 2);
+    }
+  });
+
+  it('draws 150 within its share in 2 calls, the nearest in full', () => {
+    const { layer, frame } = setup();
+    expect(layer.object.children).toHaveLength(2);
+    frame(crowd, { up: 90, north: 15 });
+    const { near, far, triangles } = layer.stats;
+    expect(near + far).toBe(150);
+    expect(near).toBeGreaterThan(30);
+    expect(triangles).toBeLessThanOrEqual(PEOPLE_TRIANGLES);
+    expect(layer.reservedTriangles).toBe(PEOPLE_TRIANGLES);
+    frame(crowd, { up: 90, north: 15, budget: 3000 });
+    expect(layer.stats.triangles).toBeLessThanOrEqual(3000);
+    expect(layer.stats.far).toBeGreaterThan(50);
+    frame(crowd, { up: 90, budget: -5 });
+    expect(layer.stats.triangles).toBe(0);
+  });
+
+  it('draws and keeps nothing from afar or while hidden', () => {
+    const { layer, frame } = setup();
+    frame(crowd, { up: 400 });
+    // All in the far version: only what they need.
+    expect(layer.stats.far).toBe(150);
+    expect(layer.reservedTriangles).toBe(layer.stats.triangles);
+    expect(layer.reservedTriangles).toBeLessThan(7000);
+    frame(crowd, { up: 5000 });
+    expect(layer.stats.near + layer.stats.far).toBe(0);
+    expect(layer.reservedTriangles).toBe(0);
+    frame(crowd, { show: false });
+    expect(layer.object.visible).toBe(false);
+    expect(layer.reservedTriangles).toBe(0);
+    frame([]);
+    expect(layer.object.visible).toBe(false);
+  });
+
+  it('steps by the ground covered, stands still when paused, and turns without a jerk', () => {
+    const { layer, frame, array } = setup();
+    const walk: Walk = { path: [at(0), at(8), at(8, 40)], startTick: 0, speed: 1.25 };
+    const w: Whereabouts = { id: first.id, walk, faces: null, thought: null };
+    frame([w]);
+    const cycle = CYCLE_LEGS * (peopleMeshes(false).legs[array(0, 'iLook')[0] as number] as number);
+    let steps = 0;
+    let phase = array(0, 'iMotion')[0] as number;
+    let face = [0, 1, 2].map((k) => array(0, 'iFacing')[k] as number);
+    for (let i = 0; i < 600; i++) {
+      frame([w]);
+      const next = array(0, 'iMotion')[0] as number;
+      steps += (next - phase + 2 * Math.PI) % (2 * Math.PI);
+      phase = next;
+      const now = [0, 1, 2].map((k) => array(0, 'iFacing')[k] as number);
+      const turned = now.reduce((s, v, k) => s + v * (face[k] as number), 0);
+      expect(turned).toBeGreaterThan(0.98);
+      face = now;
+    }
+    expect(face[1]).toBeGreaterThan(0.99);
+    expect(array(0, 'iMotion')[1]).toBeGreaterThan(0.99);
+    const size = array(0, 'iPos')[3] as number;
+    expect((steps / (2 * Math.PI)) * cycle * size).toBeCloseTo(12.5, 0);
+    frame([w], { rate: 0 });
+    frame([w], { rate: 0 });
+    expect(array(0, 'iMotion')[0]).toBe(phase);
+    expect(layer.stats.walking).toBe(1);
+    // At 100x nobody's legs whirl.
+    for (let i = 0; i < 3; i++) frame([w], { rate: 30 });
+    const late = array(0, 'iMotion')[0] as number;
+    frame([w], { rate: 30 });
+    const turn = ((array(0, 'iMotion')[0] as number) - late + 2 * Math.PI) % (2 * Math.PI);
+    expect(turn / (2 * Math.PI) / (1 / 60)).toBeLessThan(2.3);
+  });
+});
+
+describe('sizes on screen', () => {
+  it('people stay readable at village height, and the tent sign gives way close up only', () => {
+    const camera = new THREE.PerspectiveCamera(88, 0.48);
+    const focal = focalPx(camera, 860);
+    expect(personPx(60, focal)).toBeGreaterThanOrEqual(15);
+    expect(personPx(130, focal)).toBeGreaterThan(10);
+    expect(campSignShare(60, focal)).toBe(0);
+    expect(campSignShare(130, focal)).toBeLessThan(1);
+    expect(campSignShare(200, focal)).toBe(1);
+    expect(campSignShare(20_000, focal)).toBe(1);
+  });
+});
