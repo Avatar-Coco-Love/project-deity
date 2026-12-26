@@ -11,6 +11,7 @@
     "format": "prettier --write .",
     "typecheck": "tsc --noEmit",
     "test": "vitest run",
+    "models": "node tools/models/build.mjs",
     "test:changed": "vitest run --changed origin/main"
   },
   "dependencies": {

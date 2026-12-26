@@ -1,0 +1,41 @@
+# A round hut of the first settlers: posts, daub walls, thatch in quarters round a middle pole.
+#@ post_door_left: ground
+#@ post_door_right: ground
+#@ post_left: ground
+#@ post_right: ground
+#@ post_back: ground
+#@ pole_middle: ground
+#@ lintel: post_door_left, post_door_right
+#@ door: post_door_left
+#@ wall_front_left: post_door_left, post_left
+#@ wall_front_right: post_door_right, post_right
+#@ wall_back_left: post_left, post_back
+#@ wall_back_right: post_right, post_back
+#@ roof_front: wall_front_right, lintel, pole_middle
+#@ roof_left: wall_front_left, pole_middle
+#@ roof_back: wall_back_left, pole_middle
+#@ roof_right: wall_back_right, pole_middle
+#@ roof_cap: roof_front, roof_left, roof_back, roof_right
+pivot("base")
+
+post_door_left = wood(pole(2.42, 0.66, 1.75, 0.1))
+post_door_right = wood(pole(2.42, -0.66, 1.75, 0.1))
+post_left = wood(pole(2.46*cos(112.5*pi/180), 2.46*sin(112.5*pi/180), 1.75, 0.13))
+post_right = wood(pole(2.46*cos(112.5*pi/180), -2.46*sin(112.5*pi/180), 1.75, 0.13))
+post_back = wood(pole(-2.27, 0, 1.75, 0.13))
+pole_middle = wood(cyl(0.12, 3.85, segs=3, z0=0))
+lintel = wood(box(0.2, 1.5, 0.2, at=(2.32, 0, 1.6)))
+door = wood(box(0.09, 1.14, 1.5, at=(2.27, 0, 0.75))) | pivot((2.27, 0.57, 0))
+
+_w = [(2.5,0), (2.3,1.8), (2.1,1.8), (2.3,0)]
+wall_front_left = daub(sector(_w, [(14.5,0.954), (22.5,1), (67.5,1), (112.5,1)]))
+wall_front_right = daub(sector(_w, [(-112.5,1), (-67.5,1), (-22.5,1), (-14.5,0.954)]))
+wall_back_left = daub(sector(_w, [(112.5,1), (157.5,1), (180,0.924)]))
+wall_back_right = daub(sector(_w, [(180,0.924), (202.5,1), (247.5,1)]))
+
+_r = [(3.2,1.5), (1.55,2.88), (1.8,2.76), (0.2,4.0), (3.0,1.42)]
+roof_front = thatch(sector(_r, [(-67.5,1), (-22.5,1), (22.5,1)]))
+roof_left = thatch(sector(_r, [(22.5,1), (67.5,1), (112.5,1)]))
+roof_back = thatch(sector(_r, [(112.5,1), (157.5,1), (202.5,1)]))
+roof_right = thatch(sector(_r, [(202.5,1), (247.5,1), (292.5,1)]))
+roof_cap = thatch_old(cone(0.5, 0.12, 0.5, segs=5, z0=3.75))

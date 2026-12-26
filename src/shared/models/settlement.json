@@ -1,0 +1,284 @@
+{
+  "sculta": "0.5.1",
+  "sources": "8ed933021bee05c5f30667b07f7d861b4a0ce1432252dc60e7070fcb00abd9e5",
+  "content": "2efd39abf72111a02ff42672929e85894ee9ed6e7aeb0cf85658c5fec1a46f77",
+  "models": {
+    "campfire": {
+      "triangles": 124,
+      "parts": [
+        {"name":"stones","material":"stone","pivot":[0,0,0],"heldBy":["ground"]},
+        {"name":"logs","material":"wood","pivot":[0,0,0],"heldBy":["ground"]},
+        {"name":"flame","material":"fire","pivot":[0,0.16,0],"heldBy":["logs"]}
+      ],
+      "materials": [
+        {"name":"fire","color":"#ff8c26","glow":1},
+        {"name":"wood","color":"#664226","glow":0},
+        {"name":"stone","color":"#85827a","glow":0}
+      ],
+      "mesh": "AAIoPH7/yAD4/YIAyAD4/YIAyAAw/X7/yAAw/X7/AAD4/X7/AAAw/YIAAAAw/YIAAAD4/en9yADb/zr+yADk/nv9yACm/iv9yACd/+n9AADb/yv9AACd/3v9AACm/jr+AADk/jj/yADxAWX+yABYAfD9yAD6AcL+yACTAjj/AADxAcL+AACTAvD9AAD6AWX+AABYAcgAyADxAT4ByACTAhACyAD6AZsByABYARACAAD6AT4BAACTAsgAAADxAZsBAABYAcYByADk/hcCyADb/9UCyACd/4UCyACm/sYBAADk/oUCAACm/tUCAACd/xcCAADb/wABAgACAwQFBgQGBwQHAQQBAAYFAwYDAgUEAAUAAwcGAgcCAQgJCggKCwwNDgwODwwPCQwJCA4NCw4LCg0MCA0ICw8OCg8KCRAREhASExQVFhQWFxQXERQREBYVExYTEhUUEBUQExcWEhcSERgZGhgaGxwdHhweHx8eGB8YGx0cGh0aGRwfGxwbGh4dGR4ZGCAhIiAiIyQlJiQmJyQnISQhICYlIyYjIiUkICUgIycmIiciIQEBEBiOAIcAygEEAYcAkwFy/4cANv78/ocAbf6OAAUAygH8/gUAbf5y/wUANv4EAQUAkwHIAesAbv8h/usAEgA4/usAkgDfAesA7v84/mkAkgAh/mkAEgDIAWkAbv/fAWkA7v8AAQIAAgMEBQYEBgcEBwEEAQAGBQMGAwIFBAAFAAMHBgIHAgEICQoICgsMDQ4MDg8PDggPCAsNDAoNCgkMDwsMCwoODQkOCQgCABoo8ACgAAAASgCgABz/BgDyA+3/FADyAwAAPv+gAHP/8P/yA/T/Pv+gAI0A8P/yAwwASgCgAOQABgDyAxMANgGgAJz/oACgAAb/oACUAoj/tACUApz/CgCgAJz/jACUApz/oACgADIAoACUArD/FACgAJYAiP+gAAoAiP9EAoIAnP9EApYA/P6gAJYAdP9EApYAiP+gACIBiP9EAqoAAAECAAIDAQQFAQUCBAYHBAcFBggJBgkHCAADCAMJAAgGAAYEBAEACQMCCQIFBQcJCgsMCgwNCw4PCw8MDhARDhEPEAoNEA0REA4LEAsKDQwPDQ8REhMUEhQVFhcUFhQTFhgZFhkXGBIVGBUZGBYTGBMSFBcZFBkV"
+    },
+    "child": {
+      "triangles": 124,
+      "parts": [
+        {"name":"body","material":"cloth","pivot":[0,0,0],"heldBy":["ground"]},
+        {"name":"head","material":"skin","pivot":[0,0.9,0],"heldBy":["body"]},
+        {"name":"arm_left","material":"skin","pivot":[0,0.86,-0.12],"heldBy":["body"]},
+        {"name":"arm_right","material":"skin","pivot":[0,0.86,0.12],"heldBy":["body"]},
+        {"name":"leg_left","material":"skin","pivot":[0,0.42,-0.075],"heldBy":["body"]},
+        {"name":"leg_right","material":"skin","pivot":[0,0.42,0.075],"heldBy":["body"]}
+      ],
+      "materials": [
+        {"name":"skin","color":"#ad7552","glow":0},
+        {"name":"cloth","color":"#b3945c","glow":0},
+        {"name":"hair","color":"#5c361c","glow":0}
+      ],
+      "mesh": "AAEMFNwAaAEAAG4AaAFB/zwAjgOY/3gAjgMAAJL/aAFB/8T/jgOY/yT/aAEAAIj/jgMAAJL/aAG/AMT/jgNoAG4AaAG/ADwAjgNoAAABAgACAwEEBQEFAgQGBwQHBQYICQYJBwgKCwgLCQoAAwoDCwAKCAAIBgAGBAQBAAsDAgsCBQsFBwcJCwEADBQUAHoDm/8UACkEhv99ACkEw/9rAHoDzv+9/3oDzv+r/ykEw/+9/3oDMgCr/ykEPQAUAHoDZQAUACkEegBrAHoDMgB9ACkEPQAAAQIAAgMEBQEEAQAEBgcEBwUGCAkGCQcICgsICwkDAgsDCwoDCggDCAYDBgQEAAMLAgELAQULBQcHCQsBAgwUlAAsBLX/FwAIBGr/9f+CBI3/VACdBMf/m//lA7X/lf9mBMf/m//lA0sAlf9mBDkAFwAIBJYA9f+CBHMAlAAsBEsAVACdBDkAAAECAAIDAQQFAQUCBgcFBgUECAkHCAcGCgsJCgkIAAMLAAsKAAoIAAgGAAYEBAEACwMCCwIFCwUHBwkLAgAMFCgARQOp/9j/RQOp/9j/rwJA/ygArwJA/9j/cwNn/9j/yQL0/igAcwNn/ygAyQL0/jIAJgJC/4IAJgJC/zIAJgLy/oIAJgLy/gABAgACAwQFAgQCAQQGBwQHBQYAAwYDBwMCCAMICQIFCgIKCAcLCgcKBQMJCwMLBwYEAQYBAAkICgkKCwMADBQoAHMDmQDY/3MDmQDY/8kCDAEoAMkCDAHY/0UDVwDY/68CwAAoAEUDVwAoAK8CwAAyACYCDgGCACYCDgEyACYCvgCCACYCvgAAAQIAAgMBBAUBBQIEBgcEBwUAAwcABwYDAggDCAkFCggFCAIHCwoHCgUHAwkHCQsGBAEGAQAJCAoJCgsEAAgM0f+kAeT/LwCkAeT/LwCkAYX/0f+kAYX/0f8AAOT/0f8AAIX/LwAAAIX/LwAAAOT/AAECAAIDBAUGBAYHBAcBBAEABgUDBgMCBQQABQADBwYCBwIBBQAIDNH/pAF7AC8ApAF7AC8ApAEcANH/pAEcANH/AAB7ANH/AAAcAC8AAAAcAC8AAAB7AAABAgACAwQFBgQGBwQHAQQBAAYFAwYDAgUEAAUAAwcGAgcCAQ=="
+    },
+    "child_far": {
+      "triangles": 38,
+      "parts": [
+        {"name":"body","material":"cloth","pivot":[0,0,0],"heldBy":["ground"]},
+        {"name":"head","material":"hair","pivot":[0,0.9,0],"heldBy":["body"]},
+        {"name":"arm_left","material":"skin","pivot":[0,0.86,-0.12],"heldBy":["body"]},
+        {"name":"arm_right","material":"skin","pivot":[0,0.86,0.12],"heldBy":["body"]},
+        {"name":"leg_left","material":"skin","pivot":[0,0.42,-0.075],"heldBy":["body"]},
+        {"name":"leg_right","material":"skin","pivot":[0,0.42,0.075],"heldBy":["body"]}
+      ],
+      "materials": [
+        {"name":"skin","color":"#ad7552","glow":0},
+        {"name":"cloth","color":"#b3945c","glow":0},
+        {"name":"hair","color":"#5c361c","glow":0}
+      ],
+      "mesh": "AAEIDNwAaAEAAAAAaAEk/wAAjgOI/3gAjgMAACT/aAEAAIj/jgMAAAAAaAHcAAAAjgN4AAABAgACAwEEBQEFAgQGBwQHBQYAAwYDBwYEAQYBAAMCBQMFBwEABAQUAGwDAADK/xsEgf+nABsEAADK/xsEfwAAAQIAAwEAAgMCAQMBAgUGrgAUBAAA+P8UBEr/+P+1BAAAQv8UBAAA+P8UBLYAAAECAQMCAwQCBAACBAMBBAEAAgAEBFoAJgJn/9//UwMs/0EAbwNn/9//UwOi/wABAgADAQACAwIBAwMABARaACYCmQDf/1MDXgBBAG8DmQDf/1MD1AAAAQIAAwEAAgMCAQMEAAQEAAAAALX/1f+kAWr/VwCkAbX/1f+kAQAAAAECAAMBAAIDAgEDBQAEBAAAAABLANX/pAEAAFcApAFLANX/pAGWAAABAgADAQACAwIBAw=="
+    },
+    "effigy_straw": {
+      "triangles": 264,
+      "parts": [
+        {"name":"post","material":"wood","pivot":[0,0,0],"heldBy":["ground"]},
+        {"name":"rocks","material":"stone","pivot":[0,0,0],"heldBy":["ground"]},
+        {"name":"robe","material":"thatch","pivot":[0,4.4,0],"heldBy":["post"]},
+        {"name":"arm_left","material":"wood","pivot":[0,4.1,-0.4],"heldBy":["post"]},
+        {"name":"arm_right","material":"wood","pivot":[0,4.1,0.4],"heldBy":["post"]},
+        {"name":"head","material":"wood","pivot":[0,4.5,0],"heldBy":["post"]}
+      ],
+      "materials": [
+        {"name":"wood","color":"#664226","glow":0},
+        {"name":"thatch","color":"#c29c4d","glow":0},
+        {"name":"dark","color":"#2b1f17","glow":0},
+        {"name":"hide","color":"#a8784d","glow":0},
+        {"name":"stone","color":"#85827a","glow":0}
+      ],
+      "mesh": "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"
+    },
+    "elder": {
+      "triangles": 144,
+      "parts": [
+        {"name":"body","material":"cloth","pivot":[0,0,0],"heldBy":["ground"]},
+        {"name":"head","material":"hair","pivot":[0.15,1.24,0],"heldBy":["body"]},
+        {"name":"arm_left","material":"cloth","pivot":[0.13,1.18,-0.15],"heldBy":["body"]},
+        {"name":"arm_right","material":"cloth","pivot":[0.13,1.18,0.15],"heldBy":["body"]},
+        {"name":"leg_left","material":"skin","pivot":[0.04,0.55,-0.1],"heldBy":["body"]},
+        {"name":"leg_right","material":"skin","pivot":[0.04,0.55,0.1],"heldBy":["body"]},
+        {"name":"carried","material":"wood","pivot":[0.55,1.05,0.26],"heldBy":["arm_right"]}
+      ],
+      "materials": [
+        {"name":"cloth","color":"#ccc2a8","glow":0},
+        {"name":"wood","color":"#664226","glow":0},
+        {"name":"skin","color":"#ad7552","glow":0},
+        {"name":"hair","color":"#b8b5ad","glow":0}
+      ],
+      "mesh": "AAAMFEoBeAAAAKUAeADi/t8A9gRt/zQB9gQAAFv/eADi/jUA9gRt/7b+eAAAAOD/9gQAAFv/eAAeATUA9gSTAKUAeAAeAd8A9gSTAAABAgACAwEEBQEFAgQGBwQHBQgJBwgHBgoLCQoJCAADCwALCgAKCAAIBgAGBAQBAAsDAgsCBQsFBwcJCwECDBQ6Ac4Eyv/cAM4ElP/cAIoFff9NAYoFv/9+AM4Eyv9rAIoFv/9+AM4ENgBrAIoFQQDcAM4EbADcAIoFgwA6Ac4ENgBNAYoFQQAAAQIAAgMEBQIEAgEEBgcEBwUGCAkGCQcKCwkKCQgKAAMKAwsACggACAYABgQEAQALAwILAgULBQcHCQsBAxQgSgEQBAAANgEQBOz/NgE8BZL/pAE8BQAAIgEQBAAAyAA8BQAANgEQBBQANgE8BW4AZQGNBbD/4ABnBV//ugDoBYX/IQEGBsL/WgBABbD/VADLBcL/WgBABVAAVADLBT4A4ABnBaEAugDoBXsAZQGNBVAAIQEGBj4AAAECAAIDAQQFAQUCBAYHBAcFBgADBgMHBgQBBgEAAwIFAwUHCAkKCAoLDA0KDAoJDA4PDA8NDhARDhEPEhMREhEQEggLEgsTCBIQCBAOCA4MDAkIEwsKEwoNEw0PDxETAgAMFEsAfwSZ/0EApwMT/68ApwMT/7kAfwSZ/0sAuQQ7/0EAxQOp/rkAuQQ7/68AxQOp/s0A8wIp/zsB8wIp/80A6QK7/jsB6QK7/gABAgACAwQFAQQBAAQGBwQHBQYDAgYCBwIBCAIICQEFCgEKCAcLCgcKBQIJCwILBwYEAAYAAwkICgkKCwMADBSsAMAEzQA9AQgETwE9AQgE4QCsAMAEXwBYAHgEzQAbAaADTwFYAHgEXwAbAaAD4QACAk8EOwECAk8EzQAiAuUDOwEiAuUDzQAAAQIAAgMEBQEEAQAEBgcEBwUGAwIGAgcCAQgCCAkBBQoBCggHCwoHCgUCCQsCCwcGBAAGAAMJCAoJCgsEAggM7P8mAtj/ZAAmAtj/ZAAmAmD/7P8mAmD/7P8AANj/7P8AAGD/ZAAAAGD/ZAAAANj/AAECAAIDBAUGBAYHBAcBBAEABgUDBgMCBQQABQADBwYCBwIBBQIIDOz/JgKgAGQAJgKgAGQAJgIoAOz/JgIoAOz/AACgAOz/AAAoAGQAAAAoAGQAAACgAAABAgACAwQFBgQGBwQHAQQBAAYFAwYDAgUEAAUAAwcGAgcCAQYBBghEAgAABAEXAgAA6gAVAqQG5gBJAqQGBAEXAgAAHgEVAqQGIgEAAQIAAgMBBAUBBQIEAAMEAwUEAQADAgU="
+    },
+    "elder_far": {
+      "triangles": 42,
+      "parts": [
+        {"name":"body","material":"cloth","pivot":[0,0,0],"heldBy":["ground"]},
+        {"name":"head","material":"hair","pivot":[0.15,1.24,0],"heldBy":["body"]},
+        {"name":"arm_left","material":"cloth","pivot":[0.13,1.18,-0.15],"heldBy":["body"]},
+        {"name":"arm_right","material":"cloth","pivot":[0.13,1.18,0.15],"heldBy":["body"]},
+        {"name":"leg_left","material":"skin","pivot":[0.04,0.55,-0.1],"heldBy":["body"]},
+        {"name":"leg_right","material":"skin","pivot":[0.04,0.55,0.1],"heldBy":["body"]},
+        {"name":"carried","material":"wood","pivot":[0.55,1.05,0.26],"heldBy":["arm_right"]}
+      ],
+      "materials": [
+        {"name":"cloth","color":"#ccc2a8","glow":0},
+        {"name":"wood","color":"#664226","glow":0},
+        {"name":"skin","color":"#ad7552","glow":0},
+        {"name":"hair","color":"#b8b5ad","glow":0}
+      ],
+      "mesh": "AAAIDEoBeAAAAAAAeAC2/ooA9gRW/zQB9gQAALb+eAAAAOD/9gQAAAAAeABKAYoA9gSqAAABAgACAwEEBQEFAgYHBQYFBAADBwAHBgYEAQYBAAMCBQMFBwECBATcAL8EAACNAHsFeP96AXsFAACNAHsFiAAAAQIAAwEAAgMCAQMBAwUGgQFzBQAAvgBzBT3/vgAfBgAA+/9zBQAAvgBzBcMAAAECAQMCAwQCBAACBAMBBAEAAgAEBAQB7gJA/1UAjgTv/tsAtwRA/1UAjgSR/wABAgADAQACAwIBAwMABAQSAhoEvQB0AHAEbACfAPUEvQB0AHAEDgEAAQIAAwEAAgMCAQMEAgQEKAAAAJz/9f8mAkT/jgAmApz/9f8mAvT/AAECAAMBAAIDAgEDBQIEBCgAAABkAPX/JgIMAI4AJgJkAPX/JgK8AAABAgADAQACAwIBAwYBBAQmAgAABAENAqQG2QBYAqQGBAENAqQGLwEAAQIAAwEAAgMCAQM="
+    },
+    "gatherer": {
+      "triangles": 172,
+      "parts": [
+        {"name":"body","material":"cloth","pivot":[0,0,0],"heldBy":["ground"]},
+        {"name":"head","material":"hair","pivot":[0,1.38,0],"heldBy":["body"]},
+        {"name":"arm_left","material":"skin","pivot":[0,1.32,-0.15],"heldBy":["body"]},
+        {"name":"arm_right","material":"skin","pivot":[0,1.32,0.15],"heldBy":["body"]},
+        {"name":"leg_left","material":"skin","pivot":[0.02,0.6,-0.1],"heldBy":["body"]},
+        {"name":"leg_right","material":"skin","pivot":[0.02,0.6,0.1],"heldBy":["body"]},
+        {"name":"carried","material":"thatch","pivot":[0,1.68,0],"heldBy":["head","arm_right"]}
+      ],
+      "materials": [
+        {"name":"skin","color":"#ad7552","glow":0},
+        {"name":"cloth","color":"#406b73","glow":0},
+        {"name":"thatch","color":"#c29c4d","glow":0},
+        {"name":"clay","color":"#b35c38","glow":0},
+        {"name":"hair","color":"#382114","glow":0}
+      ],
+      "mesh": "AAEMFDYByAAAAJsAyAD0/ksAeAV+/5YAeAUAAGX/yAD0/rX/eAV+/8r+yAAAAGr/eAUAAGX/yAAMAbX/eAWCAJsAyAAMAUsAeAWCAAABAgACAwEEBQEFAgQGBwQHBQYICQYJBwgKCwgLCQoAAwoDCwAKCAAIBgAGBAQBAAsDAgsCBQsFBwcJCwEADBQUAGQFlP8UAB8Gff+FAB8Gv/9yAGQFyv+2/2QFyv+j/x8Gv/+2/2QFNgCj/x8GQQAUAGQFbAAUAB8GgwByAGQFNgCFAB8GQQAAAQIAAgMEBQEEAQAEBgcEBwUGCAkGCQcICgsICwkKAwIKAgsDCggDCAYDBgQEAAMLAgELAQULBQcHCQsBBBQgOP9ABmQAnP9ABmQAnP9ABpz/OP9ABpz/OP+wBGQAOP+wBJz/nP+wBJz/nP+wBGQAnQAjBrD/GAD9BV//8v9+BoX/WQCcBsL/kv/WBbD/jP9hBsL/kv/WBVAAjP9hBj4AGAD9BaEA8v9+BnsAnQAjBlAAWQCcBj4AAAECAAIDBAUGBAYHBAcBBAEABgUDBgMCBQQABQADBwYCBwIBCAkKCAoLDA0KDAoJDA4PDA8NDhARDhEPEhMREhEQEggLEgsTCBIQCBAOCA4MDAkIEwsKEwoNEw0PDxETAgAMFC0AEgWR/9P/EgWR/9P/DgT//i0ADgT//tP/PgVD/9P/JgSp/i0APgVD/y0AJgSp/ksAIAMB/6UAIAMB/0sAIAOn/qUAIAOn/gABAgACAwQFAgQCAQQGBwQHBQYAAwYDBwMCCAMICQIFCgIKCAcLCgcKBQMJCwMLBwYEAQYBAAkICgkKCwMADBQtAEcFdQDT/0cFdQAjAOQFFAF9AOQFFAHT/wkFtwAjANQFbAEtAAkFtwB9ANQFbAHT//wGxQAtAPwGxQDT/xQHGwEtABQHGwEAAQIAAgMEBQIEAgEGBwUGBQQGAAMGAwcCCAkCCQMCBQoCCggFBwsFCwoDCQsDCwcGBAEGAQAJCAoJCgsEAAgM3f9YAtP/SwBYAtP/SwBYAmX/3f9YAmX/3f8AANP/3f8AAGX/SwAAAGX/SwAAANP/AAECAAIDBAUGBAYHBAcBBAEABgUDBgMCBQQABQADBwYCBwIBBQAIDN3/WAKbAEsAWAKbAEsAWAItAN3/WAItAN3/AACbAN3/AAAtAEsAAAAtAEsAAACbAAABAgACAwQFBgQGBwQHAQQBAAYFAwYDAgUEAAUAAwcGAgcCAQYCDBSqAJAGAABVAJAGbf+HAIoHFv8OAYoHAACr/5AGbf95/4oHFv9W/5AGAADy/ooHAACr/5AGkwB5/4oH6gBVAJAGkwCHAIoH6gAAAQIAAgMBBAUBBQIGBwUGBQQGCAkGCQcKCwkKCQgKAAMKAwsACggACAYABgQEAQALAwILAgULBQcHCQsGAwoQ3ABsBwAARABsBy//GQDkB7T/UADkBwAATv9sB3//v//kB9H/Tv9sB4EAv//kBy8ARABsB9EAGQDkB0wAAAECAAIDBAUCBAIBBAYHBAcFBggJBgkHCAADCAMJAAgGAAYEBAEACQMCCQIFBQcJ"
+    },
+    "gatherer_far": {
+      "triangles": 42,
+      "parts": [
+        {"name":"body","material":"cloth","pivot":[0,0,0],"heldBy":["ground"]},
+        {"name":"head","material":"hair","pivot":[0,1.38,0],"heldBy":["body"]},
+        {"name":"arm_left","material":"skin","pivot":[0,1.32,-0.15],"heldBy":["body"]},
+        {"name":"arm_right","material":"skin","pivot":[0,1.32,0.15],"heldBy":["body"]},
+        {"name":"leg_left","material":"skin","pivot":[0.02,0.6,-0.1],"heldBy":["body"]},
+        {"name":"leg_right","material":"skin","pivot":[0.02,0.6,0.1],"heldBy":["body"]},
+        {"name":"carried","material":"thatch","pivot":[0,1.68,0],"heldBy":["head","arm_right"]}
+      ],
+      "materials": [
+        {"name":"skin","color":"#ad7552","glow":0},
+        {"name":"cloth","color":"#406b73","glow":0},
+        {"name":"thatch","color":"#c29c4d","glow":0},
+        {"name":"hair","color":"#382114","glow":0}
+      ],
+      "mesh": "AAEIDDYByAAAAAAAyADK/gAAeAVq/5YAeAUAAMr+yAAAAGr/eAUAAAAAyAA2AQAAeAWWAAABAgACAwEEBQEFAgQGBwQHBQYAAwYDBwYEAQYBAAMCBQMFBwEABAQUAFUFAADF/xAGeP+xABAGAADF/xAGiAAAAQIAAwEAAgMCAQMBAwUGuQAJBgAA9v8JBj3/9v+1BgAAM/8JBgAA9v8JBsMAAAECAQMCAwQCBAACBAMBBAEAAgAEBHgAIAM9/9v/HwX7/ksAOQU9/9v/HwV//wABAgADAQACAwIBAwMABAQAAAgHyQAmACgFhwC0/ygFyQAmACgFCwEAAQIAAwEAAgMCAQMEAAQEFAAAAJz/5P9YAkn/dABYApz/5P9YAu//AAECAAMBAAIDAgEDBQAEBBQAAABkAOT/WAIRAHQAWAJkAOT/WAK3AAABAgADAQACAwIBAwYCBAQAAJAGAABg/+4H6/5AAe4HAABg/+4HFQEAAQIAAwEAAgMCAQM="
+    },
+    "home": {
+      "triangles": 308,
+      "parts": [
+        {"name":"post_door_left","material":"wood","pivot":[2.42,0,-0.66],"heldBy":["ground"]},
+        {"name":"post_door_right","material":"wood","pivot":[2.42,0,0.66],"heldBy":["ground"]},
+        {"name":"post_left","material":"wood","pivot":[-0.941,0,-2.273],"heldBy":["ground"]},
+        {"name":"post_right","material":"wood","pivot":[-0.941,0,2.273],"heldBy":["ground"]},
+        {"name":"post_back","material":"wood","pivot":[-2.27,0,0],"heldBy":["ground"]},
+        {"name":"pole_middle","material":"wood","pivot":[0.03,0,0],"heldBy":["ground"]},
+        {"name":"lintel","material":"wood","pivot":[2.32,1.5,0],"heldBy":["post_door_left","post_door_right"]},
+        {"name":"door","material":"wood","pivot":[2.27,0,-0.57],"heldBy":["post_door_left"]},
+        {"name":"wall_front_left","material":"daub","pivot":[0.676,0,-1.406],"heldBy":["post_door_left","post_left"]},
+        {"name":"wall_front_right","material":"daub","pivot":[0.676,0,1.406],"heldBy":["post_door_right","post_right"]},
+        {"name":"wall_back_left","material":"daub","pivot":[-1.557,0,-1.155],"heldBy":["post_left","post_back"]},
+        {"name":"wall_back_right","material":"daub","pivot":[-1.557,0,1.155],"heldBy":["post_right","post_back"]},
+        {"name":"roof_front","material":"thatch","pivot":[1.516,1.42,0.866],"heldBy":["wall_front_right","lintel","pole_middle"]},
+        {"name":"roof_left","material":"thatch","pivot":[0.866,1.42,-1.516],"heldBy":["wall_front_left","pole_middle"]},
+        {"name":"roof_back","material":"thatch","pivot":[-1.516,1.42,-0.866],"heldBy":["wall_back_left","pole_middle"]},
+        {"name":"roof_right","material":"thatch","pivot":[-0.866,1.42,1.516],"heldBy":["wall_back_right","pole_middle"]},
+        {"name":"roof_cap","material":"thatch","pivot":[0.048,3.75,0],"heldBy":["roof_front","roof_left","roof_back","roof_right"]}
+      ],
+      "materials": [
+        {"name":"wood","color":"#664226","glow":0},
+        {"name":"thatch","color":"#c29c4d","glow":0},
+        {"name":"thatch_old","color":"#9e783b","glow":0},
+        {"name":"daub","color":"#b8946b","glow":0}
+      ],
+      "mesh": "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"
+    },
+    "hunter": {
+      "triangles": 172,
+      "parts": [
+        {"name":"body","material":"hide","pivot":[0,0,0],"heldBy":["ground"]},
+        {"name":"head","material":"skin","pivot":[0,1.42,0],"heldBy":["body"]},
+        {"name":"arm_left","material":"skin","pivot":[0,1.36,-0.2],"heldBy":["body"]},
+        {"name":"arm_right","material":"skin","pivot":[0,1.36,0.2],"heldBy":["body"]},
+        {"name":"leg_left","material":"skin","pivot":[0,0.55,-0.1],"heldBy":["body"]},
+        {"name":"leg_right","material":"skin","pivot":[0,0.55,0.1],"heldBy":["body"]},
+        {"name":"carried","material":"wood","pivot":[0.3,1.13,0.37],"heldBy":["arm_right"]}
+      ],
+      "materials": [
+        {"name":"skin","color":"#ad7552","glow":0},
+        {"name":"hide_dark","color":"#734a2e","glow":0},
+        {"name":"hide","color":"#a8784d","glow":0},
+        {"name":"wood","color":"#664226","glow":0},
+        {"name":"stone","color":"#85827a","glow":0},
+        {"name":"hair","color":"#211712","glow":0}
+      ],
+      "mesh": "AAEMFAQB9AEAAIIA9AEf/1oAtgNk/7QAtgMAAH7/9AEf/6b/tgNk//z+9AEAAEz/tgMAAH7/9AHhAKb/tgOcAIIA9AHhAFoAtgOcAAABAgACAwEEBQEFAgQGBwQHBQYICQYJBwgKCwgLCQoAAwoDCwAKCAAIBgAGBAQBAAsDAgsCBQsFBwcJCwACCAwn/38F3AB2/3QF3AB2/3QFJP8n/38FJP++/pgC3AC+/pgCJP8N/40CJP8N/40C3AAAAQIAAgMEBQYEBgcEBwEEAQAFAwIFAgYFBAAFAAMHBgIHAgEAAAwUoACYAwAAUACYA3X/bgCMBUH/3ACMBQAAsP+YA3X/kv+MBUH/YP+YAwAAJP+MBQAAsP+YA4sAkv+MBb8AUACYA4sAbgCMBb8AAAECAAIDAQQFAQUCBAYHBAcFBggJBgkHCAoLCAsJCgADCgMLAAoIAAgGAAYEBAEACwMCCwIFCwUHBwkLAQAMFHUAkQXI/xQAkQWQ/xQAUwZ5/4kAUwa9/7P/kQXI/5//Uwa9/7P/kQU4AJ//UwZDABQAkQVwABQAUwaHAHUAkQU4AIkAUwZDAAABAgACAwEEBQEFAgYHBQYFBAYICQYJBwgKCwgLCQoAAwoDCwAKCAAIBgAGBAQBAAsDAgsCBQsFBwcJCwEFDBSiAFYGrf8YAC8GWv/x/7UGgf9bANMGwP+O/wcGrf+H/5YGwP+O/wcGUwCH/5YGQAAYAC8GpgDx/7UGfwCiAFYGUwBbANMGQAAAAQIAAgMEBQIEAgEGBwUGBQQGCAkGCQcKCwkKCQgKAAMKAwsACggACAYABgQEAQALAwILAgULBQcHCQsCAAwUNwA2BWj/yf82BWj/yf8rBNf+NwArBNf+yf9qBQj/yf9FBG3+NwBqBQj/NwBFBG3+LQA4A+3+mwA4A+3+LQAwA3/+mwAwA3/+AAECAAIDBAUCBAIBBAYHBAcFBgADBgMHAwIIAwgJAgUKAgoIBwsKBwoFAwkLAwsHBgQBBgEACQgKCQoLAwAMFDYAWAX/AEkAeASfAUkAeAQxATYAWAWRAMr/SAX/AAcAIASfAcr/SAWRAAcAIAQxASYBoQSpASYBoQQ7ATIBMwSpATIBMwQ7AQABAgACAwQFAQQBAAQGBwQHBQYDAgYCBwEICQEJAgEFCgEKCAUHCwULCgIJCwILBwYEAAYAAwkICgkKCwQACAy//yYC3f9BACYC3f9BACYCW/+//yYCW/+//wAA3f+//wAAW/9BAAAAW/9BAAAA3f8AAQIAAgMEBQYEBgcEBwEEAQAGBQMGAwIFBAAFAAMHBgIHAgEFAAgMv/8mAqUAQQAmAqUAQQAmAiMAv/8mAiMAv/8AAKUAv/8AACMAQQAAACMAQQAAAKUAAAECAAIDBAUGBAYHBAcBBAEABgUDBgMCBQQABQADBwYCBwIBBgMGCEoBAAByAR0BAABYAR0BNAhYAUoBNAhyAR0BAACMAR0BNAiMAQABAgACAwEEBQEFAgQAAwQDBQQBAAMCBQYEBghoASAIcgEOASAIPgEnASQJaQE2ASQJcgEOASAIpgEnASQJewEAAQIAAgMBBAUBBQIEAAMEAwUEAQADAgU="
+    },
+    "hunter_far": {
+      "triangles": 42,
+      "parts": [
+        {"name":"body","material":"hide","pivot":[0,0,0],"heldBy":["ground"]},
+        {"name":"head","material":"hair","pivot":[0,1.42,0],"heldBy":["body"]},
+        {"name":"arm_left","material":"skin","pivot":[0,1.36,-0.2],"heldBy":["body"]},
+        {"name":"arm_right","material":"skin","pivot":[0,1.36,0.2],"heldBy":["body"]},
+        {"name":"leg_left","material":"skin","pivot":[0,0.55,-0.1],"heldBy":["body"]},
+        {"name":"leg_right","material":"skin","pivot":[0,0.55,0.1],"heldBy":["body"]},
+        {"name":"carried","material":"wood","pivot":[0.3,1.13,0.37],"heldBy":["arm_right"]}
+      ],
+      "materials": [
+        {"name":"skin","color":"#ad7552","glow":0},
+        {"name":"hide","color":"#a8784d","glow":0},
+        {"name":"wood","color":"#664226","glow":0},
+        {"name":"hair","color":"#211712","glow":0}
+      ],
+      "mesh": "AAEIDA4B9AEAAAAA9AHy/gAAeAVM/7QAeAUAAPL+9AEAAEz/eAUAAAAA9AEOAQAAeAW0AAABAgACAwEEBQEFAgQGBwQHBQYAAwYDBwYEAQYBAAMCBQMFBwEABAQUAIEFAADD/0MGc/+3AEMGAADD/0MGjQAAAQIAAwEAAgMCAQMBAwUGvwA7BgAA9f87Bjf/9f/uBgAAK/87BgAA9f87BskAAAECAQMCAwQCBAACBAMBBAEAAgAEBGQANAML/9L/RwW6/lwAYQUL/9L/RwVc/wABAgADAQACAwIBAwMABAQsAWoE+ADk/ysFpwA5AJoF+ADk/ysFSQEAAQIAAwEAAgMCAQMEAAQEAAAAAJz/yv8mAj7/bAAmApz/yv8mAvr/AAECAAMBAAIDAgEDBQAEBAAAAABkAMr/JgIGAGwAJgJkAMr/JgLCAAABAgADAQACAwIBAwYCBAReAQAAcgETAQAARwEsAfwIcgETAQAAnQEAAQIBAwIDAAIDAQA="
+    },
+    "storage": {
+      "triangles": 320,
+      "parts": [
+        {"name":"leg_front_left","material":"wood","pivot":[0.9,0,-0.9],"heldBy":["ground"]},
+        {"name":"leg_front_right","material":"wood","pivot":[0.9,0,0.9],"heldBy":["ground"]},
+        {"name":"leg_back_left","material":"wood","pivot":[-0.9,0,-0.9],"heldBy":["ground"]},
+        {"name":"leg_back_right","material":"wood","pivot":[-0.9,0,0.9],"heldBy":["ground"]},
+        {"name":"floor_front","material":"wood","pivot":[0.65,1.25,0],"heldBy":["leg_front_left","leg_front_right"]},
+        {"name":"floor_back","material":"wood","pivot":[-0.65,1.25,0],"heldBy":["leg_back_left","leg_back_right"]},
+        {"name":"wall_front","material":"daub","pivot":[0.744,1.41,0.319],"heldBy":["floor_front"]},
+        {"name":"wall_left","material":"daub","pivot":[0.319,1.41,-0.744],"heldBy":["floor_front","floor_back"]},
+        {"name":"wall_back","material":"daub","pivot":[-0.744,1.41,-0.319],"heldBy":["floor_back"]},
+        {"name":"wall_right","material":"daub","pivot":[-0.319,1.41,0.744],"heldBy":["floor_front","floor_back"]},
+        {"name":"hatch","material":"wood","pivot":[1.12,1.65,-0.31],"heldBy":["wall_front"]},
+        {"name":"roof_front","material":"thatch","pivot":[0.837,2.7,0.474],"heldBy":["wall_front"]},
+        {"name":"roof_left","material":"thatch","pivot":[0.474,2.7,-0.837],"heldBy":["wall_left"]},
+        {"name":"roof_back","material":"thatch","pivot":[-0.837,2.7,-0.474],"heldBy":["wall_back"]},
+        {"name":"roof_right","material":"thatch","pivot":[-0.474,2.7,0.837],"heldBy":["wall_right"]},
+        {"name":"roof_cap","material":"thatch","pivot":[0.036,3.85,0],"heldBy":["roof_front","roof_left","roof_back","roof_right"]},
+        {"name":"ladder","material":"wood","pivot":[1.68,-0.032,0],"heldBy":["ground","floor_front"]}
+      ],
+      "materials": [
+        {"name":"wood","color":"#664226","glow":0},
+        {"name":"thatch","color":"#c29c4d","glow":0},
+        {"name":"thatch_old","color":"#9e783b","glow":0},
+        {"name":"daub","color":"#b8946b","glow":0}
+      ],
+      "mesh": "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"
+    },
+    "villager": {
+      "triangles": 144,
+      "parts": [
+        {"name":"body","material":"cloth","pivot":[0,0,0],"heldBy":["ground"]},
+        {"name":"head","material":"skin","pivot":[0,1.4,0],"heldBy":["body"]},
+        {"name":"arm_left","material":"skin","pivot":[0,1.33,-0.17],"heldBy":["body"]},
+        {"name":"arm_right","material":"skin","pivot":[0,1.33,0.17],"heldBy":["body"]},
+        {"name":"leg_left","material":"skin","pivot":[0,0.62,-0.1],"heldBy":["body"]},
+        {"name":"leg_right","material":"skin","pivot":[0,0.62,0.1],"heldBy":["body"]}
+      ],
+      "materials": [
+        {"name":"skin","color":"#ad7552","glow":0},
+        {"name":"cloth","color":"#9e402e","glow":0},
+        {"name":"dark","color":"#2b1f17","glow":0},
+        {"name":"hair","color":"#2b1f17","glow":0}
+      ],
+      "mesh": "AAEMFA4BJgIAAIcAJgIW/1UAeAVt/6oAeAUAAHn/JgIW/6v/eAVt//L+JgIAAFb/eAUAAHn/JgLqAKv/eAWTAIcAJgLqAFUAeAWTAAABAgACAwEEBQEFAgQGBwQHBQYICQYJBwgKCwgLCQoAAwoDCwAKCAAIBgAGBAQBAAsDAgsCBQsFBwcJCwACDBTrAKIDAAB1AKIDNP91AOgDNP/rAOgDAACL/6IDNP+L/+gDNP8V/6IDAAAV/+gDAACL/6IDzACL/+gDzAB1AKIDzAB1AOgDzAAAAQIAAgMBBAUBBQIEBgcEBwUGCAkGCQcICgsICwkKAAMKAwsACggACAYABgQEAQALAwILAgULBQcHCQsBAAwUdQB9Bcj/FAB9BZD/FAA/Bnn/iQA/Br3/s/99Bcj/n/8/Br3/s/99BTgAn/8/BkMAFAB9BXAAFAA/BocAdQB9BTgAiQA/BkMAAAECAAIDAQQFAQUCBgcFBgUEBggJBgkHCAoLCAsJCgADCgMLAAoIAAgGAAYEBAEACwMCCwIFCwUHBwkLAQMMFKIAQgat/xgAGwZa//H/oQaB/1sAvwbA/47/8wWt/4f/ggbA/47/8wVTAIf/ggZAABgAGwamAPH/oQZ/AKIAQgZTAFsAvwZAAAABAgACAwQFAgQCAQYHBQYFBAYICQYJBwoLCQoJCAoAAwoDCwAKCAAIBgAGBAQBAAsDAgsCBQsFBwcJCwIADBQyABwFg//O/xwFg//O/w0E+v4yAA0E+v7O/0gFKf/O/ycEmv4yAEgFKf8yACcEmv5GACAD/P6qACAD/P5GACADmP6qACADmP4AAQIAAgMEBQIEAgEEBgcEBwUGAAMGAwcDAggDCAkCBQoCCggHCwoHCgUDCQsDCwcGBAEGAQAJCAoJCgsDAAwUMgBIBdcAzv9IBdcAzv8nBGYBMgAnBGYBzv8cBX0Azv8NBAYBMgAcBX0AMgANBAYBRgAgA2gBqgAgA2gBRgAgAwQBqgAgAwQBAAECAAIDAQQFAQUCBAYHBAcFAAMHAAcGAwIIAwgJBQoIBQgCBwsKBwoFBwMJBwkLBgQBBgEACQgKCQoLBAAIDMT/bALY/zwAbALY/zwAbAJg/8T/bAJg/8T/AADY/8T/AABg/zwAAABg/zwAAADY/wABAgACAwQFBgQGBwQHAQQBAAYFAwYDAgUEAAUAAwcGAgcCAQUACAzE/2wCoAA8AGwCoAA8AGwCKADE/2wCKADE/wAAoADE/wAAKAA8AAAAKAA8AAAAoAAAAQIAAgMEBQYEBgcEBwEEAQAGBQMGAwIFBAAFAAMHBgIHAgE="
+    },
+    "villager_far": {
+      "triangles": 38,
+      "parts": [
+        {"name":"body","material":"cloth","pivot":[0,0,0],"heldBy":["ground"]},
+        {"name":"head","material":"hair","pivot":[0,1.4,0],"heldBy":["body"]},
+        {"name":"arm_left","material":"skin","pivot":[0,1.33,-0.17],"heldBy":["body"]},
+        {"name":"arm_right","material":"skin","pivot":[0,1.33,0.17],"heldBy":["body"]},
+        {"name":"leg_left","material":"skin","pivot":[0,0.62,-0.1],"heldBy":["body"]},
+        {"name":"leg_right","material":"skin","pivot":[0,0.62,0.1],"heldBy":["body"]}
+      ],
+      "materials": [
+        {"name":"skin","color":"#ad7552","glow":0},
+        {"name":"cloth","color":"#9e402e","glow":0},
+        {"name":"hair","color":"#2b1f17","glow":0}
+      ],
+      "mesh": "AAEIDA4BJgIAAAAAJgLy/gAAeAVW/6oAeAUAAPL+JgIAAFb/eAUAAAAAJgIOAQAAeAWqAAABAgACAwEEBQEFAgQGBwQHBQYAAwYDBwYEAQYBAAMCBQMFBwEABAQUAG0FAADD/y8Gc/+3AC8GAADD/y8GjQAAAQIAAwEAAgMCAQMBAgUGvwAoBgAA9f8oBjf/9f/aBgAAK/8oBgAA9f8oBskAAAECAQMCAwQCBAACBAMBBAEAAgAEBHgAIAMs/9f/KQXi/lMARQUs/9f/KQV2/wABAgADAQACAwIBAwMABAR4ACAD1ADX/ykFigBTAEUF1ADX/ykFHgEAAQIAAwEAAgMCAQMEAAQEAAAAAJz/zf9sAkT/ZgBsApz/zf9sAvT/AAECAAMBAAIDAgEDBQAEBAAAAABkAM3/bAIMAGYAbAJkAM3/bAK8AAABAgADAQACAwIBAw=="
+    }
+  }
+}

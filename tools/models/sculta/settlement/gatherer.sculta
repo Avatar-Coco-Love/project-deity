@@ -1,0 +1,20 @@
+# A woman in a long dress with a basket of fruit on her head. Its arm holds it, so it does not swing.
+#@far
+#@near head__braid, carried__fruit
+#@ body: ground
+#@ head: body
+#@ arm_left: body
+#@ arm_right: body
+#@ leg_left: body
+#@ leg_right: body
+#@ carried: head, arm_right
+body = cloth(gown(0.31, 0.15, 1.2, 0.2), 0.25, 0.42, 0.45)
+head = skin(face(0.02, 1.53, 0.15)) | pivot((0, 0, 1.38))
+head__hair = hair(mop(0.02, 1.53, 0.15), 0.22, 0.13, 0.08)
+head__braid = hair(box(0.1, 0.2, 0.4, at=(-0.15, 0, 1.4)), 0.22, 0.13, 0.08)
+arm_left = skin(limb([(0,0.15,1.32), (0,0.3,1.05), (0.12,0.3,0.8)], 0.045)) | pivot((0, 0.15, 1.32))
+arm_right = skin(limb([(0,-0.15,1.32), (0.08,-0.32,1.5), (0,-0.24,1.8)], 0.045)) | pivot((0, -0.15, 1.32))
+leg_left = skin(leg(0.02, 0.1, 0.6, 0.11)) | pivot((0.02, 0.1, 0.6))
+leg_right = skin(leg(0.02, -0.1, 0.6, 0.11)) | pivot((0.02, -0.1, 0.6))
+carried = thatch(cone(0 if far else 0.17, 0.32 if far else 0.27, 0.35 if far else 0.25, segs=3 if far else 6, z0=1.68)) | pivot((0, 0, 1.68))
+carried__fruit = clay(cone(0.22, 0.08, 0.12, segs=5, z0=1.9))

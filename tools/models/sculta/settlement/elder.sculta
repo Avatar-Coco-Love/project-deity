@@ -1,0 +1,19 @@
+# An old man, bent, in a pale robe, with a staff.
+#@far
+#@near head__beard
+#@ body: ground
+#@ head: body
+#@ arm_left: body
+#@ arm_right: body
+#@ leg_left: body
+#@ leg_right: body
+#@ carried: arm_right
+body = cloth(gown(0.33, 0.17, 1.15, 0.12) | deform("shear", axis=z, factor=0.12, dir=x), 0.80, 0.76, 0.66)
+head = skin(face(0.22, 1.38, 0.15)) | pivot((0.15, 0, 1.24))
+head__hair = hair(mop(0.22, 1.38, 0.15), 0.72, 0.71, 0.68)
+head__beard = hair(cone(0.02, 0.11, 0.3, segs=4, z0=0) | move(0.31, 0, 1.04), 0.72, 0.71, 0.68)
+arm_left = cloth(limb([(0.13,0.15,1.18), (0.12,0.29,0.95), (0.26,0.27,0.75)], 0.055), 0.80, 0.76, 0.66) | pivot((0.13, 0.15, 1.18))
+arm_right = cloth(limb([(0.13,-0.15,1.18), (0.3,-0.28,0.98), (0.53,-0.26,1.05)], 0.055, 1), 0.80, 0.76, 0.66) | pivot((0.13, -0.15, 1.18))
+leg_left = skin(leg(0.04, 0.1, 0.55)) | pivot((0.04, 0.1, 0.55))
+leg_right = skin(leg(0.04, -0.1, 0.55)) | pivot((0.04, -0.1, 0.55))
+carried = wood(cone(0 if far else 0.03, 0.05 if far else 0.035, 1.7, segs=3, z0=0) | move(0.55, -0.26, 0)) | pivot((0.55, -0.26, 1.05))

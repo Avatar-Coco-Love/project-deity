@@ -5,3 +5,4 @@ package-lock.json
 CLAUDE.md
 docs/
 SETUP.md
+src/shared/models/*.json
