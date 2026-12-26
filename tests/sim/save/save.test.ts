@@ -208,6 +208,10 @@ describe('a saved world', () => {
     expect(sameSave(a, { view: sim.getView(), camera: { ...camera } })).toBe(true);
     expect(sameSave(a, { view: sim.getView(), camera: { ...camera, lat: 0.31 } })).toBe(false);
     expect(sameSave(a, { view: sim.getView(), camera: null })).toBe(false);
+    const { chronicle } = a.view;
+    const other = { ...a.view, chronicle: chronicle && { ...chronicle } };
+    expect(chronicle).toBeTruthy();
+    expect(sameSave(a, { view: other, camera })).toBe(false);
     sim.enqueue({ type: 'PlaceEffigy', position: at(1200) });
     sim.tick();
     expect(sim.getView().tick).toBe(a.view.tick);
