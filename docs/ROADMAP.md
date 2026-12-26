@@ -23,13 +23,14 @@ The order for "Continue, go ahead with N PRs" (see CLAUDE.md). Remove a task her
 13. M5-39 - Power and the first two zoom ranks
 14. M5-40 - The small opening: a world that starts with one believer
 15. M5-45 - The small opening: the first minutes
-16. M5-41 - Phone test of the opening (**the owner's**; the next three do not wait for it, M5-06 and what follows do)
+16. M5-48 - Time speeds for players
+17. M5-41 - Phone test of the opening (**the owner's**; the next three do not wait for it, M5-06 and what follows do)
 
 After the opening is built, full text in [later](roadmap/later.md) (bring it here when it is next):
 
-17. M3-32 - Close-up shadows and ambient occlusion
-18. M3-33 - Mist and rim light
-19. M5-42 - People at 100x: does thinking need a worker?
+18. M3-32 - Close-up shadows and ambient occlusion
+19. M3-33 - Mist and rim light
+20. M5-42 - Does thinking need a worker?
 
 Needs the owner and a real phone, so it does not block the list: M1-10, M2-12, and the phone parts of M3-09 and M4-06 (list in "Milestone 4 review", ARCHITECTURE.md).
 
@@ -46,7 +47,7 @@ Needs the owner and a real phone, so it does not block the list: M1-10, M2-12, a
 - [ ] **M2-12 - Real-device measurements**
   Goal: check the M2 budgets on real hardware.
   Acceptance: real-device planet generation time and frame budget notes in `docs/systems/performance.md` (worker and total generation time, main-thread frame work and FPS while rotating, at the surface, with weather on); budgets or generation stages adjusted with evidence.
-  Notes: needs a physical mid-range phone; can be done together with M1-10. Once M3-31 is in, compare quality low and high and decide what phones start on. The IndexedDB cache exists since M2-13: measure both a cold start (`?cache=0`) and a return visit (cache hit), (the 3 s target is no longer a hard limit since 2026-12-21: generation runs behind the loading overlay; record the times and check the overlay's progress feels right). Also measure (from M3-23 and earlier reviews): edge-morph uploads while rotating (bytes and buffer calls per frame), height samples per drag event (~380 for 100 px), wind and current arrow builds while zooming, the sun disc on a 16-bit mediump GPU, and the lighting of plants close up there (their facet normal is highp since M3-23).
+  Notes: needs a physical mid-range phone; can be done together with M1-10. Once M3-31 is in, compare quality low and high and decide what phones start on (first figure, a flagship on high: 90-110 FPS, "Real phones" in performance.md; a mid-range phone is still missing). The IndexedDB cache exists since M2-13: measure both a cold start (`?cache=0`) and a return visit (cache hit), (the 3 s target is no longer a hard limit since 2026-12-21: generation runs behind the loading overlay; record the times and check the overlay's progress feels right). Also measure (from M3-23 and earlier reviews): edge-morph uploads while rotating (bytes and buffer calls per frame), height samples per drag event (~380 for 100 px), wind and current arrow builds while zooming, the sun disc on a 16-bit mediump GPU, and the lighting of plants close up there (their facet normal is highp since M3-23).
 
 ## Milestone 3: Breathtaking world
 27 tasks done; goal, design notes and finished tasks are in the [archive](archive/roadmap-done.md). Each task keeps the M1/M2 rules: pure world/sim data from the seed, generation in workers, budgets met, seam-free across cube faces. Open:
@@ -71,7 +72,7 @@ Depends on: Milestone 4.
 Goal: a small settlement of named people whose days, bodies, beliefs and histories make stories, ruled through love, fear or awe.
 Design: "Settlements: control, planning and survival" and "People, daily life and the god's character" in `docs/DESIGN.md`.
 
-Rules for every task here: state the cost (worker ms, main-thread ms, draw calls, memory) and measure it against the budget it names; what people could still tell tomorrow goes into the chronicle ("The event record"), nowhere else; extend the save format with a migration; document the module on its page in `docs/systems/` and list its interface there; tune numbers in params modules.
+Rules for every task here: state the cost (worker ms, main-thread ms, draw calls, memory) and measure it against the budget it names; what people could still tell tomorrow goes into the chronicle ("The event record"), nowhere else; what exists has a place in the world ("A grounded world" in DESIGN.md); 100x is a test tool, so budgets count at 1x to 4x while results agree at every speed; extend the save format with a migration; document the module on its page in `docs/systems/` and list its interface there; tune numbers in params modules.
 
 ### Phase A: people, belief and a first opening
 In playable slices (D-01): **1** people walk and live (M5-31, 04, 05); **2** they talk about you (M5-32 to 35, 47, 46: shape land near today's settlement and follow the story); **3** the small opening (M5-36 to 40, 45, 41); then daily work and building (M5-42, 06 to 11), in the order the phone test suggests. Design: [chronicle](systems/chronicle.md) and "Where people think" in [simulation](systems/simulation.md). "People budget" below means the table there.
@@ -80,7 +81,7 @@ M5-01 to M5-03 (deposits and fish, person records, first settlement) are done, s
 
 - [ ] **M5-31 - Settlement models from Sculta scripts**
   Goal: buildings and people have a shared look, made from small text scripts instead of hand-placed geometry.
-  Acceptance: [Sculta](https://github.com/wrong-nebula/sculta) scripts and a shared palette in the repo for the trial models; a build-time script turns them into one merged mesh per model (position plus `tint` with glow, as `effigyGeometry()` makes) in a compact committed file, same input same bytes; no GLB loader and nothing of Sculta in the shipped bundle; at least a home, a storage building, the straw effigy (the crude one of M5-40) and four people of different age and look; a triangle limit per model documented in "Performance budgets" and checked by a test, with a cheaper far version for people (150 of them at 180 triangles would be 27k); added download size measured; screenshots in the game's own light. Ready to animate (owner, 2026-12-24): moving parts (arms, legs, head, a carried tool; flames, a sail) are separate parts in the script, and the merged mesh carries a part number per vertex with a pivot per part, so a vertex shader can move them without extra draw calls.
+  Acceptance: [Sculta](https://github.com/wrong-nebula/sculta) scripts and a shared palette in the repo for the trial models; a build-time script turns them into one merged mesh per model (position plus `tint` with glow, as `effigyGeometry()` makes) in a compact committed file, same input same bytes; no GLB loader and nothing of Sculta in the shipped bundle; at least a home, a storage building, the straw effigy (the crude one of M5-40) and four people of different age and look; a triangle limit per model documented in "Performance budgets" and checked by a test, with a cheaper far version for people (150 of them at 180 triangles would be 27k); added download size measured; screenshots in the game's own light. Ready to animate (owner, 2026-12-24): moving parts (arms, legs, head, a carried tool; flames, a sail) are separate parts in the script, and the merged mesh carries a part number per vertex with a pivot per part, so a vertex shader can move them without extra draw calls. Ready to break (owner, 2026-12-26): the home and the storage building are made of 8-20 pieces ("A grounded world" in DESIGN.md), each a part of its own with a name, a material and the pieces that hold it up, in the committed file; the closed side of a piece is modelled where it shows once its neighbour is gone. A test checks the count, that every support exists, and that every chain of supports ends on the ground.
   Notes: Sculta is GPL-3.0, so it stays a development tool at a pinned version. It exports one mesh per material, z up and in metres. Trial of 2026-12-24: 17 models of 116-378 triangles; the bronze effigy has 360 and the straw one 378, against 136 for today's statue (16 may be drawn). Tokens for the same three models: 839 in Sculta, 1,037 in three.js, plus about 1,370 against 340 for the language reference and helpers, so it pays off only over many models or shapes that need cutting. Replacing the statue of today's effigies is not part of this task. M5-04 (people) and M5-07 (buildings) draw the models; do this before them, or they use placeholders.
   The owner liked the trial models (2026-12-24). Their scripts are `sources.txt` of the owner's private artifact "Sculta model set" (https://claude.ai/artifact/SVnitaNbSztoBMiSucebW9); start from those.
   Depends on: no other task.
@@ -88,13 +89,13 @@ M5-01 to M5-03 (deposits and fish, person records, first settlement) are done, s
 - [ ] **M5-04 - Follower movement and rendering**
   Goal: people are seen walking the world.
   Acceptance: paths that respect water, slope and terrain edits; positions interpolated between ticks; instanced low-poly people that vary by age and look, with a walk and an idle motion in the vertex shader, as the animals have (M3-08); work motions come with the activities (M5-06); hidden in fog; 150 people inside the triangle, draw-call and frame budgets, with the sim inside the people budget, 0.1 ms per frame at 1x. People get a fixed share in "Triangle budget split", ahead of the plants (views reach 141k of 150k triangles now). Tests: paths avoid water, follow new edits, determinism at all time speeds.
-  Notes: a tent on a sign stands for the settlement until people and buildings are drawn (`CAMP_PX` in `render/effigies.ts`); decide then from which distance it is still needed. The sim runs on the main thread, up to 1,000 ticks per second at 100x, and one tick costs 0.15 us today: follow the seven points of "Where people think" from the start (positions as a function of the tick, steps spread over ticks, paths asked for ahead from an in-process `Thinker`, a "People" row in the perf HUD), and plan paths on a coarse grid, since one exact height costs 1-2 us. Measure turning and shaping close up before and after ("Milestone 4 review").
+  Notes: a tent on a sign stands for the settlement until people and buildings are drawn (`CAMP_PX` in `render/effigies.ts`); decide then from which distance it is still needed. The sim runs on the main thread, up to 1,000 ticks per second at 100x (test tool), and one tick costs 0.15 us today: follow the seven points of "Where people think" from the start (positions as a function of the tick, steps spread over ticks, paths asked for ahead from an in-process `Thinker`, a "People" row in the perf HUD), and plan paths on a coarse grid, since one exact height costs 1-2 us. Measure turning and shaping close up before and after ("Milestone 4 review").
   Depends on: M5-03, M3-30.
 
 - [ ] **M5-05 - Needs and daily schedule**
   Goal: people have a day.
   Acceptance: hunger, thirst, rest, warmth and company; blocks for work, worship, free time and sleep following local dawn and dusk, with the clock-time fallback; needs can break the schedule, with the reason in `SimView`. Needs are saved with the person. Until M5-07, places to be: a simple layout worked out from the settlement and not saved (a hut per house, the store, a fire), drawn with the M5-31 models and dry like the site. Tests: winter and summer days, polar day and night, 100x agrees with 1x, save and resume in the middle of a day.
-  Notes: people budget; the layout costs at most 2 draw calls and 5k triangles, out of the plants' share. If it grows too large, the layout is a PR of its own.
+  Notes: people budget; the layout costs at most 2 draw calls and 5k triangles, out of the plants' share. If it grows too large, the layout is a PR of its own. These huts are a stopgap: they cannot be damaged and hold no goods; real buildings come with M5-07.
   Depends on: M5-04, M5-31.
 
 - [ ] **M5-32 - Chronicle core**
@@ -136,7 +137,7 @@ M5-01 to M5-03 (deposits and fish, person records, first settlement) are done, s
 - [ ] **M5-36 - Weather the village feels**
   Goal: nature does things the god can be praised or blamed for.
   Acceptance: the weather worker watches the settlements' cells and reports rain and storm there every game hour, compared with what is normal for the place, and its progress after every slice; the settlement keeps and saves how dry it has been (`sky`), and storm, rain and dry spell follow from that; reports enter at a fixed tick and the sim waits for a late worker, not for a failed one ("How a system reports"); in a dry spell people bring home less water and grow thirsty (nobody dies of it yet), rain ends that. Tests: same events at 1x and 100x and with a slow fake worker, a failed worker does not stop the game, closing and reopening ten times does not end a dry spell or repeat a storm, a storm read as wrath by some and as chance by others.
-  Cost: worker < 0.05 ms per weather step; main thread nothing measurable; at 100x the wait must not show (time runs at 95 % or more of its speed).
+  Cost: worker < 0.05 ms per weather step; main thread nothing measurable; at the player speeds (up to 4x) the wait must not show (time runs at 95 % or more of its speed); at 100x it may.
   Depends on: M5-34.
 
 - [ ] **M5-37 - Rain and lightning**
@@ -148,7 +149,7 @@ M5-01 to M5-03 (deposits and fish, person records, first settlement) are done, s
 - [ ] **M5-38 - Worship, faith and first prayers**
   Goal: faith comes from people.
   Acceptance: worship hours give faith by the devotion of who prays, in whole units; this replaces the effigy rate of M4-03, but an effigy alone keeps a trickle, so that a world without people is not stuck; a founding group of today gives about what it had before; people with an urgent need pray for it (`Prayed`, open prayers, answered by a miracle, which names the prayer as its cause, or by nature, unanswered after a day, "Legends, prayers and notices"); the readout says where faith comes from. Tests: exact amounts at any speed, one believer's day of worship pays for one rain or two bolts, prayers close and expire, an old save goes on.
-  Cost: people budget. At 100x faith is still almost free ("Milestone 4 review"): do not solve it here, M5-41 asks the owner.
+  Cost: people budget. Tune for 1x to 4x; that faith is almost free at 100x does not matter, players do not get it.
   Depends on: M5-37. Split from M5-15.
 
 - [ ] **M5-39 - Power and the first two zoom ranks**
@@ -169,14 +170,20 @@ M5-01 to M5-03 (deposits and fish, person records, first settlement) are done, s
   Cost: nothing measurable per frame.
   Depends on: M5-40.
 
+- [ ] **M5-48 - Time speeds for players**
+  Goal: the game is played at the speeds it is tuned for.
+  Acceptance: the time buttons show pause, 1x, 2x and 4x (trial values, in one place); 10x and 100x stay for development, shown only with a debug flag in the URL, and `?speed=` still takes them; `SetTimeSpeed` accepts both sets. Tests: which buttons show with and without the flag, 2x and 4x agree with 1x, a world last played at 100x opens at 1x.
+  Notes: owner, 2026-12-26: 100x is not part of the published game. See "Time" in DESIGN.md. The flag must be easy to reach on the owner's phone. Before M5-41, so that the test judges the real pace.
+  Depends on: no other task.
+
 - [ ] **M5-41 - Phone test of the opening**
   Goal: the owner plays it on a phone and decides what follows.
-  Acceptance: a short list to play through (20 minutes); measured there: the perf HUD at whisper and village height, at 1x and 100x, with "People"; answers written into DESIGN.md: is being misunderstood fun and understandable, does the story spread at a good pace, what raises power, time speeds by rank or "skip until something happens", is attachment to people the first aim; "Next up" reordered (daily work M5-06, the hand and wounds M5-12 and M5-18, inner life M5-43, or a wider first village).
+  Acceptance: a short list to play through (20 minutes); measured there: the perf HUD at whisper and village height, at 1x and 4x, with "People"; answers written into DESIGN.md: is being misunderstood fun and understandable, does the story spread at a good pace, what raises power, whether 2x and 4x are the right speeds, by rank or not, or "skip until something happens", is attachment to people the first aim; "Next up" reordered (daily work M5-06, the hand and wounds M5-12 and M5-18, inner life M5-43, or a wider first village).
   Notes: needs the owner. M1-10, M2-12 and the phone parts of M3-09 and M4-06 can be done with it.
-  Depends on: M5-45.
+  Depends on: M5-45, M5-48.
 
 ### Everything later
-In full in [roadmap/later.md](roadmap/later.md): open tasks of milestones 3 and 4 that are not next (M3-26 to M3-29, M3-32, M3-33, M4-07, M4-09, M4-10), the rest of phase A, M5-42 and M5-06 to M5-11 (measuring, work, building, zones, the person sheet, farming, review), phase B is M5-12 to M5-22, M5-43 and M5-44 (bodies, belief and the hand), phase C is M5-23 to M5-30 (settlements that run themselves). Move tasks here when they get near the top of "Next up".
+In full in [roadmap/later.md](roadmap/later.md): open tasks of milestones 3 and 4 that are not next (M3-26 to M3-29, M3-32, M3-33, M4-07, M4-09, M4-10), the rest of phase A, M5-42, M5-06 to M5-11 and M5-49 to M5-51 (measuring, work, goods, building, damage and fire, zones, the person sheet, farming, review), phase B is M5-12 to M5-22, M5-43, M5-44 and M5-52 (bodies, belief and the hand), phase C is M5-23 to M5-30 (settlements that run themselves). Move tasks here when they get near the top of "Next up".
 
 ---
 

@@ -61,7 +61,7 @@ The owner's ideas, refined into one model. Built so far: the group with its stag
 
 ### Catchments and relocation
 - **Catchment yield.** Every production building has a catchment (for example a woodcutter's camp: wood within radius r), and it tracks its catchment yield against its design yield.
-- **When to move.** When the yield stays below a threshold for N days, the planner compares the best new site's score, minus the move cost, against staying. The move cost is a new building less a salvage fraction of the old one. Hysteresis stops flip-flopping.
+- **When to move.** When the yield stays below a threshold for N days, the planner compares the best new site's score, minus the move cost, against staying. The move cost is a new building less what the pieces of the old one give back ("A grounded world"). Hysteresis stops flip-flopping.
 - **Autonomous settlements** move by themselves: salvage, then rebuild near the resource.
 - **Steward settlements** raise a notice instead ("woodcutter's catchment is exhausted: move?"), with the suggested site highlighted.
 - **Nomads use the same mechanism.** Their camps are cheap and portable and their move threshold is high, so moving is their normal life rather than an exception. A band that settles is a group whose move threshold drops as it invests in buildings.
@@ -73,6 +73,35 @@ The owner's ideas, refined into one model. Built so far: the group with its stag
 
 ### What the world offers
 Deposits of stone, clay, salt, iron, copper and tin, and the fish each water can hold (M5-01, "Deposits and fish" in ARCHITECTURE.md). Stone or clay is near almost all good land; ores are a journey, tin the longest, so the bronze and iron ages pull people into the mountains.
+
+## A grounded world: buildings, damage and wreckage (owner direction 2026-12-26; design for M5)
+Agreed with the owner; not built. Tasks: M5-31 (models in pieces), M5-49 (goods), M5-07 (buildings), M5-50 (damage and repair), M5-51 (fire), M5-52 (people caught inside).
+
+**Everything has a place.** What exists is somewhere on the planet: people, buildings, goods, wreckage. Wood lies in a store, in a pile or on a shoulder, and a store that burns takes the food inside with it. A settlement's stocks are the sum of what lies in its places, not a number of their own. This holds in full for controlled settlements and what the player can see. Distant settlements are simplified (simulation LOD), and must agree with what is found when one looks closer.
+
+**Buildings are made of pieces**, about 8 to 20 each: posts, wall sections, roof halves, a door. Fewer would not be worth breaking; more cannot be read on a phone.
+- A piece has a material, the amount that went into it, what holds it up, and one of four states:
+
+| State | In the building | As salvage |
+|---|---|---|
+| Sound | does its work | used again whole |
+| Damaged | does its work worse (draughty, leaking), still holds | used again after some work |
+| Broken | does nothing, holds nothing | some raw material |
+| Destroyed | gone | nothing |
+
+- **The cause decides the state.** A storm tears off roofs and leaves good timber; fire eats wood and thatch and leaves stone; a flood carries light pieces away. So how a building was lost matters afterwards.
+- **Collapse follows simple support rules**, no physics engine: a piece whose supports no longer hold comes down, and the fall damages it and what is under it. The sim decides the result at a fixed tick; the falling itself is animation. This keeps it the same at every speed and after a reload.
+- A building works as well as its pieces do: home quality, storage room and work follow from them.
+- Salvage never gives back more than went in.
+
+**People repair, the god directs.** Repair and salvage are work like any other: people take what lies nearest, first from the wreckage, then from the stores. The player sets priorities and can help; nobody manages single planks.
+
+**Limits that keep it fun:**
+- Damage comes from events worth a story (storm, fire, flood, attack, the god), not from constant wear.
+- A loss must not end a village: the simplest shelter can always be built from what the wreckage gives and what can be gathered by hand nearby, also when a fire left nothing.
+- Wreckage goes away: it is used, cleared, or rots slowly, and loose piles are capped and merged.
+
+**People inside** a collapsing building get out in time until wounds exist (M5-12). From M5-52 on they can be hurt or trapped; others dig them out, or the god lifts the wreckage off them. That is a deed people witness and talk about.
 
 ## People, daily life and the god's character (owner direction 2026-12-23; design for M5)
 How the ideas the owner likes from other games fit into one design. Only the records of persons are built (M5-02). It adds to "Settlements" above; it does not replace it.
@@ -161,7 +190,9 @@ The owner's idea (2026-12-23): start with a single effigy outside a small villag
 | Person | body, mood, skills, family, history |
 
 ### Time
-A day is 16 minutes at 1x and under 10 seconds at 100x, so an infection could kill unseen. Serious events (danger to a favourite, a festering wound, famine, revolt) lower the time speed and raise a notice. The player can turn this off.
+**The published game has low speeds only (owner, 2026-12-26).** 100x, and 10x with it, are tools for development and testing. Players get pause, 1x and something much lower than 100x; the trial is 2x and 4x (M5-48), judged in M5-41. A day is 16 minutes at 1x and 4 at 4x; a year of 8 days is 2 h 8 min and 32 min. So whatever has to happen for the fun of it must happen within minutes at 1x to 4x: tune the pace for that, never for 100x.
+
+Even so an infection could kill unseen. Serious events (danger to a favourite, a festering wound, famine, revolt) lower the time speed and raise a notice. The player can turn this off.
 
 ### Kept for later, or left out
 - Later: trade, specialists who can be recruited, artifacts, progress through harder biomes.
@@ -177,7 +208,7 @@ Agreed in discussion; not built. Designed in D-01 ([chronicle](systems/chronicle
 - *Faith* is spent on miracles. *Power* is the god's rank. What raises it is open; proposed: number of believers, depth of devotion and great deeds together. M5-39 tries a simple form (the sum of the adults' devotion); the owner judges it in M5-41.
 - Rank sets how far the camera can rise: whisper (effigy, path, village smoke), village, valley, region (the world's curve), world (the whole planet). Each rank brings a new kind of play, not only a wider view.
 - The first two ranks come with M5-39, the others later. Zoom is never taken back. Lost power costs miracles or control.
-- Time speeds may also unlock with rank, or give way to "skip until something happens": at 100x faith is almost free ("Milestone 4 review"). Open; asked in M5-41.
+- The faster player speeds (see "Time") may also unlock with rank, or give way to "skip until something happens". Open; asked in M5-41. That faith is almost free at 100x ("Milestone 4 review") no longer matters, since players do not get it.
 
 **Beliefs about the god (strong form, chosen by the owner).** The religion is what people think the god did.
 - A deed is stored once, as a fact. A person holds only a short belief about it: which deed, how they read it (mercy, wrath, ...), how sure they are, and who told them.

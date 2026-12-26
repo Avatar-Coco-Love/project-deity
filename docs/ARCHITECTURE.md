@@ -21,7 +21,7 @@ UI (src/ui)  <--  Render (src/render)  <--  World + Sim (src/world, src/sim)
 - **Saves:** a change to saved state (a new field or a changed meaning) raises `SAVE_VERSION`, adds a migration step from the old version and a test fixture of that old version, in the same PR. Steps: [save](systems/save.md).
 
 ## Simulation loop in short
-- Fixed timestep of 10 ticks per second, decoupled from the frame rate; render interpolates between ticks. The time speed (0, 1, 10, 100) multiplies the ticks, so per-tick work must stay cheap at 1,000 ticks per second.
+- Fixed timestep of 10 ticks per second, decoupled from the frame rate; render interpolates between ticks. The time speed (0, 1, 10, 100) multiplies the ticks. 10x and 100x are development tools; players will get at most about 4x (M5-48). Results must be the same at every speed; frame budgets count at the player speeds.
 - `createSim(options) -> Sim`; `tick()` applies the queued commands, advances one tick, then dispatches the events. `getView()` is a frozen snapshot. No wall clock, no `Math.random()`; headless in tests.
 - The sim runs on the main thread. Heavy systems (weather, wildlife) are stepped from `tick()` while their models run in workers; heavy new ones do the same. People keep their state on the main thread; only slow thinking becomes jobs that can move to a worker ("Where people think", D-01).
 - Full text: "Simulation loop" in [simulation](systems/simulation.md).
@@ -38,14 +38,14 @@ UI (src/ui)  <--  Render (src/render)  <--  World + Sim (src/world, src/sim)
 Modules talk only through the interfaces at the top of their system page ("**Interfaces**"): [simulation](systems/simulation.md) (`Sim`, its driver), [rendering](systems/rendering.md) (`PlanetScene`, `Input`, LOD), [world-queries](systems/world-queries.md) (`World`), [planet-generation](systems/planet-generation.md), [chunks](systems/chunks.md), [god-powers](systems/god-powers.md) (fog, faith, edits), [people](systems/people.md), [save](systems/save.md), [weather](systems/weather.md), [wildlife](systems/wildlife.md). Keep them stable; change or add one only with an update of that list in the same PR.
 
 ## Planned systems (not yet built)
-The life of followers (M5; their records and their settlement exist, see "People" and "Settlements"), the **chronicle** (designed: one record of events, read by beliefs, rumours, legends, prayers and notices; `record(report)`, `SimView.chronicle`; see "The event record"), healing, rain and the other god powers (M5-17, M5-18), volcanoes and disasters, hostile AI (M6). Each will be a module under `src/sim/<system>/` with its own section on a page in `docs/systems/`, listed in the index below, before implementation, stepped from `Sim.tick()`; heavy ones run in a worker like the weather and the wildlife. Built powers: placing effigies ("Effigies") and shaping the land ("Terrain edits").
+The life of followers (M5; their records and their settlement exist, see "People" and "Settlements"), the **chronicle** (designed: one record of events, read by beliefs, rumours, legends, prayers and notices; `record(report)`, `SimView.chronicle`; see "The event record"), **buildings** made of pieces that break, are salvaged and repaired (M5-07, M5-49 to M5-52; "A grounded world" in DESIGN.md), healing, rain and the other god powers (M5-17, M5-18), volcanoes and disasters, hostile AI (M6). Each will be a module under `src/sim/<system>/` with its own section on a page in `docs/systems/`, listed in the index below, before implementation, stepped from `Sim.tick()`; heavy ones run in a worker like the weather and the wildlife. Built powers: placing effigies ("Effigies") and shaping the land ("Terrain edits").
 
 ## Performance budgets (mid-range phone, as a starting point; adjust with measurements)
 - 30 FPS minimum, 60 FPS target during rotation/zoom
 - Visible triangles: <= 150k
 - Draw calls: <= 150
 - Main-thread frame work: <= 10 ms
-- People, of that: 0.1 ms per frame at 1x, 1 ms at 100x on the VM (per tier in "Where people think")
+- People, of that: 0.1 ms per frame at 1x on the VM; 1 ms at 100x is a guide for the development tool, not a limit (per tier in "Where people think")
 - Chunk generation never blocks a frame (workers only)
 - JS heap: <= 300 MB
 - Initial load: <= 5 MB transferred (excluding cached assets)

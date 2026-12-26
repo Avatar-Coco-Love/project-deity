@@ -8,7 +8,7 @@ The limits themselves are in ARCHITECTURE.md, "Performance budgets".
 
 **Triangle budget split (M3-05, camera-dependent since M3-06):** terrain first, capped at `terrainLeafCap(g)` = round(64 - 24 g) leaves (`LOD_MAX_LEAVES` 64 at orbit, `LOD_GROUND_MAX_LEAVES` 40 at the full ground view, `g` = the camera's ground blend: 0 at and above 1.5R, so orbit views are unchanged), passed to the selector as `LodView.maxLeaves` (the drawn cover and the build-ahead scale with it); then the ambient life's (M3-16) fixed 2,560 while the camera is within 480 m (else 0); then the effigies' statues (M4-02), at most 16 x 136 = 2,176 and only what still fits; then animals (M3-08), at most `min(14k, 150k - 2k reserve - visible terrain - ambient)`; vegetation gets `min(90k, 150k - 2k reserve - visible terrain - ambient - animals)`. So in every camera state terrain <= cap x 2,304 triangles and the frame <= 150k triangles and <= cap + 8 + ~6 draw calls; at the ground view the plants are guaranteed >= 150k - 2k - 2.6k - 14k - 40 x 2,304 = 39,280 triangles (~3,000 trees; 53,280 with no animals in sight; 2,176 less among 16 effigies), and in practice get 79-90k because many of the 40 chunks are outside the frustum.
 
-**Latest measurements** (4-core VM, headless Chromium with SwiftShader or node 22, seed `deity`, n = 128; no real phone yet). Before/after tables of single tasks are in their pull requests.
+**Latest measurements** (4-core VM, headless Chromium with SwiftShader or node 22, seed `deity`, n = 128; the only real phone so far is under "Real phones" below). Before/after tables of single tasks are in their pull requests.
 
 | | |
 |---|---|
@@ -22,6 +22,14 @@ The limits themselves are in ARCHITECTURE.md, "Performance budgets".
 | Main thread at planet arrival (`setPlanet` / weather start) | from the cache ~11 / 3-5 ms, once; freshly generated 95-195 / 8-11 ms, once, behind the loading box (measured in H-02, cause not looked into: M3-26) |
 
 Frame rates from these runs say nothing about a real GPU: they are bound by the software rasterizer's fill rate. The first frames after a load take up to 104 ms (shader compile, first uploads), behind or just after the loading box.
+
+**Real phones** (read off the FPS row by the owner; view and 1% low not noted):
+
+| Phone | Date | Quality | FPS |
+|---|---|---|---|
+| Galaxy S26 Ultra (SM-S948U, 12 GB RAM, performance profile Standard) | 2026-12-26 | high | roughly 90-110 |
+
+Well over the 60 FPS target, but this is a flagship: it says nothing yet about the mid-range phone the budgets are written for, so budgets and the `low` default on touch devices stay as they are (M2-12).
 
 **Initial load** (H-02, 2026-12-23, gzip): `index.html` 0.5 KB, `index` 286 KB (958 KB minified; three.js is ~500 KB of it; M5-03 added 13 KB, mostly the people and their generator), `planetWorker` 40 KB, `chunkWorker` 28 KB, `wildlifeWorker` 17 KB, `weatherWorker` 12 KB: **~390 KB**, 7% of the 5 MB budget. The main bundle stays one file: almost everything in it is needed for the first frame, so splitting would only add requests, and the workers are separate files already. Vite warns above 1,000 KB minified (`chunkSizeWarningLimit`): when it does, look at what grew before raising the limit.
 
