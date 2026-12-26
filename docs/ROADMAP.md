@@ -183,15 +183,15 @@ In full in [roadmap/later.md](roadmap/later.md): open tasks of milestones 3 and 
 ## Maintenance and health checks (triggered, not scheduled)
 Run one of these when its trigger fires, as its own PR, between milestone tasks.
 
-- [ ] **H-01 - Test suite audit**
-  Trigger: `npm test` takes more than ~60 s locally or CI takes more than ~10 min (2026-12-23, H-02: 1,228 tests in 108 files, ~41 s locally, CI 1.2-2.1 min: not fired).
-  Acceptance: profile the slowest test files; share full-planet generations between tests through cached fixtures; replace duplicate full-planet tests with small synthetic fixtures; drop tests that only repeat others; keep coverage of every acceptance criterion; before/after wall time and test count in the PR.
+- [ ] **H-05 - Next test suite audit**
+  Trigger: `npm test` takes more than ~60 s locally or CI takes more than ~10 min (2026-12-26, H-01: 1,512 tests in 127 files, ~34 s locally).
+  Acceptance: as H-01 in the archive: profile first, no check weakened, before/after wall time and test count in the PR. Known lead: `PlanetGrid.areas` is computed again for every grid (~6 s of CPU in the suite), a change in `src/`.
 
-H-02 (health check after M4) and H-04 (docs split: small core, system pages, archive; 2026-12-26) are done, see the [archive](archive/roadmap-done.md).
+H-01 (faster tests, 2026-12-26), H-02 (health check after M4) and H-04 (docs split: small core, system pages, archive; 2026-12-26) are done, see the [archive](archive/roadmap-done.md).
 
 - [ ] **H-03 - Next health check / audit**
   Trigger: the next milestone review (M5 phase A), or when budgets or CI start failing often.
-  Acceptance: as H-02: hard rules (what ESLint cannot see: heavy main-thread work), docs match the code and ARCHITECTURE.md and the pages in `docs/systems/` have not grown back into a history, "Left over" notes newer than M4-06 collected into tasks, unused exports removed, bundle sizes recorded, H-01's trigger checked.
+  Acceptance: as H-02: hard rules (what ESLint cannot see: heavy main-thread work), docs match the code and ARCHITECTURE.md and the pages in `docs/systems/` have not grown back into a history, "Left over" notes newer than M4-06 collected into tasks, unused exports removed, bundle sizes recorded, H-05's trigger checked.
 
 ---
 

@@ -14,11 +14,12 @@ import {
   type PlanetView,
   createPlanetView,
   depositTonnes,
-  generatePlanet,
 } from '../../src/world/planet';
 import { distanceToOcean } from '../../src/world/planet/climate/continentality';
 import { createPlanetGrid, parentCells } from '../../src/world/planetGrid';
 import { type World, createWorld } from '../../src/world/worldQuery';
+import { sharedPlanet } from '../support/sharedPlanet';
+import { fastExpect } from '../support/fastExpect';
 
 const SEEDS = ['deity', 'atlas'] as const;
 const KM2 = (PLANET_RADIUS_M / 1000) ** 2;
@@ -34,7 +35,7 @@ interface Planet {
 const planets = new Map<string, Planet>();
 beforeAll(() => {
   for (const seed of SEEDS) {
-    const data = generatePlanet(seed);
+    const data = sharedPlanet(seed, 128);
     const view = createPlanetView(data);
     const { elevation, lakeId } = data.fields;
     const land = Array.from(elevation.keys()).filter(
@@ -70,10 +71,10 @@ describe.each(SEEDS)('deposits of %s', (seed) => {
     const { deposit, depositRichness, elevation, lakeId, biome } = planet().data.fields;
     for (let c = 0; c < deposit.length; c++) {
       const some = deposit[c] !== 0;
-      expect((depositRichness[c] as number) > 0).toBe(some);
+      fastExpect((depositRichness[c] as number) > 0).toBe(some);
       if (!some) continue;
-      expect(elevation[c]).toBeGreaterThanOrEqual(0);
-      expect(lakeId[c]).toBe(-1);
+      fastExpect(elevation[c]).toBeGreaterThanOrEqual(0);
+      fastExpect(lakeId[c]).toBe(-1);
       expect(biome[c]).not.toBe(Biome.Snow);
     }
   });
@@ -203,7 +204,7 @@ describe.each(SEEDS)('fish of %s', (seed) => {
     // The habitat counts all cells of a region as equally large, and drops traces.
     for (let r = 0; r < held.length; r++) {
       const e = expected[r] as number;
-      expect(Math.abs((held[r] as number) - e)).toBeLessThanOrEqual(0.05 * e + 0.02);
+      fastExpect(Math.abs((held[r] as number) - e)).toBeLessThanOrEqual(0.05 * e + 0.02);
     }
     expect(mean([...held])).toBeGreaterThan(5);
   });
@@ -216,9 +217,9 @@ describe.each(SEEDS)('fish of %s', (seed) => {
       const w = world.fishStocks.waterOf(c);
       const wet =
         (f.lakeId[c] as number) >= 0 || (f.elevation[c] as number) < 0 || f.river[c] === 1;
-      expect(w >= 0).toBe(wet);
+      fastExpect(w >= 0).toBe(wet);
       if (!wet) {
-        expect(world.fishStocks.kgPerKm2(c)).toBe(0);
+        fastExpect(world.fishStocks.kgPerKm2(c)).toBe(0);
         continue;
       }
       const area = (view.grid.areas[c] as number) * KM2;
@@ -251,8 +252,8 @@ describe.each(SEEDS)('fish of %s', (seed) => {
     const wet = distanceTo(planet(), (c) => world.fishStocks.waterOf(c) >= 0);
     let onShore = 0;
     for (let c = 0; c < field.length; c++) {
-      if (wet[c] === 0) expect(field[c]).toBe(Math.fround(world.fishStocks.kgPerKm2(c)));
-      else if ((wet[c] as number) > 250) expect(field[c]).toBe(0);
+      if (wet[c] === 0) fastExpect(field[c]).toBe(Math.fround(world.fishStocks.kgPerKm2(c)));
+      else if ((wet[c] as number) > 250) fastExpect(field[c]).toBe(0);
       else if ((field[c] as number) > 0) onShore++;
     }
     expect(onShore).toBeGreaterThan(1000);

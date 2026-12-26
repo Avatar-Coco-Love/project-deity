@@ -39,6 +39,7 @@ import { createSyncChunkBuilder } from '../../src/world/chunkBuilder';
 import { buildChunkMesh, type ChunkMeshData } from '../../src/world/faceMesh';
 import { PlantType } from '../../src/world/vegetation/palette';
 import type { PlantInstances } from '../../src/world/vegetation/scatter';
+import { fastExpect } from '../support/fastExpect';
 
 const BASE_FOV = 50;
 
@@ -401,7 +402,7 @@ describe('vegetation layer', () => {
           const mesh = child as THREE.Mesh;
           const key = mesh.name.slice('chunk-'.length);
           if (Array.isArray(mesh.material)) continue;
-          expect(mesh.material === plantMaterial).toBe(layer.treeChunks.has(key));
+          fastExpect(mesh.material === plantMaterial).toBe(layer.treeChunks.has(key));
         }
       }
       layer.dispose();

@@ -30,6 +30,7 @@ import {
 } from '../../src/world/faceMesh';
 import { scanDryTriangles } from './drawnWaterHelpers';
 import { createTerrain } from '../../src/world/terrain';
+import { fastExpect } from '../support/fastExpect';
 
 const lod0 = (face: FaceT): ChunkId => ({ face, lod: 0, x: 0, y: 0 });
 
@@ -110,10 +111,10 @@ describe('buildChunkMesh', () => {
               const v = m.indices[k] as number;
               const i = v % res;
               const j = (v - i) / res;
-              expect(i).toBeGreaterThanOrEqual(x * side);
-              expect(i).toBeLessThanOrEqual((x + 1) * side);
-              expect(j).toBeGreaterThanOrEqual(y * side);
-              expect(j).toBeLessThanOrEqual((y + 1) * side);
+              fastExpect(i).toBeGreaterThanOrEqual(x * side);
+              fastExpect(i).toBeLessThanOrEqual((x + 1) * side);
+              fastExpect(j).toBeGreaterThanOrEqual(y * side);
+              fastExpect(j).toBeLessThanOrEqual((y + 1) * side);
             }
           }
         }

@@ -41,6 +41,7 @@ import {
   rememberFact,
   traitsClash,
 } from '../../../src/sim/people';
+import { fastExpect } from '../../support/fastExpect';
 
 const YEAR = TICKS_PER_YEAR;
 /** Founding groups of many seeds and moments, a village of the largest size and one of the least. */
@@ -449,8 +450,8 @@ describe('generateGroup', () => {
           expect(f.tick).toBeLessThanOrEqual(TICK);
           for (const id of f.who) {
             const y = get(id);
-            expect(ageAt(y, f.tick)).toBeGreaterThanOrEqual(3);
-            expect(y.death ?? Infinity).toBeGreaterThanOrEqual(f.tick);
+            fastExpect(ageAt(y, f.tick)).toBeGreaterThanOrEqual(3);
+            fastExpect(y.death ?? Infinity).toBeGreaterThanOrEqual(f.tick);
           }
         }
       }
@@ -463,7 +464,7 @@ describe('generateGroup', () => {
       expect(new Set(names).size).toBe(names.length);
       expect(new Set(g.houses.map((h) => h.name)).size).toBe(g.houses.length);
       names.forEach((a, i) =>
-        names.slice(i + 1).forEach((b) => expect(lookAlike(a, b), `${a}, ${b}`).toBe(false)),
+        names.slice(i + 1).forEach((b) => fastExpect(lookAlike(a, b), `${a}, ${b}`).toBe(false)),
       );
     });
   });

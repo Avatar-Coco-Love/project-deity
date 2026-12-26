@@ -1,5 +1,5 @@
 import { describe, expect, it } from 'vitest';
-import { generatePlanet, hashPlanetField } from '../../../../src/world/planet';
+import { hashPlanetField } from '../../../../src/world/planet';
 import { CLIMATE_RIVER_MIN_DISCHARGE } from '../../../../src/world/planet/climate';
 import {
   DEFAULT_HYDROLOGY_PARAMS,
@@ -10,6 +10,8 @@ import {
 } from '../../../../src/world/planet/hydrology';
 import { PlanetGrid } from '../../../../src/world/planetGrid';
 import { bowlPlanet, landVolume, roughPlanet, terminalOf } from './synthetic';
+import { sharedPlanet } from '../../../support/sharedPlanet';
+import { fastExpect } from '../../../support/fastExpect';
 
 function checkConsistent(
   grid: PlanetGrid,
@@ -19,20 +21,20 @@ function checkConsistent(
   for (let c = 0; c < grid.cellCount; c++) {
     const e = elevation[c] as number;
     // Erosion never changes which cells are ocean.
-    expect(e < 0).toBe((r.elevationBase[c] as number) < 0);
+    fastExpect(e < 0).toBe((r.elevationBase[c] as number) < 0);
     if (e < 0) {
-      expect(r.flowTo[c]).toBe(-1);
-      expect(r.discharge[c]).toBe(0);
-      expect(r.river[c]).toBe(0);
-      expect(r.lakeId[c]).toBe(NO_LAKE);
+      fastExpect(r.flowTo[c]).toBe(-1);
+      fastExpect(r.discharge[c]).toBe(0);
+      fastExpect(r.river[c]).toBe(0);
+      fastExpect(r.lakeId[c]).toBe(NO_LAKE);
       continue;
     }
     const end = terminalOf(r.flowTo, c);
-    expect(end).toBeGreaterThanOrEqual(0);
-    expect(elevation[end]).toBeLessThan(0);
+    fastExpect(end).toBeGreaterThanOrEqual(0);
+    fastExpect(elevation[end]).toBeLessThan(0);
     const to = r.flowTo[c] as number;
     if ((elevation[to] as number) >= 0) {
-      expect(r.discharge[to]).toBeGreaterThanOrEqual(r.discharge[c] as number);
+      fastExpect(r.discharge[to]).toBeGreaterThanOrEqual(r.discharge[c] as number);
     }
     if (r.lakeId[c] !== NO_LAKE) {
       expect(e).toBeLessThan(r.lakeLevel[c] as number);
@@ -91,7 +93,7 @@ describe('runHydrology', () => {
 
 describe('hydrology on the real planet', () => {
   it("seed 'deity' at n = 128: sane lakes and a river network that reaches the ocean", () => {
-    const data = generatePlanet('deity', { gridN: 128 });
+    const data = sharedPlanet('deity', 128);
     const grid = PlanetGrid.fromBuffers(data.grid);
     const { elevation, elevationBase, lakeId, lakeLevel, flowTo, discharge, river } = data.fields;
     checkConsistent(grid, elevation, {

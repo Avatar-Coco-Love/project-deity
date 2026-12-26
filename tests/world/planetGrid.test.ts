@@ -10,6 +10,7 @@ import {
   PlanetGrid,
   createPlanetGrid,
 } from '../../src/world/planetGrid';
+import { fastExpect } from '../support/fastExpect';
 
 const grids = new Map<number, PlanetGrid>();
 function grid(n: number): PlanetGrid {
@@ -211,7 +212,7 @@ describe('neighbours', () => {
       const i = g.cellI(c);
       const j = g.cellJ(c);
       const corner = (i === 0 || i === n - 1) && (j === 0 || j === n - 1);
-      expect(count).toBe(corner ? 7 : 8);
+      fastExpect(count).toBe(corner ? 7 : 8);
       if (corner) {
         // The missing slot is the diagonal pointing into the cube corner.
         for (let k = 0; k < 8; k++) {
@@ -313,9 +314,9 @@ describe('stencilOf / sampleStencil (M3-14)', () => {
         }
         inside++;
         // The stencil's cells are on the point's face, around the cell containing it.
-        expect(g.faceOfCell(base)).toBe(g.faceOfCell(g.cellOf(p[0], p[1], p[2])));
+        fastExpect(g.faceOfCell(base)).toBe(g.faceOfCell(g.cellOf(p[0], p[1], p[2])));
         for (const f of fields) {
-          expect(
+          fastExpect(
             Object.is(g.sampleStencil(f, base, st[0] as number, st[1] as number), sample(g, f, p)),
           ).toBe(true);
         }
@@ -355,7 +356,7 @@ describe('sampleField', () => {
         for (const eps of [1e-3, 1e-5, 1e-7, 1e-9]) {
           const a = norm([p[0] - eps * across[0], p[1] - eps * across[1], p[2] - eps * across[2]]);
           const b = norm([p[0] + eps * across[0], p[1] + eps * across[1], p[2] + eps * across[2]]);
-          expect(faceOf({ x: a[0], y: a[1], z: a[2] })).toBe(face);
+          fastExpect(faceOf({ x: a[0], y: a[1], z: a[2] })).toBe(face);
           expect(faceOf({ x: b[0], y: b[1], z: b[2] })).not.toBe(face);
           const diff = Math.abs(sample(g, field, a) - sample(g, field, b));
           // Lipschitz in angle (no jump): the difference -> 0 with the separation 2 * eps.

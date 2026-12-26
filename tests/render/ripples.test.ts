@@ -16,6 +16,7 @@ import {
 import { WAVE_TIME_WRAP_S } from '../../src/render/shore';
 import { createRng } from '../../src/shared/rng';
 import { type GlslValue, glslFunction } from './glslEval';
+import { fastExpect } from '../support/fastExpect';
 
 type V3 = [number, number, number];
 const rng = createRng('ripples');
@@ -78,7 +79,7 @@ describe('ripples', () => {
       let last = rippleSlope(p, 5, 0.01);
       for (let px = 0.01; px < 10; px *= 1.01) {
         const s = rippleSlope(p, 5, px);
-        expect(Math.hypot(...s.map((x, i) => x - (last[i] as number)))).toBeLessThan(0.006);
+        fastExpect(Math.hypot(...s.map((x, i) => x - (last[i] as number)))).toBeLessThan(0.006);
         last = s;
       }
     }

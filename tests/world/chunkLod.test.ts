@@ -6,6 +6,7 @@ import { createSyncChunkBuilder, type ChunkBuilder } from '../../src/world/chunk
 import { ChunkLod, type ChunkPart } from '../../src/world/chunkLod';
 import type { ChunkMeshData } from '../../src/world/faceMesh';
 import { LodSelector, childIds, type LodOptions, type LodView } from '../../src/world/quadtree';
+import { fastExpect } from '../support/fastExpect';
 
 const OPTIONS: LodOptions = {
   radius: 1,
@@ -68,7 +69,7 @@ function harness(builder: ChunkBuilder, cacheCapacity = 96, options = OPTIONS, p
         return r;
       },
       setVisible(r, v) {
-        expect(r.disposed).toBe(false);
+        fastExpect(r.disposed).toBe(false);
         r.visible = v;
       },
       ...(parts
@@ -382,7 +383,7 @@ describe('ChunkLod', () => {
       const whole = new Set(visibleKeys());
       const cached = new Set([...live].map((r) => r.key));
       for (const id of sel.leaves) {
-        if (cached.has(chunkKey(id))) expect(whole.has(chunkKey(id))).toBe(true);
+        if (cached.has(chunkKey(id))) fastExpect(whole.has(chunkKey(id))).toBe(true);
       }
     }
     expect(partFrames).toBeGreaterThan(20); // the path really exercised the fallbacks

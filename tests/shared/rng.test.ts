@@ -7,6 +7,7 @@ import {
   hashToUnit,
   type RngState,
 } from '../../src/shared/rng';
+import { fastExpect } from '../support/fastExpect';
 
 function draws(rng: Rng, n: number): number[] {
   return Array.from({ length: n }, () => rng.nextUint32());
@@ -54,9 +55,9 @@ describe('Rng ranges', () => {
     const rng = createRng(7);
     for (let i = 0; i < 10_000; i++) {
       const u = rng.nextUint32();
-      expect(Number.isInteger(u) && u >= 0 && u < 2 ** 32).toBe(true);
+      fastExpect(Number.isInteger(u) && u >= 0 && u < 2 ** 32).toBe(true);
       const f = rng.next();
-      expect(f >= 0 && f < 1).toBe(true);
+      fastExpect(f >= 0 && f < 1).toBe(true);
     }
   });
 
@@ -64,7 +65,7 @@ describe('Rng ranges', () => {
     const rng = createRng(8);
     for (let i = 0; i < 10_000; i++) {
       const f = rng.float(-3, 5);
-      expect(f >= -3 && f < 5).toBe(true);
+      fastExpect(f >= -3 && f < 5).toBe(true);
     }
     expect(() => rng.float(2, 1)).toThrow(RangeError);
   });
@@ -74,7 +75,7 @@ describe('Rng ranges', () => {
     const seen = new Set<number>();
     for (let i = 0; i < 10_000; i++) {
       const n = rng.int(-2, 4);
-      expect(Number.isInteger(n) && n >= -2 && n <= 4).toBe(true);
+      fastExpect(Number.isInteger(n) && n >= -2 && n <= 4).toBe(true);
       seen.add(n);
     }
     expect([...seen].sort((a, b) => a - b)).toEqual([-2, -1, 0, 1, 2, 3, 4]);
@@ -198,7 +199,7 @@ describe('stateless hashes', () => {
     for (let x = 0; x < 200; x++) {
       for (let y = 0; y < 200; y++) {
         const f = hashToUnit(77, x, y);
-        expect(f >= 0 && f < 1).toBe(true);
+        fastExpect(f >= 0 && f < 1).toBe(true);
         const b = Math.floor(f * 10);
         buckets[b] = (buckets[b] ?? 0) + 1;
         total++;

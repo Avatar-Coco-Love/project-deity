@@ -19,5 +19,7 @@ jobs:
       - run: npm ci
       - run: npm run lint
       - run: npm run typecheck
-      - run: npm test
+      # Every test file in a fresh worker, as the app starts them: slower than the local default,
+      # but it also finds bugs that only show in the first run of a module.
+      - run: npm test -- --isolate
       - run: npm run build

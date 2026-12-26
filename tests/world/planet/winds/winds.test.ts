@@ -21,6 +21,7 @@ import {
   fixtureElevation,
   isFixtureLand,
 } from '../aquaplanetFixture';
+import { fastExpect } from '../../../support/fastExpect';
 
 const shape = windsGridShape(P);
 const { lonCells: ni, latCells: nj } = shape;
@@ -172,7 +173,7 @@ describe('seasonal pressure (M3-15)', () => {
     for (let s = 0; s < 4; s++) {
       for (let k = 0; k < ni * nj; k++) {
         const sp = Math.hypot(get(coarse.anomalyEast, s, k), get(coarse.anomalyNorth, s, k));
-        expect(sp).toBeLessThanOrEqual(P.maxAnomalyWindMs + 1e-4);
+        fastExpect(sp).toBeLessThanOrEqual(P.maxAnomalyWindMs + 1e-4);
         if (Math.abs(rowLatitude(shape, Math.floor(k / ni)) * DEG) > P.fadeEndDeg)
           expect(sp).toBe(0);
       }

@@ -11,8 +11,9 @@ import {
   freshWaterDistanceField,
   type FertilityInputs,
 } from '../../src/world/worldQuery';
+import { sharedPlanet } from '../support/sharedPlanet';
 
-const view: PlanetView = createPlanetView(generatePlanet('deity', { gridN: 16 }));
+const view: PlanetView = createPlanetView(sharedPlanet('deity', 16));
 const world = createWorld(view);
 const { grid } = view;
 const f = view.data.fields;
@@ -238,6 +239,7 @@ describe('createWorld', () => {
   });
 
   it('is deterministic across planets generated from the same seed', () => {
+    // Generated here, not shared: two copies of one planet would always agree.
     const other = createWorld(createPlanetView(generatePlanet('deity', { gridN: 16 })));
     for (const [x, y, z] of points.slice(0, 40)) {
       expect(other.sample(x, y, z)).toEqual(world.sample(x, y, z));

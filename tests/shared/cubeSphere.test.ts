@@ -14,6 +14,7 @@ import {
   vec3ToLatLon,
 } from '../../src/shared/cubeSphere';
 import { cross, distance, dot, length, normalize, vec3, type Vec3 } from '../../src/shared/math';
+import { fastExpect } from '../support/fastExpect';
 
 /** Grid of n+1 samples over [-1, 1], including both edges. */
 function grid(n: number): number[] {
@@ -141,7 +142,7 @@ describe('sphere -> face uv (inverse)', () => {
             expect(Math.max(Math.abs(u), Math.abs(v))).toBe(1);
           }
           const p2 = faceUvToSphere(back.face, back.u, back.v);
-          expect(distance(p, p2)).toBeLessThan(1e-12);
+          fastExpect(distance(p, p2)).toBeLessThan(1e-12);
         }
       }
     }

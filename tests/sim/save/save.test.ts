@@ -26,10 +26,11 @@ import {
   sameSave,
   savedSimOptions,
 } from '../../../src/sim';
-import { PLANET_GEN_VERSION, createPlanetView, generatePlanet } from '../../../src/world/planet';
+import { PLANET_GEN_VERSION, createPlanetView } from '../../../src/world/planet';
 import { createWorld } from '../../../src/world/worldQuery';
 import { createTerrainEditField, editMetresAt } from '../../../src/world/terrainEdits';
 import { saveV1 } from './v1';
+import { sharedPlanet } from '../../support/sharedPlanet';
 
 const at = (eastM: number, northM = 0) =>
   latLonToVec3(northM / PLANET_RADIUS_M, eastM / PLANET_RADIUS_M);
@@ -306,7 +307,7 @@ describe('versions', () => {
     expect(isGroundRemade(11)).toBe(true);
     // ...and a check would find nothing: the ground hashes of `generatePlanet.test.ts` are those
     // of version 12. Effigies on land of that planet:
-    const world = createWorld(createPlanetView(generatePlanet('deity', { gridN: 16 })));
+    const world = createWorld(createPlanetView(sharedPlanet('deity', 16)));
     const { centers, cellCount } = world.view.grid;
     const dry = Array.from({ length: cellCount }, (_, c) => ({
       x: centers[3 * c] as number,

@@ -13,7 +13,7 @@ import {
 } from '../../src/world/chunkSurface';
 import type { ChunkMeshData } from '../../src/world/faceMesh';
 import { inspectPoint } from '../../src/world/inspect';
-import { createPlanetView, generatePlanet } from '../../src/world/planet';
+import { createPlanetView } from '../../src/world/planet';
 import {
   chunkVertexSpacing,
   createPlanetTerrain,
@@ -26,6 +26,8 @@ import { createTerrainChunkBuild } from '../../src/world/terrainChunk';
 import type { WaterKind } from '../../src/world/waterFlow';
 import { waterPointedAt } from '../../src/world/waterSeen';
 import { createWorld } from '../../src/world/worldQuery';
+import { sharedPlanet } from '../support/sharedPlanet';
+import { fastExpect } from '../support/fastExpect';
 
 const RES = 33;
 const everywhere = (): boolean => true;
@@ -53,7 +55,7 @@ function moved(p: Vec3, a: number, b: number): Vec3 {
 }
 
 function planetOf(seed: string) {
-  const view = createPlanetView(generatePlanet(seed, { gridN: 128 }));
+  const view = createPlanetView(sharedPlanet(seed, 128));
   const base = createTerrain(seed);
   const detail = planetDetailFor(view.grid, view.data.fields as never, base, seed);
   if (!detail) throw new Error('no detail');
@@ -184,7 +186,7 @@ describe.each(['deity', 'atlas'])('the water seen is the water known (M3-30), se
         }
         // The place card reads the same rule.
         const { water, elevation } = inspectPoint(p.x, p.y, p.z, terrain, view, {});
-        expect(water?.kind ?? (elevation < 0 ? 'ocean' : 'none')).toBe(k);
+        fastExpect(water?.kind ?? (elevation < 0 ? 'ocean' : 'none')).toBe(k);
       }
       expect(wet).toBeGreaterThan(500);
       expect(dry).toBeGreaterThan(500);

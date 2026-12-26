@@ -1,7 +1,7 @@
 import { beforeAll, describe, expect, it } from 'vitest';
 import { createRng } from '../../src/shared/rng';
 import { PLANET_RADIUS_M, metresToElevation } from '../../src/shared/scale';
-import { generatePlanet, type PlanetData } from '../../src/world/planet';
+import { type PlanetData } from '../../src/world/planet';
 import { PlanetGrid, createPlanetGrid } from '../../src/world/planetGrid';
 import {
   DEFAULT_RIVER_PARAMS,
@@ -16,6 +16,8 @@ import {
   createRiverCarveInfo,
   type RiverNetwork,
 } from '../../src/world/riverNetwork';
+import { sharedPlanet } from '../support/sharedPlanet';
+import { fastExpect } from '../support/fastExpect';
 
 const RELIEF = 0.04;
 
@@ -199,7 +201,7 @@ describe('river network on the real planet (seed deity, n = 128)', () => {
   let grid: PlanetGrid;
   let net: RiverNetwork;
   beforeAll(() => {
-    data = generatePlanet('deity', { gridN: 128 });
+    data = sharedPlanet('deity', 128);
     grid = PlanetGrid.fromBuffers(data.grid);
     const f = data.fields;
     net = buildRiverNetwork({ grid, ...f, seed: 7, landRelief: RELIEF });
@@ -326,12 +328,12 @@ describe('river network on the real planet (seed deity, n = 128)', () => {
             const bed =
               (net.segments[o + 6] as number) +
               ((net.segments[o + 7] as number) - (net.segments[o + 6] as number)) * t;
-            expect(bed).toBeLessThanOrEqual(lastBed + 1e-12);
+            fastExpect(bed).toBeLessThanOrEqual(lastBed + 1e-12);
             lastBed = bed;
             // On the centreline the carved surface is the bed (or lower terrain, never above; the
             // chord-to-sphere sagitta leaves ~1e-8 of U-shaped bed).
             const carved = carveRivers(net, grid, x / l, y / l, z / l, 0.9);
-            expect(carved).toBeLessThanOrEqual(bed + 1e-6);
+            fastExpect(carved).toBeLessThanOrEqual(bed + 1e-6);
             checked++;
           }
         }

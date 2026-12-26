@@ -16,6 +16,7 @@ import {
 } from '../../src/world/terrain';
 import { DRAWN_MAX_LOD } from '../../src/world/quadtree';
 import { DEFAULT_CHUNK_RESOLUTION } from '../../src/world/faceMesh';
+import { fastExpect } from '../support/fastExpect';
 
 /** Deterministic pseudo-random sample points (no Math.random in tests either). */
 function points(n: number, spread: number): [number, number, number][] {
@@ -60,8 +61,8 @@ describe('createSimplex3', () => {
     let max = 0;
     for (const [x, y, z] of PTS) {
       const v = n(x, y, z);
-      expect(v).toBeGreaterThanOrEqual(-1);
-      expect(v).toBeLessThanOrEqual(1);
+      fastExpect(v).toBeGreaterThanOrEqual(-1);
+      fastExpect(v).toBeLessThanOrEqual(1);
       sum += v;
       max = Math.max(max, Math.abs(v));
     }
@@ -265,7 +266,7 @@ describe('band-limited ridges (M3-13)', () => {
     const pts = points(20000, 1);
     for (const [x, y, z] of pts) {
       const d1 = smooth1(x, y, z) - sharp1(x, y, z);
-      expect(d1).toBeGreaterThanOrEqual(0);
+      fastExpect(d1).toBeGreaterThanOrEqual(0);
       sum1 += d1;
       max1 = Math.max(max1, d1);
       sum5 += smooth5(x, y, z) - sharp5(x, y, z);

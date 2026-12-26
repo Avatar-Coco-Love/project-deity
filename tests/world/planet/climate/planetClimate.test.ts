@@ -14,13 +14,14 @@ import {
   type PlanetData,
   generatePlanet,
 } from '../../../../src/world/planet';
+import { sharedPlanet } from '../../../support/sharedPlanet';
 
 const N = 64;
 const SEEDS = ['deity', 'atlas', 7] as const;
 const planets = new Map<string | number, PlanetData>();
 
 beforeAll(() => {
-  for (const s of SEEDS) planets.set(s, generatePlanet(s, { gridN: N }));
+  for (const s of SEEDS) planets.set(s, sharedPlanet(s, N));
 });
 
 function get(seed: string | number): PlanetData {

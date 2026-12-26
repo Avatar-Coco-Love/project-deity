@@ -8,8 +8,8 @@ import {
   wildlifePlanetInputs,
 } from '../../../src/sim/wildlife';
 import { Biome } from '../../../src/world/biomes';
-import { generatePlanet } from '../../../src/world/planet';
 import { createPlanetGrid } from '../../../src/world/planetGrid';
+import { sharedPlanet } from '../../support/sharedPlanet';
 
 /** Small region grid for fast tests (planet grid 32 -> 16). */
 export const TEST_PARAMS = { ...DEFAULT_WILDLIFE_PARAMS, regionN: 16 };
@@ -83,7 +83,7 @@ export function syntheticInputs(): WildlifePlanetInputs {
 
 /** A generated planet at n = 32. */
 export function planetInputs(seed: string | number): WildlifePlanetInputs {
-  const data = generatePlanet(seed, { gridN: 32 });
+  const data = sharedPlanet(seed, 32);
   return wildlifePlanetInputs(data.gridN, data.fields);
 }
 

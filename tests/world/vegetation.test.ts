@@ -10,7 +10,7 @@ import {
 import { Biome, BIOME_COUNT } from '../../src/world/biomes';
 import { meshTransferables } from '../../src/world/chunkWorkerProtocol';
 import { TERRAIN_ELEVATION_OVERLAY } from '../../src/world/overlay';
-import { createPlanetView, generatePlanet, type PlanetData } from '../../src/world/planet';
+import { createPlanetView, type PlanetData } from '../../src/world/planet';
 import { PlanetGrid } from '../../src/world/planetGrid';
 import {
   createPlanetDetail,
@@ -51,6 +51,8 @@ import {
   type VegetationInputs,
 } from '../../src/world/vegetation';
 import { createWorld, fertility } from '../../src/world/worldQuery';
+import { sharedPlanet } from '../support/sharedPlanet';
+import { fastExpect } from '../support/fastExpect';
 
 const SEED = 'deity';
 const N = 32;
@@ -61,7 +63,7 @@ let scatter: PlantScatter;
 let seasonTemperature: Int8Array;
 
 beforeAll(() => {
-  data = generatePlanet(SEED, { gridN: N });
+  data = sharedPlanet(SEED, N);
   grid = PlanetGrid.fromBuffers(data.grid);
   const base = createTerrain(SEED);
   const fields = planetDetailFields(data.fields as never, data.cellCount);
@@ -433,7 +435,7 @@ describe('plant scatter', () => {
           (pa.positions[3 * i + 1] as number) - (pb.positions[3 * j + 1] as number),
           (pa.positions[3 * i + 2] as number) - (pb.positions[3 * j + 2] as number),
         );
-        expect(d).toBeGreaterThan(minGap);
+        fastExpect(d).toBeGreaterThan(minGap);
       }
     }
   });
