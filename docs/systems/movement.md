@@ -17,7 +17,7 @@ Everyone in a settlement with a home has a place and walks about. The seven poin
 
 **A step**, once in 50 ticks per person at `(tick + id) % 50 === 0`:
 1. A thought due now becomes the next walk. No way there: they stay, and rest again before the next try.
-2. The ground under them and 60 ticks ahead is looked at (every ~4 m). If it is closed, they **react at once**: a path from where they are to the same goal, else to another, else they stop. This one rule covers land shaped under a walk, a path found before the edit, and an effigy raised on the way.
+2. The ground under them and 60 ticks ahead is looked at (every ~4 m). If it is closed, they **react at once**: a path from where they are to the same goal, else to another (as a stroll without a need behind it, so that a need still urgent sends them off again), else they stop. This one rule covers land shaped under a walk, a path found before the edit, and an effigy raised on the way.
    So does whoever would walk into a hut, the store or the fire, or stands in one: the layout has changed.
 3. The needs move on by one step, a meal is taken. If it is time for something else ("Needs and the day"), they ask for the walk that begins 100 ticks later, also in the middle of one.
 

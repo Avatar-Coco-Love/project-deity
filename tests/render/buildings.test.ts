@@ -168,6 +168,29 @@ describe('the buildings of a settlement', () => {
     expect(array(0, 'iBuild')[2]).toBeLessThan(0);
   });
 
+  it('light the ground without a hard edge: what is cut off is invisible once encoded', () => {
+    const { layer } = setup();
+    const { fragmentShader } = (layer.object.children[1] as THREE.Mesh)
+      .material as THREE.ShaderMaterial;
+    const cut = /if \(a <= ([\d.]+)\) discard;/.exec(fragmentShader)?.[1];
+    const { r } = new THREE.Color(Number(cut), 0, 0).convertLinearToSRGB();
+    expect(255 * r).toBeLessThan(0.5);
+  });
+
+  it('let go of everything on the graphics card', () => {
+    const { layer, frame } = setup();
+    layer.setVillages([town(3)]);
+    frame();
+    const gone: string[] = [];
+    layer.object.children.forEach((child, i) => {
+      const { geometry, material } = child as THREE.Mesh;
+      geometry.addEventListener('dispose', () => gone.push(`geometry ${i}`));
+      (material as THREE.Material).addEventListener('dispose', () => gone.push(`material ${i}`));
+    });
+    layer.dispose();
+    expect(gone.sort()).toEqual(['geometry 0', 'geometry 1', 'material 0', 'material 1']);
+  });
+
   it('are readable at village height, where the tent sign gives way to them', () => {
     const focal = focalPx(new THREE.PerspectiveCamera(88, 0.48), 860);
     expect(hutPx(130, focal)).toBeGreaterThan(18);

@@ -3,7 +3,7 @@ import { latLonToVec3 } from '../../../src/shared/cubeSphere';
 import { localPlane } from '../../../src/shared/localPlane';
 import { declinationAt } from '../../../src/shared/solar';
 import type { SurfacePoint } from '../../../src/shared/types';
-import type { Person } from '../../../src/sim/people';
+import { type Person, generateGroup } from '../../../src/sim/people';
 import {
   ACTS,
   Act,
@@ -49,6 +49,7 @@ import {
   walkPose,
   yearFraction,
 } from '../../../src/sim';
+import { createThinker } from '../../../src/sim/movement/thinker';
 
 const DEG = Math.PI / 180;
 const hoursOf = (lat: number, startTick: number): number[] => {
@@ -538,6 +539,101 @@ describe('an urgent need', () => {
     }
     // What is gathered is eaten at once.
     expect(sim.getView().whereabouts.length).toBe(sim.getView().people.persons.length);
+  });
+});
+
+describe('somebody who must step aside', () => {
+  it('while every place at the store is taken eats once there is one again', () => {
+    const v = start(20, 0).getView();
+    const persons = generateGroup({ seed: 5, tick: v.tick, size: 150 }).persons;
+    const people = { ...v.people, persons };
+    const settlements = v.settlements.map((s) => ({
+      ...s,
+      members: persons.map((p) => p.id),
+      stocks: [1e9, 1e9, 1e9],
+    }));
+    const [hungry, ...others] = persons as [Person, ...Person[]];
+    const ease = { indoors: false, faces: null, thought: null };
+    const free = { act: Act.Stroll, block: Block.Free, why: null };
+    const system = (crowd: readonly Whereabouts[], at: SurfacePoint) =>
+      createMovementSystem({
+        seed: 5,
+        people: () => people,
+        settlements: () => settlements,
+        effigies: () => v.effigies,
+        take: (_id, _resource, units) => units,
+        whereabouts: [
+          {
+            ...ease,
+            id: hungry.id,
+            // Where a hut is: they have to leave at once.
+            walk: { path: [at], startTick: v.tick, speed: 1 },
+            doing: { act: Act.Eat, block: Block.Free, why: Need.Hunger },
+            needs: [280, 0, 0, 0, 0],
+          },
+          ...crowd,
+        ],
+      });
+    const probe = system([], v.settlements[0]?.home as SurfacePoint);
+    probe.setWorld(land(), v.tick);
+    const village = probe.layouts[0] as VillageLayout;
+    const store = village.store as NonNullable<VillageLayout['store']>;
+    const { at } = localPlane(store.at);
+    const crowd = others.map(({ id }, i): Whereabouts => {
+      const [east, north] = [(i % 12) - 5.5, Math.floor(i / 12) - 6];
+      return {
+        ...ease,
+        id,
+        walk: { path: [at(1.9 * east, 1.9 * north)], startTick: v.tick, speed: 1 },
+        doing: free,
+        needs: [0, 0, 0, 0, 0],
+      };
+    });
+    const movement = system(crowd, (village.huts[0] as Hut).at);
+    let { tick } = v;
+    movement.setWorld(land(), tick);
+    const them = (): Whereabouts =>
+      movement.whereabouts.find((w) => w.id === hungry.id) as Whereabouts;
+    while (tick < v.tick + 50) movement.advance(++tick);
+    expect(them().doing).toEqual({ ...free, block: them().doing.block });
+    while (tick < v.tick + 3000) movement.advance(++tick);
+    expect(them().needs[Need.Hunger]).toBeLessThan(150);
+  });
+});
+
+describe('a thought', () => {
+  it('that nobody waits for any more is forgotten', () => {
+    const v = start(20, 0).getView();
+    const inner = createThinker();
+    const open = new Set<string>();
+    const movement = createMovementSystem({
+      seed: 5,
+      people: () => v.people,
+      settlements: () => v.settlements,
+      effigies: () => v.effigies,
+      take: (_id, _resource, units) => units,
+      thinker: {
+        ask: (request) => {
+          open.add(request.id);
+          inner.ask(request);
+        },
+        answer: (id) => inner.answer(id),
+        forget: (id) => {
+          open.delete(id);
+          inner.forget(id);
+        },
+      },
+    });
+    let { tick } = v;
+    movement.setWorld(land(), tick);
+    let most = 0;
+    while (tick < v.tick + 4000) {
+      movement.advance(++tick);
+      const waiting = movement.whereabouts.flatMap((w) => w.thought?.request.id ?? []);
+      most = Math.max(most, waiting.length);
+      expect([...open].sort()).toEqual(waiting.sort());
+    }
+    expect(most).toBeGreaterThan(3);
   });
 });
 

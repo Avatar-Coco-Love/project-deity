@@ -608,7 +608,10 @@ export function createVegetationLayer(options: VegetationLayerOptions): Vegetati
   const treeChunks = new Set<string>();
   const treeFade = new THREE.Vector2();
   let clearings: readonly Clearing[] = [];
-  /** Plants of `src` standing in a clearing never grow in; at its edge, by chance of their place. */
+  /**
+   * Plants of `src` standing in a clearing never grow in; at its edge by chance, the same ones
+   * whenever the chunk is rebuilt.
+   */
   const clear = (c: ChunkPlants, src: PoolArrays, born: Float32Array, first: number): void => {
     for (const { at: p, radiusM, thinM = radiusM } of clearings) {
       const clearing = radiusM * toWorld;
@@ -624,7 +627,9 @@ export function createVegetationLayer(options: VegetationLayerOptions): Vegetati
         const l = Math.hypot(x, y, z);
         const d = Math.hypot(x / l - p.x, y / l - p.y, z / l - p.z) * radius;
         if (d >= wood) continue;
-        const luck = hashToUnit(Math.round(1e7 * (x / l)), Math.round(1e7 * (z / l)));
+        // By size, tint and turn, drawn once per plant: its place changes with the ground's height.
+        const [, size = 0, tint = 0, turn = 0] = src.iAttr.subarray(4 * k, 4 * k + 4);
+        const luck = hashToUnit(size, tint, turn);
         if (d < clearing || luck > (d - clearing) / (wood - clearing)) born[first + k] = 1e9;
       }
     }

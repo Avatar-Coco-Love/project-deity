@@ -281,7 +281,8 @@ varying mediump float vStrength;
 void main() {
   mediump float d = max(0.0, 1.0 - length(vAt));
   mediump float a = d * d * d * (0.25 + 0.45 * d) * vStrength * (0.9 + 0.6 * uFlicker);
-  if (a <= 0.004) discard;
+  // Not at a small value: 0.004 is 13 of 255 once encoded, and blending adds the encoded colour.
+  if (a <= 0.0) discard;
   gl_FragColor = vec4(vec3(1.0, 0.44, 0.13) * a, 1.0);
   #include <tonemapping_fragment>
   #include <colorspace_fragment>

@@ -445,9 +445,13 @@ export function createMovementSystem(options: MovementSystemOptions): MovementSy
       const goal = chooseGoal(id, Act.Sleep, tick, place);
       if (goal) goals.push({ ...goal, doing });
     } else if (moving) goals.push({ to: endOf(w.walk), faces: w.faces, into: null, doing });
-    for (const act of [doing.act, Act.Stroll]) {
-      const other = chooseGoal(id, act, tick, place);
-      if (other) goals.push({ ...other, doing: act === doing.act ? doing : { ...doing, act } });
+    const again = chooseGoal(id, doing.act, tick, place);
+    if (again) goals.push({ ...again, doing });
+    // Out of the way for now: that eases no need, so none may hold them to it.
+    const aside = chooseGoal(id, Act.Stroll, tick, place);
+    if (aside) {
+      const stroll = Object.freeze({ ...doing, act: Act.Stroll, why: null });
+      goals.push({ ...aside, doing: stroll });
     }
     for (const goal of goals) {
       const { to, faces, into } = goal;

@@ -37,8 +37,8 @@ import { generateGroup } from '../../src/sim/people';
 import type { Whereabouts } from '../../src/sim/movement';
 import { meadow } from './ambient/helpers';
 import type { WildlifeView } from '../../src/sim/wildlife';
-import { chunkUvBounds, type ChunkId } from '../../src/shared/chunk';
-import { faceUvToSphere } from '../../src/shared/cubeSphere';
+import { chunkKey, chunkUvBounds, type ChunkId } from '../../src/shared/chunk';
+import { faceUvToSphere, sphereToFaceUv } from '../../src/shared/cubeSphere';
 import { localPlane } from '../../src/shared/localPlane';
 import { PLANET_RADIUS_M } from '../../src/shared/scale';
 import { createPlanetGrid } from '../../src/world/planetGrid';
@@ -654,6 +654,41 @@ describe('vegetation layer', () => {
     expect(layer.stats.repacked).toBe(false);
     layer.dispose();
     planet.dispose();
+  });
+
+  it('a thinned edge spares the same plants when the ground has another height (M5-05)', () => {
+    const camera = makeCamera(1.6);
+    const orbit = new OrbitCamera(camera, 1);
+    orbit.state = { yaw: 0.3, pitch: 0.2, distance: 1.05, tilt: 0 };
+    const place = lookedAt(camera).normalize();
+    const { face, u, v } = sphereToFaceUv(place);
+    const cell = (t: number): number => Math.floor(((t + 1) / 2) * 64);
+    const id: ChunkId = { face, lod: 6, x: cell(u), y: cell(v) };
+    const plants = syntheticPlants(id) as PlantInstances;
+    const mesh = buildWithPlants(id);
+    /** Whether each plant is spared, on ground so much higher. */
+    const spared = (lift: number): boolean[] => {
+      const layer = createVegetationLayer({
+        radius: 1,
+        uniforms: createPlanetUniforms(1, { x: 0, y: 0, z: 1 }),
+      });
+      const positions = plants.positions.map((v) => v * lift);
+      const key = chunkKey(id);
+      layer.chunkCreated(key, { ...mesh, plants: { ...plants, positions } }, mesh);
+      layer.setClearings([{ at: place, radiusM: 0, thinM: 120 }]);
+      layer.update(camera, new Set([key]), 0, 20);
+      const out = layer.object.children.flatMap((child) => {
+        const g = (child as THREE.Mesh).geometry as THREE.InstancedBufferGeometry;
+        const born = g.getAttribute('iBorn').array;
+        return Array.from({ length: g.instanceCount }, (_, k) => (born[k] as number) < 1e8);
+      });
+      layer.dispose();
+      return out;
+    };
+    const before = spared(1);
+    expect(before).toHaveLength(plants.count);
+    expect(before.filter((s) => !s).length).toBeGreaterThan(20);
+    for (const lift of [1.0003, 1.0011, 1.004]) expect(spared(lift)).toEqual(before);
   });
 
   it('a rebuilt chunk moves its plants with the ground, at the age they had (M4-04)', () => {
