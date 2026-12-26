@@ -3,9 +3,16 @@ import { latLonToVec3 } from '../../../src/shared/cubeSphere';
 import type { GameEvent } from '../../../src/shared/events';
 import { PLANET_RADIUS_M } from '../../../src/shared/scale';
 import {
+  ACTS,
   ADULT_AGE,
+  type ActInfo,
   FAITH_UNITS,
+  NEEDS,
+  Need,
+  type NeedInfo,
   RESOURCES,
+  Resource,
+  type ResourceInfo,
   SETTLEMENT_PARAMS,
   SHAPE_LAND,
   SITE_PARAMS,
@@ -379,11 +386,13 @@ describe('stocks', () => {
           let stock = from;
           for (let i = 0; i < 50; i++) {
             const { need, gathered, used, room } = flowOf(info, stock, hands);
+            // Food and water go with the meals.
+            const wanted = info.meals ? 0 : need;
             const next = stock + gathered - used;
             expect([need, gathered, used, next].every((x) => Number.isInteger(x) && x >= 0)).toBe(
               true,
             );
-            expect(used).toBe(Math.min(need, stock + gathered));
+            expect(used).toBe(Math.min(wanted, stock + gathered));
             expect(next).toBeLessThanOrEqual(Math.max(stock, room));
             stock = next;
           }
@@ -409,32 +418,43 @@ describe('stocks', () => {
     const { sim, settlement } = settled();
     expect(settlement.stores.map((s) => s.days)).toEqual(RESOURCES.map((r) => r.broughtDays));
     let before = settlement;
-    const flows = [0, 0, 0];
+    /** Taken from the stores so far (units). */
+    const eaten = [0, 0, 0];
     for (let step = 0; step < 6 * 192; step++) {
       run(sim, SETTLEMENT_PARAMS.stepTicks);
       const [now] = sim.getView().settlements;
       if (!now) throw new Error('gone');
       now.stocks.forEach((stock, i) => {
-        const { gatheredPerDay, usedPerDay } = before.stores[i] ?? {
-          gatheredPerDay: 0,
-          usedPerDay: 0,
-        };
-        const change = ((gatheredPerDay - usedPerDay) * STOCK_UNITS_PER_KG) / 192;
-        expect(stock - (before.stocks[i] as number)).toBeCloseTo(change, 6);
-        flows[i] = (flows[i] as number) + Math.round(change);
+        eaten[i] = (eaten[i] as number) - stock + (before.stocks[i] as number);
+        eaten[i] += Math.round(
+          ((before.stores[i]?.gatheredPerDay ?? 0) * STOCK_UNITS_PER_KG) / 192,
+        );
+      });
+      sim.getView().whereabouts.forEach((w) => {
+        for (const need of [Need.Hunger, Need.Thirst]) {
+          expect(w.needs[need]).toBeLessThan((NEEDS[need] as NeedInfo).full);
+        }
       });
       before = now;
     }
-    expect(before.stocks.map((s, i) => s - (settlement.stocks[i] as number))).toEqual(flows);
-    expect(before.stores.map((s) => s.days)).toEqual(RESOURCES.map((r) => r.roomDays));
+    // Meals come to what everybody needs in the time; who has not eaten yet makes the difference.
+    before.stores.forEach((store, i) => {
+      const daily = store.needPerDay * STOCK_UNITS_PER_KG;
+      expect(Math.abs((eaten[i] as number) / daily - 6)).toBeLessThan(1);
+      expect(store.days).toBeGreaterThan(0.6 * (RESOURCES[i] as ResourceInfo).roomDays);
+    });
+    expect(before.stores[Resource.Wood]?.days).toBe(RESOURCES[Resource.Wood]?.roomDays);
     run(sim, 2 * TICKS_PER_YEAR);
     // Children grew up, so they need more and there is room for more.
-    expect(sim.getView().settlements[0]?.stores.every((s) => s.days > 1.9)).toBe(true);
+    expect(sim.getView().settlements[0]?.stores.every((s) => s.days > 1)).toBe(true);
     expect(sim.getView().settlements[0]?.members).toEqual(settlement.members);
   });
 
-  it('move only at steps, so the view stays the same between them', () => {
+  it('move only at steps while nobody eats, so the view stays the same between them', () => {
     const { sim } = settled();
+    const busy = (): boolean =>
+      sim.getView().whereabouts.some((w) => (ACTS[w.doing.act] as ActInfo).eases.length > 0);
+    while (busy() || sim.getView().tick % SETTLEMENT_PARAMS.stepTicks !== 0) sim.tick();
     const { settlements } = sim.getView();
     while ((sim.getView().tick + 1) % SETTLEMENT_PARAMS.stepTicks !== 0) sim.tick();
     expect(sim.getView().settlements).toBe(settlements);

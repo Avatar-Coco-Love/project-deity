@@ -1,21 +1,61 @@
 /**
- * The movement of people (M5-04): everyone has a place, goes on errands and keeps off water, steep
- * ground and effigies. Pure and deterministic, stepped from `Sim.tick()`. See docs/ARCHITECTURE.md,
+ * The movement of people (M5-04) and their day (M5-05): everyone has a place, does what the hour is
+ * for or what they need, and keeps off water, steep ground, effigies and huts. Pure and deterministic, stepped from `Sim.tick()`. See docs/ARCHITECTURE.md,
  * "Movement".
  */
 
 import { hashString } from '../../shared/rng';
+import { PLANET_RADIUS_M } from '../../shared/scale';
+import { seasonBlendWeights } from '../../shared/solar';
 import type { EntityId, SurfacePoint, Tick } from '../../shared/types';
+import type { WorldSeason } from '../../world/worldQuery';
+import { yearFraction } from '../clock';
+import {
+  ACTS,
+  Act,
+  type ActInfo,
+  Block,
+  COLD,
+  DAY,
+  type Doing,
+  type Goal,
+  NEEDS,
+  Need,
+  type NeedInfo,
+  type Needs,
+  PLACES,
+  type Schedule,
+  actForBlock,
+  ageGroup,
+  chooseGoal,
+  createSchedule,
+  firstNeeds,
+  firstPlace,
+  isWeak,
+  needsAfter,
+  remedyOf,
+  shiftOf,
+  stayTicks,
+  urgentNeed,
+} from '../daily';
 import type { Effigy } from '../effigies';
-import type { People, Person } from '../people';
-import type { SettlementView } from '../settlements';
-import { chooseErrand, firstPlace, paceOf, restTicks } from './errands';
-import { type WalkGround, type WalkWorld, createWalkGround } from './ground';
-import { ERRANDS, PATH, THINK, WALK_GROUND } from './params';
-import { isWayOpen, pathRequest } from './path';
+import { type People, type Person, ageAt, isAdult } from '../people';
+import {
+  type Hut,
+  Resource,
+  SITE_PARAMS,
+  type SettlementView,
+  type VillageLayout,
+  layoutVillage,
+  mealUnits,
+} from '../settlements';
+import { type WalkGround, isOpenCell, type WalkWorld, createWalkGround } from './ground';
+import { paceOf } from './pace';
+import { PATH, THINK, WALK_GROUND } from './params';
+import { isClearOfRounds, isWayOpen, pathRequest } from './path';
 import { type Thinker, type ThoughtAnswer, createThinker, think } from './thinker';
 import { type Walk, arrivalTick, createWalkPose, metresBetween, standing, walkPose } from './walk';
-import { type Whereabouts, thoughtId } from './whereabouts';
+import { type Whereabouts, isAsleep, isIndoors, thoughtId } from './whereabouts';
 
 export interface MovementSystem {
   /**
@@ -23,6 +63,11 @@ export interface MovementSystem {
    * their settlement has no place.
    */
   readonly whereabouts: readonly Whereabouts[];
+  /**
+   * Where the huts, the store and the fire of each settlement with a place stand: a new array only
+   * when one of them moves. None before the world is there.
+   */
+  readonly layouts: readonly VillageLayout[];
   /** Whoever has no place yet gets one at once. */
   setWorld(world: WalkWorld | null, tick: Tick): void;
   /**
@@ -45,6 +90,8 @@ export interface MovementSystemOptions {
   readonly people: () => People;
   readonly settlements: () => readonly SettlementView[];
   readonly effigies: () => readonly Effigy[];
+  /** Takes up to so many units out of the stores of a settlement; returns how many there were. */
+  readonly take: (settlement: EntityId, resource: Resource, units: number) => number;
   /** Of a saved world; open thoughts are asked again. */
   readonly whereabouts?: readonly Whereabouts[] | undefined;
   /** Default: thinks in this thread. */
@@ -55,9 +102,19 @@ export interface MovementSystemOptions {
 
 /** A settlement's place, and what is around it. */
 interface Camp {
+  readonly id: EntityId;
   readonly home: SurfacePoint;
-  readonly members: readonly EntityId[];
+  readonly schedule: Schedule;
+  members: readonly EntityId[];
+  /** By `Resource`. */
+  stocks: readonly number[];
   ground: WalkGround | null;
+  layout: VillageLayout | null;
+  /** Houses the layout was made for. */
+  houses: readonly EntityId[];
+  huts: Map<EntityId, Hut>;
+  /** Mean temperature by season (C). */
+  seasonsC: readonly number[];
 }
 
 const samePlace = (a: SurfacePoint, b: SurfacePoint): boolean =>
@@ -68,18 +125,32 @@ function walkOf(
   answer: ThoughtAnswer | undefined | null,
   startTick: Tick,
   pace: number,
+  into: SurfacePoint | null,
 ): Walk | null {
   if (!answer?.path) return null;
-  const { path, by } = answer;
+  const { by } = answer;
+  const path = into ? Object.freeze([...answer.path, into]) : answer.path;
   const speed = by === 'climb' ? pace * PATH.climbPace : pace;
   return Object.freeze({ path, startTick, speed, ...(by && { by }) });
 }
 
 const endOf = ({ path }: Walk): SurfacePoint => path[path.length - 1] as SurfacePoint;
 
+/** Too little to go to the store's jar again for (steps). */
+const STILLED = 8;
+
+const APART = (PLACES.apartM / PLANET_RADIUS_M) ** 2;
+/** Too near to stand beside; asked for everybody at every place tried. */
+const isNear = (a: SurfacePoint, b: SurfacePoint): boolean => {
+  const dx = a.x - b.x;
+  const dy = a.y - b.y;
+  const dz = a.z - b.z;
+  return dx * dx + dy * dy + dz * dz < APART;
+};
+
 export function createMovementSystem(options: MovementSystemOptions): MovementSystem {
   const { effigies } = options;
-  const { stepTicks, leadTicks } = THINK;
+  const { stepTicks, leadTicks, settleTicks } = THINK;
   const seed =
     typeof options.seed === 'string' ? hashString(options.seed) : Math.trunc(options.seed);
   const thinker = options.thinker ?? createThinker();
@@ -89,6 +160,7 @@ export function createMovementSystem(options: MovementSystemOptions): MovementSy
   let world: WalkWorld | null = null;
   const all = new Map<EntityId, Whereabouts>();
   let list: readonly Whereabouts[] | null = null;
+  let layouts: readonly VillageLayout[] = Object.freeze([]);
   let camps = new Map<EntityId, Camp>();
   /** By person: only those with a home. */
   let campOf = new Map<EntityId, Camp>();
@@ -104,10 +176,10 @@ export function createMovementSystem(options: MovementSystemOptions): MovementSy
     if (w.thought) thinker.ask(w.thought.request);
   }
 
-  const set = (id: EntityId, next: Omit<Whereabouts, 'id'>): void => {
-    const before = all.get(id)?.thought;
+  const set = (next: Whereabouts): void => {
+    const before = all.get(next.id)?.thought;
     if (before && before !== next.thought) thinker.forget(before.request.id);
-    all.set(id, Object.freeze({ id, ...next }));
+    all.set(next.id, Object.freeze(next));
     list = null;
   };
   const drop = (id: EntityId): void => {
@@ -116,27 +188,98 @@ export function createMovementSystem(options: MovementSystemOptions): MovementSy
     if (all.delete(id)) list = null;
   };
 
-  const groundAt = (home: SurfacePoint): WalkGround | null =>
-    world && createWalkGround(world, home, () => effigies().map((e) => e.position));
+  /** Looks at the ground of a camp anew; its huts are still to be placed. */
+  const survey = (camp: Camp): void => {
+    const { home } = camp;
+    camp.ground = world && createWalkGround(world, home, () => effigies().map((e) => e.position));
+    const { x, y, z } = home;
+    camp.seasonsC = ([0, 1, 2, 3] as const).map(
+      (s: WorldSeason) => world?.temperatureC?.(x, y, z, s) ?? COLD.comfortC,
+    );
+    // Everything is placed anew, though it may well stand where it stood.
+    camp.houses = [];
+  };
+  /** Works the layout out again; nothing changes if everything stays where it is. */
+  const arrange = (camp: Camp): void => {
+    const { id, home, ground, houses } = camp;
+    const layout = world && ground && layoutVillage({ world, settlement: id, home, houses });
+    const same = JSON.stringify(layout) === JSON.stringify(camp.layout);
+    if (!same) camp.layout = layout;
+    camp.huts = new Map();
+    if (!ground || !layout) return;
+    // A hut whose door cannot be reached is empty: its people go to the others.
+    const reached = layout.huts.filter((h) => isOpenCell(ground.at(h.door)));
+    camp.huts = new Map(
+      layout.huts.flatMap((h, i) => {
+        const hut = reached.includes(h) ? h : reached[i % reached.length];
+        return hut ? h.houses.map((house) => [house, hut] as const) : [];
+      }),
+    );
+    const { plane } = ground;
+    const round = (at: SurfacePoint, radius: number) => {
+      const p: [number, number] = [0, 0];
+      plane.locate(at, p);
+      return Object.freeze({ east: p[0], north: p[1], radius });
+    };
+    const { fire, fireRadiusM, store, huts } = layout;
+    ground.rounds = Object.freeze([
+      round(fire, fireRadiusM),
+      ...(store ? [round(store.at, store.radiusM)] : []),
+      ...huts.map((h) => round(h.at, h.radiusM)),
+    ]);
+  };
+  const listLayouts = (): void => {
+    const next = [...camps.values()].flatMap((c) => c.layout ?? []);
+    if (next.length === layouts.length && next.every((l, i) => l === layouts[i])) return;
+    layouts = Object.freeze(next);
+  };
 
   /** Open ground at which nobody else of the settlement stands, goes or wants to go. */
   const isFree =
     (camp: Camp, ground: WalkGround, self: EntityId) =>
     (p: SurfacePoint): boolean => {
+      if (!ground.isOpen(p)) return false;
       for (const id of camp.members) {
         const w = id === self ? undefined : all.get(id);
         if (!w) continue;
-        if (metresBetween(endOf(w.walk), p) < ERRANDS.apartM) return false;
-        if (w.thought && metresBetween(w.thought.request.to, p) < ERRANDS.apartM) return false;
+        if (isNear(endOf(w.walk), p) || (w.thought && isNear(w.thought.request.to, p)))
+          return false;
       }
-      return ground.isOpen(p);
+      return true;
     };
+
+  const goalPlace = (person: Person, camp: Camp, ground: WalkGround, layout: VillageLayout) => ({
+    seed,
+    layout,
+    effigy: effigies()[0]?.position ?? null,
+    hut: camp.huts.get(person.house) ?? null,
+    isFree: isFree(camp, ground, person.id),
+  });
+
+  const blockAt = (person: Person, { schedule }: Camp, tick: Tick): Block =>
+    schedule.blockAt(tick, shiftOf(person.id, seed), DAY.bedEarlier[ageGroup(ageAt(person, tick))]);
 
   /** Brings everything up to who lives where now. */
   const sync = (tick: Tick): void => {
     const people = options.people();
     const settlements = options.settlements();
     if (people === seenPeople && settlements === seenSettlements) return;
+    if (
+      people === seenPeople &&
+      settlements.length === seenSettlements?.length &&
+      settlements.every((s, i) => {
+        const before = seenSettlements?.[i];
+        return s.id === before?.id && s.home === before.home && s.members === before.members;
+      })
+    ) {
+      // Only the stores have changed.
+      seenSettlements = settlements;
+      for (const { id, stocks } of settlements) {
+        const camp = camps.get(id);
+        if (camp) camp.stocks = stocks;
+      }
+      return;
+    }
     if (people !== seenPeople) {
       persons = new Map(people.persons.map((p) => [p.id, p]));
       turns = Array.from({ length: stepTicks }, () => []);
@@ -149,95 +292,243 @@ export function createMovementSystem(options: MovementSystemOptions): MovementSy
     seenSettlements = settlements;
     const next = new Map<EntityId, Camp>();
     campOf = new Map();
-    for (const { id, home, members } of settlements) {
+    for (const { id, home, members, stocks } of settlements) {
       const before = camps.get(id);
       if (!home) {
         for (const m of members) drop(m);
         continue;
       }
-      const same = before && samePlace(before.home, home) ? before : null;
       // They went to another place: nobody walks there over land and sea.
+      const same = before && samePlace(before.home, home) ? before : null;
       if (before && !same) for (const m of members) drop(m);
-      const camp: Camp = { home, members, ground: same ? same.ground : groundAt(home) };
+      const camp: Camp = same ?? {
+        ...{ id, home, members, stocks },
+        ...{ schedule: createSchedule(home), ground: null, layout: null, houses: [] },
+        ...{ huts: new Map(), seasonsC: [] },
+      };
+      camp.members = members;
+      camp.stocks = stocks;
+      if (!camp.ground) survey(camp);
+      const houses = [...new Set(members.flatMap((m) => persons.get(m)?.house ?? []))];
+      houses.sort((a, b) => a - b);
+      if (houses.join() !== camp.houses.join() || !camp.layout) {
+        camp.houses = houses;
+        arrange(camp);
+      }
       next.set(id, camp);
       for (const m of members) {
         campOf.set(m, camp);
         const w = all.get(m);
         if (w && metresBetween(endOf(w.walk), home) > PATH.maxM) drop(m);
       }
-      const { ground } = camp;
-      if (!ground) continue;
+      const { ground, layout } = camp;
+      if (!ground || !layout) continue;
       for (const m of members) {
         const person = persons.get(m);
         if (!person || all.has(m)) continue;
-        const place = { seed, home, isFree: isFree(camp, ground, m) };
-        const at = firstPlace(person, tick, place);
-        set(m, { walk: standing(at, tick), faces: home, thought: null });
+        const at = firstPlace(m, tick, goalPlace(person, camp, ground, layout));
+        const block = blockAt(person, camp, tick);
+        set({
+          id: m,
+          walk: standing(at, tick),
+          faces: home,
+          indoors: false,
+          doing: Object.freeze({ act: Act.Stroll, block, why: null }),
+          needs: firstNeeds(m, seed),
+          thought: null,
+        });
       }
     }
     camps = next;
+    listLayouts();
+  };
+
+  const fireBurns = (camp: Camp): boolean => (camp.stocks[Resource.Wood] as number) > 0;
+
+  /** Temperature outside (C). */
+  const airAt = ({ seasonsC, schedule }: Camp, tick: Tick): number => {
+    const w = seasonBlendWeights(yearFraction(tick)) as number[];
+    const mean = w.reduce((sum, share, i) => sum + share * (seasonsC[i] as number), 0);
+    return mean - COLD.dayNightC * Math.cos(2 * Math.PI * schedule.timeOfDay(tick));
+  };
+
+  /** The needs after the step that ends now, meals included. */
+  const live = (w: Whereabouts, person: Person, camp: Camp, tick: Tick): Needs => {
+    const { act } = w.doing;
+    const there = tick >= arrivalTick(w.walk);
+    const needs = needsAfter(w.needs, {
+      asleep: isAsleep(w, tick),
+      indoors: isIndoors(w, tick),
+      byFire: there && act === Act.ByFire && fireBurns(camp),
+      weak: isWeak(ageAt(person, tick)),
+      airC: airAt(camp, tick),
+      company: there ? (ACTS[act] as ActInfo).company : 1,
+    });
+    // At the store: they take what they have gone without, as far as there is some.
+    const drinks = act === Act.Eat || act === Act.Drink || act === Act.Haul;
+    if (!there || !drinks) return needs;
+    const after = [...needs];
+    const take = (need: Need, resource: Resource): void => {
+      const missed = after[need] as number;
+      if (missed < STILLED) return;
+      const each = mealUnits(resource, isAdult(person, tick));
+      const steps = Math.min(missed, Math.floor((camp.stocks[resource] as number) / each));
+      if (steps <= 0) return;
+      after[need] = missed - options.take(camp.id, resource, steps * each) / each;
+    };
+    if (act === Act.Eat) take(Need.Hunger, Resource.Food);
+    take(Need.Thirst, Resource.Water);
+    // The stores have changed, nothing else.
+    sync(tick);
+    return Object.freeze(after);
+  };
+
+  /** Whether there is a way to see to a need now. */
+  const canEase = (camp: Camp, person: Person, need: Need, tick: Tick): boolean => {
+    const least = (r: Resource): boolean =>
+      (camp.stocks[r] as number) >= mealUnits(r, isAdult(person, tick));
+    if (need === Need.Hunger) return least(Resource.Food);
+    if (need === Need.Thirst) return least(Resource.Water);
+    return need !== Need.Warmth || fireBurns(camp);
+  };
+
+  /** What someone should do from `due` on, or null: go on as they are. */
+  const nextDoing = (
+    w: Whereabouts,
+    needs: Needs,
+    person: Person,
+    camp: Camp,
+    tick: Tick,
+    due: Tick,
+  ): Doing | null => {
+    const { doing, walk } = w;
+    const { act, why } = doing;
+    const { eases, finishes } = ACTS[act] as ActInfo;
+    const possible = (need: Need): boolean => canEase(camp, person, need, tick);
+    const block = blockAt(person, camp, due);
+    // At night there is one thing to do, for whoever found no way to it before.
+    const fits = block !== Block.Sleep || act === Act.Sleep;
+    const done = due >= arrivalTick(walk) + stayTicks(act, w.id, walk.startTick, seed);
+    if (why !== null && possible(why)) {
+      // Seen to until it is well, so that two needs do not take turns.
+      if ((needs[why] as number) > (NEEDS[why] as NeedInfo).eased) return null;
+      if (finishes && !done) return null;
+    } else {
+      const urgent = urgentNeed(needs, act === Act.Sleep, possible);
+      if (urgent !== null && !eases.includes(urgent)) {
+        return Object.freeze({ act: remedyOf(urgent), block, why: urgent });
+      }
+      if (why === null && !done && ((block === doing.block && fits) || finishes)) return null;
+    }
+    return Object.freeze({
+      act: actForBlock(person, block, needs, act, tick, seed),
+      block,
+      why: null,
+    });
   };
 
   /** Off at once from where they are, or at least to a stop: for what cannot wait for a thought. */
-  const react = (person: Person, camp: Camp, ground: WalkGround, tick: Tick): void => {
-    const { id } = person;
-    const w = all.get(id) as Whereabouts;
+  const react = (
+    w: Whereabouts,
+    person: Person,
+    camp: Camp,
+    ground: WalkGround,
+    layout: VillageLayout,
+    tick: Tick,
+  ): void => {
+    const { id, doing } = w;
     const { x, y, z, moving, hx, hy, hz } = walkPose(w.walk, tick, pose);
     const here = Object.freeze({ x, y, z });
-    const goals: { to: SurfacePoint; faces: SurfacePoint | null }[] = [];
-    if (moving) goals.push({ to: endOf(w.walk), faces: w.faces });
-    const place = { seed, home: camp.home, isFree: isFree(camp, ground, id) };
-    const other = chooseErrand(person, tick, place);
-    if (other) goals.push(other);
-    for (const { to, faces } of goals) {
+    const place = goalPlace(person, camp, ground, layout);
+    const goals: (Goal & { doing: Doing })[] = [];
+    if (w.indoors || doing.act === Act.Sleep) {
+      const goal = chooseGoal(id, Act.Sleep, tick, place);
+      if (goal) goals.push({ ...goal, doing });
+    } else if (moving) goals.push({ to: endOf(w.walk), faces: w.faces, into: null, doing });
+    for (const act of [doing.act, Act.Stroll]) {
+      const other = chooseGoal(id, act, tick, place);
+      if (other) goals.push({ ...other, doing: act === doing.act ? doing : { ...doing, act } });
+    }
+    for (const goal of goals) {
+      const { to, faces, into } = goal;
       if (!ground.isOpen(to)) continue;
       const request = pathRequest(thoughtId(id, tick), ground, here, to);
-      const walk = walkOf(request && thinkNow(request), tick, paceOf(person, tick, seed));
+      const walk = walkOf(request && thinkNow(request), tick, paceOf(person, tick, seed), into);
       if (!walk) continue;
-      set(id, { walk, faces, thought: null });
+      set({ ...w, walk, faces, indoors: into !== null, doing: goal.doing, thought: null });
       return;
     }
     // Nowhere to go: they stay as they stand.
     const faces = moving ? ahead(here, hx, hy, hz) : w.faces;
-    set(id, { walk: standing(here, tick), faces, thought: null });
+    set({ ...w, walk: standing(here, tick), faces, indoors: false, thought: null });
   };
 
   const step = (id: EntityId, tick: Tick): void => {
-    const w = all.get(id);
+    const before = all.get(id);
     const camp = campOf.get(id);
     const person = persons.get(id);
-    if (!w || !camp || !person) return;
-    const { ground } = camp;
+    if (!before || !camp || !person) return;
+    const { ground, layout } = camp;
+    if (!ground || !layout) return;
+    let w: Whereabouts = { ...before, needs: live(before, person, camp, tick) };
     const { thought } = w;
     if (thought && thought.due <= tick) {
-      const walk = walkOf(thinker.answer(thought.request.id), tick, thought.speed);
-      const faces = walk ? thought.faces : w.faces;
-      set(id, { walk: walk ?? standing(endOf(w.walk), tick), faces, thought: null });
+      const answer = thinker.answer(thought.request.id);
+      const walk = walkOf(answer, tick, thought.speed, thought.into);
+      if (walk) {
+        const { faces, into, doing } = thought;
+        w = { ...w, walk, faces, indoors: into !== null, doing, thought: null };
+      } else if (tick < arrivalTick(w.walk)) w = { ...w, thought: null };
+      // No way there: they rest before the next try.
+      else w = { ...w, walk: standing(endOf(w.walk), tick), thought: null };
     }
-    if (!ground) return;
-    const { walk } = all.get(id) as Whereabouts;
+    const { walk, indoors } = w;
     const arrival = arrivalTick(walk);
-    // The land may have changed since the way was found, or under their feet.
+    // The land may have changed since the way was found, or under their feet, or where huts stand.
     const until = Math.max(tick, Math.min(arrival, tick + PATH.watchTicks));
-    if (!isWayOpen(ground, walk, tick, until)) {
-      react(person, camp, ground, tick);
+    const hut = camp.huts.get(person.house);
+    const moved = indoors && !(hut && metresBetween(endOf(walk), hut.inside) < 0.5);
+    if (
+      moved ||
+      !isWayOpen(ground, walk, tick, until) ||
+      !isClearOfRounds(ground, walk, tick, indoors)
+    ) {
+      react(w, person, camp, ground, layout, tick);
       return;
     }
-    if (tick < arrival || all.get(id)?.thought) return;
+    const patience = settleTicks * (2 + shiftOf(id, seed) / DAY.spread);
+    const waits = walk.path.length === 1 && tick < walk.startTick + patience;
     const due = tick + leadTicks;
-    if (due < arrival + restTicks(person, walk.startTick, seed)) return;
-    const place = { seed, home: camp.home, isFree: isFree(camp, ground, id) };
-    const errand = chooseErrand(person, tick, place);
-    const from = endOf(walk);
-    const request = errand && pathRequest(thoughtId(id, due), ground, from, errand.to);
-    if (!request) return;
-    const speed = paceOf(person, tick, seed);
+    const doing = w.thought || waits ? null : nextDoing(w, w.needs, person, camp, tick, due);
+    if (doing?.act === Act.Sleep && w.doing.act === Act.Sleep) {
+      // They sleep on, for another reason.
+      set({ ...w, doing });
+      return;
+    }
+    const next = doing && thoughtOf(w, doing, person, camp, ground, layout, tick, due);
+    set(next ? { ...w, thought: next } : w);
+  };
+
+  /** The question for the way to what someone does next, or null if there is no place for it. */
+  const thoughtOf = (
+    w: Whereabouts,
+    doing: Doing,
+    person: Person,
+    camp: Camp,
+    ground: WalkGround,
+    layout: VillageLayout,
+    tick: Tick,
+    due: Tick,
+  ): Whereabouts['thought'] => {
+    const goal = chooseGoal(w.id, doing.act, tick, goalPlace(person, camp, ground, layout));
+    if (!goal) return null;
+    const { to, faces, into } = goal;
+    const { x, y, z } = walkPose(w.walk, due, pose);
+    const from = Object.freeze({ x, y, z });
+    const request = pathRequest(thoughtId(w.id, due), ground, from, to);
+    if (!request) return null;
     thinker.ask(request);
-    set(id, {
-      walk,
-      faces: w.faces,
-      thought: Object.freeze({ due, request, speed, faces: errand.faces }),
-    });
+    return Object.freeze({ due, request, speed: paceOf(person, tick, seed), faces, into, doing });
   };
 
   const landChanged = (center: SurfacePoint, metres: number): void => {
@@ -248,9 +539,12 @@ export function createMovementSystem(options: MovementSystemOptions): MovementSy
     get whereabouts() {
       return (list ??= Object.freeze([...all.values()].sort((a, b) => a.id - b.id)));
     },
+    get layouts() {
+      return layouts;
+    },
     setWorld(next, tick) {
       world = next;
-      for (const camp of camps.values()) camp.ground = groundAt(camp.home);
+      for (const camp of camps.values()) camp.ground = null;
       seenSettlements = null;
       sync(tick);
     },
@@ -275,7 +569,16 @@ export function createMovementSystem(options: MovementSystemOptions): MovementSy
       for (const id of turns[tick % stepTicks] ?? []) step(id, tick);
       for (const { ground } of camps.values()) ground?.prepare(WALK_GROUND.readyPerTick);
     },
-    landChanged,
+    landChanged(center, metres) {
+      landChanged(center, metres);
+      for (const camp of camps.values()) {
+        const near =
+          metresBetween(camp.home, center) <=
+          metres * 1.02 + SITE_PARAMS.radiusM + WALK_GROUND.cellM;
+        if (near) arrange(camp);
+      }
+      listLayouts();
+    },
     resettle: sync,
     prepare() {
       for (const { ground } of camps.values()) ground?.prepare(Infinity);

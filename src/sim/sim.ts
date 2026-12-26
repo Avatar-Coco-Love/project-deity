@@ -35,6 +35,7 @@ import {
   type SettlementView,
   type SettlementWorld,
   type Settling,
+  type VillageLayout,
   createSettlementSystem,
 } from './settlements';
 import type { WeatherSystem } from './weather/system';
@@ -144,10 +145,12 @@ export interface SimView {
   /** Where they live and what they have (M5-03): a new array whenever it changes. */
   readonly settlements: readonly SettlementView[];
   /**
-   * Where everyone is and goes (M5-04; `walkPose` for any moment), by person id: a new array
-   * whenever it changes. Whoever is missing has no place and is not to be seen.
+   * Where everyone is and goes (M5-04; `walkPose` for any moment), what they do and why, and what
+   * they need (M5-05), by person id: a new array whenever it changes. Whoever is missing has no place and is not to be seen.
    */
   readonly whereabouts: readonly Whereabouts[];
+  /** Where the huts, stores and fires stand (M5-05): a new array only when one of them moves. */
+  readonly layouts: readonly VillageLayout[];
   /** Whether a group is on its way or finds no place to live. */
   readonly settling: Settling;
 }
@@ -243,6 +246,7 @@ export function createSim(options: SimOptions = {}): Sim {
     people: () => settlements.people,
     settlements: () => settlements.settlements,
     effigies: () => effigies.effigies,
+    take: (id, resource, units) => settlements.take(id, resource, units),
     whereabouts: options.whereabouts,
     thinker: options.thinker ?? createThinker((r) => metered('thinking', () => think(r))),
     thinkNow: (r) => metered('thinking', () => think(r)),
@@ -413,6 +417,7 @@ export function createSim(options: SimOptions = {}): Sim {
           people: settlements.people,
           settlements: settlements.settlements,
           whereabouts: movement.whereabouts,
+          layouts: movement.layouts,
           settling: settlements.settling,
           faith: Object.freeze({
             units: faith.units,

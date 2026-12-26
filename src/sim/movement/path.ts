@@ -8,6 +8,7 @@ import type { Vec3 } from '../../shared/math';
 import type { SurfacePoint, Tick } from '../../shared/types';
 import { CLOSED, FLAT, type GroundWindow, STEEP, type WalkGround, isOpenCell } from './ground';
 import { PATH, WALK_GROUND } from './params';
+import { type Flat, type Round, bend, isInRound, isLineClear } from './rounds';
 import { type Walk, arrivalTick, createWalkPose, metresBetween, walkPose } from './walk';
 
 /** A question to a {@link Thinker}: plain data with everything the answer needs. */
@@ -18,6 +19,8 @@ export interface PathRequest {
   readonly from: SurfacePoint;
   readonly to: SurfacePoint;
   readonly ground: GroundWindow;
+  /** What stands in the window and is walked around. */
+  readonly rounds: readonly Round[];
 }
 
 const { cellM } = WALK_GROUND;
@@ -44,7 +47,13 @@ export function pathRequest(
   const east0 = low(ae, be);
   const north0 = low(an, bn);
   const window = ground.window(east0, north0, high(ae, be) - east0 + 1, high(an, bn) - north0 + 1);
-  return { kind: 'path', id, from, to, ground: window };
+  const inWindow = ({ east, north, radius }: Round): boolean => {
+    const [e, n] = [east / cellM - east0, north / cellM - north0];
+    const r = radius / cellM;
+    return e > -r && n > -r && e < window.width + r && n < window.height + r;
+  };
+  const rounds = ground.rounds.filter(inWindow);
+  return { kind: 'path', id, from, to, ground: window, rounds };
 }
 
 /** Whether every cell a straight line crosses is open; coordinates in cells of the window. */
@@ -295,11 +304,19 @@ export function findPath(request: PathRequest): Way | null {
     points.push(stops[next] as [number, number]);
     here = next;
   }
+  const bent = bend(
+    points.map(([x, y]): Flat => [(x + g.east0) * cellM, (y + g.north0) * cellM]),
+    request.rounds,
+    ([e, n]) => {
+      const p = [e / cellM - g.east0, n / cellM - g.north0] as const;
+      return inside(p) && isOpenCell(g.cells[cellOf(p)] as number);
+    },
+  );
   const path = Object.freeze(
-    points.map(([x, y], i) => {
+    bent.map(([east, north], i) => {
       if (i === 0) return from;
-      if (i === points.length - 1) return to;
-      return Object.freeze(plane.at((x + g.east0) * cellM, (y + g.north0) * cellM));
+      if (i === bent.length - 1) return to;
+      return Object.freeze(plane.at(east, north));
     }),
   );
   return wet ? { path, by: 'escape' } : climbs ? { path, by: 'climb' } : { path };
@@ -326,4 +343,37 @@ export function isWayOpen(ground: WalkGround, walk: Walk, from: Tick, to: Tick):
     }
     if (t >= to) return true;
   }
+}
+
+/**
+ * Whether the rest of a walk from `tick` on keeps clear of what stands on the ground. Not looked at:
+ * the way out of something they are in now and, if they are going `indoors`, the last step.
+ */
+export function isClearOfRounds(
+  ground: WalkGround,
+  walk: Walk,
+  tick: Tick,
+  indoors: boolean,
+): boolean {
+  const { rounds, plane } = ground;
+  if (rounds.length === 0) return true;
+  const { path } = walk;
+  const flat = (p: Vec3): Flat => {
+    const out: [number, number] = [0, 0];
+    plane.locate(p, out);
+    return out;
+  };
+  const { walked, moving } = walkPose(walk, tick, pose);
+  let here = flat(pose);
+  if (!moving && tick >= arrivalTick(walk)) return indoors || !isInRound(here, rounds, -0.05);
+  let covered = 0;
+  for (let i = 1; i < path.length; i++) {
+    covered += metresBetween(path[i - 1] as Vec3, path[i] as Vec3);
+    if (covered <= walked) continue;
+    if (indoors && i === path.length - 1) return true;
+    const next = flat(path[i] as Vec3);
+    if (!isInRound(here, rounds) && !isLineClear(here, next, rounds)) return false;
+    here = next;
+  }
+  return true;
 }

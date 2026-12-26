@@ -3,7 +3,6 @@ import { latLonToVec3 } from '../../../src/shared/cubeSphere';
 import { PLANET_RADIUS_M } from '../../../src/shared/scale';
 import type { SurfacePoint } from '../../../src/shared/types';
 import {
-  ERRANDS,
   FAITH_UNITS,
   FLAT,
   PATH,
@@ -17,6 +16,7 @@ import {
   type Thinker,
   type ThoughtAnswer,
   WALK_GROUND,
+  PLACES,
   type Walk,
   type Whereabouts,
   arrivalTick,
@@ -29,6 +29,7 @@ import {
   createWalkPose,
   findPath,
   findStartSite,
+  isIndoors,
   isOpenCell,
   isStepOf,
   metresBetween,
@@ -47,9 +48,11 @@ import { createWorld } from '../../../src/world/worldQuery';
 import { fastExpect } from '../../support/fastExpect';
 import { sharedPlanet } from '../../support/sharedPlanet';
 
+/** Where the world begins half an hour before people get up. */
+const LON = (5 / 12) * Math.PI;
 const at = (eastM: number, northM = 0): SurfacePoint =>
-  latLonToVec3(northM / PLANET_RADIUS_M, eastM / PLANET_RADIUS_M);
-const eastOf = ({ x, z }: SurfacePoint): number => Math.atan2(x, z) * PLANET_RADIUS_M;
+  latLonToVec3(northM / PLANET_RADIUS_M, LON + eastM / PLANET_RADIUS_M);
+const eastOf = ({ x, z }: SurfacePoint): number => (Math.atan2(x, z) - LON) * PLANET_RADIUS_M;
 const northOf = ({ y }: SurfacePoint): number => Math.asin(y) * PLANET_RADIUS_M;
 
 /** Flat land that the god can change; `wet` and `height` by metres east and north. */
@@ -119,7 +122,8 @@ describe('a walk', () => {
     expect(eastOf(whereIs(walk, 175.5))).toBeCloseTo(15.1, 3);
     expect(pose).toMatchObject({ moving: true });
     expect(pose.walked).toBeCloseTo(15.1, 3);
-    expect(pose.hx).toBeCloseTo(1, 4);
+    // Heading east.
+    expect(pose.hx * Math.cos(LON) - pose.hz * Math.sin(LON)).toBeCloseTo(1, 4);
     expect(northOf(whereIs(walk, 350))).toBeCloseTo(20, 2);
     expect(pose.hy).toBeCloseTo(1, 4);
     expect(metresBetween(whereIs(walk, 1e6), at(30, 40))).toBeLessThan(1e-6);
@@ -309,26 +313,26 @@ describe('the people of a settlement', () => {
       const { whereabouts: now, tick } = sim.getView();
       let walking = 0;
       const stand: SurfacePoint[] = [];
-      for (const { id, walk } of now) {
+      for (const { id, walk, ...w } of now) {
+        if (isIndoors({ id, walk, ...w }, tick)) continue;
         const p = whereIs(walk, tick);
-        expect(metresBetween(p, home)).toBeLessThan(ERRANDS.outM[1] + 60);
+        expect(metresBetween(p, home)).toBeLessThan(PLACES.out[1] + 60);
         if (pose.moving) {
           walking++;
           seen.add(id);
-        } else stand.push(p);
+        } else if (tick > walk.startTick) stand.push(p);
       }
       share.push(walking / now.length);
       for (const p of stand) {
-        expect(stand.filter((q) => metresBetween(p, q) < 1.9)).toHaveLength(1);
+        expect(stand.filter((q) => metresBetween(p, q) < PLACES.apartM - 0.1)).toHaveLength(1);
       }
     }
     expect(seen.size).toBe(people.persons.length);
-    const later = share.slice(share.length / 4);
-    expect(Math.max(...later)).toBeLessThan(0.8);
-    expect(Math.min(...later)).toBeGreaterThan(0.05);
-    const mean = later.reduce((a, b) => a + b, 0) / later.length;
-    expect(mean).toBeGreaterThan(0.2);
-    expect(mean).toBeLessThan(0.6);
+    // Never in step, also when everybody goes to bed.
+    expect(Math.max(...share)).toBeLessThan(0.95);
+    const mean = share.reduce((a, b) => a + b, 0) / share.length;
+    expect(mean).toBeGreaterThan(0.15);
+    expect(mean).toBeLessThan(0.5);
   });
 
   it('never jump: from tick to tick nobody moves more than they can walk', () => {
@@ -463,6 +467,7 @@ describe('when the land changes', () => {
       people: () => v.people,
       settlements: () => v.settlements,
       effigies: () => v.effigies,
+      take: () => 0,
     });
     movement.setWorld(world, 100);
     let tick = 100;
@@ -479,10 +484,12 @@ describe('when the land changes', () => {
     expect(ground.isOpen(block)).toBe(false);
     const goal = walk.path[walk.path.length - 1] as SurfacePoint;
     let last = walk;
-    while (tick < arrivalTick(last)) {
+    while (last === walk) {
       movement.advance(++tick);
       last = movement.whereabouts.find((w) => w.id === id)?.walk ?? last;
-      expect(ground.isOpen(whereIs(last, tick))).toBe(true);
+    }
+    for (; tick < arrivalTick(last); tick++) {
+      expect(isOpenCell(ground.at(whereIs(last, tick)))).toBe(true);
     }
     expect(last).not.toBe(walk);
     expect(last.path.length).toBeGreaterThan(2);
@@ -532,7 +539,7 @@ describe('when the land changes', () => {
         return !pose.moving && !sim.check({ type: 'CastMiracle', miracle, target });
       };
       let victim: Whereabouts | undefined;
-      while (!(victim = sim.getView().whereabouts.find(free))) sim.tick();
+      while (!(victim = sim.getView().whereabouts.find(free))) run(sim, 20);
       const target = whereIs(victim.walk, sim.getView().tick);
       for (let i = 0; i < 8; i++) sim.enqueue({ type: 'CastMiracle', miracle, target });
       sim.tick();
@@ -558,6 +565,8 @@ describe('when the land changes', () => {
         ) {
           resumed = createSim(savedSimOptions(stored(sim)));
           resumed.setWorld(world);
+          // To the letter.
+          expect(hashOf(resumed.getView())).toBe(hashOf(sim.getView()));
         }
       }
       expect(climbed).toBeGreaterThan(0);
@@ -576,7 +585,7 @@ describe('when the land changes', () => {
     const save = stored(sim);
     const home = homeOf(sim);
     // The same world on a remade planet: the sea reaches almost to the middle.
-    sea = eastOf(home) + 12;
+    sea = eastOf(home) + 6;
     const later = createSim(savedSimOptions(save));
     later.setWorld(world);
     const wet = (): number => {

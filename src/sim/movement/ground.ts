@@ -10,10 +10,11 @@ import type { SurfacePoint } from '../../shared/types';
 import type { GroundMemo } from '../../world/planetTerrain';
 import type { World } from '../../world/worldQuery';
 import { WALK_GROUND } from './params';
+import { type Flat, type Round, isInRound } from './rounds';
 
 /** The world queries walking needs. */
 export type WalkWorld = Pick<World, 'standingWaterAt' | 'elevationM'> &
-  Partial<Pick<World, 'rememberGround' | 'dryElevationM'>>;
+  Partial<Pick<World, 'rememberGround' | 'dryElevationM' | 'temperatureC'>>;
 
 /**
  * Values of a cell: closed (water, an effigy), dry but too steep, or open: how dear a metre is,
@@ -44,7 +45,9 @@ export interface WalkGround {
   cell(east: number, north: number): number;
   /** The value of the cell of a unit direction. */
   at(p: SurfacePoint): number;
-  /** Whether one can stand at a unit direction. */
+  /** Huts and other things on it that are smaller than a cell (M5-05); set by whoever knows them. */
+  rounds: readonly Round[];
+  /** Whether one can stand at a unit direction: an open cell, and in none of the `rounds`. */
   isOpen(p: SurfacePoint): boolean;
   window(east0: number, north0: number, width: number, height: number): GroundWindow;
   /** Looks at up to `count` more cells near the middle; false once all are known. */
@@ -163,9 +166,14 @@ export function createWalkGround(
   return {
     middle,
     plane,
+    rounds: [],
     cell,
     at: valueAt,
-    isOpen: (p) => isOpenCell(valueAt(p)),
+    isOpen(p) {
+      if (!isOpenCell(valueAt(p))) return false;
+      plane.locate(p, at);
+      return !isInRound(at as unknown as Flat, this.rounds, 0.6);
+    },
     window(east0, north0, width, height) {
       const cells = new Uint8Array(width * height);
       for (let j = 0; j < height; j++) {

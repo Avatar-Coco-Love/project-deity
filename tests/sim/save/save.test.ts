@@ -26,12 +26,14 @@ import {
   resumeSpeed,
   sameSave,
   savedSimOptions,
+  urgentNeed,
 } from '../../../src/sim';
 import { PLANET_GEN_VERSION, createPlanetView } from '../../../src/world/planet';
 import { createWorld } from '../../../src/world/worldQuery';
 import { createTerrainEditField, editMetresAt } from '../../../src/world/terrainEdits';
 import { saveV1 } from './v1';
 import { saveV2 } from './v2';
+import { saveV3 } from './v3';
 import { sharedPlanet } from '../../support/sharedPlanet';
 
 const at = (eastM: number, northM = 0) =>
@@ -300,6 +302,29 @@ describe('versions', () => {
       expect(metresBetween(walk.path[0] ?? home, home)).toBeLessThan(35);
     }
     const again = resume(stored(captureSave({ view, camera })));
+    expect(state(again.getView())).toEqual(state(resume(save).getView()));
+  });
+
+  it('gives everyone in a save of version 3 needs and a day; nobody jumps (M5-05)', () => {
+    const v3 = saveV3();
+    const old = v3['whereabouts'] as SaveData['whereabouts'];
+    expect(old.filter((w) => w.thought).length).toBeGreaterThan(3);
+    const save = stored(v3);
+    expect(save).toMatchObject({ ...v3, version: SAVE_VERSION, whereabouts: old.map(() => ({})) });
+    save.whereabouts.forEach(({ id, walk, faces, indoors, thought, needs }, i) => {
+      expect({ id, walk, faces }).toEqual({
+        id: old[i]?.id,
+        walk: old[i]?.walk,
+        faces: old[i]?.faces,
+      });
+      expect(indoors).toBe(false);
+      // The land around them may be another one by now: they think again.
+      expect(thought).toBeNull();
+      expect(urgentNeed(needs, false, () => true)).toBeNull();
+    });
+    expect(new Set(save.whereabouts.map((w) => w.needs.join())).size).toBeGreaterThan(10);
+    expect(stored(saveV3())).toEqual(save);
+    const again = resume(stored(captureSave({ view: resume(save).getView(), camera })));
     expect(state(again.getView())).toEqual(state(resume(save).getView()));
   });
 

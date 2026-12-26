@@ -13,6 +13,8 @@ export type Resource = (typeof Resource)[keyof typeof Resource];
 
 export interface ResourceInfo {
   readonly name: string;
+  /** People take it when they eat and drink (M5-05), as much as they went without; the rest is used evenly. */
+  readonly meals: boolean;
   /** Used by one person, kg per game day. */
   readonly adult: number;
   readonly child: number;
@@ -26,9 +28,9 @@ export interface ResourceInfo {
 
 /** By {@link Resource}. */
 export const RESOURCES: readonly ResourceInfo[] = [
-  { name: 'food', adult: 1, child: 0.6, gathered: 2.5, roomDays: 10, broughtDays: 5 },
-  { name: 'water', adult: 3, child: 2, gathered: 8, roomDays: 2, broughtDays: 1 },
-  { name: 'wood', adult: 2, child: 1, gathered: 5, roomDays: 6, broughtDays: 2 },
+  { name: 'food', meals: true, adult: 1, child: 0.6, gathered: 2.5, roomDays: 10, broughtDays: 5 },
+  { name: 'water', meals: true, adult: 3, child: 2, gathered: 8, roomDays: 2, broughtDays: 1 },
+  { name: 'wood', meals: false, adult: 2, child: 1, gathered: 5, roomDays: 6, broughtDays: 2 },
 ];
 
 const STEPS_PER_DAY = TICKS_PER_DAY / SETTLEMENT_PARAMS.stepTicks;
@@ -40,6 +42,12 @@ export const STOCK_UNITS_PER_KG = 1920;
 const perStep = (kgPerDay: number): number =>
   Math.round((kgPerDay * STOCK_UNITS_PER_KG) / STEPS_PER_DAY);
 
+/** What a person needs in a step of 50 ticks, in units: the measure of hunger and thirst. */
+export function mealUnits(resource: Resource, adult: boolean): number {
+  const info = RESOURCES[resource] as ResourceInfo;
+  return perStep(adult ? info.adult : info.child);
+}
+
 /** Who eats and who works. */
 export interface Hands {
   readonly adults: number;
@@ -50,7 +58,7 @@ export interface Hands {
 export interface Flow {
   readonly need: number;
   readonly gathered: number;
-  /** Less than the need only if there is not enough. */
+  /** What the step itself takes: nothing of meals, else the need as far as there is enough. */
   readonly used: number;
   /** Most that is stored. */
   readonly room: number;
@@ -59,9 +67,10 @@ export interface Flow {
 export function flowOf(info: ResourceInfo, stock: number, { adults, children }: Hands): Flow {
   const need = adults * perStep(info.adult) + children * perStep(info.child);
   const room = need * STEPS_PER_DAY * info.roomDays;
+  const wanted = info.meals ? 0 : need;
   // They gather what they use and what still fits.
-  const gathered = Math.min(adults * perStep(info.gathered), Math.max(0, room + need - stock));
-  return { need, gathered, used: Math.min(need, stock + gathered), room };
+  const gathered = Math.min(adults * perStep(info.gathered), Math.max(0, room + wanted - stock));
+  return { need, gathered, used: Math.min(wanted, stock + gathered), room };
 }
 
 /** What a group carries with it, by {@link Resource}, in units. */
@@ -75,19 +84,17 @@ export interface Store {
   readonly roomKg: number;
   readonly needPerDay: number;
   readonly gatheredPerDay: number;
-  readonly usedPerDay: number;
   /** How long it lasts if nothing more comes in; Infinity if nobody needs any. */
   readonly days: number;
 }
 
-export function storeOf(stock: number, { need, gathered, used, room }: Flow): Store {
+export function storeOf(stock: number, { need, gathered, room }: Flow): Store {
   const perDay = (units: number): number => (units * STEPS_PER_DAY) / STOCK_UNITS_PER_KG;
   return Object.freeze({
     kg: stock / STOCK_UNITS_PER_KG,
     roomKg: room / STOCK_UNITS_PER_KG,
     needPerDay: perDay(need),
     gatheredPerDay: perDay(gathered),
-    usedPerDay: perDay(used),
     days: need > 0 ? stock / (need * STEPS_PER_DAY) : Infinity,
   });
 }

@@ -16,7 +16,7 @@ import {
   movePeopleInTime,
 } from '../people';
 import { SETTLEMENT_PARAMS } from './params';
-import { type Hands, RESOURCES, broughtStocks, flowOf, storeOf } from './resources';
+import { type Hands, RESOURCES, type Resource, broughtStocks, flowOf, storeOf } from './resources';
 import { type Settlement, type SettlementView, Stage } from './settlement';
 import { type SettlementWorld, type SiteSearch, findSite, isHomeDry } from './site';
 
@@ -39,6 +39,8 @@ export interface SettlementSystem {
   prepare(): void;
   /** Called at every tick the clock reaches. Returns the settlement that found its place now. */
   advance(tick: Tick): SettlementView | null;
+  /** Takes up to so many units out of a store; returns how many there were. */
+  take(id: EntityId, resource: Resource, units: number): number;
   /**
    * For a planet made anew by other code: a settlement whose ground has water in it now moves to the
    * nearest good place, or looks for one later. Returns those that had to go.
@@ -194,6 +196,15 @@ export function createSettlementSystem(options: SettlementSystemOptions): Settle
       );
       settlements = Object.freeze([first]);
       return first;
+    },
+    take(id, resource, units) {
+      const s = settlements.find((x) => x.id === id);
+      if (!s) return 0;
+      const taken = Math.min(units, s.stocks[resource] as number);
+      const stocks = Object.freeze(s.stocks.map((u, i) => (i === resource ? u - taken : u)));
+      const left = viewOf({ ...recordOf(s), stocks }, now);
+      settlements = Object.freeze(settlements.map((x) => (x === s ? left : x)));
+      return taken;
     },
     recheck() {
       const w = world;

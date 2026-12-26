@@ -1,11 +1,13 @@
 /** Where a person is and goes (M5-04): plain data, saved, and its check. */
 
 import { type EntityId, type SurfacePoint, type Tick, entityId } from '../../shared/types';
+import { Act, type Doing, type Needs, readDoing, readNeeds } from '../daily';
 import type { People } from '../people';
 import type { GroundWindow } from './ground';
 import { THINK } from './params';
+import type { Round } from './rounds';
 import type { ThoughtRequest } from './thinker';
-import type { Walk } from './walk';
+import { type Walk, arrivalTick } from './walk';
 
 /** A question that is open: the next walk, which begins at `due`. */
 export interface Thought {
@@ -15,6 +17,10 @@ export interface Thought {
   /** Of the walk that comes of it. */
   readonly speed: number;
   readonly faces: SurfacePoint | null;
+  /** From the end of the way on into a hut, to here; null: they stay outside. */
+  readonly into: SurfacePoint | null;
+  /** What they set out to do. */
+  readonly doing: Doing;
 }
 
 export interface Whereabouts {
@@ -24,7 +30,23 @@ export interface Whereabouts {
   readonly walk: Walk;
   /** What they look at once they stand there; null: the way they came. */
   readonly faces: SurfacePoint | null;
+  /** The walk ends in their hut; see {@link isIndoors}. */
+  readonly indoors: boolean;
+  /** What they do there or go there for, and the need behind it, if one broke the schedule. */
+  readonly doing: Doing;
+  /** By `Need`, as of their last step. */
+  readonly needs: Needs;
   readonly thought: Thought | null;
+}
+
+/** Whether they are inside a hut, out of sight. */
+export function isIndoors({ indoors, walk }: Whereabouts, tick: Tick): boolean {
+  return indoors && tick >= arrivalTick(walk);
+}
+
+/** Whether they are asleep at `tick`: they see and hear nothing. */
+export function isAsleep({ doing, walk }: Whereabouts, tick: Tick): boolean {
+  return doing.act === Act.Sleep && tick >= arrivalTick(walk);
 }
 
 /** Whether `tick` is one of those at which this person is stepped. */
@@ -39,6 +61,8 @@ export const thoughtId = (person: EntityId, due: Tick): string => `${person}@${d
 const MAX_POINTS = 1000;
 const MAX_CELLS = 1000;
 const MAX_SPEED = 100;
+const MAX_ROUNDS = 1000;
+const MAX_ROUND_M = 100;
 /** No thought is asked for longer ahead (ticks). */
 const MAX_AHEAD = 100_000;
 
@@ -74,12 +98,35 @@ function readWalk(raw: unknown, now: Tick): Walk {
   if (!Array.isArray(path) || path.length < 1 || path.length > MAX_POINTS) return fail('path');
   const by = w['by'];
   if (by !== undefined && by !== 'climb' && by !== 'escape') return fail('walk');
+  // The order of the fields is that of `walkOf`, so that equal states also read the same as text.
   return Object.freeze({
-    ...(by && { by }),
     path: Object.freeze(Array.from(path as unknown[], (p) => readPoint(p, 'path'))),
     startTick: whole(w['startTick'], 0, now, 'start of a walk'),
     speed: readSpeed(w['speed']),
+    ...(by && { by }),
   });
+}
+
+const readPlaceOrNull = (x: unknown, what: string): SurfacePoint | null =>
+  x === null ? null : readPoint(x, what);
+
+const finite = (x: unknown, most: number): number =>
+  typeof x === 'number' && Math.abs(x) <= most ? x : fail('rounds');
+
+function readRounds(raw: unknown): readonly Round[] {
+  if (!Array.isArray(raw) || raw.length > MAX_ROUNDS) return fail('rounds');
+  return Object.freeze(
+    Array.from(raw as unknown[], (item) => {
+      const r = object(item, 'rounds');
+      const radius = finite(r['radius'], MAX_ROUND_M);
+      if (!(radius > 0)) return fail('rounds');
+      return Object.freeze({
+        east: finite(r['east'], 1e5),
+        north: finite(r['north'], 1e5),
+        radius,
+      });
+    }),
+  );
 }
 
 function readWindow(raw: unknown): GroundWindow {
@@ -115,9 +162,12 @@ function readThought(raw: unknown, id: EntityId, now: Tick): Thought | null {
       from: readPoint(r['from'], 'request'),
       to: readPoint(r['to'], 'request'),
       ground: readWindow(r['ground']),
+      rounds: readRounds(r['rounds']),
     }),
     speed: readSpeed(t['speed']),
-    faces: t['faces'] === null ? null : readPoint(t['faces'], 'faces'),
+    faces: readPlaceOrNull(t['faces'], 'faces'),
+    into: readPlaceOrNull(t['into'], 'hut'),
+    doing: readDoing(t['doing']),
   });
 }
 
@@ -136,7 +186,10 @@ export function readWhereabouts(raw: unknown, people: People, now: Tick): readon
       return Object.freeze({
         id: entityId(id),
         walk: readWalk(w['walk'], now),
-        faces: w['faces'] === null ? null : readPoint(w['faces'], 'faces'),
+        faces: readPlaceOrNull(w['faces'], 'faces'),
+        indoors: typeof w['indoors'] === 'boolean' ? w['indoors'] : fail('indoors'),
+        doing: readDoing(w['doing']),
+        needs: readNeeds(w['needs']),
         thought: readThought(w['thought'], entityId(id), now),
       });
     }),
