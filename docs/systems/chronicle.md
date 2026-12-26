@@ -19,7 +19,7 @@ systems --record()--> chronicle --witnesses--> beliefs --rumour--> beliefs of ot
 type EventId = number & { readonly __brand: 'EventId' };
 
 /** Who really did it. The truth, which no person in the world can read. */
-const Author = { Nature: 0, God: 1, People: 2 } as const;
+const Author = { Nature: 0, God: 1, People: 2, Mixed: 3 } as const; // Mixed: only by merging
 
 /** Plain JSON, frozen. */
 interface ChronicleEvent {
@@ -64,7 +64,7 @@ const EVENTS: Readonly<Record<EventKind, EventKindInfo>>;
 
 **How a system reports**
 - Sim systems get `record(report)` (all fields but `id`) from `createSim` and call it once, where the thing takes effect. Systems run in a fixed order within a tick, so ids are deterministic. `cause` is given by the system that knows it.
-- `mergeWithin`: a stroke of 40 dabs is one event "raised the land" whose number grows, not 40. A merged report adds no second belief. Only reports with the same `by` merge.
+- `mergeWithin`: a stroke of 40 dabs is one event "raised the land" whose number grows, not 40. A merged report adds no second belief. Reports merge whoever caused them: if only those with the same `by` did, the number of beliefs would tell the author. If they differ, `by` becomes `Mixed`, and the line of the truth says so: "Part of this rain was yours, part was weather."
 - `shared/events.ts` stays what it is: signals for render and UI, gone after the tick, among them many that nobody in the world would tell (`FogRevealed`, `CommandRejected`, `TimeSpeedChanged`). The chronicle never listens to them. In the other direction there is one new signal, `EventRecorded { event }`, for notices and effects.
 - **Worker systems** cannot call `record`: their results arrive when the worker is done, which differs from run to run. Such a report enters at a fixed tick, its own plus `REPORT_DELAY_TICKS` (100: 10 s at 1x, 0.1 s at 100x), ordered by (tick, settlement). If the worker has not got that far, the sim does not advance until it has (see "Where people think" in [simulation](simulation.md)).
 - **The worker must then say how far it is.** Today it posts nothing between events until a snapshot is due (`SNAPSHOT_INTERVAL_MS`, 200 ms = 200 ticks at 100x), so the sim would stop several times a second. New message `progress { step, reports }` at the end of every slice (at most 12 ms) and whenever it has caught up; snapshots stay at 200 ms. At 100x and 30 FPS a frame asks for 33 ticks, 3-4 weather steps, 2-3 ms in the worker (~10 ms on a phone, estimated); the answer is there one or two frames later, 33-67 ticks old, within the 100. Only a frame longer than ~50 ms makes time run slower for a moment.
@@ -130,7 +130,7 @@ Aim for tuning: half of a village of 36 has heard of a great deed within half a 
 **Feelings follow beliefs, not the truth.**
 - `now(feeling) = settled + sum over beliefs of points(reading) x weight/100 x certainty/100 x (1 + 0.2 x grown) x fade ^ days x 0.7 ^ (n - 1)`, cut to 0-100. `fade` per day: love 0.96, awe 0.88, fear 0.80. `n` is the belief's rank among those of the same kind and reading, strongest first: the third rain in a row counts half.
 - `days` is the difference of the two day numbers (`dayIndex` now and of the belief), a whole number. So feelings are a function of the saved beliefs and today's date: closing and opening the game changes nothing, whenever they are worked out.
-- *Settled* is today's `Person.feelings`, so saved people keep what they feel. A belief that is let go leaves half of its share there. (That settled feelings fade in a neglected village comes with M5-15.)
+- *Settled* is today's `Person.feelings`, so saved people keep what they feel. A belief that is let go, for any reason, leaves half of its share there. (That settled feelings fade in a neglected village comes with M5-15.)
 - Worked out again when a belief changes and at the start of a day, not per tick. Devotion is `devotion(now)`.
 - The sum *is* the explanation: "Love 41: the rain after the dry spell +18, from her childhood 23".
 
@@ -163,10 +163,12 @@ All are readers; what they store is an id and little else.
 
 ## Forgetting
 - A person keeps the 16 beliefs with the most weight x certainty x fade, and drops any below a small floor.
-- Once per game day the chronicle is swept: an event stays if a history, belief, feud, legend or open prayer refers to it, or if it is the direct cause of one that does. Any other goes, and a `cause` that pointed at it becomes null. Referred to for good: major memories, feuds, legends.
-- **The dead** go once nobody refers to them (M5-13): no kin link of the living or of a kept dead (`readPeople` demands both parents or none), no bond, no `who` of an event that stays, no `from` of a belief. The order is events first, then the dead, in the same sweep. Without the last two, one belief heard from a forgotten woman would make `readSave` refuse the whole world.
-- A history holds 32 major events for the living, 8 for the dead; the lightest go first.
-- **All together at most 8,192 events after a sweep.** Above that the lightest, then the oldest, go, major or not, together with every reference to them. Never taken: feuds, legends, open prayers and turning points, in five settlements of 150 at most ~1,700, so the limit always holds. One village is expected to need ~2,000 after 50 game years; five would reach the limit in such a game and lose their lightest memories. `readSave` refuses above 16,384 (a day's events come on top of the 8,192), and it refuses an id that points at nothing.
+- **Once per game day a sweep keeps what the living still refer to.** It marks from these roots only: the living (their histories and beliefs), feuds while both houses have living members, legends and open prayers. Marked events stay, and so does the direct cause of each (one step, no further). Every other event goes, and a `cause` that pointed at it becomes null.
+- **The dead protect nothing.** After the events, a dead person stays only if they are a parent, grandparent, spouse or child of someone living, or are named by a living person's bond, by the `from` of a belief or in the `who` of an event that stays. Their history keeps only events that stay for another reason: what the living remember of them. If a parent or spouse of a kept dead person is gone, that link is cleared (`parents` both or none, as `readPeople` demands). One pass, no circles: nobody stays because an event names them that stays only because of them. Forgetting the dead is M5-13; until then they all stay, their histories already follow this rule.
+- A living person's history holds at most 32 major events; the lightest go first.
+- **At most 8,192 events after a sweep.** Above that the lightest, then the oldest, go before the dead are looked at, major or not, together with every reference to them. Never taken: feuds, legends, open prayers and the turning points of the living, in five settlements of 150 at most ~1,700, all bounded by how many live. So the limit holds however long the game runs. One village is expected to need ~2,000 after 50 game years; five would reach the limit in such a game and lose their lightest memories.
+- **A belief let go leaves half of its share in the settled feelings**, whether it faded, gave way to a heavier one, or its event was taken by the limit.
+- **Links.** `readSave` refuses above 16,384 events (a day's events come on top of the 8,192) and refuses an *event* id that points at nothing; kin links are checked as today. `who` may name an effigy or settlement that is lost ("an effigy that no longer stands"). A person missing from `who`, or from the `from` of a belief, cannot come from the sweep, but is shown as "someone" rather than costing the player the world.
 
 ## Size and cost
 Made-up records of the shapes above, node 22, 4-core VM; events at the end of a long game are an estimate (50 game years, 150 people, ~30 events a day, of which ~2,000 are still referred to).
