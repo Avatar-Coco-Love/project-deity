@@ -8,26 +8,25 @@ Task format: `ID - Title` / Goal / Acceptance criteria / Notes.
 
 ## Next up
 The order for "Continue, go ahead with N PRs" (see CLAUDE.md). Remove a task here when it merges and keep at least six listed.
-1. M5-32 - Chronicle core
-2. M5-33 - Witnesses, beliefs and feelings
-3. M5-34 - Rumour
-4. M5-35 - Small person card: what they believe and who told them
-5. M5-47 - Talk that can be seen
-6. M5-46 - First phone look (**the owner's, 10 minutes**; nothing waits for it)
-7. M5-36 - Weather the village feels
-8. M5-37 - Rain and lightning
-9. M5-38 - Worship, faith and first prayers
-10. M5-39 - Power and the first two zoom ranks
-11. M5-40 - The small opening: a world that starts with one believer
-12. M5-45 - The small opening: the first minutes
-13. M5-48 - Time speeds for players
-14. M5-41 - Phone test of the opening (**the owner's**; the next three do not wait for it, M5-06 and what follows do)
+1. M5-33 - Witnesses, beliefs and feelings
+2. M5-34 - Rumour
+3. M5-35 - Small person card: what they believe and who told them
+4. M5-47 - Talk that can be seen
+5. M5-46 - First phone look (**the owner's, 10 minutes**; nothing waits for it)
+6. M5-36 - Weather the village feels
+7. M5-37 - Rain and lightning
+8. M5-38 - Worship, faith and first prayers
+9. M5-39 - Power and the first two zoom ranks
+10. M5-40 - The small opening: a world that starts with one believer
+11. M5-45 - The small opening: the first minutes
+12. M5-48 - Time speeds for players
+13. M5-41 - Phone test of the opening (**the owner's**; the next three do not wait for it, M5-06 and what follows do)
 
 After the opening is built, full text in [later](roadmap/later.md) (bring it here when it is next):
 
-15. M3-32 - Close-up shadows and ambient occlusion
-16. M3-33 - Mist and rim light
-17. M5-42 - Does thinking need a worker?
+14. M3-32 - Close-up shadows and ambient occlusion
+15. M3-33 - Mist and rim light
+16. M5-42 - Does thinking need a worker?
 
 Needs the owner and a real phone, so it does not block the list: M1-10, M2-12, and the phone parts of M3-09 and M4-06 (list in "Milestone 4 review", ARCHITECTURE.md).
 
@@ -72,20 +71,14 @@ Design: "Settlements: control, planning and survival" and "People, daily life an
 Rules for every task here: state the cost (worker ms, main-thread ms, draw calls, memory) and measure it against the budget it names; what people could still tell tomorrow goes into the chronicle ("The event record"), nowhere else; what exists has a place in the world ("A grounded world" in DESIGN.md); 100x is a test tool, so budgets count at 1x to 4x while results agree at every speed; extend the save format with a migration; document the module on its page in `docs/systems/` and list its interface there; tune numbers in params modules.
 
 ### Phase A: people, belief and a first opening
-In playable slices (D-01): **1** people walk and live (M5-31, 04, 05: done); **2** they talk about you (M5-32 to 35, 47, 46: shape land near today's settlement and follow the story); **3** the small opening (M5-36 to 40, 45, 41); then daily work and building (M5-42, 06 to 11), in the order the phone test suggests. Design: [chronicle](systems/chronicle.md) and "Where people think" in [simulation](systems/simulation.md). "People budget" below means the table there.
+In playable slices (D-01): **1** people walk and live (M5-31, 04, 05: done); **2** they talk about you (M5-32 done; M5-33 to 35, 47, 46: shape land near today's settlement and follow the story); **3** the small opening (M5-36 to 40, 45, 41); then daily work and building (M5-42, 06 to 11), in the order the phone test suggests. Design: [chronicle](systems/chronicle.md) and "Where people think" in [simulation](systems/simulation.md). "People budget" below means the table there.
 
-M5-01 to M5-05 (deposits and fish, person records, first settlement, walking, needs and the day) and M5-31 (settlement models) are done, see the [archive](archive/roadmap-done.md).
-
-- [ ] **M5-32 - Chronicle core**
-  Goal: one record of what happened, before anything reads it.
-  Acceptance: `sim/chronicle/` as in "The event record" and "Forgetting": store, registry `EVENTS`, `record`, merging, daily sweep, caps; ids from saved counters, never used again; `Fact` and `FACTS` moved into it, histories and feuds hold event ids, the generator returns its events; effigies raised, land shaped and people settled are reported; `EventRecorded` signal; `SimView.chronicle`; saved packed, with a migration that turns old facts into events. Nothing to see yet. Tests: migration of a real older save (no fact lost, equal ones joined), merging of a stroke, and of miracle with nature (`Mixed`), sweep keeps what is referred to and clears dangling causes, an event that only the dead remember goes, the limit holds with five large settlements, a new effigy never gets the id of a lost one, ids and order deterministic, broken links refused.
-  Cost: the chronicle's line of the people budget; size against "Size and cost".
-  Depends on: M5-03.
+M5-01 to M5-05 (deposits and fish, person records, first settlement, walking, needs and the day), M5-31 (settlement models) and M5-32 (the record of what happened) are done, see the [archive](archive/roadmap-done.md).
 
 - [ ] **M5-33 - Witnesses, beliefs and feelings**
   Goal: people make up their minds about what they saw.
   Acceptance: beliefs, `READINGS` and the reading function as in "Beliefs", with leanings of the traits (values come with M5-43); witnesses found in the tick of the event; feelings worked out from settled feelings and beliefs, devotion from those; readings also for deeds of people (`SavedLife`, `BurnedStore`); caps and letting go; saved, old saves keep their feelings; a debug hook lists beliefs. Tests: the same deed read differently by a devout, a doubting and a harmed person; the same event with another `by` gives the same beliefs and feelings; repeats count less; day and night leave part of the village without a witness; feelings the same after closing and reopening at any moment; determinism at all speeds and across a save.
-  Notes: left by M5-05: whoever is asleep or in a hut (`isAsleep`, `isIndoors`) is no witness.
+  Notes: left by M5-05: whoever is asleep or in a hut (`isAsleep`, `isIndoors`) is no witness. Left by M5-32: `EventKindInfo` gets `seenFromM`, `loud`, `readings` and `touched` here, with values for every kind there is; beliefs join `rememberedEvents` and `forgetEvents`, until then effigies and shaped land are forgotten at the next day; a merged report comes without a signal and must add no belief.
   Cost: the chronicle's line of the people budget (~10 us per event for 150 people).
   Depends on: M5-05, M5-32.
 
@@ -110,14 +103,14 @@ M5-01 to M5-05 (deposits and fish, person records, first settlement, walking, ne
 
 - [ ] **M5-46 - First phone look**
   Goal: the owner sees early whether beliefs are fun, before the opening is built on them.
-  Acceptance: ten minutes on a phone with today's start: shape land near the settlement, follow the story from person to person; notes on readable cards and signs, pace, frame rate; the open question on stories that change their victim or are invented (DESIGN.md) answered or left open; tasks adjusted.
+  Acceptance: ten minutes on a phone with today's start: shape land near the settlement, follow the story from person to person; notes on readable cards and signs, pace, frame rate; tasks adjusted.
   Notes: needs the owner. The work goes on meanwhile. From M5-05: are huts and people large enough to read, is the pace of a day right, can the village be found in a dense forest from ~130 m, where the trees near the camera still hide it.
   Depends on: M5-47.
 
 - [ ] **M5-36 - Weather the village feels**
   Goal: nature does things the god can be praised or blamed for.
   Acceptance: the weather worker watches the settlements' cells and reports rain and storm there every game hour, compared with what is normal for the place, and its progress after every slice; the settlement keeps and saves how dry it has been (`sky`), and storm, rain and dry spell follow from that; reports enter at a fixed tick and the sim waits for a late worker, not for a failed one ("How a system reports"); in a dry spell people bring home less water and grow thirsty (nobody dies of it yet), rain ends that. Tests: same events at 1x and 100x and with a slow fake worker, a failed worker does not stop the game, closing and reopening ten times does not end a dry spell or repeat a storm, a storm read as wrath by some and as chance by others.
-  Notes: left by M5-05: people stand by the fire in any rain, and cold comes from the season alone; storm and rain should send them into their huts and make them cold.
+  Notes: left by M5-05: people stand by the fire in any rain, and cold comes from the season alone; storm and rain should send them into their huts and make them cold. Left by M5-32: the numbers of merged reports are added up (`mergeWithin`); a ratio of rain may want the highest instead.
   Cost: worker < 0.05 ms per weather step; main thread nothing measurable; at the player speeds (up to 4x) the wait must not show (time runs at 95 % or more of its speed); at 100x it may.
   Depends on: M5-34.
 
@@ -136,7 +129,7 @@ M5-01 to M5-05 (deposits and fish, person records, first settlement, walking, ne
 
 - [ ] **M5-39 - Power and the first two zoom ranks**
   Goal: growing in the world can be felt.
-  Acceptance: `SimView.power` apart from faith and never spent, `rank` whisper or village; the rank sets how far the camera can rise (whisper: effigy, path and the smoke of the village; village: the whole village and its fields), with a soft stop and one clear moment when it opens; zoom reached is never taken back (highest rank saved); placing effigies opens with the village rank in worlds that start with an effigy; worlds saved before this and `?view=` keep the whole zoom. What raises power is **open**: use the sum of the adults' devotion / 100 as a trial, in params. Tests: ranks, no way back, old saves; the camera cannot pass the limit by pinch, wheel or a resumed view.
+  Acceptance: `SimView.power` apart from faith and never spent, `rank` whisper or village; the rank sets how far the camera can rise (whisper: effigy, path and the smoke of the village; village: the whole village and its fields), with a soft stop and one clear moment when it opens; zoom reached is never taken back (highest rank saved); placing effigies opens with the village rank in worlds that start with an effigy; worlds saved before this and `?view=` keep the whole zoom. Power rises from depth of devotion (the owner's choice): the sum of the adults' devotion / 100, a first number to tune, in params. Tests: ranks, no way back, old saves; the camera cannot pass the limit by pinch, wheel or a resumed view.
   Cost: none per frame beyond noise. The higher ranks are not part of this.
   Depends on: M5-38.
 
@@ -160,7 +153,7 @@ M5-01 to M5-05 (deposits and fish, person records, first settlement, walking, ne
 
 - [ ] **M5-41 - Phone test of the opening**
   Goal: the owner plays it on a phone and decides what follows.
-  Acceptance: a short list to play through (20 minutes); measured there: the perf HUD at whisper and village height, at 1x and 4x, with "People"; answers written into DESIGN.md: is being misunderstood fun and understandable, does the story spread at a good pace, what raises power, whether 2x and 4x are the right speeds, by rank or not, or "skip until something happens", is attachment to people the first aim; "Next up" reordered (daily work M5-06, the hand and wounds M5-12 and M5-18, inner life M5-43, or a wider first village).
+  Acceptance: a short list to play through (20 minutes); measured there: the perf HUD at whisper and village height, at 1x and 4x, with "People"; answers written into DESIGN.md: is being misunderstood fun and understandable, does the story spread at a good pace, are the numbers of power and rank right, whether 2x and 4x are the right speeds, by rank or not, or "skip until something happens", does attachment to people, which wins for now, still feel right; "Next up" reordered (daily work M5-06, the hand and wounds M5-12 and M5-18, inner life M5-43, or a wider first village).
   Notes: needs the owner. M1-10, M2-12 and the phone parts of M3-09 and M4-06 can be done with it.
   Depends on: M5-45, M5-48.
 

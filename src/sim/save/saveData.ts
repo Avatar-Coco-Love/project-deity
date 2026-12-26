@@ -13,9 +13,18 @@ import {
   terrainEditList,
   unpackTerrainEdits,
 } from '../../world/terrainEdits';
+import {
+  type Chronicle,
+  type EventPart,
+  type PackedChronicle,
+  eventInfo,
+  packChronicle,
+  readChronicle,
+} from '../chronicle';
 import { type Effigy, effigyList } from '../effigies';
 import { FAITH_UNITS, effigyCost } from '../faith';
 import { FOG_GRID_N, FOG_HIDDEN, FOG_REVEALED, createFogGrid, fogCellCount } from '../fog';
+import { type IdCounters, readIds } from '../ids';
 import { SHAPE_LAND } from '../miracles';
 import { type Whereabouts, readWhereabouts } from '../movement';
 import { type People, readPeople } from '../people';
@@ -54,6 +63,9 @@ export interface SaveData {
   readonly settlements: readonly Settlement[];
   /** Since version 3 (M5-04): the walks under way and the thoughts still open. */
   readonly whereabouts: readonly Whereabouts[];
+  /** Since version 5 (M5-32): `packChronicle(SimView.chronicle)`, and `SimView.nextIds`. */
+  readonly chronicle: PackedChronicle;
+  readonly nextIds: IdCounters;
   readonly camera?: SavedCamera;
 }
 
@@ -78,6 +90,8 @@ export function sameSave(a: SaveSource, b: SaveSource): boolean {
     v.people === w.people &&
     v.settlements === w.settlements &&
     v.whereabouts === w.whereabouts &&
+    v.chronicle === w.chronicle &&
+    v.nextIds === w.nextIds &&
     c?.lat === d?.lat &&
     c?.lon === d?.lon &&
     c?.distance === d?.distance &&
@@ -101,6 +115,8 @@ export function captureSave({ view, camera }: SaveSource): SaveData {
     people: view.people,
     settlements: view.settlements.map(recordOf),
     whereabouts: view.whereabouts,
+    chronicle: packChronicle(view.chronicle),
+    nextIds: view.nextIds,
     ...(camera ? { camera } : {}),
   };
 }
@@ -138,6 +154,8 @@ export function savedSimOptions(save: SaveData): SimOptions {
     people: save.people,
     settlements: save.settlements,
     whereabouts: save.whereabouts,
+    chronicle: readChronicle(save.chronicle, save.tick),
+    nextIds: save.nextIds,
   };
 }
 
@@ -209,6 +227,16 @@ function readEdits(x: unknown): Float64Array {
   return believable ? x : fail('terrain edits');
 }
 
+/** Events may speak of what is gone, but not of what is still to come: it would be mistaken for it. */
+function checkNames({ events }: Chronicle, nextIds: IdCounters): void {
+  for (const { kind, who } of events) {
+    const parts = eventInfo(kind).who;
+    if (who.some((id, i) => id !== null && id >= nextIds[(parts[i] as EventPart).is])) {
+      fail('event about someone to come');
+    }
+  }
+}
+
 /** Any fault only loses the view, not the world. */
 function readCamera(x: unknown): SavedCamera | null {
   if (!isObject(x)) return null;
@@ -244,7 +272,12 @@ export function readSave(raw: unknown): SaveReading {
     const tick = whole(s['tick'], 0, MAX_TICK, 'tick');
     const timeSpeed = s['timeSpeed'];
     const camera = readCamera(s['camera']);
-    const people = readPeople(s['people'], tick);
+    const chronicle = readChronicle(s['chronicle'], tick);
+    const people = readPeople(s['people'], tick, chronicle);
+    const effigies = readEffigies(s['effigies'], tick);
+    const settlements = readSettlements(s['settlements'], people, tick);
+    const nextIds = readIds(s['nextIds'], { effigies, settlements, people });
+    checkNames(chronicle, nextIds);
     return {
       kind: 'ok',
       save: {
@@ -254,12 +287,14 @@ export function readSave(raw: unknown): SaveReading {
         tick,
         timeSpeed: isTimeSpeed(timeSpeed) ? timeSpeed : fail('time speed'),
         faithUnits: whole(s['faithUnits'], 0, MAX_FAITH_UNITS, 'faith'),
-        effigies: readEffigies(s['effigies'], tick),
+        effigies,
         fog: readFog(s['fog']),
         terrainEdits: readEdits(s['terrainEdits']),
         people,
-        settlements: readSettlements(s['settlements'], people, tick),
+        settlements,
         whereabouts: readWhereabouts(s['whereabouts'], people, tick),
+        chronicle: packChronicle(chronicle),
+        nextIds,
         ...(camera ? { camera } : {}),
       },
     };

@@ -1,6 +1,7 @@
 /** The record of a settlement (M5-03): plain data, saved, and its check. */
 
 import { type EntityId, type SurfacePoint, type Tick, entityId } from '../../shared/types';
+import { MAX_ID } from '../ids';
 import type { People } from '../people';
 import { RESOURCES, type Store } from './resources';
 
@@ -32,7 +33,6 @@ export interface SettlementView extends Settlement {
 
 /** Far more than fit on the planet, and than any store can hold. */
 const MAX_SETTLEMENTS = 10_000;
-const MAX_ID = 1e9;
 const MAX_STOCK = 1e13;
 
 function fail(what: string): never {

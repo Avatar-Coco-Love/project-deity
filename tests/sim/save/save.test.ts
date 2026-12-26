@@ -3,8 +3,9 @@ import { latLonToVec3 } from '../../../src/shared/cubeSphere';
 import { PLANET_RADIUS_M } from '../../../src/shared/scale';
 import type { EntityId } from '../../../src/shared/types';
 import {
-  EFFIGY_MAX_ID,
   FAITH_UNITS,
+  EMPTY_CHRONICLE,
+  EventKind,
   NO_PEOPLE,
   MIGRATIONS,
   SAVE_VERSION,
@@ -15,13 +16,19 @@ import {
   type SimWorld,
   captureSave,
   createFogGrid,
+  eventInfo,
+  findEvent,
+  generateGroup,
   createSim,
   effigyCost,
   isGroundRemade,
   metresBetween,
   isUnopened,
   migrateSave,
+  moveGroup,
   newWorldSave,
+  packChronicle,
+  readChronicle,
   readSave,
   resumeSpeed,
   sameSave,
@@ -34,6 +41,7 @@ import { createTerrainEditField, editMetresAt } from '../../../src/world/terrain
 import { saveV1 } from './v1';
 import { saveV2 } from './v2';
 import { saveV3 } from './v3';
+import { saveV4 } from './v4';
 import { sharedPlanet } from '../../support/sharedPlanet';
 
 const at = (eastM: number, northM = 0) =>
@@ -92,6 +100,44 @@ function played(): Sim {
 
 /** Without the fog's version, which counts changes since the sim was made. */
 const state = (v: SimView) => ({ ...v, fog: { ...v.fog, version: 0 } });
+
+interface OldFact {
+  readonly tick: number;
+  readonly kind: number;
+  readonly who: readonly (number | null)[];
+  readonly numbers: readonly number[];
+}
+interface OldKin {
+  readonly id: number;
+  readonly history: readonly OldFact[];
+}
+/** Up to version 4 everyone held the facts themselves. */
+interface OldPeople {
+  readonly persons: readonly OldKin[];
+  readonly dead: readonly OldKin[];
+  readonly houses: readonly object[];
+  readonly feuds: readonly { readonly began: OldFact }[];
+}
+const textOf = ({ tick, kind, who, numbers }: OldFact): string =>
+  JSON.stringify([tick, kind, who, numbers]);
+const withoutPeople = (save: Record<string, unknown>) =>
+  Object.fromEntries(Object.entries(save).filter(([key]) => key !== 'people'));
+/** Who remembers what, and what the feuds are about. */
+const oldFacts = (save: Record<string, unknown>) => {
+  const { persons, dead, feuds } = save['people'] as OldPeople;
+  return {
+    known: [...persons, ...dead].map((p) => [p.id, p.history.map(textOf)]),
+    feuds: feuds.map((f) => textOf(f.began)),
+  };
+};
+/** The same of a save as it is now, looked up in its chronicle. */
+const factsOf = ({ people: { persons, dead, feuds }, chronicle, tick }: SaveData) => {
+  const events = new Map(readChronicle(chronicle, tick).events.map((e) => [e.id, textOf(e)]));
+  return {
+    known: [...persons, ...dead].map((p) => [p.id, p.history.map((id) => events.get(id))]),
+    feuds: feuds.map((f) => events.get(f.began)),
+  };
+};
 
 /** Through storage and the checks. */
 function stored(save: unknown): SaveData {
@@ -162,6 +208,10 @@ describe('a saved world', () => {
     expect(sameSave(a, { view: sim.getView(), camera: { ...camera } })).toBe(true);
     expect(sameSave(a, { view: sim.getView(), camera: { ...camera, lat: 0.31 } })).toBe(false);
     expect(sameSave(a, { view: sim.getView(), camera: null })).toBe(false);
+    const { chronicle } = a.view;
+    const other = { ...a.view, chronicle: chronicle && { ...chronicle } };
+    expect(chronicle).toBeTruthy();
+    expect(sameSave(a, { view: other, camera })).toBe(false);
     sim.enqueue({ type: 'PlaceEffigy', position: at(1200) });
     sim.tick();
     expect(sim.getView().tick).toBe(a.view.tick);
@@ -235,7 +285,13 @@ describe('the planet generated anew', () => {
     for (let i = 0; i < 100; i++) later.tick();
     expect(told).toBe(settled.members.length);
     expect(later.getView().settling).toBeNull();
-    expect(later.getView().people).toEqual(sim.getView().people);
+    // The same people, who remember that they settled a second time (M5-32).
+    const { people, chronicle } = later.getView();
+    const second = chronicle.events.at(-1);
+    expect(second).toMatchObject({ kind: EventKind.PeopleSettled, numbers: [told] });
+    for (const p of people.persons) expect(p.history.at(-1)).toBe(second?.id);
+    const persons = people.persons.map((p) => ({ ...p, history: p.history.slice(0, -1) }));
+    expect({ ...people, persons }).toEqual(sim.getView().people);
   });
 
   it('never leaves a player without an effigy and the faith for one', () => {
@@ -260,6 +316,8 @@ describe('versions', () => {
       people: NO_PEOPLE,
       settlements: [],
       whereabouts: [],
+      chronicle: packChronicle(EMPTY_CHRONICLE),
+      nextIds: { effigy: 3, settlement: 1, house: 1, person: 1 },
     });
     const view = resume(save).getView();
     expect(view).toMatchObject({ seed: 'atlantis', tick: 34567, timeSpeed: 10 });
@@ -291,9 +349,13 @@ describe('versions', () => {
   it('gives everyone in a save of version 2 a place, the same every time (M5-04)', () => {
     const v2 = saveV2();
     const save = stored(v2);
-    expect(save).toEqual({ ...v2, version: SAVE_VERSION, whereabouts: [] });
+    const { people, chronicle, nextIds, ...rest } = save;
+    expect(rest).toEqual({ ...withoutPeople(v2), version: SAVE_VERSION, whereabouts: [] });
     const view = resume(save).getView();
-    expect(view.people).toEqual(v2['people']);
+    expect(view.people).toEqual(people);
+    expect(packChronicle(view.chronicle)).toEqual(chronicle);
+    expect(view.nextIds).toEqual(nextIds);
+    expect(factsOf(save)).toEqual(oldFacts(v2));
     expect(view.settlements).toMatchObject(v2['settlements'] as object[]);
     // Also in a paused world, before any time passes.
     expect(view.whereabouts.map((w) => w.id)).toEqual(view.people.persons.map((p) => p.id));
@@ -310,7 +372,12 @@ describe('versions', () => {
     const old = v3['whereabouts'] as SaveData['whereabouts'];
     expect(old.filter((w) => w.thought).length).toBeGreaterThan(3);
     const save = stored(v3);
-    expect(save).toMatchObject({ ...v3, version: SAVE_VERSION, whereabouts: old.map(() => ({})) });
+    expect(save).toMatchObject({
+      ...withoutPeople(v3),
+      version: SAVE_VERSION,
+      whereabouts: old.map(() => ({})),
+    });
+    expect(factsOf(save)).toEqual(oldFacts(v3));
     save.whereabouts.forEach(({ id, walk, faces, indoors, thought, needs }, i) => {
       expect({ id, walk, faces }).toEqual({
         id: old[i]?.id,
@@ -326,6 +393,76 @@ describe('versions', () => {
     expect(stored(saveV3())).toEqual(save);
     const again = resume(stored(captureSave({ view: resume(save).getView(), camera })));
     expect(state(again.getView())).toEqual(state(resume(save).getView()));
+  });
+
+  it('makes one record of the facts in a save of version 4: none lost, equal ones joined (M5-32)', () => {
+    const v4 = saveV4();
+    const old = v4['people'] as OldPeople;
+    const save = stored(v4);
+    const { people, chronicle: packed, nextIds, ...rest } = save;
+    expect(rest).toEqual({ ...withoutPeople(v4), version: SAVE_VERSION });
+    expect(factsOf(save)).toEqual(oldFacts(v4));
+    // Everything else about the people is as it was.
+    const bare = (list: readonly object[]) => list.map((x) => ({ ...x, history: [], began: 0 }));
+    for (const part of ['persons', 'dead', 'feuds'] as const) {
+      expect(bare(people[part]), part).toEqual(bare(old[part]));
+    }
+    expect(people.houses).toEqual(old.houses);
+
+    const chronicle = readChronicle(packed, save.tick);
+    const all = [...old.persons, ...old.dead].flatMap((p) => p.history);
+    const different = new Set([...all, ...old.feuds.map((f) => f.began)].map(textOf));
+    expect(chronicle.events).toHaveLength(different.size);
+    expect(all.length).toBeGreaterThan(different.size + 10);
+    expect(new Set(chronicle.events.map(textOf))).toEqual(different);
+    expect(chronicle.nextId).toBe(different.size + 1);
+    chronicle.events.forEach((e, i) => {
+      expect(e).toMatchObject({ id: i + 1, by: 2, at: null, cause: null });
+      expect(e.tick).toBeGreaterThanOrEqual(chronicle.events[i - 1]?.tick ?? -Infinity);
+    });
+    expect(nextIds).toEqual({
+      effigy: 2,
+      settlement: 2,
+      house: old.houses.length + 1,
+      person: old.persons.length + old.dead.length + 1,
+    });
+
+    // It is the same people that a new world of this seed would get.
+    const founded = save.settlements[0]?.founded ?? NaN;
+    const made = moveGroup(generateGroup({ seed: save.seed, tick: 0 }), { ticks: founded });
+    expect({ people, events: chronicle.events }).toEqual(made);
+  });
+
+  it('goes on from a save of version 4 and forgets at the next day (M5-32)', () => {
+    const sim = resume(stored(saveV4()));
+    const before = sim.getView();
+    while (sim.getView().clock.dayIndex === before.clock.dayIndex) sim.tick();
+    const { people, chronicle } = sim.getView();
+    expect(people.persons.map((p) => p.history)).toEqual(
+      before.people.persons.map((p) => p.history),
+    );
+    expect(chronicle.events.length).toBeLessThan(before.chronicle.events.length);
+    for (const id of people.persons.flatMap((p) => p.history)) {
+      expect(findEvent(chronicle, id)).toEqual(findEvent(before.chronicle, id));
+    }
+    const again = resume(stored(captureSave({ view: sim.getView(), camera })));
+    expect(state(again.getView())).toEqual(state(sim.getView()));
+  });
+
+  it('refuses a save of version 4 with a broken fact', () => {
+    for (const spoil of [
+      (f: Mutable) => (f['kind'] = 99),
+      (f: Mutable) => (f['tick'] = 1.5),
+      (f: Mutable) => (f['tick'] = 1e9),
+      (f: Mutable) => (f['who'] = []),
+      (f: Mutable) => (f['who'] = [f['who'][0], 9999]),
+      (f: Mutable) => (f['who'] = [2, 2]),
+      (f: Mutable) => (f['numbers'] = ['many']),
+    ]) {
+      const v4 = saveV4() as Mutable;
+      spoil(v4['people'].persons.find((p: Mutable) => p['history'].length > 0).history[0]);
+      expect(readSave(v4), String(spoil)).toMatchObject({ kind: 'unreadable' });
+    }
   });
 
   it('has a migration from every older version', () => {
@@ -457,6 +594,23 @@ describe('data that is not a sound save', () => {
     ['part of a unit', (s) => (s['settlements'][0].stocks[1] = 0.5)],
     ['a missing stock', (s) => s['settlements'][0].stocks.pop()],
     ['settlements in text', (s) => (s['settlements'] = 'none')],
+    ['no chronicle (M5-32)', (s) => delete s['chronicle']],
+    [
+      'a chronicle that lost its events (M5-32)',
+      (s) => (s['chronicle'].events = new Int32Array(0)),
+    ],
+    [
+      'a history that leads to nothing (M5-32)',
+      (s) => (s['people'].persons[0].history = [s['chronicle'].nextId - 1, 5000]),
+    ],
+    ['a dead person whose history leads to nothing', (s) => (s['people'].dead[0].history = [5000])],
+    ['a feud over nothing', (s) => (s['people'].feuds[0].began = 5000)],
+    ['an event about something still to come', (s) => (s['chronicle'].events[7] = 5000)],
+    ['no counters', (s) => delete s['nextIds']],
+    ['a missing counter', (s) => delete s['nextIds'].house],
+    ['a counter that would name an effigy again', (s) => (s['nextIds'].effigy = 3)],
+    ['a counter that would name a person again', (s) => (s['nextIds'].person = 30)],
+    ['an endless counter', (s) => (s['nextIds'].settlement = Infinity)],
   ])('is refused: %s (M5-03)', (_, spoil) => {
     const sim = played();
     for (let i = 0; i < 200; i++) sim.tick();
@@ -510,13 +664,32 @@ describe('data that is not a sound save', () => {
     expect(save.tick).toBe(34567);
   });
 
+  it('believes that an event speaks of people who are gone (M5-32)', () => {
+    const sim = played();
+    for (let i = 0; i < 200; i++) sim.tick();
+    const save = structuredClone(captureSave({ view: sim.getView(), camera })) as Mutable;
+    save['nextIds'] = { effigy: 1e6, settlement: 1e6, house: 1e6, person: 1e6 };
+    const { events } = save['chronicle'] as { events: Int32Array };
+    const about = (is: string) => {
+      for (let o = 0; o < events.length; o += 12) {
+        const { who } = eventInfo(((events[o + 2] as number) & 255) as EventKind);
+        if (who[0]?.is === is) return o + 7;
+      }
+      throw new Error(is);
+    };
+    for (const is of ['effigy', 'settlement', 'person']) {
+      events[about(is)] = 9999;
+      expect(readSave(save).kind, is).toBe('ok');
+    }
+  });
+
   it('what is accepted can be saved again after the next effigy', () => {
-    const high = { ...effigy, id: EFFIGY_MAX_ID };
+    const high = { ...effigy, id: 1e9 };
     const fog = { n: 64, cells: new Uint8Array(24576).fill(255) };
     const sim = resume(stored({ ...saveV1(), fog, effigies: [high], faithUnits: 1e6 }));
     sim.enqueue({ type: 'PlaceEffigy', position: at(300) });
     sim.tick();
-    expect(sim.getView().effigies.map((e) => e.id)).toEqual([EFFIGY_MAX_ID, 1]);
+    expect(sim.getView().effigies.map((e) => e.id)).toEqual([1e9, 1e9 + 1]);
     expect(readSave(captureSave({ view: sim.getView(), camera })).kind).toBe('ok');
   });
 

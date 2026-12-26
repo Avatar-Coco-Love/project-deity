@@ -342,7 +342,7 @@ describe('dabs that overlap and pile up', () => {
           let heights = probes.map((q) => heightM(edited, q));
           const start = heights[0] as number;
           const cast = (k: ShapeLandKind, q: Vec3): boolean => {
-            const ok = typeof shape.cast(k, q) !== 'string';
+            const ok = typeof shape.cast(k, q, 0) !== 'string';
             const next = probes.map((r) => heightM(edited, r));
             next.forEach((h, i) => (most = Math.max(most, Math.abs(h - (heights[i] as number)))));
             heights = next;

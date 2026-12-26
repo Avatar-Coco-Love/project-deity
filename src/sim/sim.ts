@@ -2,10 +2,12 @@
  * The simulation (M2-08): the documented `Sim` interface (`enqueue`, `tick`, `on`, `getView`).
  * Pure TypeScript: no three.js, no DOM, no wall-clock time, no `Math.random()`, so it runs
  * headless in tests with a fixed seed and a fixed number of ticks. It owns the world time (tick
- * and time speed), the effigies (M4-02), the faith (M4-03) and the terrain edits (M4-04), the people, their settlements
- * (M5-03) and where they walk (M5-04), emits calendar events and advances the weather (M2-10, a
- * `WeatherSystem`) and the wildlife (M3-07, a `WildlifeSystem`), both worker-backed in the app; later systems become sim systems
- * stepped from {@link Sim.tick}, and heavy ones move to a worker behind the same interface. See docs/ARCHITECTURE.md, "Simulation loop" and "Day/night and seasons".
+ * and time speed), the effigies (M4-02), the faith (M4-03) and the terrain edits (M4-04), the
+ * people, their settlements (M5-03) and where they walk (M5-04), and the chronicle of what happened
+ * (M5-32), emits calendar events and advances the weather (M2-10, a `WeatherSystem`) and the
+ * wildlife (M3-07, a `WildlifeSystem`), both worker-backed in the app; later systems become sim
+ * systems stepped from {@link Sim.tick}, and heavy ones move to a worker behind the same interface.
+ * See docs/ARCHITECTURE.md, "Simulation loop" and "Day/night and seasons".
  */
 
 import { type Command, type TimeSpeed, isShapeLand, isTimeSpeed } from '../shared/commands';
@@ -16,6 +18,7 @@ import type {
   GameEventType,
 } from '../shared/events';
 import { DEFAULT_WORLD_SEED } from '../shared/seed';
+import { type Chronicle, createChronicle } from './chronicle';
 import { type Effigy, type EffigyWorld, createEffigySystem, effigyRevealRadius } from './effigies';
 import { FAITH_UNITS, createFaithStore, effigyCost, effigyFaithPerHour } from './faith';
 import type { FogGrid, FogView } from './fog';
@@ -29,7 +32,8 @@ import {
   createThinker,
   think,
 } from './movement';
-import { type People } from './people';
+import { type IdCounters, createIdSource, idsAbove } from './ids';
+import { NO_PEOPLE, type People, rememberedEvents } from './people';
 import {
   type Settlement,
   type SettlementView,
@@ -89,6 +93,10 @@ export interface SimOptions {
   /** People and settlements at the start, of a saved world (M5-03). Default: none; a group comes. */
   readonly people?: People;
   readonly settlements?: readonly Settlement[];
+  /** What happened there (M5-32); histories and feuds of `people` speak of it. Default: nothing. */
+  readonly chronicle?: Chronicle;
+  /** What the next of each sort is called (M5-32). Default: one above the highest id there is. */
+  readonly nextIds?: IdCounters;
   /** Where they are (M5-04). Default: everyone gets a place in their settlement. */
   readonly whereabouts?: readonly Whereabouts[];
   /** Works out what people think (M5-04). Default: at once, in this thread. */
@@ -142,6 +150,10 @@ export interface SimView {
   readonly terrainEdits: readonly TerrainEdit[];
   /** Everyone known by name (M5-02): a new object whenever it changes. */
   readonly people: People;
+  /** What happened that somebody could still tell (M5-32): a new object whenever it changes. */
+  readonly chronicle: Chronicle;
+  /** What the next effigy, settlement, house and person will be called (M5-32). */
+  readonly nextIds: IdCounters;
   /** Where they live and what they have (M5-03): a new array whenever it changes. */
   readonly settlements: readonly SettlementView[];
   /**
@@ -217,13 +229,32 @@ export function createSim(options: SimOptions = {}): Sim {
   const wildlife = options.wildlife ?? null;
   const fog = options.fog ?? null;
   const faith = createFaithStore(options.faithUnits);
-  const effigies = createEffigySystem(fog, faith, options.effigies, () => settlements.homes);
+  const chronicle = createChronicle(options.chronicle, (event) =>
+    pending.push({ type: 'EventRecorded', event }),
+  );
+  const ids = createIdSource(
+    options.nextIds ??
+      idsAbove({
+        effigies: options.effigies ?? [],
+        settlements: options.settlements ?? [],
+        people: options.people ?? NO_PEOPLE,
+      }),
+  );
+  const effigies = createEffigySystem({
+    fog,
+    faith,
+    effigies: options.effigies,
+    homes: () => settlements.homes,
+    ids,
+    record: chronicle.record,
+  });
   const land = createShapeLand({
     fog,
     faith,
     effigies: () => effigies.effigies,
     homes: () => settlements.homes,
     edits: options.terrainEdits,
+    record: chronicle.record,
   });
   const settlements = createSettlementSystem({
     seed,
@@ -233,6 +264,8 @@ export function createSim(options: SimOptions = {}): Sim {
     terrainEdits: () => land.edits,
     people: options.people,
     settlements: options.settlements,
+    ids,
+    chronicle,
   });
   const meter = options.peopleMeter;
   const metered = <T>(part: 'rules' | 'thinking', work: () => T): T => {
@@ -281,7 +314,7 @@ export function createSim(options: SimOptions = {}): Sim {
       case 'CastMiracle': {
         // No system makes rain yet; accepted and ignored.
         if (!isShapeLand(command.miracle)) return;
-        const dab = land.cast(command.miracle, command.target);
+        const dab = land.cast(command.miracle, command.target, tick);
         if (typeof dab === 'string') {
           pending.push({ type: 'CommandRejected', command, reason: dab, tick });
           return;
@@ -317,6 +350,11 @@ export function createSim(options: SimOptions = {}): Sim {
     meter?.start('rules');
     const settled = settlements.advance(tick);
     movement.advance(tick);
+    if (chronicle.isSweepDue(tick)) {
+      // Beliefs, legends and open prayers will be further roots.
+      chronicle.sweep([rememberedEvents(settlements.people)]);
+      settlements.forget();
+    }
     meter?.stop('rules');
     if (settled?.home) {
       const { id: settlementId, home: position, members, founded } = settled;
@@ -415,6 +453,8 @@ export function createSim(options: SimOptions = {}): Sim {
           effigies: effigies.effigies,
           terrainEdits: land.edits,
           people: settlements.people,
+          chronicle: chronicle.chronicle,
+          nextIds: ids.counters,
           settlements: settlements.settlements,
           whereabouts: movement.whereabouts,
           layouts: movement.layouts,

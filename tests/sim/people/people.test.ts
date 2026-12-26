@@ -1,6 +1,8 @@
 import { describe, expect, it } from 'vitest';
 import { createRng } from '../../../src/shared/rng';
+import { type ChronicleEvent, type EventId, EventKind } from '../../../src/shared/chronicle';
 import { type EntityId, entityId } from '../../../src/shared/types';
+import { EVENTS, eventInfo, packChronicle, readChronicle } from '../../../src/sim/chronicle';
 import { TICKS_PER_YEAR } from '../../../src/sim/clock';
 import {
   ADULT_AGE,
@@ -8,18 +10,16 @@ import {
   DeathCause,
   type Dead,
   type Effect,
-  FACTS,
-  type Fact,
-  type FactInfo,
-  FactKind,
   FOUNDING_SIZE,
   GROUP_SIZE_LIMITS,
+  type Group,
   HOUSE_NAMES,
   type Kin,
   LIKES,
   Like,
   type LikeInfo,
-  MAX_MINOR_FACTS,
+  MAX_MAJOR_EVENTS,
+  MAX_MINOR_EVENTS,
   MOMENTS,
   NAMING_CUSTOMS,
   type People,
@@ -38,7 +38,8 @@ import {
   lookAlike,
   pickName,
   readPeople,
-  rememberFact,
+  remember,
+  type Told,
   traitsClash,
 } from '../../../src/sim/people';
 import { fastExpect } from '../../support/fastExpect';
@@ -46,7 +47,7 @@ import { fastExpect } from '../../support/fastExpect';
 const YEAR = TICKS_PER_YEAR;
 /** Founding groups of many seeds and moments, a village of the largest size and one of the least. */
 const TICK = 123_456;
-const GROUPS: readonly (readonly [string, People])[] = [
+const GROUPS: readonly (readonly [string, Group])[] = [
   ...Array.from(
     { length: 40 },
     (_, i) => [`seed ${i}`, generateGroup({ seed: i, tick: TICK })] as const,
@@ -67,16 +68,23 @@ const GROUPS: readonly (readonly [string, People])[] = [
   ['small', generateGroup({ seed: 'deity', tick: TICK, size: GROUP_SIZE_LIMITS[0] })],
   ['large', generateGroup({ seed: 'deity', tick: TICK, size: GROUP_SIZE_LIMITS[1] })],
 ];
-const LARGE = (GROUPS.at(-1) as readonly [string, People])[1];
+const LARGE = (GROUPS.at(-1) as readonly [string, Group])[1];
 
 type Anyone = Kin & { readonly death?: number };
 const byId = (g: People): Map<EntityId, Anyone> =>
   new Map([...g.persons, ...g.dead].map((x) => [x.id, x]));
-const each = (check: (g: People, get: (id: EntityId) => Anyone) => void): void => {
-  for (const [name, g] of GROUPS) {
-    const all = byId(g);
+type GetEvent = (id: EventId) => ChronicleEvent;
+const eventsOf = ({ events }: Group): GetEvent => {
+  const all = new Map(events.map((e) => [e.id, e]));
+  return (id) => all.get(id) as ChronicleEvent;
+};
+const each = (
+  check: (g: People, get: (id: EntityId) => Anyone, event: GetEvent, group: Group) => void,
+): void => {
+  for (const [name, group] of GROUPS) {
+    const all = byId(group.people);
     try {
-      check(g, (id) => all.get(id) as Anyone);
+      check(group.people, (id) => all.get(id) as Anyone, eventsOf(group), group);
     } catch (err) {
       throw new Error(`group ${name}: ${err instanceof Error ? err.message : err}`, { cause: err });
     }
@@ -121,7 +129,7 @@ describe('registries', () => {
     for (const [ids, list] of [
       [Trait, TRAITS],
       [Like, LIKES],
-      [FactKind, FACTS],
+      [EventKind, EVENTS],
       [DeathCause, DEATH_CAUSE_NAMES.map((name) => ({ name }))],
       [Skill, Array.from({ length: SKILL_COUNT }, (_, name) => ({ name }))],
     ] as const) {
@@ -147,29 +155,47 @@ describe('registries', () => {
 });
 
 describe('history', () => {
-  const fact = (tick: number, kind: FactKind = FactKind.Befriended): Fact => ({
+  const told = (tick: number, kind: EventKind = EventKind.Befriended): Told => ({
     tick,
     kind,
-    who: [entityId(1), entityId(2)],
     numbers: [],
   });
+  const add = (history: readonly Told[], event: Told) => remember(history, event, (e) => e);
 
   it('keeps major facts and drops the oldest minor ones past the cap', () => {
-    let history: readonly Fact[] = [];
+    let history: readonly Told[] = [];
     for (let t = 0; t < 40; t++) {
-      history = rememberFact(history, fact(t, t % 4 === 0 ? FactKind.Slew : FactKind.Quarrelled));
+      history = add(history, told(t, t % 4 === 0 ? EventKind.Slew : EventKind.Quarrelled));
     }
-    const major = history.filter((f) => FACTS[f.kind].major);
-    const minor = history.filter((f) => !FACTS[f.kind].major);
+    const major = history.filter((f) => EVENTS[f.kind].major);
+    const minor = history.filter((f) => !EVENTS[f.kind].major);
     expect(major).toHaveLength(10);
-    expect(minor).toHaveLength(MAX_MINOR_FACTS);
+    expect(minor).toHaveLength(MAX_MINOR_EVENTS);
     expect(minor[0]?.tick).toBe(25);
     expect(minor.at(-1)?.tick).toBe(39);
   });
 
   it('stays in order of time', () => {
-    const history = [5, 1, 9, 3].reduce<readonly Fact[]>((h, t) => rememberFact(h, fact(t)), []);
+    const history = [5, 1, 9, 3].reduce<readonly Told[]>((h, t) => add(h, told(t)), []);
     expect(history.map((f) => f.tick)).toEqual([1, 3, 5, 9]);
+  });
+
+  it('gives up the lightest major events of a very long life, of equal ones the oldest', () => {
+    const { Slew, TakenIn, Jilted } = EventKind;
+    let history: readonly Told[] = [];
+    for (let t = 0; t < MAX_MAJOR_EVENTS; t++) {
+      history = add(history, told(t, t === 9 ? TakenIn : t === 20 ? Jilted : Slew));
+    }
+    expect(history).toHaveLength(MAX_MAJOR_EVENTS);
+    history = add(history, told(100, Slew));
+    expect(history.map((e) => e.tick)).not.toContain(9);
+    history = add(history, told(101, Slew));
+    expect(history.map((e) => e.tick)).not.toContain(20);
+    history = add(history, told(102, Slew));
+    expect(history).toHaveLength(MAX_MAJOR_EVENTS);
+    expect(history[0]?.tick).toBe(1);
+    // A new one that is lighter than all the rest is not kept at all.
+    expect(add(history, told(103, TakenIn))).toEqual(history);
   });
 });
 
@@ -293,18 +319,20 @@ describe('generateGroup', () => {
       expect(g.persons.length).toBeGreaterThanOrEqual(GROUP_SIZE_LIMITS[0]);
     });
     for (const [, g] of GROUPS.slice(0, 40)) {
-      expect(g.persons.length).toBeGreaterThanOrEqual(FOUNDING_SIZE[0]);
-      expect(g.persons.length).toBeLessThanOrEqual(FOUNDING_SIZE[1]);
+      expect(g.people.persons.length).toBeGreaterThanOrEqual(FOUNDING_SIZE[0]);
+      expect(g.people.persons.length).toBeLessThanOrEqual(FOUNDING_SIZE[1]);
     }
-    expect(LARGE.persons).toHaveLength(150);
+    expect(LARGE.people.persons).toHaveLength(150);
     expect(() => generateGroup({ seed: 1, tick: 0, size: 5 })).toThrow(RangeError);
     expect(() => generateGroup({ seed: 1, tick: 0.5 })).toThrow(RangeError);
   });
 
   it('makes records that pass their own check, before and after storage', () => {
-    each((g) => {
-      expect(readPeople(JSON.parse(JSON.stringify(g)), TICK)).toEqual(g);
-      expect(readPeople(structuredClone(g), TICK)).toEqual(g);
+    each((g, _get, _event, { events }) => {
+      const past = { nextId: (events.length + 1) as EventId, events };
+      expect(readPeople(JSON.parse(JSON.stringify(g)), TICK, past)).toEqual(g);
+      expect(readPeople(structuredClone(g), TICK, past)).toEqual(g);
+      expect(readChronicle(structuredClone(packChronicle(past)), TICK)).toEqual(past);
     });
   });
 
@@ -360,16 +388,17 @@ describe('generateGroup', () => {
   });
 
   it('marries grown-ups to each other, never close kin, never across a feud', () => {
-    each((g, get) => {
+    each((g, get, event) => {
       for (const x of g.persons) {
         if (x.spouse === null) continue;
         const spouse = get(x.spouse);
         expect(spouse.spouse).toBe(x.id);
         expect(closeKin(x.id, spouse.id, (id) => get(id))).toBe(false);
-        const wedding = x.history.find(
-          (f) => f.kind === FactKind.Married && f.who.includes(spouse.id),
-        ) as Fact;
-        expect(spouse.history).toContainEqual(wedding);
+        const wedding = x.history
+          .map(event)
+          .find((f) => f.kind === EventKind.Married && f.who.includes(spouse.id)) as ChronicleEvent;
+        // One event, not a copy for each.
+        expect(spouse.history).toContain(wedding.id);
         for (const y of [x, spouse]) expect(ageAt(y, wedding.tick)).toBeGreaterThanOrEqual(18);
         if (spouse.death === undefined) expect(spouse.house).toBe(x.house);
       }
@@ -378,17 +407,17 @@ describe('generateGroup', () => {
 
   it('has a feud whose deed both sides know, and grudges from it', () => {
     let grudges = 0;
-    each((g, get) => {
+    each((g, get, event) => {
       expect(g.feuds.length).toBeGreaterThan(0);
-      for (const { houses, began } of g.feuds) {
-        const info: FactInfo = FACTS[began.kind];
-        expect(info.startsFeud).toBe(true);
-        for (const id of began.who) {
-          const x = get(id);
-          expect(x.history).toContainEqual(began);
+      for (const { houses, began: id } of g.feuds) {
+        const began = event(id);
+        expect(eventInfo(began.kind).startsFeud).toBe(true);
+        for (const one of began.who) {
+          const x = get(one as EntityId);
+          expect(x.history).toContain(began.id);
           expect(ageAt(x, began.tick)).toBeGreaterThanOrEqual(ADULT_AGE);
         }
-        if (began.kind === FactKind.Slew) {
+        if (began.kind === EventKind.Slew) {
           const victim = get(began.who[1] as EntityId) as Dead;
           expect([victim.death, victim.cause]).toEqual([began.tick, DeathCause.Slain]);
         }
@@ -407,9 +436,11 @@ describe('generateGroup', () => {
   it('leaves the wronged with a grudge against who did it', () => {
     let both = 0;
     // In seed 1091 they were friends.
-    for (const g of [...GROUPS.map((x) => x[1]), generateGroup({ seed: 1091, tick: TICK })]) {
+    for (const group of [...GROUPS.map((x) => x[1]), generateGroup({ seed: 1091, tick: TICK })]) {
+      const g = group.people;
+      const event = eventsOf(group);
       for (const { began } of g.feuds) {
-        const [doer, wronged] = began.who.map((id) => g.persons.find((x) => x.id === id));
+        const [doer, wronged] = event(began).who.map((id) => g.persons.find((x) => x.id === id));
         if (!doer || !wronged) continue;
         both++;
         const regard = (a: Person, b: Person) => a.bonds.find((x) => x.to === b.id)?.regard;
@@ -421,9 +452,9 @@ describe('generateGroup', () => {
   });
 
   it('mourns for a year before marrying again', () => {
-    each((g, get) => {
+    each((g, get, event) => {
       for (const x of byId(g).values()) {
-        const weddings = x.history.filter((f) => f.kind === FactKind.Married);
+        const weddings = x.history.map(event).filter((f) => f.kind === EventKind.Married);
         weddings.slice(1).forEach((f, i) => {
           const late = get(weddings[i]?.who.find((id) => id !== x.id) as EntityId);
           expect(f.tick - (late.death ?? Infinity)).toBeGreaterThanOrEqual(YEAR);
@@ -443,13 +474,13 @@ describe('generateGroup', () => {
   });
 
   it('lets everyone only take part in what they lived to see', () => {
-    each((g, get) => {
+    each((g, get, event) => {
       for (const x of byId(g).values()) {
-        for (const f of x.history) {
+        for (const f of x.history.map(event)) {
           expect(f.who).toContain(x.id);
           expect(f.tick).toBeLessThanOrEqual(TICK);
           for (const id of f.who) {
-            const y = get(id);
+            const y = get(id as EntityId);
             fastExpect(ageAt(y, f.tick)).toBeGreaterThanOrEqual(3);
             fastExpect(y.death ?? Infinity).toBeGreaterThanOrEqual(f.tick);
           }
@@ -495,16 +526,33 @@ describe('generateGroup', () => {
       seed: 3,
       tick: TICK,
       feelings: { love: none, fear: none, awe: none },
-    });
+    }).people;
     expect(mean(village)).toBeLessThan(15);
     // Nothing else about them changes.
     expect(village.persons.map((x) => x.name)).toEqual(
-      generateGroup({ seed: 3, tick: TICK }).persons.map((x) => x.name),
+      generateGroup({ seed: 3, tick: TICK }).people.persons.map((x) => x.name),
     );
   });
 
+  it('has a past that people of it lived through, each event once and in order of time', () => {
+    each((g, get, _event, { events }) => {
+      expect(events.map((e) => e.id)).toEqual(events.map((_, i) => i + 1));
+      const known = new Set([
+        ...[...byId(g).values()].flatMap((x) => x.history),
+        ...g.feuds.map((f) => f.began),
+      ]);
+      expect([...known].sort((a, b) => a - b)).toEqual(events.map((e) => e.id));
+      const told = new Set(events.map((e) => JSON.stringify([e.tick, e.kind, e.who, e.numbers])));
+      expect(told.size).toBe(events.length);
+      events.forEach((e, i) => {
+        fastExpect(e.tick).toBeGreaterThanOrEqual(events[i - 1]?.tick ?? -Infinity);
+        for (const id of e.who) fastExpect(get(id as EntityId) !== undefined).toBe(true);
+      });
+    });
+  });
+
   it('stays small enough to save', () => {
-    const perPerson = JSON.stringify(LARGE.persons).length / LARGE.persons.length;
+    const perPerson = JSON.stringify(LARGE.people.persons).length / LARGE.people.persons.length;
     expect(perPerson).toBeLessThan(600);
     expect(JSON.stringify(LARGE).length).toBeLessThan(130_000);
   });

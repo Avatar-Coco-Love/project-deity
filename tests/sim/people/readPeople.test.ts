@@ -1,12 +1,16 @@
 import { describe, expect, it } from 'vitest';
+import { Author, type EventId, EventKind } from '../../../src/shared/chronicle';
+import type { EntityId } from '../../../src/shared/types';
+import { type Chronicle } from '../../../src/sim/chronicle';
 import { TICKS_PER_YEAR } from '../../../src/sim/clock';
 import {
   BODY_PART_COUNT,
   type People,
-  FactKind,
   LIKES,
   MAX_BONDS,
-  MAX_MINOR_FACTS,
+  MAX_MAJOR_EVENTS,
+  MAX_MINOR_EVENTS,
+  PEOPLE_VERSION,
   SKILL_COUNT,
   TRAITS,
   Trait,
@@ -15,7 +19,28 @@ import {
 } from '../../../src/sim/people';
 
 const NOW = 5000;
-const GROUP = generateGroup({ seed: 'atlas', tick: NOW });
+const { people: GROUP, events: PAST } = generateGroup({ seed: 'atlas', tick: NOW });
+/** Their past and, from 1001 on, more quarrels and weddings than anyone remembers. */
+const EXTRA = 1001;
+const [ONE, TWO] = GROUP.persons.map((p) => p.id) as [EntityId, EntityId];
+const more = (from: number, kind: EventKind, count: number) =>
+  Array.from({ length: count }, (_, i) => ({
+    id: (from + i) as EventId,
+    tick: i,
+    kind,
+    by: Author.People,
+    at: null,
+    who: [ONE, TWO],
+    numbers: [],
+    cause: null,
+  }));
+const QUARRELS = more(EXTRA, EventKind.Quarrelled, MAX_MINOR_EVENTS + 1);
+const WEDDINGS = more(EXTRA + 100, EventKind.Married, MAX_MAJOR_EVENTS + 1);
+const CHRONICLE: Chronicle = {
+  nextId: 2000 as EventId,
+  events: [...PAST, ...QUARRELS, ...WEDDINGS],
+};
+const eventOf = (id: EventId) => PAST.find((e) => e.id === id);
 
 /* eslint-disable @typescript-eslint/no-explicit-any -- a save is anything at all */
 type Loose = any;
@@ -28,7 +53,7 @@ function broken(change: (g: Loose, p: Loose, d: Loose) => void): () => People {
     (x: Loose) => living.has(x.spouse) && x.parents.length === 2 && x.bonds.length > 0,
   );
   change(g, p, g.dead[0]);
-  return () => readPeople(g, NOW);
+  return () => readPeople(g, NOW, CHRONICLE);
 }
 
 describe('readPeople', () => {
@@ -54,7 +79,9 @@ describe('readPeople', () => {
   });
 
   it('believes what a long game can bring: great age, a new spouse after the first', () => {
-    expect(() => readPeople(structuredClone(GROUP), NOW + 500 * TICKS_PER_YEAR)).not.toThrow();
+    expect(() =>
+      readPeople(structuredClone(GROUP), NOW + 500 * TICKS_PER_YEAR, CHRONICLE),
+    ).not.toThrow();
     expect(
       broken((g, p, d) => {
         d.spouse = p.id;
@@ -67,12 +94,13 @@ describe('readPeople', () => {
     ['nothing', null],
     ['a list', []],
     ['a number', 3],
-    ['another version', { ...GROUP, version: 2 }],
+    ['another version', { ...GROUP, version: PEOPLE_VERSION + 1 }],
+    ['an older version', { ...GROUP, version: PEOPLE_VERSION - 1 }],
     ['no persons', { ...GROUP, persons: undefined }],
     ['a list that only looks like one', { ...GROUP, persons: { length: 0 } }],
     ['holes', { ...GROUP, persons: new Array(3) }],
   ])('refuses %s', (_, raw) => {
-    expect(() => readPeople(raw, NOW)).toThrow(RangeError);
+    expect(() => readPeople(raw, NOW, CHRONICLE)).toThrow(RangeError);
   });
 
   const cases: [string, (g: Loose, p: Loose, d: Loose) => void][] = [
@@ -104,37 +132,19 @@ describe('readPeople', () => {
     ['a death in the future', (_, _p, d) => (d.death = NOW + 1)],
     ['a death before the birth', (_, _p, d) => (d.death = d.birth - 1)],
     ['an unknown cause of death', (_, _p, d) => (d.cause = 99)],
-    // Facts
-    ['an unknown fact', (_, p) => (p.history[0].kind = 99)],
-    ['a fact from the future', (_, p) => (p.history.at(-1).tick = NOW + 1)],
-    ['a fact from before the birth', (_, p) => (p.history[0].tick = p.birth - 1)],
-    ['a fact without persons', (_, p) => (p.history[0].who = [])],
-    ['a fact with one person twice', (_, p) => (p.history[0].who = [p.id, p.id])],
-    ['a fact with numbers too many', (_, p) => p.history[0].numbers.push(1)],
-    [
-      'a lesson in no skill',
-      (_, p) =>
-        (p.history = [
-          { tick: 0, kind: FactKind.Taught, who: [p.id, p.spouse], numbers: [SKILL_COUNT] },
-        ]),
-    ],
+    // History; the events themselves are checked in `chronicle.test.ts`
+    ['an event nobody recorded', (_, p) => (p.history[0] = 999)],
+    ['an event of the dead nobody recorded', (_, _p, d) => (d.history = [999])],
+    ['a whole event instead of its id', (_, p) => (p.history[0] = eventOf(p.history[0]))],
+    ['an event as text', (_, p) => (p.history[0] = String(p.history[0]))],
+    ['an event twice', (_, p) => p.history.push(p.history.at(-1))],
+    ['an event from before the birth', (_, p) => (p.birth = NOW)],
     [
       'history out of order',
-      (_, p) => {
-        const f = p.history[0];
-        p.history = [f, { ...f, tick: f.tick - 1 }];
-      },
+      (_, p) => (p.history = [...p.history, QUARRELS[0]?.id, QUARRELS[1]?.id].reverse()),
     ],
-    [
-      'more minor facts than anyone remembers',
-      (_, p) =>
-        (p.history = Array.from({ length: MAX_MINOR_FACTS + 1 }, (_x, i) => ({
-          tick: i,
-          kind: FactKind.Quarrelled,
-          who: [p.id, p.spouse],
-          numbers: [],
-        }))),
-    ],
+    ['more minor events than anyone remembers', (_, p) => (p.history = QUARRELS.map((e) => e.id))],
+    ['more major events than anyone remembers', (_, p) => (p.history = WEDDINGS.map((e) => e.id))],
     // Links
     ['the same person twice', (g) => g.persons.push(g.persons[0])],
     ['a dead person with the id of a living one', (_, p, d) => (d.id = p.id)],
@@ -158,7 +168,6 @@ describe('readPeople', () => {
     ['no word about a spouse', (_, p) => delete p.spouse],
     ['a marriage to oneself', (_, p) => (p.spouse = p.id)],
     ['a one-sided marriage', (_, p) => (p.spouse = null)],
-    ['a fact about nobody', (_, p) => (p.history[0].who = [p.id, 999])],
     ['a bond with nobody', (_, p) => (p.bonds[0].to = 999)],
     ['a bond with oneself', (_, p) => (p.bonds[0].to = p.id)],
     ['a bond twice', (_, p) => (p.bonds = [p.bonds[0], p.bonds[0]])],
@@ -177,8 +186,8 @@ describe('readPeople', () => {
       'the same feud from the other side',
       (g) => g.feuds.push({ ...g.feuds[0], houses: [...g.feuds[0].houses].reverse() }),
     ],
-    ['a feud over a wedding', (g) => Object.assign(g.feuds[0].began, { kind: 0, numbers: [] })],
-    ['a feud begun by nobody', (g) => (g.feuds[0].began.who = [998, 999])],
+    ['a feud over a wedding', (g) => (g.feuds[0].began = WEDDINGS[0]?.id)],
+    ['a feud over nothing anyone recorded', (g) => (g.feuds[0].began = 999)],
   ];
   it.each(cases)('refuses %s', (_, change) => {
     expect(broken(change)).toThrow(RangeError);

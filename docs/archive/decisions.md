@@ -289,3 +289,10 @@ Record decisions here as they are made. Format: `YYYY-MM-DD - decision - reason`
 - 2026-12-26 - M5-05 plants thin out between 35 and 75 m around a home, by the renderer alone - the huts are seen between the trees, and no chunk is built again for it.
 - 2026-12-26 - M5-05 the tent sign gives way to the huts from 200 m down to 127 m on a phone - they tell more than the sign there; from farther away trees hide them.
 - 2026-12-26 - M5-05 who has just arrived stands for 15-45 s before the first walk - meanwhile the ground is looked at in small parts, which cost one tick 15-17 ms before.
+- 2026-12-26 - owner: rumours change only the meaning and the size of a story, never whom or where it happened, and nobody invents stories - so what truly happened can always be shown beside it, and a belief needs no who or where of its own.
+- 2026-12-26 - owner: power rises from depth of devotion, the sum of the adults' devotion - it was a trial of M5-39 before; only the numbers are left to tune.
+- 2026-12-26 - owner: when goals conflict, attachment to people wins, for now - the owner likes power and spectacle, building and exploring too, so they stay goals.
+- 2026-12-26 - M5-32 an event is merged by its distance in time and place from where it began, not from the last report - nothing but the event has to be saved, and a stroke is the same event across a save.
+- 2026-12-26 - M5-32 one set of saved counters for effigies, settlements, houses and persons - an old event must never speak of a new thing, and a save whose counters could give an id again is refused.
+- 2026-12-26 - M5-32 that people settled goes into the history of each of them - it happened to them, and otherwise nobody would remember it the next day.
+- 2026-12-26 - M5-32 the plain types of events are in `src/shared` - the signal `EventRecorded` carries one, and `shared` does not import the sim.

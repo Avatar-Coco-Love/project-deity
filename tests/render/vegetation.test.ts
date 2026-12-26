@@ -93,7 +93,7 @@ function crowdAt(d: { x: number; y: number; z: number }): WildlifeView {
   return { grid: createPlanetGrid(2), previous: snapshot, current: snapshot };
 }
 
-const TOWNSFOLK = generateGroup({ seed: 5, tick: 0, size: 150 });
+const TOWNSFOLK = generateGroup({ seed: 5, tick: 0, size: 150 }).people;
 /** 150 people, half of them walking, within ~60 m of a direction. */
 function villageAt(d: { x: number; y: number; z: number }): readonly Whereabouts[] {
   const { at } = localPlane(new THREE.Vector3(d.x, d.y, d.z).normalize());

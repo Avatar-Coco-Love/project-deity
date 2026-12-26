@@ -4,16 +4,22 @@
  * "Settlements".
  */
 
-import { type EntityId, type SurfacePoint, type Tick, entityId } from '../../shared/types';
+import { Author, type ChronicleEvent, type EventId, EventKind } from '../../shared/chronicle';
+import type { EntityId, SurfacePoint, Tick } from '../../shared/types';
+import { type ChronicleStore, findEvent } from '../chronicle';
 import type { Effigy } from '../effigies';
 import type { FogGrid } from '../fog';
+import type { IdSource } from '../ids';
 import {
+  type Group,
   NO_PEOPLE,
   type People,
   type Person,
+  forgetEvents,
   generateGroup,
   isAdult,
-  movePeopleInTime,
+  moveGroup,
+  remember,
 } from '../people';
 import { SETTLEMENT_PARAMS } from './params';
 import { type Hands, RESOURCES, type Resource, broughtStocks, flowOf, storeOf } from './resources';
@@ -46,6 +52,8 @@ export interface SettlementSystem {
    * nearest good place, or looks for one later. Returns those that had to go.
    */
   recheck(): readonly SettlementView[];
+  /** Everyone lets go of the events that are not in the chronicle any more. */
+  forget(): void;
 }
 
 export interface SettlementSystemOptions {
@@ -58,16 +66,19 @@ export interface SettlementSystemOptions {
   /** Of a saved world. Default: nobody yet. */
   readonly people?: People | undefined;
   readonly settlements?: readonly Settlement[] | undefined;
+  readonly ids: IdSource;
+  /** Gets the past of a group and hears where people settle. */
+  readonly chronicle: Pick<ChronicleStore, 'chronicle' | 'adopt' | 'record'>;
 }
 
 export function createSettlementSystem(options: SettlementSystemOptions): SettlementSystem {
-  const { fog, effigies } = options;
+  const { fog, effigies, ids, chronicle } = options;
   const { stepTicks, arrivalTicks } = SETTLEMENT_PARAMS;
   let world: SettlementWorld | null = null;
   let people = options.people ?? NO_PEOPLE;
   let byId = new Map<EntityId, Person>();
-  /** The first group as if it came at tick 0. */
-  let founders: People | null = null;
+  /** The first group as if it came at tick 0, the first of all. */
+  let founders: Group | null = null;
   /** What the last search that found nothing knew, and the effigies tried since. */
   let tried: { readonly known: readonly unknown[]; readonly at: Set<number> } | null = null;
 
@@ -107,7 +118,7 @@ export function createSettlementSystem(options: SettlementSystemOptions): Settle
     homes: homes(except),
   });
 
-  const makeFounders = (): People => (founders ??= generateGroup({ seed: options.seed, tick: 0 }));
+  const makeFounders = (): Group => (founders ??= generateGroup({ seed: options.seed, tick: 0 }));
 
   /**
    * A place near the first effigy, else near another. One search takes milliseconds, so each step
@@ -130,6 +141,39 @@ export function createSettlementSystem(options: SettlementSystemOptions): Settle
       tried.at.add(i);
     }
     return null;
+  };
+
+  /** A group comes at `tick` with its past, under names that nobody had before. */
+  const arrive = (group: Group, tick: Tick): void => {
+    const { persons, dead, houses } = group.people;
+    const arrived = moveGroup(group, {
+      ticks: tick,
+      persons: ids.take('person', persons.length + dead.length) - 1,
+      houses: ids.take('house', houses.length) - 1,
+      events: chronicle.chronicle.nextId - 1,
+    });
+    chronicle.adopt(arrived.events);
+    setPeople(arrived.people);
+  };
+
+  /** It happened to everyone who lives there. */
+  const tellOfSettling = (s: Settlement, home: SurfacePoint, tick: Tick): void => {
+    const event = chronicle.record({
+      tick,
+      kind: EventKind.PeopleSettled,
+      by: Author.People,
+      at: home,
+      who: [s.id],
+      numbers: [s.members.length],
+    });
+    const members = new Set(s.members);
+    const find = (id: EventId) => findEvent(chronicle.chronicle, id) as ChronicleEvent;
+    setPeople({
+      ...people,
+      persons: people.persons.map((p) =>
+        members.has(p.id) ? { ...p, history: remember(p.history, event.id, find) } : p,
+      ),
+    });
   };
 
   /** Everyone uses and gathers for the step that ends at `tick`. */
@@ -184,17 +228,19 @@ export function createSettlementSystem(options: SettlementSystemOptions): Settle
       if (homeless) {
         const settled = viewOf({ ...recordOf(homeless), home }, tick);
         settlements = Object.freeze(settlements.map((s) => (s === homeless ? settled : s)));
+        tellOfSettling(settled, home, tick);
         return settled;
       }
-      setPeople(movePeopleInTime(makeFounders(), tick));
+      arrive(makeFounders(), tick);
       founders = null;
       const members = Object.freeze(people.persons.map((p) => p.id));
       const stocks = Object.freeze(broughtStocks(handsOf(members, tick)));
       const first = viewOf(
-        { id: entityId(1), stage: Stage.Band, home, founded: tick, members, stocks },
+        { id: ids.take('settlement'), stage: Stage.Band, home, founded: tick, members, stocks },
         tick,
       );
       settlements = Object.freeze([first]);
+      tellOfSettling(first, home, tick);
       return first;
     },
     take(id, resource, units) {
@@ -217,6 +263,11 @@ export function createSettlementSystem(options: SettlementSystemOptions): Settle
         gone.push(moved);
       }
       return gone;
+    },
+    forget() {
+      const kept = new Set(chronicle.chronicle.events.map((e) => e.id));
+      const left = forgetEvents(people, (id) => kept.has(id));
+      if (left !== people) setPeople(left);
     },
   };
 }

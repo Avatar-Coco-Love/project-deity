@@ -3,12 +3,15 @@
  * deterministic, stepped by commands from `Sim.tick()`. See docs/ARCHITECTURE.md, "Effigies".
  */
 
+import { Author, EventKind } from '../../shared/chronicle';
 import type { CommandRejectionReason } from '../../shared/events';
 import { unitOrNull } from '../../shared/math';
-import { entityId, type EntityId, type SurfacePoint, type Tick } from '../../shared/types';
+import type { EntityId, SurfacePoint, Tick } from '../../shared/types';
 import type { World } from '../../world/worldQuery';
+import type { RecordEvent } from '../chronicle';
 import { type FaithStore, effigyCost } from '../faith';
 import type { FogGrid } from '../fog';
+import { type IdSource, MAX_ID } from '../ids';
 import { SITE_PARAMS } from '../settlements/params';
 import { isWithin } from '../settlements/site';
 
@@ -19,8 +22,6 @@ export const EFFIGY_MIN_SPACING_M = 80;
 /** Fog-lifting radius of a level 1 effigy (radians; ~1 km). */
 const EFFIGY_REVEAL_RAD = 0.16;
 
-/** Highest id: far more than can ever be raised, and safe to count up from. */
-export const EFFIGY_MAX_ID = 1e9;
 /** Highest level a saved effigy may claim (all are level 1 so far). */
 const EFFIGY_MAX_LEVEL = 100;
 
@@ -50,7 +51,7 @@ export interface EffigySystem {
   /** Why no effigy can be raised at `position` now, or null if one can. Changes nothing. */
   refusal(position: SurfacePoint): CommandRejectionReason | null;
   /**
-   * Raises an effigy and pays for it, or returns why not (and changes nothing). The caller lifts
+   * Raises an effigy, pays for it and reports it, or returns why not (and changes nothing). The caller lifts
    * the fog.
    */
   place(position: SurfacePoint, tick: Tick): Effigy | CommandRejectionReason;
@@ -71,7 +72,7 @@ export function effigyList(effigies: readonly Effigy[]): readonly Effigy[] {
       const ok =
         Number.isInteger(id) &&
         id > 0 &&
-        id <= EFFIGY_MAX_ID &&
+        id <= MAX_ID &&
         !ids.has(id) &&
         Math.abs(Math.hypot(x, y, z) - 1) < 1e-6 &&
         Number.isInteger(level) &&
@@ -86,16 +87,6 @@ export function effigyList(effigies: readonly Effigy[]): readonly Effigy[] {
   );
 }
 
-/** One more than the highest id, or, only after a tampered save, the lowest free one. */
-function nextId(effigies: readonly Effigy[]): EntityId {
-  let id = effigies.reduce((max, e) => Math.max(max, e.id), 0) + 1;
-  if (id > EFFIGY_MAX_ID) {
-    const taken = new Set<number>(effigies.map((e) => e.id));
-    for (id = 1; taken.has(id);) id++;
-  }
-  return entityId(id);
-}
-
 /** Why the ground at a unit direction cannot carry an effigy, or null. */
 export function groundRefusal(
   world: EffigyWorld,
@@ -106,15 +97,21 @@ export function groundRefusal(
   return world.slopeAt(x, y, z) <= EFFIGY_MAX_SLOPE ? null : 'steep';
 }
 
-/** `saved`: the effigies of a saved world; `homes`: the middles of the settlements (M5-03). */
-export function createEffigySystem(
-  fog: FogGrid | null,
-  faith: FaithStore,
-  saved: readonly Effigy[] = [],
-  homes: () => readonly SurfacePoint[] = () => [],
-): EffigySystem {
+export interface EffigySystemOptions {
+  readonly fog: FogGrid | null;
+  readonly faith: FaithStore;
+  /** Those of a saved world. Default none. */
+  readonly effigies?: readonly Effigy[] | undefined;
+  /** The middles of the settlements (M5-03). */
+  readonly homes: () => readonly SurfacePoint[];
+  readonly ids: IdSource;
+  readonly record: RecordEvent;
+}
+
+export function createEffigySystem(options: EffigySystemOptions): EffigySystem {
+  const { fog, faith, homes, ids, record } = options;
   let world: EffigyWorld | null = null;
-  let effigies = effigyList(saved);
+  let effigies = effigyList(options.effigies ?? []);
 
   const check = (p: SurfacePoint | null): CommandRejectionReason | null => {
     if (!p) return 'invalid';
@@ -145,12 +142,20 @@ export function createEffigySystem(
       if (reason || !p) return reason ?? 'invalid';
       faith.spend(effigyCost(effigies.length));
       const effigy: Effigy = Object.freeze({
-        id: nextId(effigies),
+        id: ids.take('effigy'),
         position: Object.freeze(p),
         level: 1,
         tick,
       });
       effigies = Object.freeze([...effigies, effigy]);
+      record({
+        tick,
+        kind: EventKind.EffigyRaised,
+        by: Author.God,
+        at: effigy.position,
+        who: [effigy.id],
+        numbers: [],
+      });
       return effigy;
     },
     recheck() {

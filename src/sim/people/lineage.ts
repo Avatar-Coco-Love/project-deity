@@ -5,18 +5,18 @@
  */
 
 import { clamp, inverseLerp, lerp } from '../../shared/math';
+import { EventKind } from '../../shared/chronicle';
 import type { Rng } from '../../shared/rng';
 import { type EntityId, type Tick, entityId } from '../../shared/types';
 import { TICKS_PER_YEAR } from '../clock';
-import { FactKind } from './facts';
 import { closeKin } from './family';
 import { ADULT_AGE, LINEAGE, PLAUSIBLE_GROUP } from './params';
 import { DeathCause, Sex } from './person';
 
-/** A fact between people of the lineage. */
-export interface LineageFact {
+/** Something that happened between two people of the lineage. */
+export interface LineageEvent {
   readonly tick: Tick;
-  readonly kind: FactKind;
+  readonly kind: EventKind;
   readonly who: readonly [LineagePerson, LineagePerson];
   readonly numbers: readonly number[];
 }
@@ -37,13 +37,13 @@ export interface LineagePerson {
   /** The last thing that happened to them: they cannot die before it. */
   busyUntil: Tick;
   death: { readonly tick: Tick; readonly cause: DeathCause } | null;
-  readonly facts: LineageFact[];
+  readonly events: LineageEvent[];
 }
 
 export interface LineageFeud {
   /** Wrongdoer's house first. */
   readonly houses: readonly [number, number];
-  readonly began: LineageFact;
+  readonly began: LineageEvent;
 }
 
 export interface Lineage {
@@ -143,7 +143,7 @@ function liveOnce(rng: Rng, size: number, tick: Tick): Lineage | null {
       lastBirth: -Infinity,
       busyUntil: birth,
       death: null,
-      facts: [],
+      events: [],
     };
     everyone.push(one);
     return one;
@@ -156,22 +156,22 @@ function liveOnce(rng: Rng, size: number, tick: Tick): Lineage | null {
   };
 
   const happens = (
-    kind: FactKind,
+    kind: EventKind,
     at: Tick,
     a: LineagePerson,
     b: LineagePerson,
     numbers: readonly number[] = [],
-  ): LineageFact => {
-    const fact: LineageFact = { tick: at, kind, who: [a, b], numbers };
+  ): LineageEvent => {
+    const event: LineageEvent = { tick: at, kind, who: [a, b], numbers };
     for (const x of [a, b]) {
-      x.facts.push(fact);
+      x.events.push(event);
       x.busyUntil = Math.max(x.busyUntil, at);
     }
-    return fact;
+    return event;
   };
 
   const marry = (a: LineagePerson, b: LineagePerson, at: Tick, house: number): void => {
-    happens(FactKind.Married, at, a, b);
+    happens(EventKind.Married, at, a, b);
     for (const [x, y] of [
       [a, b],
       [b, a],
@@ -252,7 +252,7 @@ function liveOnce(rng: Rng, size: number, tick: Tick): Lineage | null {
     const adults = rng
       .shuffle(alive())
       .filter((x) => age(x, from) >= ADULT_AGE && age(x, from) < 65);
-    const wrong = (kind: FactKind, mayBe: (a: LineagePerson, b: LineagePerson) => boolean) => {
+    const wrong = (kind: EventKind, mayBe: (a: LineagePerson, b: LineagePerson) => boolean) => {
       for (const doer of adults) {
         const other = adults.find(
           (x) =>
@@ -264,14 +264,14 @@ function liveOnce(rng: Rng, size: number, tick: Tick): Lineage | null {
         if (!other) continue;
         const houses = [doer.house, other.house] as const;
         const at = moment(from, doer, other);
-        const numbers = kind === FactKind.StoleHerd ? [rng.int(4, 30)] : [];
+        const numbers = kind === EventKind.StoleHerd ? [rng.int(4, 30)] : [];
         feuds.push({ houses, began: happens(kind, at, doer, other, numbers) });
-        if (kind === FactKind.Slew) other.death = { tick: at, cause: DeathCause.Slain };
+        if (kind === EventKind.Slew) other.death = { tick: at, cause: DeathCause.Slain };
         return true;
       }
       return false;
     };
-    const { Jilted, Slew, StoleHerd, BurnedStore } = FactKind;
+    const { Jilted, Slew, StoleHerd, BurnedStore } = EventKind;
     const kind = rng.pick([Jilted, Slew, StoleHerd, BurnedStore]);
     const betrothed = (a: LineagePerson, b: LineagePerson): boolean =>
       a.sex !== b.sex &&
@@ -309,7 +309,7 @@ function liveOnce(rng: Rng, size: number, tick: Tick): Lineage | null {
   const living = alive();
   if (living.length === 0) return null;
   // Too many: some stayed behind whom nobody here is tied to (but for parents, who can do without).
-  const loose = rng.shuffle(living.filter((x) => x.facts.length === 0 && !inFeud.has(x)));
+  const loose = rng.shuffle(living.filter((x) => x.events.length === 0 && !inFeud.has(x)));
   while (living.length > size && loose.length > 0) {
     living.splice(living.indexOf(loose.shift() as LineagePerson), 1);
   }
@@ -320,7 +320,7 @@ function liveOnce(rng: Rng, size: number, tick: Tick): Lineage | null {
     const at = moment(tick - rng.int(1, 6) * YEAR, host);
     const birth = Math.floor(at - rng.float(3, 30) * YEAR);
     const stranger = add(rng.bool() ? Sex.Female : Sex.Male, birth, host.house);
-    happens(FactKind.TakenIn, at, stranger, host);
+    happens(EventKind.TakenIn, at, stranger, host);
     living.push(stranger);
   }
 
@@ -328,7 +328,7 @@ function liveOnce(rng: Rng, size: number, tick: Tick): Lineage | null {
   return { living, dead: remembered(everyone, living, kept), feuds: kept };
 }
 
-/** The dead a story needs: parents and grandparents, spouses, children, and who is in a fact. */
+/** The dead a story needs: parents and grandparents, spouses, children, and who is in an event. */
 function remembered(
   everyone: readonly LineagePerson[],
   living: readonly LineagePerson[],
@@ -338,7 +338,7 @@ function remembered(
   for (const x of living) {
     for (const parent of x.parents) for (const y of [parent, ...parent.parents]) needed.add(y);
     if (x.spouse) needed.add(x.spouse);
-    for (const y of x.facts.flatMap((f) => f.who)) needed.add(y);
+    for (const y of x.events.flatMap((e) => e.who)) needed.add(y);
   }
   const alive = new Set(living);
   return everyone.filter((x) => x.death && (needed.has(x) || x.parents.some((y) => alive.has(y))));

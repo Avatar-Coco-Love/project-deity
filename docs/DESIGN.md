@@ -200,12 +200,12 @@ Even so an infection could kill unseen. Serious events (danger to a favourite, a
 - Left out: Necesse's hero combat, because the player has no body in the world.
 
 ## Rank, belief and inner life (owner discussion 2026-12-26)
-Agreed in discussion; not built. Designed in D-01 ([chronicle](systems/chronicle.md)) and split into tasks (M5-32 to M5-47). It adds to "People, daily life and the god's character".
+Agreed in discussion; of it only the record of events is built (M5-32). Designed in D-01 ([chronicle](systems/chronicle.md)) and split into tasks (M5-32 to M5-47). It adds to "People, daily life and the god's character".
 
-**The arc.** The player starts by knowing one person and ends by holding a world, and can always zoom back to a single life. When goals conflict, attachment to people is the working preference (proposed, not confirmed by the owner).
+**The arc.** The player starts by knowing one person and ends by holding a world, and can always zoom back to a single life. When goals conflict, attachment to people wins (confirmed by the owner, 2026-12-26, for now). The owner also likes the other three, power and spectacle, building, and exploring: they stay goals, they only give way.
 
 **Rank and zoom.**
-- *Faith* is spent on miracles. *Power* is the god's rank. What raises it is open; proposed: number of believers, depth of devotion and great deeds together. M5-39 tries a simple form (the sum of the adults' devotion); the owner judges it in M5-41.
+- *Faith* is spent on miracles. *Power* is the god's rank. It rises from depth of devotion: the sum of the adults' devotion (chosen by the owner, 2026-12-26; not from great deeds as such). The numbers are open: set in M5-39, judged in M5-41.
 - Rank sets how far the camera can rise: whisper (effigy, path, village smoke), village, valley, region (the world's curve), world (the whole planet). Each rank brings a new kind of play, not only a wider view.
 - The first two ranks come with M5-39, the others later. Zoom is never taken back. Lost power costs miracles or control.
 - The faster player speeds (see "Time") may also unlock with rank, or give way to "skip until something happens". Open; asked in M5-41. That faith is almost free at 100x ("Milestone 4 review") no longer matters, since players do not get it.
@@ -216,8 +216,8 @@ Agreed in discussion; not built. Designed in D-01 ([chronicle](systems/chronicle
 - Feelings (love, fear, awe) follow the belief, not the truth.
 - The player can always tap a person and see what they believe and who told them. Without that, being misunderstood is only frustrating.
 - Old beliefs settle into legends of the settlement, and may become customs such as festivals.
-- What truly happened, and who did it, stays in the record; the player sees it next to the belief. The god can be credited or blamed for what nature or people did (a rescue, a burned store). For now every story starts from a real event, and the wrong part is who did it, why, and how great it was.
-- Open, for the owner: may stories also change *whom* it happened to, or be invented outright? Stronger and more like real rumour, but harder to show and to understand on a phone. To decide after the first phone look (M5-46).
+- What truly happened, and who did it, stays in the record; the player sees it next to the belief. The god can be credited or blamed for what nature or people did (a rescue, a burned store). Every story starts from a real event, and the wrong part is who did it, why, and how great it was.
+- Settled by the owner (2026-12-26): rumours change only the *meaning* and the *size* of a story, never whom or where it happened, and nobody invents one. So the player can always be shown what truly happened.
 - Beliefs per person are capped, and rumour spreads at coarse steps, so the cost stays bounded.
 
 **Inner life**, borrowed from Dwarf Fortress in a small form: *memories* that can change a trait for good (a rescued child turns a doubter devout), a few *values* that decide how deeds are read, and one *dream* per person, which gives natural prayers. No tissue layers and no long lists of personality scales: a few strong traits a player can remember.

@@ -4,9 +4,9 @@
  * feelings. See docs/ARCHITECTURE.md, "People".
  */
 
+import type { EventId } from '../../shared/chronicle';
 import type { EntityId, Tick } from '../../shared/types';
 import { TICKS_PER_YEAR } from '../clock';
-import type { Fact } from './facts';
 import type { Like } from './likes';
 import { ADULT_AGE, DEVOTION_WEIGHTS } from './params';
 import type { Trait } from './traits';
@@ -15,7 +15,7 @@ import type { Trait } from './traits';
  * Version of {@link People}. Raise it when the shape or the meaning changes, together with a step
  * in the migrations of the save (`src/sim/save/migrations.ts`).
  */
-export const PEOPLE_VERSION = 1;
+export const PEOPLE_VERSION = 2;
 
 export const Sex = { Female: 0, Male: 1 } as const;
 export type Sex = (typeof Sex)[keyof typeof Sex];
@@ -70,8 +70,8 @@ export interface Kin {
   readonly parents: readonly [] | readonly [EntityId, EntityId];
   /** The living or, for the widowed, dead one. */
   readonly spouse: EntityId | null;
-  /** Oldest first. */
-  readonly history: readonly Fact[];
+  /** What happened to them, as events of the chronicle, oldest first. */
+  readonly history: readonly EventId[];
 }
 
 /** A dead person: all that is kept of one. */
@@ -116,8 +116,8 @@ export interface House {
 export interface Feud {
   /** The house that did the wrong, and the one that suffered it. */
   readonly houses: readonly [EntityId, EntityId];
-  /** Of a kind with `startsFeud`. */
-  readonly began: Fact;
+  /** An event of a kind with `startsFeud`. */
+  readonly began: EventId;
 }
 
 /** Everyone the game knows by name. Persons and the dead share one range of ids; houses have theirs. */

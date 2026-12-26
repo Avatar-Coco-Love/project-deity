@@ -360,6 +360,15 @@ Design: "Fog of war" and "Save system" in ARCHITECTURE.md; followers do not exis
   Not as noted: huts do not close cells (16 m, wider than a hut and its neighbours): ways are bent round them as circles. The sign gives way from 200 m, not from farther away, because a forest hides the huts there.
   Left over: weather and people (M5-36), sleepers as witnesses (M5-33), the card (M5-35), prayer (M5-38), readability on a phone and the forest from 130 m (M5-46), jobs and yields (M5-06), real buildings, and children housed with their parents (M5-07).
 
+- [x] **M5-32 - Chronicle core**
+  Goal: one record of what happened, before anything reads it.
+  Acceptance: `sim/chronicle/` as in "The event record" and "Forgetting": store, registry `EVENTS`, `record`, merging, daily sweep, caps; ids from saved counters, never used again; `Fact` and `FACTS` moved into it, histories and feuds hold event ids, the generator returns its events; effigies raised, land shaped and people settled are reported; `EventRecorded` signal; `SimView.chronicle`; saved packed, with a migration that turns old facts into events. Nothing to see yet. Tests: migration of a real older save (no fact lost, equal ones joined), merging of a stroke, and of miracle with nature (`Mixed`), sweep keeps what is referred to and clears dangling causes, an event that only the dead remember goes, the limit holds with five large settlements, a new effigy never gets the id of a lost one, ids and order deterministic, broken links refused.
+  Cost: the chronicle's line of the people budget; size against "Size and cost".
+  Depends on: M5-03.
+  Done (2026-12-26): `sim/chronicle/` (record, registry of 14 kinds, merging, sweep, packed save), `sim/ids.ts` (saved counters), `people/history.ts` (histories and feuds as ids of events). Save version 5; facts of older saves become events. See "The event record", "Forgetting" and "Size and cost".
+  Not as designed: the fields only witnesses and readers need come with them (M5-33); reports merge by the distance to the beginning of an event, so nothing else has to be saved; a sweep also comes early when there is too much; people remember that they settled.
+  Left over: fields for witnesses, beliefs as roots, effigies and land forgotten after a day until somebody believes something about them (M5-33); how numbers of merged weather add up (M5-36).
+
 ## Design tasks
 
 - [x] **D-01 - Chronicle, beliefs and where people think**
