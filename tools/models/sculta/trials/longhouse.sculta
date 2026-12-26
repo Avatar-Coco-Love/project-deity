@@ -1,0 +1,11 @@
+# A longhouse with crossed ridge horns.
+#@ posts: ground
+#@ walls: posts
+#@ door: walls
+#@ roof_thatch: posts
+#@ ridge: roof_thatch
+walls = daub(hall(9,4,1.8,2.0) | cut(box(1.2,1.2,1.7,at=(4.4,0,0.85)))) | pivot("base")
+roof_thatch = thatch(roof(10,5.4,2.7,1.15,0.35)) | pivot("base")
+ridge = wood([box(10.4,0.22,0.22,at=(0,0,4.2)), rod([(4.95,-0.7,4.9),(4.95,0,4.0),(4.95,0.7,4.9)],0.09)]) | pivot("base")
+posts = wood([pole(x,y*2.1,1.8,0.11) for (x,y) in [(-4.4,-1),(-1.5,-1),(1.5,-1),(4.4,-1),(-4.4,1),(-1.5,1),(1.5,1),(4.4,1)]])
+door = dark(box(0.1,1.2,1.7,at=(3.85,0,0.85))) | pivot("base")

@@ -1,0 +1,15 @@
+# A later house: stone base, tiled roof, chimney. The door swings.
+#@ base: ground
+#@ chimney: ground
+#@ walls: base
+#@ beams: walls
+#@ panes: walls
+#@ door: walls
+#@ roof_tiles: walls
+base = stone(box(6.4,4.6,0.8,z0=0))
+walls = daub(hall(6,4.2,2.9,1.9)) | pivot("base")
+roof_tiles = clay(roof(6.9,5.4,2.45,2.35,0.28)) | pivot("base")
+chimney = stone(box(0.8,0.8,5.6,z0=0) | move(-2.2,1.5,0))
+beams = wood([box(6.1,0.16,0.2,at=(0,-2.1,1.75)), box(6.1,0.16,0.2,at=(0,2.1,1.75)), box(0.16,4.2,0.2,at=(3,0,2.85)), box(0.16,0.2,2,at=(3,-1.95,1.85)), box(0.16,0.2,2,at=(3,1.95,1.85))]) | pivot("base")
+door = wood(box(0.2,1.1,2.0,at=(3.15,0.7,1.0))) | pivot((3.15,1.25,0))
+panes = dark([box(0.2,0.8,0.8,at=(2.96,-1,1.75)), box(0.8,0.2,0.8,at=(1.4,-2.06,1.3)), box(0.8,0.2,0.8,at=(-1.0,-2.06,1.3))]) | pivot("base")

@@ -1,0 +1,17 @@
+# A grown villager in a red tunic.
+#@far
+#@near body__belt
+#@ body: ground
+#@ head: body
+#@ arm_left: body
+#@ arm_right: body
+#@ leg_left: body
+#@ leg_right: body
+body = cloth(gown(0.27, 0.17, 0.85, 0.55), 0.62, 0.25, 0.18)
+body__belt = dark(cyl(0.235, 0.07, segs=6, z0=0.93))
+head = skin(face(0.02, 1.56, 0.155)) | pivot((0, 0, 1.4))
+head__hair = hair(mop(0.02, 1.56, 0.155), 0.17, 0.12, 0.09)
+arm_left = skin(limb([(0,0.17,1.33), (0,0.31,1.05), (0.12,0.31,0.8)], 0.05)) | pivot((0, 0.17, 1.33))
+arm_right = skin(limb([(0,-0.17,1.33), (0,-0.31,1.05), (0.12,-0.31,0.8)], 0.05)) | pivot((0, -0.17, 1.33))
+leg_left = skin(leg(0, 0.1, 0.62)) | pivot((0, 0.1, 0.62))
+leg_right = skin(leg(0, -0.1, 0.62)) | pivot((0, -0.1, 0.62))

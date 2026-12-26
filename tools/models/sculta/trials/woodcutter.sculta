@@ -1,0 +1,13 @@
+# A woodcutter's camp: awning, a pile of logs, an axe in a stump.
+#@ logs: ground
+#@ stump: ground
+#@ posts: ground
+#@ awning: posts
+#@ axe: stump
+_log = cyl(0.24,2.4,segs=6,axis=y)
+logs = wood([_log | move(-1.2,0,0.22), _log | move(-0.74,0,0.22), _log | move(-0.28,0,0.22), _log | move(-0.97,0,0.62), _log | move(-0.51,0,0.62), _log | move(-0.74,0,1.02)])
+stump = wood(cyl(0.42,0.5,segs=7,z0=0) | move(1.2,0.2,0))
+axe = wood(box(0.07,0.07,0.95) | rot(0,35,0) | move(1.4,0.2,0.85)) | pivot((1.14,0.2,0.5))
+axe__blade = stone(box(0.34,0.1,0.2) | rot(0,35,0) | move(1.14,0.2,0.52))
+awning = hide(box(3.0,3.4,0.1) | rot(0,14,0) | move(-0.7,0,2.3)) | pivot("base")
+posts = wood([pole(-2.0,-1.5,2.55), pole(-2.0,1.5,2.55), pole(0.6,-1.5,1.95), pole(0.6,1.5,1.95)])

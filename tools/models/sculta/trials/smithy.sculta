@@ -1,0 +1,17 @@
+# An open smithy; the coals glow.
+#@ back: ground
+#@ posts: ground
+#@ forge: ground
+#@ block: ground
+#@ roof_thatch: back, posts
+#@ stack: forge
+#@ coals: forge
+#@ anvil: block
+back = stone([box(0.4,5,2.4,at=(-2.3,0,1.2)), box(3.2,0.4,2.4,at=(-0.9,2.3,1.2))])
+posts = wood([pole(2.2,-2.3,2.5,0.13), pole(2.2,2.3,2.5,0.13), pole(-2.2,-2.3,2.5,0.13)])
+roof_thatch = thatch(roof(5.6,6,1.7,2.2,0.25)) | pivot("base")
+forge = stone(cone(1.0,0.8,1.0,segs=6,z0=0) | move(-1.2,1.0,0))
+stack = stone(cone(0.7,0.4,4.2,segs=4,z0=1.6) | rot(0,0,45) | move(-1.5,1.1,0)) | pivot("base")
+coals = fire(cone(0.6,0.2,0.3,segs=6,z0=1.0) | move(-1.0,0.9,0)) | pivot("base")
+block = wood(cyl(0.35,0.6,segs=6,z0=0) | move(0.9,-0.4,0))
+anvil = dark([box(0.8,0.3,0.2,at=(0.9,-0.4,0.8)), box(0.35,0.22,0.2,at=(0.9,-0.4,0.65))]) | pivot("base")

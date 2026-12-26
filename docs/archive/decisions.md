@@ -265,3 +265,9 @@ Record decisions here as they are made. Format: `YYYY-MM-DD - decision - reason`
 - 2026-12-26 - 100x and 10x are development tools; players get pause, 1x and trial speeds 2x and 4x (M5-48) - owner; frame budgets, the worker question (M5-42) and the pace of the game now count at the player speeds, equal results at every speed stay a rule.
 - 2026-12-26 - Everything that exists has a place; buildings consist of 8-20 pieces with four states, collapse by support rules, salvage by the state of each piece, repair by the people ("A grounded world" in DESIGN.md) - owner; pieces instead of free breaking or physics keep it readable, deterministic and cheap to save and draw.
 - 2026-12-26 - People can be hurt or trapped in a collapse, but only once wounds exist (M5-52 after M5-12) - owner; until then they get out in time.
+- 2026-12-26 - M5-31 models are Sculta scripts, built by hand with pinned v0.5.1 into committed JSON files; CI only compares hashes of the scripts and the models - the tool is GPL and needs Rust, the game needs neither.
+- 2026-12-26 - M5-31 one field `heldBy` says what a piece rests on and what a limb or tool moves with - one rule to check (every chain ends on the ground) and one thing for the scripts to state.
+- 2026-12-26 - M5-31 every piece of a building is a closed body - what a neighbour hides shows once it is gone, and a test can prove there are no holes; the hut has 308 triangles for it, 124 in the trial.
+- 2026-12-26 - M5-31 near and far version of a person come from one script with the same parts and pivots - one animation fits both, and they cannot drift apart.
+- 2026-12-26 - M5-31 the first home is the round hut of the trial, the store its granary on legs; a child and a campfire were added - a third of the people are children, and M5-05 draws a fire.
+- 2026-12-26 - M5-31 trial models no task draws yet are in a second file - they are not downloaded before they are used.

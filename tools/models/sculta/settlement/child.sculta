@@ -1,0 +1,15 @@
+# A child of about seven in an undyed smock.
+#@far
+#@ body: ground
+#@ head: body
+#@ arm_left: body
+#@ arm_right: body
+#@ leg_left: body
+#@ leg_right: body
+body = cloth(gown(0.22, 0.12, 0.55, 0.36), 0.70, 0.58, 0.36)
+head = skin(face(0.02, 1.03, 0.14)) | pivot((0, 0, 0.9))
+head__hair = hair(mop(0.02, 1.03, 0.14), 0.36, 0.21, 0.11)
+arm_left = skin(limb([(0,0.12,0.86), (0,0.23,0.7), (0.09,0.23,0.55)], 0.04)) | pivot((0, 0.12, 0.86))
+arm_right = skin(limb([(0,-0.12,0.86), (0,-0.23,0.7), (0.09,-0.23,0.55)], 0.04)) | pivot((0, -0.12, 0.86))
+leg_left = skin(leg(0, 0.075, 0.42, 0.095)) | pivot((0, 0.075, 0.42))
+leg_right = skin(leg(0, -0.075, 0.42, 0.095)) | pivot((0, -0.075, 0.42))
