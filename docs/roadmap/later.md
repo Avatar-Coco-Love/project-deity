@@ -64,7 +64,7 @@ Open tasks that are not next, moved out of [ROADMAP.md](../ROADMAP.md) to keep i
 - [ ] **M5-06 - Activities, job choice and priorities**
   Goal: people choose sensible work.
   Acceptance: activity registry (forage, hunt, fish, cut wood, collect water, haul first) with yields, capacities used, skill, depletion and regrowth; job scoring by urgency, priority, skill, capacities and distance; one urgent target; `WildlifeModel.adjust` through a worker message applied at a fixed step. What was taken (animals, fish, wood) is saved: today wildlife starts again from the seed at every load, so hunted herds would be back after a reload. Tests: depletion survives save and resume, no idle worker while reachable work exists, reduced capacity changes output and job choice, determinism. Job choice is a request to the `Thinker`; people budget.
-  Notes: left by M5-01: how much of the fish can be caught (their masses are those of the thin M3-07 numbers, richest in deep water). Left by M5-03: what people gather is not yet taken from the land, nor does the land limit it.
+  Notes: left by M5-01: how much of the fish can be caught (their masses are those of the thin M3-07 numbers, richest in deep water). Left by M5-03: what people gather is not yet taken from the land, nor does the land limit it. Left by M5-05: `Act.Work` and `Act.Haul` only look like work (out and back by turns); jobs replace them in `actForBlock`.
   Depends on: M5-05, M5-42.
 
 - [ ] **M5-49 - Goods have a place**
@@ -77,7 +77,7 @@ Open tasks that are not next, moved out of [ROADMAP.md](../ROADMAP.md) to keep i
 - [ ] **M5-07 - Building catalog, homes and construction**
   Goal: people build and live in houses.
   Acceptance: building registry (footprint, cost, era, needs, effects) with shelter, storage, water collector and woodcutter's camp; player placement with refusal reasons, by the rules of effigies (`check` before the command, fog before the ground, cost last); no shaping under buildings; construction as an activity; families assigned to homes, by default and by the player; home quality computed; buildings replace the simple huts of M5-05. A building has a fixed place, blocks paths and is built piece by piece ("A grounded world" in DESIGN.md) from goods carried to it; the state of every piece is saved (2 bits each) from the start; storage buildings hold the goods of M5-49. Drawn instanced, the piece states as instance data, so an unfinished or damaged building costs no extra draw call. Tests: placement rules, assignment, cost accounting (what went into the pieces is what left the stores), paths around buildings.
-  Notes: house children with their parents (`parents`), not by the name of their house: after a second marriage 4% live with no parent of their own house, and 3% are orphans.
+  Notes: house children with their parents (`parents`), not by the name of their house: after a second marriage 4% live with no parent of their own house, and 3% are orphans. Left by M5-05: `layoutVillage` is worked out anew when a house dies out or is founded, so huts may move then; built houses stay.
   Depends on: M5-31, M5-49.
 
 - [ ] **M5-50 - Damage, collapse, salvage and repair**

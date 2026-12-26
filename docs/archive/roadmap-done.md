@@ -351,6 +351,15 @@ Design: "Fog of war" and "Save system" in ARCHITECTURE.md; followers do not exis
   Done (2026-12-26): `src/sim/movement/` and `src/render/people/`, see [movement](../systems/movement.md); save version 3; row "People" in the perf HUD. three.js is a file of its own now, since the one bundle passed 1,000 KB. 0.010 ms per tick with 150 people; 12,000 triangles and 2 draw calls at most.
   Left over: errands by chance until the schedule (M5-05); arms that work and everybody's own tool or none (M5-06); one person cannot be tapped yet (M5-35); size and pace of people on a real phone (M5-46).
 
+- [x] **M5-05 - Needs and daily schedule**
+  Goal: people have a day.
+  Acceptance: hunger, thirst, rest, warmth and company; blocks for work, worship, free time and sleep following local dawn and dusk, with the clock-time fallback; needs can break the schedule, with the reason in `SimView`. Needs are saved with the person. Until M5-07, places to be: a simple layout worked out from the settlement and not saved (a hut per house, the store, a fire), drawn with the M5-31 models and dry like the site. Tests: winter and summer days, polar day and night, 100x agrees with 1x, save and resume in the middle of a day.
+  Notes: the schedule replaces `errands.ts` ("Movement"), which sends people about by chance; huts close their cells like effigies do (`obstacles`), and the tent sign may give way to them from farther away. People stand in the open day and night, also in rain. People budget; the layout costs at most 2 draw calls and 5k triangles, out of the plants' share. If it grows too large, the layout is a PR of its own. These huts are a stopgap: they cannot be damaged and hold no goods; real buildings come with M5-07.
+  Depends on: M5-04, M5-31.
+  Done (2026-12-26): `sim/daily/` (needs, hours, what people do) replaces `errands.ts`; `settlements/layout.ts` works out fire, store and huts; `render/buildings.ts` draws them in 2 calls with firelight at night. Meals take from the stores what was missed. Save version 4. See "Needs and the day", "Settlements", "Movement" and "Buildings".
+  Not as noted: huts do not close cells (16 m, wider than a hut and its neighbours): ways are bent round them as circles. The sign gives way from 200 m, not from farther away, because a forest hides the huts there.
+  Left over: weather and people (M5-36), sleepers as witnesses (M5-33), the card (M5-35), prayer (M5-38), readability on a phone and the forest from 130 m (M5-46), jobs and yields (M5-06), real buildings, and children housed with their parents (M5-07).
+
 ## Design tasks
 
 - [x] **D-01 - Chronicle, beliefs and where people think**

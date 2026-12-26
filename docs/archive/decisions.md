@@ -280,3 +280,12 @@ Record decisions here as they are made. Format: `YYYY-MM-DD - decision - reason`
 - 2026-12-26 - M5-04 three.js is a file of its own, the warning limit now 700 KB per file - the bundle passed 1,000 KB, and three.js changes only with its updates, so it stays cached over releases.
 - 2026-12-26 - M5-04 steep ground is told apart from water, and who has no other way climbs over it at half pace - six dabs make a hill with a steep ring, and whoever stood on it was cut off for good (50 of 50 trials, now none).
 - 2026-12-26 - M5-04 walking remembers per point what no edit changes - looking at the ground again after a dab took up to 17 ms in one tick, now 2.4.
+- 2026-12-26 - M5-05 hunger and thirst count the time without food and water, and a meal takes exactly that from the stores - in the long run a settlement uses what it needs per day (M5-03), whatever its people do, and need and store can never disagree.
+- 2026-12-26 - M5-05 needs are saved in `whereabouts`, with what someone does and why - both belong to where people are and change with their step, while a person's record stays the same object from day to day.
+- 2026-12-26 - M5-05 the day follows the sun of the local day at its noon, 8 to 16 h long, and the clock (6:00, 18:00) where the sun does not rise or set - no hour flickers, and nobody works 24 h in a polar summer.
+- 2026-12-26 - M5-05 an urgent need is seen to until it is well down, and only a full one wakes a sleeper - nobody runs between two needs.
+- 2026-12-26 - M5-05 huts, store and fire are circles that ways are bent round, not closed cells - a cell is 16 m wide, so closed ones would shut the whole village.
+- 2026-12-26 - M5-05 the huts follow from the settlement and the ground and are not saved, at most 13, drawn 1.4 times the size of the models - a stopgap until M5-07 that costs no migration then, and huts can be told from village height.
+- 2026-12-26 - M5-05 plants thin out between 35 and 75 m around a home, by the renderer alone - the huts are seen between the trees, and no chunk is built again for it.
+- 2026-12-26 - M5-05 the tent sign gives way to the huts from 200 m down to 127 m on a phone - they tell more than the sign there; from farther away trees hide them.
+- 2026-12-26 - M5-05 who has just arrived stands for 15-45 s before the first walk - meanwhile the ground is looked at in small parts, which cost one tick 15-17 ms before.
