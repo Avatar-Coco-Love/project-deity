@@ -262,3 +262,6 @@ Record decisions here as they are made. Format: `YYYY-MM-DD - decision - reason`
 - 2026-12-26 - D-01 results of workers that change saved state enter at a fixed tick and the sim waits for them - they arrive at a different moment in every run.
 - 2026-12-26 - D-01 events and beliefs are packed in the save, plain objects in the sim - cloning them as objects costs ~3.7 ms every 10 s on the VM for a long game, packed 0.2.
 - 2026-12-26 - D-01 the small opening (M5-40) comes before jobs, buildings and wounds, with rain and lightning as its miracles - both have a natural twin, so false credit and blame can be played early.
+- 2026-12-26 - 100x and 10x are development tools; players get pause, 1x and trial speeds 2x and 4x (M5-48) - owner; frame budgets, the worker question (M5-42) and the pace of the game now count at the player speeds, equal results at every speed stay a rule.
+- 2026-12-26 - Everything that exists has a place; buildings consist of 8-20 pieces with four states, collapse by support rules, salvage by the state of each piece, repair by the people ("A grounded world" in DESIGN.md) - owner; pieces instead of free breaking or physics keep it readable, deterministic and cheap to save and draw.
+- 2026-12-26 - People can be hurt or trapped in a collapse, but only once wounds exist (M5-52 after M5-12) - owner; until then they get out in time.

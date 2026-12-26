@@ -82,6 +82,8 @@ Weather and wildlife fit a worker because nothing answers back to them. People d
 6. Thinking sees only its request. Walkability is such data: one byte per 16 m cell, made from the `World` on the main thread in tiles when first needed, so a thinking worker needs no terrain of its own (~160 ms of start-up and its memory).
 7. The perf HUD gets a row "People", with quick rules and thinking apart.
 
+**100x is a development tool (owner, 2026-12-26):** players get about 4x at most (M5-48). The 100x column below is a guide that keeps testing usable, not a limit; time may run slower than asked there. Results still have to be the same at every speed.
+
 **Budgets per tier** (4-core VM; in brackets with the CPU slowed 4x, our stand-in for a phone until one is measured). They are part of the 10 ms of main-thread work per frame.
 
 | Tier | Main thread per frame, mean at 1x | at 100x | Longest single frame | Worker | Save |

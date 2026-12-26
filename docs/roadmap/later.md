@@ -56,9 +56,9 @@ Open tasks that are not next, moved out of [ROADMAP.md](../ROADMAP.md) to keep i
 
 ### Phase A, the rest
 
-- [ ] **M5-42 - People at 100x: does thinking need a worker?**
+- [ ] **M5-42 - Does thinking need a worker?**
   Goal: a number decides, not a feeling.
-  Acceptance: a repeatable scene with 150 people, real paths and a made-up job choice of 15 kinds of work x 8 places per person and choice; production build, headless Chromium, 100x at the ground view, CPU slowed 4x, on a real phone too if M5-41 brought one. **Pass**: thinking takes <= 1.5 ms per frame on average and <= 4 ms in the longest frame, and people in all <= 4 ms and <= 8 ms: it stays in process. **Fail**: a task "Thinking in a worker" (a client behind `Thinker`, as for the wildlife) goes in before M5-06. Result in [performance](../systems/performance.md) either way.
+  Acceptance: a repeatable scene with 150 people, real paths and a made-up job choice of 15 kinds of work x 8 places per person and choice; production build, headless Chromium, at the ground view at the fastest player speed (4x, M5-48), CPU slowed 4x, on a real phone too if M5-41 brought one. **Pass**: thinking takes <= 1.5 ms per frame on average and <= 4 ms in the longest frame, and people in all <= 4 ms and <= 8 ms: it stays in process. **Fail**: a task "Thinking in a worker" (a client behind `Thinker`, as for the wildlife) goes in before M5-06. Measure 100x too, for information: it is a test tool and decides nothing. Result in [performance](../systems/performance.md) either way.
   Depends on: M5-34.
 
 - [ ] **M5-06 - Activities, job choice and priorities**
@@ -67,11 +67,31 @@ Open tasks that are not next, moved out of [ROADMAP.md](../ROADMAP.md) to keep i
   Notes: left by M5-01: how much of the fish can be caught (their masses are those of the thin M3-07 numbers, richest in deep water). Left by M5-03: what people gather is not yet taken from the land, nor does the land limit it.
   Depends on: M5-05, M5-42.
 
+- [ ] **M5-49 - Goods have a place**
+  Goal: what a settlement owns lies somewhere.
+  Acceptance: goods are in a store, in a pile on the ground or carried by a person; `stocks` becomes the sum of them; gathering, hauling and using move real amounts between places; who has no room to store makes a pile; piles are merged and capped; what a dying person carried is left there. Saved, with a migration that puts today's stocks into one pile at the settlement's home. Tests: nothing is made or lost by moving, sums agree at every step, caps, old saves, determinism at all speeds.
+  Cost: people budget; piles drawn in at most 1 draw call, with a share in "Triangle budget split"; save size stated.
+  Notes: owner, 2026-12-26; "A grounded world" in DESIGN.md. Split from M5-06.
+  Depends on: M5-06.
+
 - [ ] **M5-07 - Building catalog, homes and construction**
   Goal: people build and live in houses.
-  Acceptance: building registry (footprint, cost, era, needs, effects) with shelter, storage, water collector and woodcutter's camp; player placement with refusal reasons, by the rules of effigies (`check` before the command, fog before the ground, cost last); no shaping under buildings; construction as an activity; families assigned to homes, by default and by the player; home quality computed; buildings replace the simple huts of M5-05. Tests: placement rules, assignment, cost accounting.
+  Acceptance: building registry (footprint, cost, era, needs, effects) with shelter, storage, water collector and woodcutter's camp; player placement with refusal reasons, by the rules of effigies (`check` before the command, fog before the ground, cost last); no shaping under buildings; construction as an activity; families assigned to homes, by default and by the player; home quality computed; buildings replace the simple huts of M5-05. A building has a fixed place, blocks paths and is built piece by piece ("A grounded world" in DESIGN.md) from goods carried to it; the state of every piece is saved (2 bits each) from the start; storage buildings hold the goods of M5-49. Drawn instanced, the piece states as instance data, so an unfinished or damaged building costs no extra draw call. Tests: placement rules, assignment, cost accounting (what went into the pieces is what left the stores), paths around buildings.
   Notes: house children with their parents (`parents`), not by the name of their house: after a second marriage 4% live with no parent of their own house, and 3% are orphans.
-  Depends on: M5-06.
+  Depends on: M5-31, M5-49.
+
+- [ ] **M5-50 - Damage, collapse, salvage and repair**
+  Goal: buildings can be lost piece by piece, and won back.
+  Acceptance: as in "A grounded world" in DESIGN.md: four states per piece; damage by cause (storm and lightning first; other causes are entries in a table of cause and material); collapse by support, decided by the sim at a fixed tick, the fall as animation; the building's use follows its pieces; wreckage lies where it fell, is searched for salvage by the state of each piece, and rots in the end; salvage and repair are activities, nearest material first, with a priority per building; damage, collapse and rebuilding are events with their cause, so people credit and blame the god for them (a role `building` beside `house`, which means the family). A tap shows what is broken and what is missing for the repair. People inside get out in time. Tests: collapse follows the supports, salvage per state and never more than went in, storm and fire leave different wreckage, a village that lost every building shelters everyone again, caps on wreckage, save in the middle of a collapse, determinism at all speeds.
+  Cost: nothing per frame while nothing breaks; a collapse < 1 ms in the sim; no draw call per building; wreckage inside the buildings' triangle share; save size stated.
+  Notes: owner, 2026-12-26. If it grows too large, split it: damage and collapse first, then salvage and repair.
+  Depends on: M5-07, M5-37.
+
+- [ ] **M5-51 - Fire that spreads**
+  Goal: one bolt can become the night everyone remembers.
+  Acceptance: fire passes between pieces, and to buildings, piles and plants nearby, by material, dryness (`sky` of M5-36), wind and rain; it burns out by itself; people flee, fight it with water and save goods; rain puts it out, also the god's; burned stores lose what was in them. Tests: rain stops it, stone holds, a gap between houses helps, an upper limit on what burns at once, determinism at all speeds.
+  Cost: people budget while burning, nothing otherwise; at most 1 draw call.
+  Depends on: M5-50.
 
 - [ ] **M5-08 - Zones, presets and settlement controls**
   Goal: rule a settlement with one thumb.
@@ -88,12 +108,12 @@ Open tasks that are not next, moved out of [ROADMAP.md](../ROADMAP.md) to keep i
   Goal: the remaining livelihoods exist and weather matters to people.
   Notes: the deposit overlay is softened at patch edges and its legend names only the two ends beside their colours (review of M5-01); choosing a mine needs exact cells and a legend with a name at every colour.
   Acceptance: farm building and crops from seasonal temperature, rain and fertility; herding, mining/quarrying and harvesting (reeds, clay) as registry entries; cold, storms and floods affect needs, work and buildings; winter needs stores. Tests: crop response by climate, flood damage, a year in three climates.
-  Depends on: M5-08.
+  Depends on: M5-08, M5-50 (storms and floods damage buildings by its rules; the flood is a new cause there).
 
 - [ ] **M5-11 - Phase A review**
   Goal: check that daily life is fun and affordable.
   Acceptance: phone test by the owner, measured costs, tuning, tasks for phase B adjusted.
-  Depends on: M5-09, M5-10.
+  Depends on: M5-09, M5-10, M5-51.
 
 ### Phase B: bodies, belief and the hand
 
@@ -101,6 +121,12 @@ Open tasks that are not next, moved out of [ROADMAP.md](../ROADMAP.md) to keep i
   Goal: injuries change lives.
   Acceptance: wounds with severity, bleeding, cleanliness and infection; causes from work, animals and weather; healer activity and building; limb loss and prosthetics by era; capacities drive jobs. Tests: care improves survival, a lost limb changes job choice, rates over long runs match the design (common injuries, rare loss).
   Depends on: M5-11.
+
+- [ ] **M5-52 - Caught in the wreckage**
+  Goal: a collapse puts lives at stake.
+  Acceptance: people inside a collapsing building can be hurt or trapped, by the pieces that fall on them; the trapped live for a limited time and call for help; others drop their work and dig them out, kin and friends first; the god can help, with the hand once M5-18 is there (lifting wreckage off someone); a rescue and a death are events with readings. Tests: warning signs give most people time to get out, rescue in time saves, nobody stays trapped for ever, determinism at all speeds.
+  Notes: owner, 2026-12-26. Lifting wreckage belongs to whichever of this task and M5-18 comes second.
+  Depends on: M5-12, M5-50.
 
 - [ ] **M5-13 - Mood, stress and relationships**
   Goal: people care about each other.
@@ -154,7 +180,7 @@ Open tasks that are not next, moved out of [ROADMAP.md](../ROADMAP.md) to keep i
 - [ ] **M5-22 - Phase B review**
   Goal: check that love and fear are both worth playing.
   Acceptance: phone test by the owner, measured costs, balance runs for each style, tasks for phase C adjusted.
-  Depends on: M5-14, M5-19, M5-21, M5-43, M5-44.
+  Depends on: M5-14, M5-19, M5-21, M5-43, M5-44, M5-52.
 
 - [ ] **M5-43 - Inner life: values, turning points and dreams**
   Goal: a deed can change who someone is.
@@ -192,7 +218,7 @@ Open tasks that are not next, moved out of [ROADMAP.md](../ROADMAP.md) to keep i
 
 - [ ] **M5-27 - Many settlements and simulation LOD**
   Goal: a peopled planet that a phone can run.
-  Acceptance: neutral settlements as aggregates with notable persons; records generated when control is gained; permanent records for controlled ones; far movement simplified; planning in a worker if measurements ask for it. Tests: promotion agrees with the aggregate, no person changes by leaving the view, budgets hold.
+  Acceptance: neutral settlements as aggregates with notable persons; records generated when control is gained; permanent records for controlled ones; far movement simplified; goods and the state of buildings agree with the aggregate when one looks closer; planning in a worker if measurements ask for it. Tests: promotion agrees with the aggregate, no person changes by leaving the view, budgets hold.
   Depends on: M5-25.
 
 - [ ] **M5-28 - Settlements build effigies**
