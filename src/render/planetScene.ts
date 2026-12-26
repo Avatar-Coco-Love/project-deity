@@ -29,16 +29,23 @@ import type { WorkerChunkBuilderStats } from '../world/workerChunkBuilder';
 import { createTerrainChunkBuilder, parseChunkWorkers } from '../workers/chunkWorkerClient';
 import { type BrushMark, createBrushRing } from './brushRing';
 import { createSurfaceMarker } from './surfaceMarker';
+import {
+  type BuildingStats,
+  type ShownBuilding,
+  campSignShare,
+  createBuildingLayer,
+} from './buildings';
 import { CAMP_TAP_PX, EFFIGY_CLEARING_M, type EffigyMark, createEffigyLayer } from './effigies';
 import type { Effigy } from '../sim/effigies';
+import type { VillageLayout } from '../sim/settlements';
 import { SITE_PARAMS } from '../sim/settlements/params';
+import type { EntityId } from '../shared/types';
 import type { Whereabouts } from '../sim/movement';
 import { NO_PEOPLE, type People } from '../sim/people';
 import {
   PEOPLE_TRIANGLES,
   type PeopleStats,
   type ShownPerson,
-  campSignShare,
   createPeopleLayer,
   focalPx,
 } from './people/layer';
@@ -196,6 +203,8 @@ export interface PlanetScene {
    * nothing while the array is the same.
    */
   setHomes(homes: readonly Vec3[]): void;
+  /** Shows the huts, stores and fires (M5-05); `burns`: whether a settlement has wood for its fire. */
+  setVillages(layouts: readonly VillageLayout[], burns: (settlement: EntityId) => boolean): void;
   /** Shows the people where they are at the time of `setTime` (M5-04). */
   setPeople(people: People, whereabouts: readonly Whereabouts[]): void;
   /** Shows the god's effigies (M4-02). Does nothing while the array is the same: call it every frame. */
@@ -311,6 +320,8 @@ export interface PlanetScene {
     effigies(): { statues: number; beacons: number; triangles: number };
     /** The people drawn last frame (M5-04). */
     people(): PeopleStats & { readonly shown: ShownPerson[] };
+    /** The huts, stores and fires (M5-05). */
+    buildings(): BuildingStats & { readonly shown: ShownBuilding[] };
     /**
      * The camera after the last frame (M3-06): position, tilt and ground blend, height above the
      * ground under it (metres), clip planes and the terrain leaf cap.
@@ -362,6 +373,8 @@ const BASE_FOV = 50;
 const FINGER_PX = 22;
 /** Longest `onReveal` waits (ms) for the warm-ups (wildlife, ambient life); what is left is dropped. */
 const WARM_UP_WAIT_MS = 3000;
+/** Around the clearing of a settlement trees stand thinly out to here (metres): the huts are seen. */
+const VILLAGE_THIN_M = 75;
 
 /** The terrain planet with an orbit camera. */
 export function createPlanetScene(
@@ -592,6 +605,15 @@ export function createPlanetScene(
     });
     ambientTick = renderTick;
   };
+  // Huts, stores and fires (M5-05).
+  const buildings = createBuildingLayer({
+    radius: PLANET_RADIUS,
+    uniforms,
+    surfaceAt: (x, y, z, season, rise, out) => planet.surfaceAt(x, y, z, season, rise, out),
+    surfaceHeight: surfaceFn,
+  });
+  scene.add(buildings.object);
+  renderer.compile(buildings.object, camera, scene);
   // The people (M5-04), after the effigies and before the animals.
   const people = createPeopleLayer({
     radius: PLANET_RADIUS,
@@ -728,7 +750,7 @@ export function createPlanetScene(
   const clearPlants = (): void =>
     vegetation.setClearings([
       ...effigiesShown.map((e) => ({ at: e.position, radiusM: EFFIGY_CLEARING_M })),
-      ...homesShown.map((at) => ({ at, radiusM: SITE_PARAMS.radiusM })),
+      ...homesShown.map((at) => ({ at, radiusM: SITE_PARAMS.radiusM, thinM: VILLAGE_THIN_M })),
     ]);
   const brush = createBrushRing(PLANET_RADIUS, drawnSurfaceFn, uniforms.values);
   scene.add(brush.object);
@@ -879,8 +901,8 @@ export function createPlanetScene(
     }
     marker.update(camera);
     camera.updateMatrixWorld();
-    // Budget split: terrain first, then the ambient life's fixed share, the effigies, the people's
-    // fixed share, the animals, the plants.
+    // Budget split: terrain first, then the ambient life's fixed share, the effigies, the buildings,
+    // the people's share, the animals, the plants.
     const terrainTriangles = planet.object.visible ? planet.visibleTriangles(camera) : 0;
     if (revealStarted !== null && !revealTold && wildlifeWarm && (ambientWarm || !ambient)) {
       revealTold = true;
@@ -901,8 +923,18 @@ export function createPlanetScene(
         : {}),
       show: planet.object.visible && uniforms.values.uReveal.value >= 1,
     });
-    updatePeople((now - frameStart) / 1000, before + effigies.triangles);
-    const used = before + effigies.triangles + people.reservedTriangles;
+    const built = before + effigies.triangles;
+    buildings.update({
+      camera,
+      focal: focalPx(camera, canvas.clientHeight),
+      width: canvas.clientWidth,
+      height: canvas.clientHeight,
+      nowS: now / 1000,
+      budget: FRAME_TRIANGLE_BUDGET - VEGETATION_TRIANGLE_RESERVE - built - PEOPLE_TRIANGLES,
+      show: peopleShown(),
+    });
+    updatePeople((now - frameStart) / 1000, built + buildings.reservedTriangles);
+    const used = built + buildings.reservedTriangles + people.reservedTriangles;
     updateWildlife((now - frameStart) / 1000, now, used);
     updateVegetation(now, used + wildlife.reservedTriangles);
     updateSkyCamera(uniforms, camera);
@@ -936,10 +968,14 @@ export function createPlanetScene(
       clearPlants();
     },
     setHomes(next) {
-      if (next === homesShown) return;
+      if (next.length === homesShown.length && next.every((h, i) => h === homesShown[i])) return;
       homesShown = next;
       effigies.setHomes(next);
       clearPlants();
+    },
+    setVillages(layouts, burns) {
+      buildings.setVillages(layouts);
+      buildings.setBurning(burns);
     },
     setPeople(all, places) {
       peopleView = all;
@@ -1064,6 +1100,7 @@ export function createPlanetScene(
       fogUploads: () => fog.uploads,
       effigies: () => ({ ...effigies.stats, triangles: effigies.triangles }),
       people: () => ({ ...people.stats, shown: people.shown() }),
+      buildings: () => ({ ...buildings.stats, shown: buildings.shown() }),
       camera: () => ({
         position: [camera.position.x, camera.position.y, camera.position.z],
         tilt: orbit.pose.tilt,
@@ -1101,6 +1138,7 @@ export function createPlanetScene(
       marker.dispose();
       effigies.dispose();
       people.dispose();
+      buildings.dispose();
       brush.dispose();
       arrows.dispose();
       clouds.dispose();

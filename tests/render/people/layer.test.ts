@@ -2,7 +2,6 @@ import * as THREE from 'three';
 import { describe, expect, it } from 'vitest';
 import {
   PEOPLE_TRIANGLES,
-  campSignShare,
   createPeopleLayer,
   focalPx,
   personPx,
@@ -23,6 +22,15 @@ import {
   ageAt,
   generateGroup,
 } from '../../../src/sim';
+import { Act, Block } from '../../../src/sim/daily';
+
+/** Out in the open, with nothing on their mind. */
+const AT_EASE = {
+  indoors: false,
+  doing: { act: Act.Stroll, block: Block.Free, why: null },
+  needs: [0, 0, 0, 0, 0],
+  thought: null,
+} as const;
 
 const M = PLANET_RADIUS_M;
 const at = (east: number, north = 0) => latLonToVec3(north / M, east / M);
@@ -33,7 +41,7 @@ const stand = (id: Whereabouts['id'], east: number, north: number): Whereabouts 
   id,
   walk: { path: [at(east, north)], startTick: 0, speed: 1 },
   faces: at(east + 10, north),
-  thought: null,
+  ...AT_EASE,
 });
 /** Everyone in rows, 3 m apart. */
 const crowd = people.persons.map((p, i) => stand(p.id, 3 * (i % 15) - 21, 3 * Math.floor(i / 15)));
@@ -210,7 +218,7 @@ describe('people layer', () => {
   it('steps by the ground covered, stands still when paused, and turns without a jerk', () => {
     const { layer, frame, array } = setup();
     const walk: Walk = { path: [at(0), at(8), at(8, 40)], startTick: 0, speed: 1.25 };
-    const w: Whereabouts = { id: first.id, walk, faces: null, thought: null };
+    const w: Whereabouts = { id: first.id, walk, faces: null, ...AT_EASE };
     frame([w]);
     const cycle = CYCLE_LEGS * (peopleMeshes(false).legs[array(0, 'iLook')[0] as number] as number);
     let steps = 0;
@@ -243,15 +251,30 @@ describe('people layer', () => {
   });
 });
 
+describe('who sleeps', () => {
+  it('is not drawn once in the hut, and leaves the triangles to the plants', () => {
+    const { layer, frame } = setup();
+    const w = {
+      ...stand(first.id, 0, 0),
+      walk: { path: [at(0), at(6)], startTick: 0, speed: 3 },
+      indoors: true,
+      doing: { act: Act.Sleep, block: Block.Sleep, why: null },
+    };
+    frame([w]);
+    expect(layer.stats.near).toBe(1);
+    for (let i = 0; i < 12; i++) frame([w], { dt: 0.25 });
+    expect([layer.stats.near, layer.stats.far, layer.reservedTriangles]).toEqual([0, 0, 0]);
+    // The same person outside is seen.
+    frame([{ ...w, indoors: false }]);
+    expect(layer.stats.near).toBe(1);
+  });
+});
+
 describe('sizes on screen', () => {
-  it('people stay readable at village height, and the tent sign gives way close up only', () => {
+  it('people stay readable at village height', () => {
     const camera = new THREE.PerspectiveCamera(88, 0.48);
     const focal = focalPx(camera, 860);
     expect(personPx(60, focal)).toBeGreaterThanOrEqual(15);
     expect(personPx(130, focal)).toBeGreaterThan(10);
-    expect(campSignShare(60, focal)).toBe(0);
-    expect(campSignShare(130, focal)).toBeLessThan(1);
-    expect(campSignShare(200, focal)).toBe(1);
-    expect(campSignShare(20_000, focal)).toBe(1);
   });
 });

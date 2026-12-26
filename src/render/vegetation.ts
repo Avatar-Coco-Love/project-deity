@@ -13,6 +13,7 @@
 import * as THREE from 'three';
 import { parseChunkKey } from '../shared/chunk';
 import type { Vec3 } from '../shared/math';
+import { hashToUnit } from '../shared/rng';
 import { PLANET_RADIUS_M } from '../shared/scale';
 import { hexToLinearRgb } from '../world/biomes';
 import { TEMPERATURE_SCALE, type ChunkMeshData } from '../world/faceMesh';
@@ -503,6 +504,8 @@ export interface Clearing {
   /** Unit direction. */
   readonly at: Vec3;
   readonly radiusM: number;
+  /** From `radiusM` out to here plants grow ever more densely, up to all of them. */
+  readonly thinM?: number;
 }
 
 export interface VegetationLayer {
@@ -605,10 +608,11 @@ export function createVegetationLayer(options: VegetationLayerOptions): Vegetati
   const treeChunks = new Set<string>();
   const treeFade = new THREE.Vector2();
   let clearings: readonly Clearing[] = [];
-  /** Plants of `src` standing in a clearing never grow in. */
+  /** Plants of `src` standing in a clearing never grow in; at its edge, by chance of their place. */
   const clear = (c: ChunkPlants, src: PoolArrays, born: Float32Array, first: number): void => {
-    for (const { at: p, radiusM } of clearings) {
+    for (const { at: p, radiusM, thinM = radiusM } of clearings) {
       const clearing = radiusM * toWorld;
+      const wood = thinM * toWorld;
       // On the plants' sphere: they stand near the chunk's highest base, not at sea level.
       const r = c.baseRadius;
       const [px, py, pz] = [p.x * r, p.y * r, p.z * r];
@@ -619,7 +623,9 @@ export function createVegetationLayer(options: VegetationLayerOptions): Vegetati
         const z = src.iPos[3 * k + 2] as number;
         const l = Math.hypot(x, y, z);
         const d = Math.hypot(x / l - p.x, y / l - p.y, z / l - p.z) * radius;
-        if (d < clearing) born[first + k] = 1e9;
+        if (d >= wood) continue;
+        const luck = hashToUnit(Math.round(1e7 * (x / l)), Math.round(1e7 * (z / l)));
+        if (d < clearing || luck > (d - clearing) / (wood - clearing)) born[first + k] = 1e9;
       }
     }
   };

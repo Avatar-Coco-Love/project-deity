@@ -22,8 +22,10 @@ import { type SaveNotice, newWorldText, remadeNotice, saveNotice } from './ui/sa
 import { ShapeFlow } from './ui/shapeFlow';
 import { FrameStats, parsePerfFlag } from './ui/perfStats';
 import { createTimeControl } from './ui/timeControl';
+import type { EntityId } from './shared/types';
 import {
   DEFAULT_START_TICK,
+  Resource,
   SHAPE_LAND,
   SITE_PARAMS,
   START_GLIMPSE_RAD,
@@ -304,6 +306,8 @@ const updateShaping = (nowMs: number): void => {
   powers.update(playing && effigies.length > 0 && !asking, shapeFlow.power);
 };
 
+const hasWood = (id: EntityId): boolean =>
+  (sim.getView().settlements.find((s) => s.id === id)?.stocks[Resource.Wood] ?? 0) > 0;
 let settlementsShown: readonly SettlementView[] = [];
 const updateEffigies = (nowMs: number): void => {
   const { effigies, settlements } = sim.getView();
@@ -410,6 +414,7 @@ const scene = createPlanetScene(canvas, {
     const view = sim.getView();
     scene.setWildlife(view.wildlife);
     scene.setFog(view.fog);
+    scene.setVillages(view.layouts, hasWood);
     scene.setPeople(view.people, view.whereabouts);
     updateShaping(t0);
     updateEffigies(t0);
@@ -554,6 +559,8 @@ if (perfFlag) {
     effigies: () => ({ ...scene.debug.effigies(), all: sim.getView().effigies }),
     // M5-04: who is drawn, and where.
     people: () => scene.debug.people(),
+    // M5-05: the huts, stores and fires.
+    buildings: () => scene.debug.buildings(),
     // M4-05: the save slot; and the sim's whole view.
     slot: () => slot && { state: slot.state, ...slot.stats },
     view: () => sim.getView(),
