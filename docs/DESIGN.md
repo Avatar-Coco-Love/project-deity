@@ -211,5 +211,5 @@ The owner delegated these; the owner can change any of them, best before the mil
 
 ## Working efficiently
 - Keep docs as memory, but keep them lean: each session reads CLAUDE.md, PILLARS, ARCHITECTURE and ROADMAP in full (under 60 KB together, checked by `tests/docs.test.ts`), then only the pages in `docs/systems/` its task touches. Aim for pages under ~25 KB. Put long measurement tables and history in PR descriptions; the system pages keep the latest numbers, `docs/archive/` the decisions and finished tasks.
-- Tests: share full-planet fixtures and prefer small synthetic fixtures (H-01). Watch the suite time (~41 s at 1,228 tests after H-02).
+- Tests: share full-planet fixtures and prefer small synthetic fixtures (H-01). Watch the suite time (~34 s at 1,512 tests after H-01).
 - Stack tasks whose data changes overlap (`PLANET_GEN_VERSION` and snapshot hashes) instead of running them in parallel.

@@ -348,6 +348,11 @@ Design: "Fog of war" and "Save system" in ARCHITECTURE.md; followers do not exis
   Acceptance: CLAUDE.md, PILLARS, ARCHITECTURE and ROADMAP together under 60 KB, nothing lost, and a test that keeps it so.
   Done (2026-12-26): ARCHITECTURE.md is a core with an index; systems have their pages in `docs/systems/`; the decisions log and finished tasks are in `docs/archive/`, later phases in `docs/roadmap/later.md`; `tests/docs.test.ts` checks size, index and links.
 
+- [x] **H-01 - Test suite audit**
+  Trigger: `npm test` takes more than ~60 s locally or CI takes more than ~10 min (2026-12-23, H-02: 1,228 tests in 108 files, ~41 s locally, CI 1.2-2.1 min: not fired).
+  Acceptance: profile the slowest test files; share full-planet generations between tests through cached fixtures; replace duplicate full-planet tests with small synthetic fixtures; drop tests that only repeat others; keep coverage of every acceptance criterion; before/after wall time and test count in the PR.
+  Done (2026-12-26): ~60 s to ~34 s locally. Test files share generated planets (`sharedPlanet`) and worker processes, `fastExpect` serves loops with very many checks, `npm run test:changed` runs what a change can affect. No test, seed, tolerance or timeout changed. See "Testing strategy: details" in [testing](../systems/testing.md).
+
 - [x] **H-02 - Health check / audit**
   Trigger: the review of milestone 4.
   Acceptance: check the hard rules across the codebase; docs match the code; open "Left over" notes collected into tasks; dead code and unused exports removed; bundle sizes recorded.
