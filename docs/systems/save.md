@@ -7,7 +7,7 @@ Part of the [architecture index](../ARCHITECTURE.md). A section named in quotes 
 ## Save system
 Leave and come back to the same world (M4-05). One slot, saved by itself.
 
-**What is saved** (`src/sim/save/`, pure): `SaveData { version, seed, planetGenVersion, tick, timeSpeed, faithUnits, effigies, fog { n, cells }, terrainEdits (packed), people, settlements, camera? }`, plain data and typed arrays. The planet is not in it: it is generated from the seed (or comes from the planet cache) and the rest is laid over it.
+**What is saved** (`src/sim/save/`, pure): `SaveData { version, seed, planetGenVersion, tick, timeSpeed, faithUnits, effigies, fog { n, cells }, terrainEdits (packed), people, settlements, whereabouts, camera? }`, plain data and typed arrays. The planet is not in it: it is generated from the seed (or comes from the planet cache) and the rest is laid over it.
 - `captureSave({ view, camera }) -> SaveData` takes it from one immutable `SimView`, so it is always one whole tick. Commands still waiting for a tick are not in it. It shares the view's arrays; storing clones them. `sameSave(a, b)` tells for free whether anything changed.
 - `readSave(raw) -> { kind: 'ok', save } | 'newer' | 'unreadable'` believes nothing: types, ranges, lengths, caps, unit vectors, unique ids. One fault refuses the whole save; only a bad `camera` is dropped alone. It never throws.
 - `savedSimOptions(save)` are the `createSim` options to go on from. `newWorldSave(seed)` is a world nobody has seen: `isUnopened(save)`, so it gets the opening.
@@ -17,7 +17,7 @@ Leave and come back to the same world (M4-05). One slot, saved by itself.
 1. Add it to `SaveData`, `captureSave`, `sameSave` and `savedSimOptions` (with a `SimOptions` entry that restores it).
 2. Check it in `readSave`, with a cap that no honest world can reach: a refused save is a lost world.
 3. Raise `SAVE_VERSION` by one and add `MIGRATIONS[<old version>]` (`migrations.ts`): it returns the old save with the field set as for a world that never had it. The same goes for a change of meaning (tick rate, `FAITH_UNITS`, `FOG_GRID_N`). Steps run one after the other and the result is checked like any save.
-4. Keep `tests/sim/save/v1.ts` as it is, add a fixture of the version you leave behind, and extend the round trip in `save.test.ts`.
+4. Keep `tests/sim/save/v1.ts` and `v2.ts` as they are, add a fixture of the version you leave behind, and extend the round trip in `save.test.ts`.
 
 **Storing** (`src/storage/`, no DOM): `saveStore.ts` is the thin IndexedDB part (database `deity-save`), `saveSlot.ts` the rules.
 - `SaveSlot.load()` waits at most 5 s and never rejects. `update(now, source)` every frame writes every 10 s of real time if something changed; `flush(source)` writes at once on `visibilitychange` to hidden and on `pagehide`. The write is handed to the browser within that call, so it survives the page.

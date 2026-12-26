@@ -73,10 +73,10 @@ Weather and wildlife fit a worker because nothing answers back to them. People d
 - **As jobs**: what takes long and can be known ahead: paths, job choice, later site planning. `Thinker { ask(request), answer(id) -> Answer | undefined }`: a request is plain data with everything the answer needs, and the answer is a pure function of it.
 - **The first `Thinker` runs in process.** A worker client replaces it when M5-42 measures that thinking is too dear for the frame; no other code changes. **What this costs against the owner's wish:** until then the thinking does use the main thread, and the quick rules always will. In return the opening comes sooner, and the hand and the saves stay simple. A path for an immediate reaction is worked out at once by the same function, a few per tick at most.
 
-**True from the first task on** (M5-04), so that the move stays cheap:
+**True since M5-04** ("Movement"), so that the move stays cheap:
 1. A position is a function of the tick. A person has a `Walk { path, startTick, speed }`; nothing is moved per tick, and render asks for the position at `renderTick`.
 2. Each person is stepped every 50 ticks at their own tick, `(tick + id) % 50 === 0`: three of 150 per tick, never all at once.
-3. A thought is asked for at least `THINK_LEAD_TICKS` (100) before it is needed, for example the next job while this one ends, and takes effect exactly at its `due` tick, also if the answer was there earlier.
+3. A thought is asked for at least `THINK.leadTicks` (100) before it is needed, for example the next job while this one ends, and takes effect exactly at its `due` tick, also if the answer was there earlier.
 4. **The sim waits for late answers.** If a worker's answer due now is missing, `tick()` applies commands but does not advance, as when paused. This holds for the reports of the weather too, whose worker has to tell its progress per slice for that, not only with a snapshot (see "The event record" in [chronicle](chronicle.md)). A worker that has failed is not waited for.
 5. Open requests are saved with their input and asked again on load, or a resumed game would go another way.
 6. Thinking sees only its request. Walkability is such data: one byte per 16 m cell, made from the `World` on the main thread in tiles when first needed, so a thinking worker needs no terrain of its own (~160 ms of start-up and its memory).
