@@ -92,7 +92,10 @@ interface TrackedPointer {
   readonly startY: number;
 }
 
-/** What two fingers can mean; more than one at a time if each is clear. */
+/**
+ * What two fingers can mean. Pinch, twist and slide may go on together if each is clear; a tilt is
+ * alone (M5-64).
+ */
 type Meaning = 'pinch' | 'twist' | 'tilt' | 'slide';
 
 /** Two fingers since they came down. */
@@ -434,9 +437,13 @@ export class GestureTracker {
     });
   }
 
-  /** Which gestures the fingers have gone far enough for ({@link TWO_FINGERS}). */
+  /**
+   * Which gestures the fingers have gone far enough for ({@link TWO_FINGERS}). The first clear one
+   * settles until a finger lifts whether they tilt; while none is clear nothing begins.
+   */
   #decide(pair: Pair, a: TrackedPointer, b: TrackedPointer): void {
     const { on } = pair;
+    if (on.has('tilt')) return;
     const start = Math.hypot(pair.bx - pair.ax, pair.by - pair.ay);
     const spread = Math.abs(pair.apart - start);
     const turn = Math.abs(pair.turn);
@@ -446,12 +453,26 @@ export class GestureTracker {
     const across = both(a.x - pair.ax, b.x - pair.bx);
     const along = both(a.y - pair.ay, b.y - pair.by);
     const f = TWO_FINGERS;
+    if (on.size === 0) {
+      // Their middle went (mx, my), the one finger `differ` farther than the other.
+      const [ux, uy, vx, vy] = [a.x - pair.ax, a.y - pair.ay, b.x - pair.bx, b.y - pair.by];
+      const [mx, my] = [Math.abs(ux + vx) / 2, Math.abs(uy + vy) / 2];
+      const differ = Math.hypot(ux - vx, uy - vy);
+      // Up and down or sideways, not both; and no tilt is meant by fingers that part or turn.
+      if (along >= across && along - differ > f.tiltPx) {
+        on.add('tilt');
+        return;
+      }
+      // Perhaps a tilt that one finger began before the other: wait.
+      const isApart = differ - Math.min(f.tiltFirst * my, f.tiltFirstPx) > f.pinchPx;
+      const isAside = mx > f.slideClear * my;
+      if (!isApart && !isAside) return;
+    }
     const reached: [Meaning, number][] = [
       ['pinch', start >= MIN_APART_PX ? spread / f.pinchPx : 0],
       ['twist', Math.min((turn * 180) / Math.PI / f.twistDeg, (turn * pair.apart) / 2 / f.twistPx)],
-      // Up and down or sideways, not both; and no slide is meant by fingers that part or turn.
-      ['tilt', !on.has('slide') && along > across ? (along - spread / 2) / f.tiltPx : 0],
-      ['slide', !on.has('tilt') && across >= along ? (across - spread / 2) / f.slidePx : 0],
+      // No slide is meant by fingers that part or turn.
+      ['slide', across >= along ? (across - spread / 2) / f.slidePx : 0],
     ];
     reached.sort((p, q) => q[1] - p[1]);
     for (const [meaning, share] of reached) {

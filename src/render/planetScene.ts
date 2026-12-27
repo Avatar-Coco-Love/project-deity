@@ -60,6 +60,7 @@ import {
   updateReveal,
 } from './reveal';
 import { SPACE_COLOR, aerialWeight } from './atmosphere';
+import { FrameClock } from './frameClock';
 import { createFogMap, fogLife, fogSink } from './fog';
 import {
   createPlanetUniforms,
@@ -970,18 +971,18 @@ export function createPlanetScene(
 
   const onFrame = options.onFrame;
   const beforeFrame = options.beforeFrame;
-  let lastFrame = performance.now();
+  const clock = new FrameClock();
   let revealStarted: number | null = null;
   let revealTold = false;
-  renderer.setAnimationLoop(() => {
+  renderer.setAnimationLoop((time) => {
+    // Whatever moves goes by the time of the picture (M5-64); work and holds by the clock on the wall.
     const now = performance.now();
-    const frameStart = lastFrame;
-    uniforms.setWaveTime(now / 1000);
-    fog.update(now);
-    if (beforeFrame) beforeFrame((now - lastFrame) / 1000);
-    input.update((now - lastFrame) / 1000, now);
-    orbit.update((now - lastFrame) / 1000);
-    lastFrame = now;
+    const dt = clock.step(time);
+    uniforms.setWaveTime(time / 1000);
+    fog.update(time);
+    if (beforeFrame) beforeFrame(dt);
+    input.update(dt, now);
+    orbit.update(dt);
     // Ground view (M3-06): aerial haze and the ground sky, and the terrain's share of the budget.
     const range = orbit.altitudeRatio();
     uniforms.setGround(aerialWeight(range));
@@ -1008,15 +1009,15 @@ export function createPlanetScene(
       revealTold = true;
       options.onReveal?.();
     }
-    updateWeather((now - frameStart) / 1000, now);
+    updateWeather(dt, time);
     // Reads the moment `updateWeather` took.
-    updateAmbient((now - frameStart) / 1000);
+    updateAmbient(dt);
     const before = terrainTriangles + (ambient?.reservedTriangles ?? 0);
     effigies.update({
       camera,
       width: canvas.clientWidth,
       height: canvas.clientHeight,
-      nowS: now / 1000,
+      nowS: time / 1000,
       budget: FRAME_TRIANGLE_BUDGET - VEGETATION_TRIANGLE_RESERVE - before - PEOPLE_TRIANGLES,
       ...(peopleShown() && whereabouts.length > 0
         ? { campShare: (m: number) => campSignShare(m, focalPx(camera, canvas.clientHeight)) }
@@ -1029,14 +1030,14 @@ export function createPlanetScene(
       focal: focalPx(camera, canvas.clientHeight),
       width: canvas.clientWidth,
       height: canvas.clientHeight,
-      nowS: now / 1000,
+      nowS: time / 1000,
       budget: FRAME_TRIANGLE_BUDGET - VEGETATION_TRIANGLE_RESERVE - built - PEOPLE_TRIANGLES,
       show: peopleShown(),
     });
-    updatePeople((now - frameStart) / 1000, built + buildings.reservedTriangles);
+    updatePeople(dt, built + buildings.reservedTriangles);
     const used = built + buildings.reservedTriangles + people.reservedTriangles;
-    updateWildlife((now - frameStart) / 1000, now, used);
-    updateVegetation(now, used + wildlife.reservedTriangles);
+    updateWildlife(dt, time, used);
+    updateVegetation(time, used + wildlife.reservedTriangles);
     updateSkyCamera(uniforms, camera);
     if (arrows.object.visible) {
       arrows.setView(camera.position.length() / PLANET_RADIUS, camera.fov, canvas.clientHeight);

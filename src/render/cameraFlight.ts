@@ -7,7 +7,7 @@
 import { latLonToVec3 } from '../shared/cubeSphere';
 import { clamp, type Vec3 } from '../shared/math';
 import { FLIGHT } from './cameraFeel';
-import { wrapAngle, type OrbitState } from './orbitCamera';
+import { tiltOf, withTilt, wrapAngle, type OrbitState } from './orbitCamera';
 
 export interface FlightGoal {
   /** The place to look at (unit direction); absent: where the camera looks now. */
@@ -15,6 +15,8 @@ export interface FlightGoal {
   /** Range from there (world units); absent: as now. */
   readonly range?: number;
   readonly heading?: number;
+  /** Tilt there (radians from straight down); absent: the camera's own numbers stay as they are. */
+  readonly tilt?: number;
 }
 
 /** The unit direction `share` of the way from `a` to `b`, the short way round. */
@@ -47,6 +49,7 @@ export class CameraFlight {
   readonly #radius: number;
   readonly #r0: number;
   readonly #r1: number;
+  readonly #tilt: number;
   #time = 0;
 
   constructor(from: OrbitState, radius: number, goal: FlightGoal, isPlaceOnly = false) {
@@ -54,6 +57,7 @@ export class CameraFlight {
     this.isPlaceOnly = isPlaceOnly;
     this.#radius = radius;
     this.#goal = goal;
+    this.#tilt = tiltOf(from, radius);
     this.#start = latLonToVec3(from.pitch, from.yaw);
     this.#r0 = from.distance - radius;
     this.#r1 = goal.range ?? this.#r0;
@@ -91,6 +95,12 @@ export class CameraFlight {
       distance: this.#radius + (t < 1 ? range : this.#r1),
       ...(this.#from.heading !== undefined || h1 !== 0 ? { heading: t < 1 ? turned : h1 } : {}),
     };
-    return at ? lookingAt(state, between(this.#start, at, t < 1 ? share : 1)) : state;
+    const { tilt } = this.#goal;
+    const t0 = this.#tilt;
+    const view =
+      tilt === undefined
+        ? state
+        : withTilt(state, this.#radius, t < 1 ? t0 + (tilt - t0) * e : tilt);
+    return at ? lookingAt(view, between(this.#start, at, t < 1 ? share : 1)) : view;
   }
 }

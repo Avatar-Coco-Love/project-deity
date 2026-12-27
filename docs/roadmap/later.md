@@ -126,6 +126,12 @@ Open tasks that are not next, moved out of [ROADMAP.md](../ROADMAP.md) to keep i
   Acceptance: a page in the menu whose entries appear once discovered (powers, needs, signs, the three feelings), short and plain; never opens by itself; saved. Tests: what unlocks each entry, readable at 412 x 860.
   Depends on: M5-45.
 
+- [ ] **M5-66 - A reload keeps the angle of the view**
+  Goal: the game opens again with the view it was left with.
+  Acceptance: the player's tilt is saved with the camera (`saveSource` in `main.ts` keeps only place, distance and heading, so a reload goes back to the automatic tilt); older saves open as before. Tests: there and back, a save without it.
+  Notes: found in M5-64; since then zooming keeps the tilt, so it differs from the automatic one more often.
+  Depends on: M5-64 (done).
+
 - [ ] **M5-61 - Mood by reputation**
   Goal: the player sees what kind of god they have been.
   Acceptance: light, mist and small things in the village follow its strongest feeling, slowly; the sim knows nothing of it; readable at night and on quality low; budgets met. Tests: which mood follows from which feelings, no flicker between two.
