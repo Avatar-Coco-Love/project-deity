@@ -5,14 +5,16 @@
  */
 
 import { DISC_PX, fanPlaces } from './fanLayout';
-import { formatFaith } from './faithFormat';
 import { BOTTOM_ROW_PX, BUTTON_STYLE, GLASS_STYLE, HUD_FONT, ON_COLOR, createShield } from './hud';
 import { icon } from './icons';
+import { type PowerDisc, createPowerDisc } from './powerDisc';
 import { POWERS, type PowerId, type PowerOffer } from './powers';
 
 export interface HandControl {
   /** `offers`: the powers of the open fan, null while it is closed; `active`: the one that is on. */
   update(visible: boolean, offers: readonly PowerOffer[] | null, active: PowerId | null): void;
+  /** Whoever chose a power elsewhere with the keyboard goes on from here. */
+  focus(): void;
   dispose(): void;
 }
 
@@ -24,8 +26,6 @@ export interface HandControlOptions {
   readonly onClose: () => void;
 }
 
-/** How long the powers take to come out of the hand (ms). */
-const FAN_MS = 160;
 /** Darkens the world around the fan. */
 const SHADE = 'radial-gradient(circle at 100% 100%, rgba(5, 6, 12, 0.6) 25%, transparent 420px)';
 
@@ -100,43 +100,7 @@ export function createHandControl(options: HandControlOptions, corner: HTMLEleme
   window.addEventListener('keydown', onKey);
 
   /** The powers of the open fan. */
-  let discs: { button: HTMLButtonElement; cost: HTMLElement; price: HTMLElement }[] = [];
-  const createDisc = ({ power }: PowerOffer): (typeof discs)[number] => {
-    const button = document.createElement('button');
-    button.type = 'button';
-    button.dataset['testid'] = `power-${power.id}`;
-    Object.assign(button.style, GLASS_STYLE, BUTTON_STYLE, {
-      position: 'absolute',
-      left: `${-DISC_PX / 2}px`,
-      top: `${-DISC_PX / 2}px`,
-      width: `${DISC_PX}px`,
-      height: `${DISC_PX}px`,
-      display: 'flex',
-      flexDirection: 'column',
-      alignItems: 'center',
-      justifyContent: 'center',
-      gap: '2px',
-      borderRadius: '50%',
-      font: `600 13px/1 ${HUD_FONT}`,
-    } satisfies Partial<CSSStyleDeclaration>);
-    button.innerHTML = icon(power.icon, 26);
-    const name = document.createElement('span');
-    name.textContent = power.name;
-    const cost = document.createElement('span');
-    Object.assign(cost.style, {
-      display: 'flex',
-      alignItems: 'center',
-      gap: '2px',
-      fontSize: '12px',
-      fontVariantNumeric: 'tabular-nums',
-    } satisfies Partial<CSSStyleDeclaration>);
-    cost.innerHTML = icon('faith', 11);
-    const price = document.createElement('span');
-    cost.append(price);
-    button.append(name, cost);
-    button.addEventListener('click', () => options.onChoose(power.id));
-    return { button, cost, price };
-  };
+  let discs: PowerDisc[] = [];
 
   /** What the open fan was drawn from. */
   let shownFan = '';
@@ -146,36 +110,18 @@ export function createHandControl(options: HandControlOptions, corner: HTMLEleme
     const isNew = discs.length !== offers.length;
     shownFan = key;
     if (isNew) {
-      discs = offers.map(createDisc);
+      discs = offers.map((o) =>
+        createPowerDisc(o, `power-${o.power.id}`, () => options.onChoose(o.power.id)),
+      );
       fan.replaceChildren(...discs.map((d) => d.button));
     }
     const places = fanPlaces(offers.length);
-    const still = window.matchMedia('(prefers-reduced-motion: reduce)').matches;
-    for (const [i, { power, cost, isAffordable }] of offers.entries()) {
-      const disc = discs[i];
+    for (const [i, offer] of offers.entries()) {
       const at = places[i];
-      if (!disc || !at) continue;
-      const { button } = disc;
-      const isOn = power.id === shownActive;
-      button.style.transform = `translate(${at.x}px, ${at.y}px)`;
-      button.style.background = isOn ? power.color : 'rgba(17, 20, 34, 0.94)';
-      button.style.color = isOn ? ON_COLOR : isAffordable ? power.color : '#8f94a8';
-      button.setAttribute('aria-pressed', String(isOn));
-      button.setAttribute(
-        'aria-label',
-        `${power.name}, ${formatFaith(cost)} faith${isAffordable ? '' : ', not enough faith'}`,
-      );
-      disc.price.textContent = formatFaith(cost);
-      disc.cost.style.color = isOn ? ON_COLOR : isAffordable ? '#e8eaf6' : '#ff8a7a';
-      if (isNew && !still) {
-        button.animate(
-          [
-            { transform: 'translate(0, 0) scale(0.4)', opacity: 0 },
-            { transform: button.style.transform, opacity: 1 },
-          ],
-          { duration: FAN_MS, easing: 'ease-out' },
-        );
-      }
+      const isLit = offer.power.id === shownActive;
+      discs[i]?.show(offer, { isLit, isBarred: false });
+      discs[i]?.button.setAttribute('aria-pressed', String(isLit));
+      if (at) discs[i]?.moveTo(at, isNew);
     }
   };
   const hideFan = (): void => {
@@ -227,6 +173,7 @@ export function createHandControl(options: HandControlOptions, corner: HTMLEleme
       }
       if (open) showFan(offers);
     },
+    focus: () => hand.focus(),
     dispose() {
       window.removeEventListener('keydown', onKey);
       shield.dispose();

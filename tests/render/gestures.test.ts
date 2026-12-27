@@ -290,6 +290,55 @@ describe('GestureTracker', () => {
   });
 });
 
+describe('a hold whose listener keeps its pointer (keepHold, M5-55)', () => {
+  const setupKeeping = (keeps: boolean) => {
+    const out: GestureIntent[] = [];
+    const g = new GestureTracker((i) => {
+      out.push(i);
+      if (i.type === 'hold' && keeps) g.keepHold();
+    });
+    g.pointerDown(1, 100, 100, 0);
+    g.update(TAP.holdMs);
+    return { g, out };
+  };
+
+  it('moves are told with their time and do not drag; the lift says that it is one', () => {
+    const { g, out } = setupKeeping(true);
+    g.pointerMove(1, 180, 60, 600);
+    g.pointerUp(1, 200, 50, 640);
+    expect(ofType(out, 'drag')).toEqual([]);
+    expect(ofType(out, 'holdMove')).toEqual([
+      { type: 'holdMove', x: 180, y: 60, t: 600 },
+      { type: 'holdMove', x: 200, y: 50, t: 640 },
+    ]);
+    expect(ofType(out, 'holdEnd')).toEqual([{ type: 'holdEnd', t: 640, isLift: true }]);
+    expect(ofType(out, 'release')).toMatchObject([{ vx: 0, vy: 0 }]);
+    expect(ofType(out, 'tap')).toEqual([]);
+  });
+
+  it('a second finger and a cancel end it, but are no lift', () => {
+    const two = setupKeeping(true);
+    two.g.pointerDown(2, 200, 200, 700);
+    expect(ofType(two.out, 'holdEnd')).toEqual([{ type: 'holdEnd', t: 700, isLift: false }]);
+    const lost = setupKeeping(true);
+    lost.g.pointerCancel(1, 700);
+    expect(ofType(lost.out, 'holdEnd')).toEqual([{ type: 'holdEnd', t: 700, isLift: false }]);
+  });
+
+  it('unless it is kept, the world is still dragged on after a hold', () => {
+    const { g, out } = setupKeeping(false);
+    g.pointerMove(1, 180, 60, 600);
+    expect(ofType(out, 'drag')).toHaveLength(1);
+    expect(ofType(out, 'holdMove')).toEqual([]);
+    // Nor can it be kept once it is over, or before it is one.
+    g.pointerUp(1, 180, 60, 700);
+    g.pointerDown(1, 100, 100, 2000);
+    g.keepHold();
+    g.pointerMove(1, 180, 60, 2100);
+    expect(ofType(out, 'drag')).toHaveLength(2);
+  });
+});
+
 describe('a hold that keeps its pointer (holdDrags, M4-04)', () => {
   const held = () => {
     const t = setup();

@@ -47,13 +47,15 @@ describe('camera settings', () => {
     expect(setting.value.tiltUp).toBe('ground');
   });
 
-  it('each button changes its own setting, there and back, and says so', () => {
-    for (const { id, label, next } of CAMERA_CHOICES) {
-      const start = DEFAULT_CAMERA_SETTINGS;
-      const changed = { ...start, ...next(start) };
-      expect(Object.keys(next(start))).toEqual([id]);
-      expect(label(changed)).not.toBe(label(start));
-      expect({ ...changed, ...next(changed) }).toEqual(start);
+  it('each choice is about its own setting, and one of its values is the default', () => {
+    expect(CAMERA_CHOICES.map(({ id }) => id).sort()).toEqual(
+      Object.keys(DEFAULT_CAMERA_SETTINGS).sort(),
+    );
+    for (const { id, values } of CAMERA_CHOICES) {
+      for (const { sets } of values) expect(Object.keys(sets)).toEqual([id]);
+      const all = values.map(({ sets }) => sets[id]);
+      expect(new Set(all).size).toBe(all.length);
+      expect(all).toContain(DEFAULT_CAMERA_SETTINGS[id]);
     }
   });
 });

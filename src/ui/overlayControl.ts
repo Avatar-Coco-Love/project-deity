@@ -1,11 +1,14 @@
 /**
- * Map overlay selector, in the menu (M4-08), and legend (M2-04), top right of the screen. A native `<select>` (the
- * phone's own picker: large touch targets, accessible) plus a legend card with the ramp, min/max
- * (and centre) in display units. Plain DOM; legend text comes from `legendModel` (pure, tested).
+ * Map overlay selector, on the menu's page (M4-08, M5-55), and legend (M2-04), top right of the
+ * screen. A native `<select>` (the phone's own picker: large touch targets, accessible) plus a legend
+ * card with the ramp, min/max (and centre) in display units, and a cross that turns the overlay off. Plain DOM; legend text comes from `legendModel` (pure, tested).
  */
 
 import type { OverlayChoice, OverlaySpec } from '../world/overlay';
+import { BUTTON_STYLE } from './hud';
+import { icon } from './icons';
 import { legendModel } from './inspectorFormat';
+import { MENU_BUTTON_STYLE } from './menu';
 
 /** Id of the "no overlay" choice (biome colors). */
 const OVERLAY_OFF = 'off';
@@ -45,15 +48,18 @@ export function createOverlayControl(
   const select = document.createElement('select');
   select.setAttribute('aria-label', 'Map overlay');
   select.dataset['testid'] = 'overlay-select';
-  Object.assign(select.style, {
-    minHeight: '44px',
-    padding: '0 10px',
-    borderRadius: '10px',
-    border: '1px solid rgba(255, 255, 255, 0.2)',
-    background: 'rgba(11, 13, 23, 0.82)',
-    color: 'inherit',
-    font: '500 14px system-ui, -apple-system, sans-serif',
+  Object.assign(select.style, MENU_BUTTON_STYLE, {
+    width: '100%',
+    background: '#262a3c',
+    // The arrow keeps off the edge.
+    borderRight: '12px solid transparent',
   });
+  const label = document.createElement('div');
+  label.textContent = 'Paint the world with';
+  label.style.fontWeight = '600';
+  const field = document.createElement('div');
+  Object.assign(field.style, { display: 'flex', flexDirection: 'column', gap: '6px' });
+  field.append(label, select);
 
   const legend = document.createElement('div');
   legend.dataset['testid'] = 'overlay-legend';
@@ -64,7 +70,24 @@ export function createOverlayControl(
     background: 'rgba(11, 13, 23, 0.82)',
   });
   const legendTitle = document.createElement('div');
-  Object.assign(legendTitle.style, { fontWeight: '600', marginBottom: '4px' });
+  Object.assign(legendTitle.style, { flex: '1', padding: '8px 0', fontWeight: '600' });
+  const off = document.createElement('button');
+  off.type = 'button';
+  off.innerHTML = icon('close', 18);
+  off.setAttribute('aria-label', 'Turn the map overlay off');
+  off.dataset['testid'] = 'overlay-off';
+  Object.assign(off.style, BUTTON_STYLE, {
+    flex: 'none',
+    display: 'grid',
+    placeItems: 'center',
+    width: '44px',
+    height: '44px',
+    margin: '-6px -8px 0 0',
+    pointerEvents: 'auto',
+  } satisfies Partial<CSSStyleDeclaration>);
+  const legendHead = document.createElement('div');
+  legendHead.style.display = 'flex';
+  legendHead.append(legendTitle, off);
   const bar = document.createElement('div');
   Object.assign(bar.style, { height: '10px', borderRadius: '3px' });
   const labels = document.createElement('div');
@@ -81,8 +104,8 @@ export function createOverlayControl(
   labels.append(minEl, midEl, maxEl);
   const note = document.createElement('div');
   Object.assign(note.style, { fontSize: '10px', opacity: '0.6', marginTop: '3px' });
-  legend.append(legendTitle, bar, labels, note);
-  options.menu.prepend(select);
+  legend.append(legendHead, bar, labels, note);
+  options.menu.append(field);
   root.append(legend);
   parent.append(root);
 
@@ -107,10 +130,10 @@ export function createOverlayControl(
 
   const render = (): void => {
     select.replaceChildren();
-    const off = document.createElement('option');
-    off.value = OVERLAY_OFF;
-    off.textContent = 'Map overlay: off';
-    select.append(off);
+    const none = document.createElement('option');
+    none.value = OVERLAY_OFF;
+    none.textContent = 'Nothing (as it is)';
+    select.append(none);
     for (const c of choices) {
       const o = document.createElement('option');
       o.value = c.id;
@@ -121,10 +144,15 @@ export function createOverlayControl(
     renderLegend();
   };
 
-  select.addEventListener('change', () => {
+  const pick = (): void => {
     selected = choices.find((c) => c.id === select.value)?.spec() ?? null;
     renderLegend();
     options.onChange(selected);
+  };
+  select.addEventListener('change', pick);
+  off.addEventListener('click', () => {
+    select.value = OVERLAY_OFF;
+    pick();
   });
 
   render();
@@ -145,7 +173,7 @@ export function createOverlayControl(
       return selected;
     },
     dispose() {
-      select.remove();
+      field.remove();
       root.remove();
     },
   };

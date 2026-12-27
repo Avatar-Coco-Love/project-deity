@@ -45,3 +45,9 @@ export function shapeRejectionText(
   }
   return SHAPE_TEXT[reason] ?? TEXT[reason];
 }
+
+/** The same for a held place where no power can do anything (M5-55). */
+export function placeRejectionText(reason: CommandRejectionReason): string {
+  if (reason === 'fog') return 'Too far into the fog. Your powers reach what you can see.';
+  return shapeRejectionText('raiseLand', reason, 0);
+}

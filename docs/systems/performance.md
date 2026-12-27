@@ -113,8 +113,8 @@ Played in headless Chromium (SwiftShader, 4-core VM, production build) at 412 x 
 Triangles, draw calls, heap and load are within budget. The slowed CPU is only a hint of a phone, but turning and shaping close up are then over the 10 ms: check them first, before M5 adds people. The first frames after a load take up to 104 ms, behind or just after the loading box. Frame rates say nothing here (software GL).
 
 **To check on a real phone (owner):**
-1. Frame rate with "Performance" on (menu, top right): while turning low over a forest, and during a long stroke with Raise.
-2. Hold on land: does the effigy question come when meant, and never when turning the world?
+1. Frame rate with "Performance figures" shown (menu, top right): while turning low over a forest, and during a long stroke with Raise.
+2. Hold on land: does the ring of powers come when meant, and never when turning the world?
 3. Can you see enough at night, outdoors and indoors?
 4. Is the wait for the second effigy at 1x too long, and do you reach for 100x?
 5. Close the app in the middle of play, also by swiping it away, and open it again: same place, same land?

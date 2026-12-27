@@ -1,6 +1,6 @@
 /**
  * The god's powers as the player meets them, defined once (M5-54): the fan of the hand shows them,
- * and so will the ring around a held place (M5-55). Pure, tested. A new power is an entry here and
+ * and so does the ring around a held place (M5-55). Pure, tested. A new power is an entry here and
  * what `main.ts` does with it; until it has a price nobody sees it.
  */
 

@@ -1,50 +1,61 @@
-/** The camera's settings in the menu (M5-53): each button tells how it is and changes it. Thin DOM. */
+/** The camera's settings on the menu's page (M5-53, M5-55). Thin DOM. */
 
 import type { CameraSettings } from '../render/cameraFeel';
 import type { CameraSetting } from './cameraSetting';
-import { MENU_BUTTON_STYLE } from './menu';
+import { createMenuChoice } from './menuChoice';
 
-/** What each button says, and what a tap on it changes. */
+/** What the player reads, and what each choice sets. */
 export const CAMERA_CHOICES: readonly {
   readonly id: keyof CameraSettings;
-  readonly label: (value: CameraSettings) => string;
-  readonly next: (value: CameraSettings) => Partial<CameraSettings>;
+  readonly label: string;
+  readonly values: readonly { readonly text: string; readonly sets: Partial<CameraSettings> }[];
 }[] = [
   {
     id: 'oneFinger',
-    label: ({ oneFinger }) => `One finger: ${oneFinger}`,
-    next: ({ oneFinger }) => ({ oneFinger: oneFinger === 'moves' ? 'turns' : 'moves' }),
+    label: 'One finger',
+    values: [
+      { text: 'Moves the land', sets: { oneFinger: 'moves' } },
+      { text: 'Turns the view', sets: { oneFinger: 'turns' } },
+    ],
   },
   {
     id: 'tiltUp',
-    label: ({ tiltUp }) => `Two fingers up: ${tiltUp}`,
-    next: ({ tiltUp }) => ({ tiltUp: tiltUp === 'horizon' ? 'ground' : 'horizon' }),
+    label: 'Two fingers up',
+    values: [
+      { text: 'To the horizon', sets: { tiltUp: 'horizon' } },
+      { text: 'To the ground', sets: { tiltUp: 'ground' } },
+    ],
   },
   {
     id: 'glide',
-    label: ({ glide }) => `Glide: ${glide ? 'on' : 'off'}`,
-    next: ({ glide }) => ({ glide: !glide }),
+    label: 'Glide on after a flick',
+    values: [
+      { text: 'On', sets: { glide: true } },
+      { text: 'Off', sets: { glide: false } },
+    ],
   },
 ];
 
 export function createCameraControl(options: {
   readonly setting: CameraSetting;
   readonly onChange: (value: CameraSettings) => void;
-  /** Where the buttons go. */
+  /** Where the choices go. */
   readonly menu: HTMLElement;
 }): void {
   const { setting, onChange, menu } = options;
-  for (const { id, label, next } of CAMERA_CHOICES) {
-    const button = document.createElement('button');
-    button.type = 'button';
-    button.dataset['testid'] = `camera-${id}`;
-    Object.assign(button.style, MENU_BUTTON_STYLE);
-    button.textContent = label(setting.value);
-    button.addEventListener('click', () => {
-      setting.choose(next(setting.value));
-      button.textContent = label(setting.value);
-      onChange(setting.value);
+  for (const { id, label, values } of CAMERA_CHOICES) {
+    createMenuChoice({
+      id: `camera-${id}`,
+      label,
+      values: values.map(({ text, sets }) => ({ value: String(sets[id]), text })),
+      value: String(setting.value[id]),
+      onPick: (picked) => {
+        const choice = values.find(({ sets }) => String(sets[id]) === picked);
+        if (!choice) return;
+        setting.choose(choice.sets);
+        onChange(setting.value);
+      },
+      menu,
     });
-    menu.append(button);
   }
 }

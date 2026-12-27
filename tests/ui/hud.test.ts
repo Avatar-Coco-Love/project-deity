@@ -4,8 +4,9 @@ import type { TimeSpeed } from '../../src/shared/commands';
 import { FAITH_UNITS } from '../../src/sim/faith';
 import { createFaithReadout } from '../../src/ui/faithReadout';
 import { createHandControl } from '../../src/ui/handControl';
+import { createEffigyPrompt } from '../../src/ui/effigyPrompt';
 import { HandFlow } from '../../src/ui/handFlow';
-import { createBottomCorner, guardWorld } from '../../src/ui/hud';
+import { createBottomCorner, guardClicks, guardWorld } from '../../src/ui/hud';
 import { createMenu } from '../../src/ui/menu';
 import { powerOffers } from '../../src/ui/powers';
 import { createTimeControl } from '../../src/ui/timeControl';
@@ -178,7 +179,7 @@ describe('the hand (M5-54)', () => {
     page.tap('menu');
     page.send('keydown', page.body, { key: 'Escape' });
     frame();
-    expect(page.isShown('menu-items')).toBe(false);
+    expect(page.isShown('menu-page')).toBe(false);
     expect(hand.power).toBe('raiseLand');
   });
 
@@ -240,14 +241,74 @@ describe('touches that are not meant for the world (M5-54)', () => {
       { type: 'pointerdown', pointerId: 2, clientX: 95, clientY: 100 },
     ]);
   });
+});
 
-  it('a tap beside the open menu only closes it', () => {
-    createMenu();
-    page.tap('menu');
-    const [shield] = shields();
-    if (!shield) throw new Error('The world is not shielded');
-    page.tap(shield);
-    expect(page.isShown('menu-items')).toBe(false);
-    expect(shields()).toHaveLength(0);
+describe('a button that was not there for the first tap (M5-55)', () => {
+  let guard: { dispose(): void };
+  beforeEach(() => {
+    guard = guardClicks();
+  });
+  afterEach(() => guard.dispose());
+
+  type Tap = readonly [on: FakeElement, t: number, x?: number];
+  const at = (t: number, x: number, pointerId: number) => ({
+    ...{ pointerId, timeStamp: t, clientX: x, clientY: 800, detail: 1 },
+  });
+  const press = ([on, t, x = 200]: Tap, id = 1) => {
+    page.send('pointerdown', on, at(t - 40, x, id));
+    page.send('pointerup', on, at(t, x, id));
+  };
+  const click = ([on, t, x = 200]: Tap, id = 1) => page.send('click', on, at(t, x, id));
+
+  it('does not answer the question the first tap asked', () => {
+    const onConfirm = vi.fn();
+    const world = new FakeElement('canvas');
+    page.body.append(world);
+    const prompt = createEffigyPrompt({ onConfirm, onCancel: () => undefined });
+    // Effigy in the hand: a tap on the world asks, right under the finger.
+    press([world, 1000]);
+    prompt.update({ kind: 'confirm', text: 'Here?' }, null);
+    const confirm = page.find('effigy-confirm');
+    press([confirm, 1200]);
+    click([confirm, 1200]);
+    expect(onConfirm).not.toHaveBeenCalled();
+    press([confirm, 3000]);
+    click([confirm, 3000]);
+    expect(onConfirm).toHaveBeenCalledTimes(1);
+    // The keyboard always means it.
+    page.send('click', confirm, { ...at(3010, 0, 1), detail: 0 });
+    expect(onConfirm).toHaveBeenCalledTimes(2);
+  });
+
+  it('a double tap opens the menu, or closes it, and presses nothing under it', () => {
+    const menu = createMenu();
+    const [button, cross] = [page.find('menu'), page.find('menu-close')];
+    press([button, 1000]);
+    click([button, 1000]);
+    press([cross, 1200]);
+    click([cross, 1200]);
+    expect(menu.isOpen).toBe(true);
+    // Both presses arrive before the first click, as in a slow frame.
+    press([cross, 5000]);
+    press([cross, 5110], 2);
+    click([cross, 5000]);
+    expect(menu.isOpen).toBe(false);
+    click([button, 5110], 2);
+    expect(menu.isOpen).toBe(false);
+  });
+
+  it('but the same button twice, another one beside it, or a later tap count', () => {
+    const [a, b] = [new FakeElement('button'), new FakeElement('button')];
+    page.body.append(a, b);
+    const taps: Tap[] = [
+      [a, 1000],
+      [a, 1150],
+      [b, 1300, 200 + TAP.doublePx + 1],
+      [a, 1341 + TAP.doubleMs, 200 + TAP.doublePx + 1],
+    ];
+    for (const tap of taps) {
+      press(tap);
+      expect(click(tap)).toBe(true);
+    }
   });
 });

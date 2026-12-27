@@ -129,6 +129,8 @@ export class OrbitController {
   readonly tracker: GestureTracker;
   readonly inertia = new Inertia();
   settings: CameraSettings = DEFAULT_CAMERA_SETTINGS;
+  /** The camera goes nowhere by itself: a glide, a flight and following wait (M5-55). */
+  isStill = false;
   readonly #options: OrbitControllerOptions;
   #screen: ScreenRect;
   /**
@@ -234,6 +236,7 @@ export class OrbitController {
   /** Advances glide, flight, following and hold detection. `dt` in s, `now` in ms. */
   update(dt: number, now: number): void {
     this.tracker.update(now);
+    if (this.isStill) return;
     const step = clamp(dt, 0, MAX_FRAME_DT_S);
     if (this.inertia.active) this.#glide(step);
     const at = this.#followed?.() ?? null;

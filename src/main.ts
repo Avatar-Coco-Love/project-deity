@@ -14,7 +14,7 @@ import { createEffigyPrompt } from './ui/effigyPrompt';
 import { createFaithReadout } from './ui/faithReadout';
 import { createHandControl } from './ui/handControl';
 import { HandFlow } from './ui/handFlow';
-import { createBottomCorner, guardWorld } from './ui/hud';
+import { createBottomCorner, guardClicks, guardWorld, isWorldCovered } from './ui/hud';
 import { inspectionRows, resourceRows } from './ui/inspectorFormat';
 import { createInspectorPanel } from './ui/inspectorPanel';
 import { createMenu } from './ui/menu';
@@ -26,7 +26,10 @@ import { type CardView, villageBeliefRows } from './ui/personCard';
 import { PersonFlow } from './ui/personFlow';
 import { createPersonPanel } from './ui/personPanel';
 import { placeCard, placeKind, unexploredCard } from './ui/placeCard';
-import { powerOffers } from './ui/powers';
+import { type PowerId, powerOffers } from './ui/powers';
+import { placeRejectionText, rejectionText, shapeRejectionText } from './ui/rejectionText';
+import { createRingControl } from './ui/ringControl';
+import { RingFlow } from './ui/ringFlow';
 import { createQualityControl } from './ui/qualityControl';
 import { createQualitySetting } from './ui/qualitySetting';
 import { createSaveControl } from './ui/saveControl';
@@ -103,8 +106,16 @@ const seed = saved?.seed ?? parseWorldSeed(window.location.search);
 
 /** `?perf`: the raw planet data on the place card, the HUD from the start, the debug hooks. */
 const perfFlag = parsePerfFlag(window.location.search);
-guardWorld(canvas);
-const menu = createMenu();
+guardWorld(canvas, () => ring.isOpen);
+guardClicks();
+const menu = createMenu({
+  onOpen: () => {
+    // Whatever was begun in the world is over.
+    shapeFlow.end();
+    closeRing();
+    hand.close();
+  },
+});
 
 // World inspector (M2-04): tap a point to read about it; tap empty space (or close) to dismiss.
 let planetView: PlanetView | null = null;
@@ -242,7 +253,7 @@ const refreshInspector = (): void => {
   panel.show(card, raw, action);
 };
 
-// Perf HUD (M1-08): toggle in the menu or with backquote; `?perf=1` starts it visible.
+// Perf HUD (M1-08): toggle on the menu's page or with backquote; `?perf=1` starts it visible.
 let perfHud: PerfHud | null = null;
 
 // The sim (M2-08) runs on the main thread: world time, faith, effigies, fog and terrain edits, all
@@ -328,8 +339,8 @@ const compass = createCompass(
   rightCorner,
 );
 
-// Raising effigies (M4-02): hold on a place, or tap it with the effigy in the hand, confirm. The
-// sim says at once whether it would refuse the place, and decides when the command is applied (also
+// Raising effigies (M4-02): choose the effigy around a held place, or tap a place with it in the
+// hand, confirm. The sim says at once whether it would refuse the place, and decides when the command is applied (also
 // while paused: a paused tick applies commands without moving the clock).
 const effigyFlow = new EffigyFlow<SurfaceHit>(() => sim.getView().faith.effigyCost);
 /** True once the player sees the generated planet: until then nothing can be placed. */
@@ -385,6 +396,8 @@ const hand = new HandFlow({
 const handControl = createHandControl(
   {
     onPress: () => {
+      closeRing();
+      ring.used();
       hand.press();
       // The god is about to act: what was asked before is over, and the fan has its place.
       effigyFlow.tap();
@@ -397,6 +410,57 @@ const handControl = createHandControl(
   },
   rightCorner,
 );
+
+// The ring (M5-55): the same powers around a place that is held with none on.
+type HeldPlace = HoldPlace & { readonly hit: SurfaceHit };
+/** Why a power cannot be used at a place. The price is another matter, and the last the sim looks at. */
+const barAt = (power: PowerId, { hit, onWater }: HeldPlace) => {
+  const reason =
+    onWater ?? sim.check(isShapeLand(power) ? shapeDab(power, hit) : placeEffigyAt(hit));
+  return reason === 'faith' ? null : reason;
+};
+const ring = new RingFlow<HeldPlace>({
+  offers: () => {
+    const { faith, effigies, timeSpeed } = sim.getView();
+    return powerOffers(faith, effigies.length, timeSpeed);
+  },
+  barredAt: (power, place) => {
+    const reason = barAt(power, place);
+    if (reason === null) return null;
+    return isShapeLand(power)
+      ? shapeRejectionText(power, reason, SHAPE_LAND.cost)
+      : rejectionText(reason, 0);
+  },
+  nothingAt: (place) => {
+    // Before the first effigy there is no other power.
+    const canShape = sim.getView().effigies.length > 0;
+    const reason = barAt(canShape ? 'raiseLand' : 'placeEffigy', place) ?? 'invalid';
+    return canShape ? placeRejectionText(reason) : rejectionText(reason, 0);
+  },
+  onChoose: (power, { hit, onWater }) => {
+    if (power === 'placeEffigy') askForEffigy(hit, heldY, onWater);
+    if (!isShapeLand(power)) return;
+    hand.take(power);
+    shapeFlow.dab(hit);
+  },
+});
+const ringControl = createRingControl({
+  onChoose: (power) => {
+    ring.choose(power, performance.now());
+    showRing();
+  },
+  onClose: () => closeRing(),
+  onFocusLost: () => handControl.focus(),
+});
+/** At once, not with the next frame: the world must be covered before another finger comes. */
+const showRing = (): void => {
+  scene.setCameraStill(ring.isOpen);
+  ringControl.update(ring.at, ring.items);
+};
+const closeRing = (): void => {
+  ring.close();
+  showRing();
+};
 sim.on('TerrainEdited', (e) => {
   shapeFlow.answered(e.metres > 0 ? 'raiseLand' : 'lowerLand', null, performance.now());
 });
@@ -430,6 +494,8 @@ const updateShaping = (nowMs: number): void => {
   );
   hand.update(nowMs);
   handControl.update(playing, hand.offers, hand.power);
+  ring.update(nowMs);
+  showRing();
 };
 
 const isFireOn = (id: EntityId): boolean => {
@@ -451,13 +517,15 @@ const updateEffigies = (nowMs: number): void => {
     refreshInspector();
   }
   effigyFlow.update(nowMs);
-  const { mark } = effigyFlow;
+  const mark =
+    effigyFlow.mark ?? (ring.mark && { place: ring.mark.place.hit, refused: ring.mark.refused });
   scene.setEffigyMark(mark && { ...mark.place, refused: mark.refused });
   const isCardOpen = panel.visible || personPanel.visible;
-  const isFree = playing && !isCardOpen && !hand.isOpen;
+  const isFree = playing && !isCardOpen && !hand.isOpen && !ring.isOpen;
   const ofHand = hand.view(isFree && !mark);
   const shaping = shapeFlow.view(isFree);
   if (ofHand.kind !== 'none') effigyPrompt.update(ofHand, null);
+  else if (ring.view.kind !== 'none') effigyPrompt.update(ring.view, mark ? heldY : null);
   else if (shaping.kind !== 'none') effigyPrompt.update(shaping, shapeFlow.fingerY);
   else effigyPrompt.update(effigyFlow.view(isFree && effigies.length === 0), mark ? heldY : null);
   effigyPrompt.setPress(playing ? scene.press : null);
@@ -502,7 +570,8 @@ const saveControl = createSaveControl({
   },
   onPlayUnsaved: playUnsaved,
   onReload: () => window.location.reload(),
-  menu: menu.items,
+  onCancel: () => menu.focus(),
+  menu: menu.groups.world,
 });
 /** How long the player sees news, such as that people came (ms). */
 const NEWS_MS = 12_000;
@@ -518,8 +587,8 @@ const updateSaving = (nowMs: number): void => {
   if (news[0] && nowMs > news[0].until) news.shift();
   if (news[0] && playing) news[0].until = Math.min(news[0].until, nowMs + NEWS_MS);
   // Out of the way of a question or refusal, whose card may need the place.
-  const free = !effigyFlow.mark && shapeFlow.view(false).kind === 'none';
-  saveControl.update(playing && free, (slot && saveNotice(slot.state)) ?? news[0]?.notice ?? null);
+  const free = !effigyFlow.mark && !ring.mark && shapeFlow.view(false).kind === 'none';
+  saveControl.update(playing, free, (slot && saveNotice(slot.state)) ?? news[0]?.notice ?? null);
 };
 
 // `?wildlife=0` keeps the wildlife off (perf comparisons, debugging).
@@ -540,7 +609,8 @@ const scene = createPlanetScene(canvas, {
   startTick: sim.getView().tick,
   beforeFrame: (dt) => {
     const t0 = performance.now();
-    driver.frame(clockHeld ? 0 : dt);
+    // Nor does any behind the page of the menu.
+    driver.frame(clockHeld || menu.isOpen ? 0 : dt);
     scene.setTime(driver.renderTick);
     const view = sim.getView();
     scene.setWildlife(view.wildlife);
@@ -571,6 +641,7 @@ const scene = createPlanetScene(canvas, {
   onTap: (hit, herd, person, story) => {
     // Nothing to inspect on the bare ocean globe shown while the world is created (M3-01a).
     if (!planetView || effigyFlow.tap()) return;
+    ring.used();
     closePerson();
     // What opens now may cover the place of a second tap.
     panel.yieldTaps();
@@ -589,6 +660,7 @@ const scene = createPlanetScene(canvas, {
   onPlace: (hit, x, y, onWater) => {
     if (!playing) return;
     hand.used();
+    ring.used();
     if (shapeFlow.power) shapeFlow.tap(x, y);
     else if (hand.power === 'placeEffigy') askForEffigy(hit, y, onWater);
   },
@@ -597,18 +669,40 @@ const scene = createPlanetScene(canvas, {
     closePerson();
     effigyFlow.tap();
   },
-  onHoldMove: (x, y) => shapeFlow.move(x, y),
-  onHoldEnd: () => shapeFlow.end(),
+  onHoldMove: (x, y, t) => {
+    shapeFlow.move(x, y);
+    ring.slide(x, y, t);
+    showRing();
+  },
+  onHoldEnd: (t, isLift) => {
+    shapeFlow.end();
+    // A second finger moves the camera, and the place with it.
+    if (isLift) ring.lift(t, performance.now());
+    else ring.close();
+    showRing();
+  },
   onHold: (hit, x, y, onWater) => {
-    if (!playing) return;
+    // Another finger may have opened something meanwhile.
+    if (!playing || isWorldCovered()) return false;
     hand.used();
+    ring.used();
     closeInspector();
     closePerson();
     if (shapeFlow.power) {
       shapeFlow.start(x, y, performance.now());
-      return;
+      return true;
     }
-    askForEffigy(hit, y, onWater);
+    if (hand.power === 'placeEffigy') {
+      askForEffigy(hit, y, onWater);
+      return false;
+    }
+    effigyFlow.tap();
+    // The sky has no place for a power.
+    if (!hit) return false;
+    heldY = y;
+    ring.open({ hit, onWater }, { x, y }, ringControl.areas, performance.now());
+    showRing();
+    return ring.isOpen;
   },
 });
 
@@ -661,12 +755,12 @@ scene.setCameraSettings(cameraSetting.value);
 createCameraControl({
   setting: cameraSetting,
   onChange: (value) => scene.setCameraSettings(value),
-  menu: menu.items,
+  menu: menu.groups.camera,
 });
 createQualityControl({
   setting: quality,
   onChange: (value) => scene.setQuality(value),
-  menu: menu.items,
+  menu: menu.groups.display,
 });
 perfHud = createPerfHud({
   counters: () => {
@@ -680,7 +774,7 @@ perfHud = createPerfHud({
     };
   },
   visible: perfFlag,
-  menu: menu.items,
+  menu: menu.groups.display,
 });
 if (perfFlag) {
   // Debug hook for automated perf reads (headless measurement); read-only, only with `?perf`.
@@ -756,7 +850,7 @@ const overlayControl = createOverlayControl({
     menu.closeAfterPick();
     showOverlay(o);
   },
-  menu: menu.items,
+  menu: menu.groups.map,
 });
 overlayControl.setOptions(overlays);
 

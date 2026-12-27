@@ -61,6 +61,13 @@ export class HandFlow {
     else this.#refusal = { text: offer.refusal, until: nowMs + REFUSAL_MS };
   }
 
+  /** Turns a power on that was chosen elsewhere: in the ring around a held place (M5-55). */
+  take(id: PowerId): void {
+    this.#open = false;
+    const offer = this.#o.offers().find((o) => o.power.id === id);
+    if (offer) this.#set(offer.power);
+  }
+
   /** The player went on to use the world: what the hand said gives way to what comes of that. */
   used(): void {
     this.#refusal = null;

@@ -1,13 +1,13 @@
 /**
  * Perf HUD (M1-08): a toggleable panel at the left with FPS, frame work, triangles, draw
  * calls, chunk and worker counts, heap and planet generation time, budget violations in red.
- * Toggle: "Performance" in the menu (M4-08), the backquote key, or `?perf=1` to start visible. Thin DOM
+ * Toggle: "Performance figures" on the menu's page (M4-08, M5-55), the backquote key, or `?perf=1` to start visible. Thin DOM
  * over `perfStats.ts` (pure, tested). Frames are recorded every frame (O(1), no allocation); the
  * DOM is rewritten at most {@link PERF_HUD_REFRESH_MS} apart and only while visible.
  * See docs/ARCHITECTURE.md, "Perf HUD".
  */
 
-import { MENU_BUTTON_STYLE } from './menu';
+import { createMenuChoice } from './menuChoice';
 import {
   FrameStats,
   PERF_ROW_LABELS,
@@ -57,13 +57,17 @@ export function createPerfHud(options: PerfHudOptions): PerfHud {
   let lastRefresh = -Infinity;
   let lastFrameMs = 0;
 
-  const button = document.createElement('button');
-  button.type = 'button';
-  button.textContent = 'Performance';
-  button.setAttribute('aria-label', 'Toggle performance stats');
-  button.setAttribute('aria-pressed', 'false');
-  button.dataset['testid'] = 'perf-toggle';
-  Object.assign(button.style, MENU_BUTTON_STYLE);
+  const choice = createMenuChoice<'on' | 'off'>({
+    id: 'perf',
+    label: 'Performance figures',
+    values: [
+      { value: 'off', text: 'Hidden' },
+      { value: 'on', text: 'Shown' },
+    ],
+    value: 'off',
+    onPick: (value) => toggle(value === 'on'),
+    menu: options.menu,
+  });
 
   const panel = document.createElement('div');
   panel.dataset['testid'] = 'perf-hud';
@@ -100,7 +104,6 @@ export function createPerfHud(options: PerfHudOptions): PerfHud {
     panel.append(line);
     values.push(value);
   }
-  options.menu.append(button);
   parent.append(panel);
 
   const snapshot = (): PerfSnapshot => ({
@@ -126,20 +129,17 @@ export function createPerfHud(options: PerfHudOptions): PerfHud {
   const toggle = (show = !visible): void => {
     visible = show;
     panel.style.display = show ? 'block' : 'none';
-    button.setAttribute('aria-pressed', String(show));
-    button.textContent = show ? 'Performance: on' : 'Performance';
+    choice.show(show ? 'on' : 'off');
     lastRefresh = -Infinity;
     if (show) refresh();
   };
 
-  const onClick = (): void => toggle();
   const onKey = (e: KeyboardEvent): void => {
     if (e.code !== 'Backquote' || e.repeat || e.ctrlKey || e.metaKey || e.altKey) return;
     const t = e.target;
     if (t instanceof HTMLInputElement || t instanceof HTMLTextAreaElement) return;
     toggle();
   };
-  button.addEventListener('click', onClick);
   window.addEventListener('keydown', onKey);
 
   if (options.visible) toggle(true);
@@ -163,9 +163,8 @@ export function createPerfHud(options: PerfHudOptions): PerfHud {
       return visible;
     },
     dispose() {
-      button.removeEventListener('click', onClick);
       window.removeEventListener('keydown', onKey);
-      button.remove();
+      choice.dispose();
       panel.remove();
     },
   };

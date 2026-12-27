@@ -497,6 +497,21 @@ describe('following a person (M5-53)', () => {
     expect(p.orbit.altitudeRatio() * M).toBeCloseTo(70, 6);
   });
 
+  it('waits while the camera is to be still (the ring, M5-55), and then goes on', () => {
+    const p = phone(at(90));
+    const { place, walk } = walker(p, 1.3);
+    p.ctl.follow(place);
+    walk(2);
+    p.ctl.isStill = true;
+    const before = p.orbit.state;
+    walk(5);
+    expect(p.orbit.state).toEqual(before);
+    p.ctl.isStill = false;
+    walk(2);
+    expect(p.ctl.following).toBe(true);
+    expect(off(p, place())).toBeLessThan(2);
+  });
+
   it('goes on through taps, zoom, twist, tilt and the compass; moving the ground ends it', () => {
     const p = phone(at(90));
     const { place, walk } = walker(p, 1.3);

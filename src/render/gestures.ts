@@ -4,7 +4,7 @@
  * Fed with pointer down/move/up/cancel events (id, CSS-pixel position, millisecond timestamp) and
  * a periodic `update(now)`, it emits {@link GestureIntent}s: drags, what two fingers mean (pinch,
  * twist, tilt, slide), releases with a fling velocity, taps, double-taps, the slide after a double
- * tap, and holds (with `holdDrags`, also what the finger does after one). Mouse and touch pointers are
+ * tap, and holds (and what the finger does after one, with `holdDrags` or `keepHold`). Mouse and touch pointers are
  * handled identically, so a mouse double-click is a double-tap. Game logic never lives here;
  * consumers map intents to camera moves or commands. Every threshold is in `cameraFeel.ts`.
  */
@@ -65,10 +65,16 @@ export type GestureIntent =
   /** Second tap of a double-tap (fires instead of a second `tap`). */
   | { readonly type: 'doubleTap'; readonly x: number; readonly y: number }
   | { readonly type: 'hold'; readonly x: number; readonly y: number }
-  /** The held pointer moved (instead of `drag`; only with {@link GestureTracker.holdDrags}). */
-  | { readonly type: 'holdMove'; readonly x: number; readonly y: number }
-  /** That hold is over: lifted, cancelled, or a second pointer came down (a pinch may follow). */
-  | { readonly type: 'holdEnd' };
+  /**
+   * The held pointer moved, at time `t` (instead of `drag`; only with {@link GestureTracker.holdDrags}
+   * or after {@link GestureTracker.keepHold}).
+   */
+  | { readonly type: 'holdMove'; readonly x: number; readonly y: number; readonly t: number }
+  /**
+   * That hold is over. `isLift`: the pointer was lifted; else it was cancelled, or a second one came
+   * down (a pinch may follow).
+   */
+  | { readonly type: 'holdEnd'; readonly t: number; readonly isLift: boolean };
 
 export type GestureIntentType = GestureIntent['type'];
 
@@ -174,7 +180,7 @@ export class GestureTracker {
    * One finger works on the land and never moves the camera (M4-04, M5-54): a press becomes a hold
    * after `TAP.drawMs`, moved or not, and keeps its pointer until it ends: moves are `holdMove`, not
    * `drag`, and the lift is no fling. Every tap is a `tap`. Two fingers do what they always do. Off: a
-   * hold rests on its place, and the world can still be dragged on.
+   * hold rests on its place, and the world can still be dragged on, unless {@link keepHold} is called.
    */
   holdDrags = false;
   /** Last tap (release time, position), for double-tap; null after a double-tap or a non-tap. */
@@ -196,7 +202,7 @@ export class GestureTracker {
    */
   pointerDown(id: number, x: number, y: number, t: number, receivedAt = t): void {
     if (this.#pointers.has(id) || this.#pointers.size >= 2) return;
-    this.#endHold();
+    this.#endHold(t, false);
     this.#isSecond = this.#isSliding = false;
     if (this.#pointers.size === 0) {
       this.#gestureStart = t;
@@ -235,7 +241,7 @@ export class GestureTracker {
     }
     if (dx === 0 && dy === 0) return;
     if (this.#holding) {
-      this.#emit({ type: 'holdMove', x, y });
+      this.#emit({ type: 'holdMove', x, y, t });
       return;
     }
     // Not known yet whether it draws or a second finger comes.
@@ -279,7 +285,7 @@ export class GestureTracker {
         ? estimateVelocity(this.#samples, t)
         : { vx: 0, vy: 0 };
     this.#pointers.delete(id);
-    this.#endHold();
+    this.#endHold(t, true);
     if (!wasSingle) {
       this.#wasTwoAt = t;
       this.#rebaseline(t);
@@ -312,7 +318,7 @@ export class GestureTracker {
     if (!p) return;
     this.#lookAtPair();
     this.#pointers.delete(id);
-    this.#endHold();
+    this.#endHold(t, false);
     this.#isSecond = this.#isSliding = false;
     this.#moved = true; // disqualify tap/hold for the rest of this gesture
     this.#lastTap = null;
@@ -365,6 +371,14 @@ export class GestureTracker {
     return this.#pointers.size === 1 && this.#maxPointers === 1;
   }
 
+  /**
+   * Whoever is told of a `hold` keeps its pointer until it ends, as with {@link holdDrags}: what
+   * follows is `holdMove`, not `drag`, and the lift is no fling (M5-55). Call it while told.
+   */
+  keepHold(): void {
+    if (this.#holdFired && this.#pointers.size === 1) this.#holding = true;
+  }
+
   /** Drops all pointers silently (e.g. on detach or window blur). */
   reset(): void {
     this.#pointers.clear();
@@ -376,10 +390,10 @@ export class GestureTracker {
     this.#isSecond = this.#isSliding = false;
   }
 
-  #endHold(): void {
+  #endHold(t: number, isLift: boolean): void {
     if (!this.#holding) return;
     this.#holding = false;
-    this.#emit({ type: 'holdEnd' });
+    this.#emit({ type: 'holdEnd', t, isLift });
   }
 
   /** Tells what two pointers did since the last look. */

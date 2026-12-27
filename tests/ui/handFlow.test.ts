@@ -80,6 +80,17 @@ describe('HandFlow', () => {
     expect(hand.view(false).kind).toBe('none');
   });
 
+  it('takes a power chosen in the ring, and closes its fan (M5-55)', () => {
+    const { s, hand } = setup();
+    hand.press();
+    hand.take('raiseLand');
+    expect([hand.isOpen, hand.power]).toEqual([false, 'raiseLand']);
+    // Never puts it away, as choosing it again in the fan would.
+    hand.take('raiseLand');
+    hand.take('rain');
+    expect(s.on).toEqual(['raiseLand']);
+  });
+
   it('what it said gives way as soon as the player uses the world', () => {
     const { hand, choose } = setup(50);
     choose('raiseLand');
