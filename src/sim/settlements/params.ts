@@ -7,6 +7,27 @@ export const SETTLEMENT_PARAMS = {
   arrivalTicks: 100,
 } as const;
 
+/**
+ * What people call a dry spell, a storm and much rain (M5-36). All but the storm is measured by what
+ * is normal for the place and the season, so that it comes about as often in a dry land as in a wet
+ * one. How often: "Settlements" in docs/systems/people.md.
+ */
+export const SKY = {
+  /** `wetness` is the mean of about so many hours. */
+  memoryHours: 36,
+  /** Wetness at which a dry spell begins and ends. */
+  dry: { below: 0.4, until: 0.7 },
+  /** Strength of the hour, 0-100 (`PlaceHour.storm`). */
+  storm: { from: 20, until: 5 },
+  /**
+   * Percent of the normal rain; and at least so many tenths of mm per day, half of it to go on: less
+   * is hardly seen (`VISIBLE_PRECIP_MM`).
+   */
+  rain: { from: 150, until: 100, fell: 15 },
+  /** Share of the water brought home: in a dry spell this x wetness, but never less; while it rains. */
+  water: { dry: 1, least: 0.2, rain: 4 },
+} as const;
+
 /** Where a group may live. Metres; distances along the ground. */
 export const SITE_PARAMS = {
   /** The ground of the settlement: dry, and out of reach of the god's shaping. */

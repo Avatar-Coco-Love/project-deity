@@ -29,7 +29,6 @@ import { createTimeControl } from './ui/timeControl';
 import type { EntityId } from './shared/types';
 import {
   DEFAULT_START_TICK,
-  Resource,
   SHAPE_LAND,
   SITE_PARAMS,
   START_GLIMPSE_RAD,
@@ -41,6 +40,7 @@ import {
   createSimDriver,
   dayOf,
   findStartSite,
+  isFireLit,
   isGroundRemade,
   isRevealedIn,
   isUnopened,
@@ -201,7 +201,10 @@ const refreshInspector = (): void => {
     fish,
     weather: w && clearedWeather(w, inspectedSky),
     settlement: settlement
-      ? [...settlementRows(settlement), ...villageRows(settlement, sim.getView())]
+      ? [
+          ...settlementRows(settlement, sim.getView().tick),
+          ...villageRows(settlement, sim.getView()),
+        ]
       : [],
     flooding: river?.flooding ?? false,
     herd,
@@ -233,11 +236,13 @@ let perfHud: PerfHud | null = null;
 const startTick = saved?.tick ?? parseStartTick(window.location.search) ?? DEFAULT_START_TICK;
 const startSpeed =
   parseTimeSpeed(window.location.search) ?? (saved ? resumeSpeed(saved.timeSpeed) : null);
+const savedOptions = saved && savedSimOptions(saved);
 // Weather (M2-10) runs in its own worker once the planet exists; the sim advances it every tick
-// and emits its events. Deterministic from the seed, the planet and the start tick.
+// and emits its events. Deterministic from the seed, the planet and what it goes on from.
 const weather = createWeatherClient({
   seed,
   startTick,
+  memory: savedOptions?.weatherMemory,
   onView: (view) => {
     scene.setWeather(view);
     // An open inspector follows the weather (at most once a second).
@@ -245,8 +250,6 @@ const weather = createWeatherClient({
   },
   onReady: (ms) => console.info(`[weather] worker ready in ${ms.toFixed(0)} ms`),
 });
-// The clock is still held when the planet arrives: the weather starts at this tick all the same.
-weather.advanceTo(startTick);
 // Wildlife (M3-07), in its own worker too; started once the terrain is on screen (`onReveal`), so
 // it does not compete with the first chunks.
 const wildlife = createWildlifeClient({
@@ -262,7 +265,6 @@ const wildlife = createWildlifeClient({
   },
 });
 // Fog of war (M4-01), owned by the sim. `?fog=0` leaves it out: the whole planet is visible.
-const savedOptions = saved && savedSimOptions(saved);
 const fog =
   savedOptions?.fog ??
   (new URLSearchParams(window.location.search).get('fog') === '0' ? null : createFogGrid());
@@ -367,8 +369,10 @@ const updateShaping = (nowMs: number): void => {
   powers.update(playing && effigies.length > 0 && !asking, shapeFlow.power);
 };
 
-const hasWood = (id: EntityId): boolean =>
-  (sim.getView().settlements.find((s) => s.id === id)?.stocks[Resource.Wood] ?? 0) > 0;
+const isFireOn = (id: EntityId): boolean => {
+  const s = sim.getView().settlements.find((x) => x.id === id);
+  return s !== undefined && isFireLit(s.stocks, s.sky);
+};
 let settlementsShown: readonly SettlementView[] = [];
 const updateEffigies = (nowMs: number): void => {
   const { effigies, settlements } = sim.getView();
@@ -476,7 +480,7 @@ const scene = createPlanetScene(canvas, {
     const view = sim.getView();
     scene.setWildlife(view.wildlife);
     scene.setFog(view.fog);
-    scene.setVillages(view.layouts, hasWood);
+    scene.setVillages(view.layouts, isFireOn);
     scene.setPeople(view.people, view.whereabouts);
     updateShaping(t0);
     updateEffigies(t0);

@@ -9,6 +9,8 @@ export const READING = {
   kin: 22,
   /** ...and whoever they love or hate, at a regard of 100. */
   bond: 22,
+  /** For those whose need it eased, at a need of 100 (M5-36). */
+  eased: 30,
   /** For the reading of whoever told them (M5-34). */
   told: 12,
   /** Chance, for each person, event and reading: from 0 to this. */

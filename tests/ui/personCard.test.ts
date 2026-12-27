@@ -212,6 +212,7 @@ describe('the card of a person', () => {
         expect(now(Act.Drink, block, age)).toBe('of thirst.');
       }
     }
+    expect(now(Act.Shelter, Block.Work, 30)).toBe('it is no weather to be out in.');
     // Who had to step aside, or came at night.
     expect(now(Act.Stroll, Block.Sleep, 30)).toBe('there is no way to bed yet.');
     expect(now(Act.Stroll, Block.Worship, 30)).toBe('there is no way to the prayer.');

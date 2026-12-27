@@ -37,6 +37,9 @@ import {
   withoutBeliefs,
 } from '../people';
 import { type Settlement, readSettlements, recordOf } from '../settlements';
+import { DEFAULT_WEATHER_PARAMS } from '../weather/params';
+import { REPORT_DELAY_TICKS, type WeatherMemory } from '../weather/report';
+import { TICKS_PER_HOUR } from '../clock';
 import { type SimOptions, type SimView, createSim } from '../sim';
 import { type RawSave, SAVE_VERSION, migrateSave } from './migrations';
 
@@ -76,6 +79,11 @@ export interface SaveData {
   readonly nextIds: IdCounters;
   /** Since version 6 (M5-33): `packBeliefs(SimView.people)`, which `people` here are without. */
   readonly beliefs: Int32Array;
+  /**
+   * Since version 7 (M5-36): what the weather goes on from, `SimView.weatherMemory`; null: it begins
+   * anew.
+   */
+  readonly weather: WeatherMemory | null;
   readonly camera?: SavedCamera;
 }
 
@@ -99,6 +107,7 @@ export function sameSave(a: SaveSource, b: SaveSource): boolean {
     v.terrainEdits === w.terrainEdits &&
     v.people === w.people &&
     v.settlements === w.settlements &&
+    v.weatherMemory === w.weatherMemory &&
     v.whereabouts === w.whereabouts &&
     v.chronicle === w.chronicle &&
     v.nextIds === w.nextIds &&
@@ -128,6 +137,7 @@ export function captureSave({ view, camera }: SaveSource): SaveData {
     chronicle: packChronicle(view.chronicle),
     nextIds: view.nextIds,
     beliefs: packBeliefs(view.people),
+    weather: view.weatherMemory,
     ...(camera ? { camera } : {}),
   };
 }
@@ -169,6 +179,7 @@ export function savedSimOptions(save: SaveData): SimOptions {
     whereabouts: save.whereabouts,
     chronicle,
     nextIds: save.nextIds,
+    weatherMemory: save.weather,
   };
 }
 
@@ -253,6 +264,29 @@ function checkNames({ events }: Chronicle, { persons }: People, nextIds: IdCount
   }
 }
 
+/**
+ * Any fault only loses the weather, not the world: it begins anew. So does one that is too old, as
+ * after some time without a weather; that of a sim is never older than an hour and its report.
+ */
+function readWeather(x: unknown, now: Tick): WeatherMemory | null {
+  if (!isObject(x)) return null;
+  const { tick, cells } = x;
+  const { gridN } = DEFAULT_WEATHER_PARAMS;
+  const isRecent =
+    typeof tick === 'number' &&
+    Number.isInteger(tick) &&
+    tick >= 0 &&
+    tick <= now &&
+    now - tick <= TICKS_PER_HOUR + REPORT_DELAY_TICKS;
+  if (!isRecent) return null;
+  if (cells === null) return { tick, cells };
+  const fits =
+    cells instanceof Int16Array &&
+    cells.length === 2 * 6 * gridN * gridN &&
+    tick % TICKS_PER_HOUR === 0;
+  return fits ? { tick, cells } : null;
+}
+
 /** Any fault only loses the view, not the world. */
 function readCamera(x: unknown): SavedCamera | null {
   if (!isObject(x)) return null;
@@ -313,6 +347,7 @@ export function readSave(raw: unknown): SaveReading {
         chronicle: packChronicle(chronicle),
         nextIds,
         beliefs: packBeliefs(people),
+        weather: readWeather(s['weather'], tick),
         ...(camera ? { camera } : {}),
       },
     };

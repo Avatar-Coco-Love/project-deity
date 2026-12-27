@@ -1,6 +1,11 @@
 import { describe, expect, it } from 'vitest';
-import { RESOURCES, type Store, flowOf, storeOf } from '../../src/sim/settlements';
-import { createNoSiteNews, settledNotice, storesText } from '../../src/ui/settlementFormat';
+import { RESOURCES, type Store, flowOf, newSky, storeOf } from '../../src/sim/settlements';
+import {
+  createNoSiteNews,
+  settledNotice,
+  skyText,
+  storesText,
+} from '../../src/ui/settlementFormat';
 
 const hands = { adults: 10, children: 0 };
 /** Stores for so many days of each resource. */
@@ -21,6 +26,16 @@ describe('texts about a settlement', () => {
     const nobody = { adults: 0, children: 0 };
     const idle = RESOURCES.map((r) => storeOf(5, flowOf(r, 5, nobody)));
     expect(storesText({ stores: idle })).toBe('Food to spare, water to spare, wood to spare');
+  });
+
+  it('tell of a sky out of the ordinary (M5-36)', () => {
+    const sky = newSky(0);
+    expect(skyText(sky, 9e4)).toBeNull();
+    expect(skyText({ ...sky, dry: 9600 }, 9700)).toBe('A dry spell');
+    expect(skyText({ ...sky, dry: 9600 }, 9600 * 2)).toBe('A dry spell for 1 day');
+    expect(skyText({ ...sky, dry: 9600 }, 9600 * 4.5)).toBe('A dry spell for 3 days');
+    expect(skyText({ ...sky, dry: 1, rain: 2 }, 100)).toBe('Heavy rain');
+    expect(skyText({ ...sky, storm: 2, rain: 2 }, 100)).toBe('A storm');
   });
 
   it('tell that people came', () => {

@@ -9,4 +9,6 @@ export * from './season';
 export * from './texture';
 export * from './model';
 export * from './view';
+export * from './report';
+export * from './skyWatch';
 export * from './system';

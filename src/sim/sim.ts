@@ -20,7 +20,15 @@ import type {
 import { DEFAULT_WORLD_SEED } from '../shared/seed';
 import type { EventId } from '../shared/chronicle';
 import { hashString } from '../shared/rng';
-import { type Felt, createFelt, isReadable, isTellingTick, tellStories, witness } from './beliefs';
+import {
+  type Felt,
+  type LivesIn,
+  createFelt,
+  isReadable,
+  isTellingTick,
+  tellStories,
+  witness,
+} from './beliefs';
 import { type Chronicle, createChronicle, eventFinder } from './chronicle';
 import { type Effigy, type EffigyWorld, createEffigySystem, effigyRevealRadius } from './effigies';
 import { FAITH_UNITS, createFaithStore, effigyCost, effigyFaithPerHour } from './faith';
@@ -45,6 +53,7 @@ import {
   type VillageLayout,
   createSettlementSystem,
 } from './settlements';
+import { type HourReport, type WeatherMemory, hourDue, ordinaryHour } from './weather/report';
 import type { WeatherSystem } from './weather/system';
 import type { WildlifeSystem } from './wildlife/system';
 import type { WildlifeView } from './wildlife/view';
@@ -84,6 +93,11 @@ export interface SimOptions {
    * that arrived from a worker are delivered); its events are emitted with the tick's events.
    */
   readonly weather?: WeatherSystem | null;
+  /**
+   * What `weather` was made to go on from, of a saved world (M5-36). Default: it begins at
+   * `startTick`.
+   */
+  readonly weatherMemory?: WeatherMemory | null;
   /** Wildlife (M3-07): advanced to the current tick by every `tick()`, read by the view. */
   readonly wildlife?: WildlifeSystem | null;
   /** Fog of war (M4-01), lifted by effigies and read by the view. Default: none, the whole planet is revealed. */
@@ -166,6 +180,11 @@ export interface SimView {
   /** Where they live and what they have (M5-03): a new array whenever it changes. */
   readonly settlements: readonly SettlementView[];
   /**
+   * What the weather goes on from when this world is opened again (M5-36), or null without one. The
+   * weather itself is read from its system.
+   */
+  readonly weatherMemory: WeatherMemory | null;
+  /**
    * Where everyone is and goes (M5-04; `walkPose` for any moment), what they do and why, and what
    * they need (M5-05), by person id: a new array whenever it changes. Whoever is missing has no place and is not to be seen.
    */
@@ -210,8 +229,10 @@ export interface Sim {
   /**
    * One fixed step: applies the queued commands (in order), then advances the tick by one and
    * emits the step's events, unless the time speed is 0 (paused: commands are still applied, the
-   * tick does not move). It also stands still for a step if a thought
-   * that takes effect in it is not answered yet (`Thinker`, M5-04). How many steps run per real second is the driver's job (`sim/loop.ts`).
+   * tick does not move). It also stands still for a step if a thought that takes effect in it is not
+   * answered yet (`Thinker`, M5-04), or a report of the weather (`WeatherSystem.reportDue`, M5-36):
+   * calling it again before the thread was free to receive the answer is of no use. How many steps
+   * run per real second is the driver's job (`sim/loop.ts`).
    */
   tick(): void;
   /** Subscribes to events of type `type`; returns the unsubscribe function. */
@@ -235,6 +256,8 @@ export function createSim(options: SimOptions = {}): Sim {
   const pending: GameEvent[] = [];
   const handlers = new Map<GameEventType, Set<(event: GameEvent) => void>>();
   const weather = options.weather ?? null;
+  let weatherMemory =
+    options.weatherMemory ?? (weather ? Object.freeze({ tick: startTick, cells: null }) : null);
   const wildlife = options.wildlife ?? null;
   const fog = options.fog ?? null;
   const faith = createFaithStore(options.faithUnits);
@@ -299,6 +322,36 @@ export function createSim(options: SimOptions = {}): Sim {
   });
 
   const hashSeed = typeof seed === 'string' ? hashString(seed) : Math.trunc(seed);
+  /** Tells the weather whose sky to watch, when that has changed. */
+  let watched: readonly SettlementView[] = [];
+  const isSeen = ({ home }: SettlementView): boolean => home !== null;
+  function watchSky(): void {
+    const now = settlements.settlements;
+    if (!weather || now === watched) return;
+    const [before, after] = [watched.filter(isSeen), now.filter(isSeen)];
+    watched = now;
+    const same =
+      before.length === after.length &&
+      after.every((s, i) => s.id === before[i]?.id && s.sky.since === before[i]?.sky.since);
+    if (same) return;
+    weather.watch(
+      after.flatMap(({ id, home, sky }) => (home ? [{ id, at: home, since: sky.since }] : [])),
+    );
+  }
+  watchSky();
+  // One that goes on from before the start catches up; what happened then was told then.
+  weather?.advanceTo(startTick);
+
+  /** The hour of the weather that takes effect at `at`; undefined: it is not known yet. */
+  function hourAt(at: Tick): HourReport | null | undefined {
+    if (weather) return weather.reportDue(at);
+    const end = hourDue(at);
+    return end === null ? null : ordinaryHour(end);
+  }
+
+  const livesIn: LivesIn = (person) =>
+    settlements.settlements.find((s) => s.members.includes(person))?.id ?? null;
+
   /**
    * Whoever sees what was recorded since the last call makes up their mind. Not at once when a
    * system reports, which may be in the middle of a change to the people, but in the same tick.
@@ -310,7 +363,9 @@ export function createSim(options: SimOptions = {}): Sim {
     for (const id of unseen.splice(0)) {
       const event = find(id);
       if (!event) continue;
-      settlements.change((p) => witness(event, p, { seed: hashSeed, tick, whereabouts, find }));
+      settlements.change((p) =>
+        witness(event, p, { seed: hashSeed, tick, whereabouts, find, livesIn }),
+      );
     }
     view = null;
   }
@@ -323,7 +378,7 @@ export function createSim(options: SimOptions = {}): Sim {
     const { whereabouts } = movement;
     const find = eventFinder(chronicle.chronicle);
     settlements.change((people) => {
-      const scene = { seed: hashSeed, tick, whereabouts, find };
+      const scene = { seed: hashSeed, tick, whereabouts, find, livesIn };
       const { people: after, told } = tellStories(people, tellers, scene);
       pending.push(...told);
       return after;
@@ -374,7 +429,8 @@ export function createSim(options: SimOptions = {}): Sim {
     }
   }
 
-  function advance(): void {
+  /** `hour`: what the sky did over the settlements, if it takes effect now. */
+  function advance(hour: HourReport | null): void {
     const next = tick + 1;
     if (Math.floor(next / TICKS_PER_DAY) !== Math.floor(tick / TICKS_PER_DAY)) {
       pending.push({ type: 'DayStarted', day: Math.floor(next / TICKS_PER_DAY), tick: next });
@@ -394,6 +450,10 @@ export function createSim(options: SimOptions = {}): Sim {
     tick = next;
     meter?.start('rules');
     const settled = settlements.advance(tick);
+    if (hour) {
+      weatherMemory = hour.memory;
+      settlements.weathered(hour, tick);
+    }
     movement.advance(tick);
     lookAround();
     talk();
@@ -457,6 +517,7 @@ export function createSim(options: SimOptions = {}): Sim {
       const gone = settlements.recheck();
       if (gone.length > 0) {
         movement.resettle(tick);
+        watchSky();
         view = null;
       }
       return gone;
@@ -471,7 +532,11 @@ export function createSim(options: SimOptions = {}): Sim {
         for (const c of commands) apply(c);
         lookAround();
       }
-      if (speed > 0 && movement.isReady(tick + 1)) advance();
+      if (speed > 0 && movement.isReady(tick + 1)) {
+        const hour = hourAt(tick + 1);
+        if (hour !== undefined) advance(hour);
+      }
+      watchSky();
       if (weather) for (const e of weather.advanceTo(tick)) pending.push(e);
       wildlife?.advanceTo(tick);
       if (pending.length > 0) emit();
@@ -510,6 +575,7 @@ export function createSim(options: SimOptions = {}): Sim {
           chronicle: chronicle.chronicle,
           nextIds: ids.counters,
           settlements: settlements.settlements,
+          weatherMemory,
           whereabouts: movement.whereabouts,
           layouts: movement.layouts,
           settling: settlements.settling,

@@ -173,6 +173,51 @@ export const STORIES = {
     ],
     amount: (n) => (n === 1 ? '1 person' : `${n} people`),
   },
+  [EventKind.Storm]: {
+    told: [
+      'A storm came over the village.',
+      'A storm shook every hut in the village.',
+      'A storm came that nearly blew the village away.',
+      'A storm came that tore the sky apart.',
+    ],
+    truly: 'A storm came over the village, {n}.',
+    amount: (n) => (n < 35 ? 'not a strong one' : n < 70 ? 'a strong one' : 'a fierce one'),
+    thinks: {
+      [Reading.Wrath]: 'Thinks it was your anger.',
+      [Reading.Wonder]: 'Thinks you were showing your might.',
+      [Reading.Chance]: 'Thinks it was only the weather.',
+    },
+  },
+  [EventKind.Rain]: {
+    told: [
+      'Rain came to the village.',
+      'Rain came and filled every jar in the village.',
+      'Rain came when the last jar was empty.',
+      'Rain came at the last hour and saved them all.',
+    ],
+    truly: 'Rain came to the village{n}.',
+    amount: (n) =>
+      n < 25 ? '' : n < 75 ? ', where it had been dry' : ', where it had been very dry',
+    thinks: {
+      [Reading.Mercy]: 'Thinks you sent it to help them.',
+      [Reading.Wonder]: 'Thinks you were showing your might.',
+      [Reading.Chance]: 'Thinks it was only the weather.',
+    },
+  },
+  [EventKind.DrySpell]: {
+    told: [
+      'The rain stayed away.',
+      'The rain stayed away and the jars ran low.',
+      'The rain stayed away until the ground cracked.',
+      'The rain stayed away until the rivers were dust.',
+    ],
+    truly: 'A dry spell began.',
+    thinks: {
+      [Reading.Wrath]: 'Thinks you kept the rain back in anger.',
+      [Reading.Neglect]: 'Thinks you could have sent rain and did not.',
+      [Reading.Chance]: 'Thinks it was only the weather.',
+    },
+  },
 } as const satisfies Readonly<Record<EventKind, StoryWords>>;
 
 const storyOf = (kind: EventKind): StoryWords => STORIES[kind];
@@ -318,6 +363,10 @@ const REASONS: Readonly<
   [ReadingReason.Fear]: { text: ({ they }) => `because ${they} already feared you` },
   [ReadingReason.Awe]: { text: ({ they }) => `because ${they} was already in awe of you` },
   [ReadingReason.Told]: { text: ({ they }) => `because ${they} was told so` },
+  [ReadingReason.Eased]: {
+    text: ({ they }) => `because it came when ${they} needed it`,
+    tells: true,
+  },
 };
 
 const sureWord = (certainty: number): string =>

@@ -34,7 +34,7 @@ import {
   withBelief,
 } from '../people';
 import { READING, RUMOUR } from './params';
-import { isKin, readEvent, touchOf, touchedBy } from './reading';
+import { easedOf, isKin, nowhere, readEvent, touchOf, touchedBy } from './reading';
 import type { Scene } from './witness';
 
 /** Other uses of the same numbers than the noise of a reading and the chance to notice. */
@@ -77,7 +77,7 @@ function hear(
   teller: Person,
   listener: Person,
   people: People,
-  { seed, tick, find }: Omit<Scene, 'whereabouts'>,
+  { seed, tick, find, livesIn = nowhere }: Omit<Scene, 'whereabouts'>,
 ): Hearing {
   const trust = trustIn(teller, listener, people.feuds);
   if (trust < RUMOUR.trust.least) return { listener, heard: 'doubted' };
@@ -111,7 +111,8 @@ function hear(
       id: listener.id,
       traits: listener.traits,
       feelings: feelingsOf(before, find, day),
-      touch: touchOf(listener, touchedBy(event, people)),
+      touch: touchOf(listener, touchedBy(event, people, livesIn)),
+      eased: easedOf(event, listener.id, livesIn),
     },
     seed,
     told.reading,
@@ -182,7 +183,7 @@ function isInReach(inside: boolean, at: WalkPose, w: Whereabouts, tick: Tick): b
 function listenerFor(
   teller: Person,
   { persons }: People,
-  { seed, tick, whereabouts }: Omit<Scene, 'find'>,
+  { seed, tick, whereabouts }: Omit<Scene, 'find' | 'livesIn'>,
 ): Person | null {
   const own = whereabouts.find((w) => w.id === teller.id);
   if (!own || isAsleep(own, tick)) return null;

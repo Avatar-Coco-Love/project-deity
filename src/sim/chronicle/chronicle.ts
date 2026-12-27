@@ -134,10 +134,14 @@ export function createChronicle(
         return event;
       }
       const whole = events[i] as ChronicleEvent;
+      const joined = whole.numbers.map((n, k) => {
+        const more = event.numbers[k] as number;
+        return eventInfo(kind).numbers[k]?.joins === 'highest' ? Math.max(n, more) : n + more;
+      });
       const merged: ChronicleEvent = Object.freeze({
         ...whole,
         by: whole.by === by ? by : Author.Mixed,
-        numbers: Object.freeze(cut(whole.numbers.map((n, k) => n + (event.numbers[k] as number)))),
+        numbers: Object.freeze(cut(joined)),
         cause: whole.cause ?? (cause === whole.id ? null : cause),
       });
       const next = [...events];

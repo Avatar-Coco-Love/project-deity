@@ -44,6 +44,7 @@ import { saveV2 } from './v2';
 import { saveV3 } from './v3';
 import { saveV4 } from './v4';
 import { saveV5 } from './v5';
+import { saveV6 } from './v6';
 import { sharedPlanet } from '../../support/sharedPlanet';
 
 const at = (eastM: number, northM = 0) =>
@@ -72,6 +73,14 @@ type Mutable = Record<string, any>;
 
 const noEdits = new Float64Array(0);
 const noBeliefs = new Int32Array(0);
+/** What a save from before version 7 gets (M5-36). */
+const underSky = (save: Record<string, unknown>) => ({
+  settlements: (save['settlements'] as object[]).map((s) => ({
+    ...s,
+    sky: { since: save['tick'], wetness: 1, dry: null, storm: null, rain: null },
+  })),
+  weather: null,
+});
 const camera = { lat: 0.3, lon: -2, distance: 1.02, heading: 1 };
 
 /** A world with some history: three effigies, hills and hollows, an odd amount of faith. */
@@ -322,6 +331,7 @@ describe('versions', () => {
       chronicle: packChronicle(EMPTY_CHRONICLE),
       nextIds: { effigy: 3, settlement: 1, house: 1, person: 1 },
       beliefs: noBeliefs,
+      weather: null,
     });
     const view = resume(save).getView();
     expect(view).toMatchObject({ seed: 'atlantis', tick: 34567, timeSpeed: 10 });
@@ -356,6 +366,7 @@ describe('versions', () => {
     const { people, chronicle, nextIds, ...rest } = save;
     expect(rest).toEqual({
       ...withoutPeople(v2),
+      ...underSky(v2),
       version: SAVE_VERSION,
       whereabouts: [],
       beliefs: noBeliefs,
@@ -409,7 +420,12 @@ describe('versions', () => {
     const old = v4['people'] as OldPeople;
     const save = stored(v4);
     const { people, chronicle: packed, nextIds, ...rest } = save;
-    expect(rest).toEqual({ ...withoutPeople(v4), version: SAVE_VERSION, beliefs: noBeliefs });
+    expect(rest).toEqual({
+      ...withoutPeople(v4),
+      ...underSky(v4),
+      version: SAVE_VERSION,
+      beliefs: noBeliefs,
+    });
     expect(factsOf(save)).toEqual(oldFacts(v4));
     // Everything else about the people is as it was.
     const bare = (list: readonly object[]) => list.map((x) => ({ ...x, history: [], began: 0 }));
@@ -481,7 +497,7 @@ describe('versions', () => {
     const v5 = saveV5();
     const { beliefs, ...rest } = stored(v5);
     expect(beliefs).toEqual(noBeliefs);
-    expect(rest).toEqual({ ...v5, version: SAVE_VERSION });
+    expect(rest).toEqual({ ...v5, ...underSky(v5), version: SAVE_VERSION });
     const sim = resume(stored(v5));
     const { people, feelings } = sim.getView();
     expect(feelings.length).toBe(41);
@@ -501,6 +517,18 @@ describe('versions', () => {
     const later = sim.getView().people.persons.map((p) => ({ id: p.id, beliefs: p.beliefs }));
     expect(later).toEqual(people.persons.map((p) => ({ id: p.id, beliefs: [] })));
     expect(sim.getView().feelings).toEqual(feelings);
+    const again = resume(stored(captureSave({ view: sim.getView(), camera })));
+    expect(state(again.getView())).toEqual(state(sim.getView()));
+  });
+
+  it('keeps everything in a save of version 6; the weather begins anew over it (M5-36)', () => {
+    const v6 = saveV6();
+    const save = stored(v6);
+    expect(save).toEqual({ ...v6, ...underSky(v6), version: SAVE_VERSION });
+    expect(save.beliefs.length).toBeGreaterThan(100);
+    const sim = resume(save);
+    expect(sim.getView().whereabouts.some((w) => w.thought)).toBe(true);
+    for (let i = 0; i < 1000; i++) sim.tick();
     const again = resume(stored(captureSave({ view: sim.getView(), camera })));
     expect(state(again.getView())).toEqual(state(sim.getView()));
   });
@@ -632,6 +660,8 @@ describe('data that is not a sound save', () => {
     ['a negative stock', (s) => (s['settlements'][0].stocks[0] = -1)],
     ['a stock that is no number', (s) => (s['settlements'][0].stocks[1] = NaN)],
     ['part of a unit', (s) => (s['settlements'][0].stocks[1] = 0.5)],
+    ['no sky (M5-36)', (s) => delete s['settlements'][0].sky],
+    ['a storm still to come (M5-36)', (s) => (s['settlements'][0].sky.storm = s['tick'] + 1)],
     ['a missing stock', (s) => s['settlements'][0].stocks.pop()],
     ['settlements in text', (s) => (s['settlements'] = 'none')],
     ['no chronicle (M5-32)', (s) => delete s['chronicle']],
@@ -756,6 +786,33 @@ describe('data that is not a sound save', () => {
     ]);
     const [first] = resume(stored(save)).getView().people.persons;
     expect(first?.beliefs).toMatchObject([{ event: about, from: person, hops: 1, certainty: 60 }]);
+  });
+
+  it('a weather that cannot be right only loses the weather (M5-36)', () => {
+    const save = captureSave({ view: played().getView(), camera });
+    const cells = new Int16Array(2 * 6 * 32 * 32).fill(7);
+    const { tick } = save;
+    const hour = tick - (tick % 400);
+    for (const good of [
+      { tick: hour, cells },
+      { tick, cells: null },
+    ]) {
+      const read = stored({ ...save, weather: good });
+      expect(read.weather).toEqual(good);
+      expect(savedSimOptions(read).weatherMemory).toEqual(good);
+    }
+    for (const bad of [
+      undefined,
+      'rain',
+      { tick: hour, cells: cells.slice(1) },
+      { tick: hour, cells: [...cells] },
+      { tick: hour + 1, cells },
+      { tick: tick + 1, cells: null },
+      { tick: tick - 501, cells: null },
+      { tick: -400, cells },
+    ]) {
+      expect(stored({ ...save, weather: bad }).weather).toBeNull();
+    }
   });
 
   it('what is accepted can be saved again after the next effigy', () => {

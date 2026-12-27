@@ -31,6 +31,8 @@ export const ReadingReason = {
   Awe: 10,
   /** Somebody told them so (M5-34). */
   Told: 11,
+  /** It eased a need of theirs (M5-36). */
+  Eased: 12,
 } as const;
 export type ReadingReason = (typeof ReadingReason)[keyof typeof ReadingReason];
 
@@ -48,6 +50,7 @@ export const READING_REASON_NAMES = [
   'fear',
   'awe',
   'what they were told',
+  'a need that was eased',
 ] as const satisfies Readonly<Record<ReadingReason, string>> & readonly string[];
 
 export interface Belief {

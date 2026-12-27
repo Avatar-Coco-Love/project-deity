@@ -64,12 +64,19 @@ export interface Flow {
   readonly room: number;
 }
 
-export function flowOf(info: ResourceInfo, stock: number, { adults, children }: Hands): Flow {
+/** `share`: how much of what they could bring home there is to find now. */
+export function flowOf(
+  info: ResourceInfo,
+  stock: number,
+  { adults, children }: Hands,
+  share = 1,
+): Flow {
   const need = adults * perStep(info.adult) + children * perStep(info.child);
   const room = need * STEPS_PER_DAY * info.roomDays;
   const wanted = info.meals ? 0 : need;
   // They gather what they use and what still fits.
-  const gathered = Math.min(adults * perStep(info.gathered), Math.max(0, room + wanted - stock));
+  const found = Math.floor(adults * perStep(info.gathered) * share);
+  const gathered = Math.min(found, Math.max(0, room + wanted - stock));
   return { need, gathered, used: Math.min(wanted, stock + gathered), room };
 }
 

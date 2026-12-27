@@ -190,6 +190,17 @@ describe('merging', () => {
     expect(heard).toHaveLength(1);
   });
 
+  it('of a storm that grows is as strong as its worst hour, not the sum (M5-36)', () => {
+    const store = createChronicle();
+    const who = [entityId(1)];
+    for (const [i, n] of [30, 70, 50].entries()) {
+      store.record(
+        dab(400 * i, 0, { kind: EventKind.Storm, by: Author.Nature, who, numbers: [n] }),
+      );
+    }
+    expect(store.chronicle.events).toMatchObject([{ kind: EventKind.Storm, numbers: [70] }]);
+  });
+
   it('starts a new one later, farther away or for another kind', () => {
     const store = createChronicle();
     store.record(dab(0));

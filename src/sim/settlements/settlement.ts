@@ -4,6 +4,7 @@ import { type EntityId, type SurfacePoint, type Tick, entityId } from '../../sha
 import { MAX_ID } from '../ids';
 import type { People } from '../people';
 import { RESOURCES, type Store } from './resources';
+import { type Sky, readSky } from './sky';
 
 /** How far a society has come (DESIGN.md, "One model for every society"). Saved: append only. */
 export const Stage = { Band: 0, Tribe: 1, Village: 2, City: 3, Civilization: 4 } as const;
@@ -21,6 +22,8 @@ export interface Settlement {
   readonly members: readonly EntityId[];
   /** Whole `STOCK_UNITS_PER_KG`ths of a kg, by `Resource`. */
   readonly stocks: readonly number[];
+  /** How dry it has been, and what the sky does (M5-36). */
+  readonly sky: Sky;
 }
 
 /** A settlement as render and UI read it. */
@@ -89,6 +92,7 @@ export function readSettlements(raw: unknown, people: People, now: Tick): readon
       founded: whole(s['founded'], 0, now, 'founded'),
       members: Object.freeze(members),
       stocks: Object.freeze(stocks),
+      sky: readSky(s['sky'], now),
     });
   });
   return living.size === 0 ? Object.freeze(settlements) : fail('people without a settlement');

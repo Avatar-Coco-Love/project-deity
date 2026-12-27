@@ -5,6 +5,8 @@
 
 import { type ChronicleEvent, type EventKind, Reading } from '../../shared/chronicle';
 import type { Tick } from '../../shared/types';
+// Not from its index, which knows people, who know the chronicle.
+import { Need } from '../daily/needs';
 import type { IdSort } from '../ids';
 
 /** What an entry of `who` stands for. */
@@ -15,7 +17,10 @@ export interface EventPart {
   readonly is: IdSort;
   /** Null when there is none. */
   readonly optional?: true;
-  /** What it does to them (M5-33); of a house: to everyone who belongs to it. */
+  /**
+   * What it does to them (M5-33); of a house or settlement: to everyone who belongs to it, and they
+   * all know of it, whether awake or not (M5-36).
+   */
   readonly touched?: 'helped' | 'harmed';
 }
 
@@ -26,7 +31,12 @@ export interface EventKindInfo {
   /** At most {@link MAX_WHO}. */
   readonly who: readonly EventPart[];
   /** What each number means, and the highest it can be (the lowest is 0). At most {@link MAX_NUMBERS}. */
-  readonly numbers: readonly { readonly what: string; readonly max: number }[];
+  readonly numbers: readonly {
+    readonly what: string;
+    readonly max: number;
+    /** Merged reports (`mergeWithin`) are not added up: the highest counts (M5-36). */
+    readonly joins?: 'highest';
+  }[];
   /**
    * How much it matters to people, 1-100: the lightest are forgotten first. Or it grows with the
    * first number, from `least` at 0 to `most` at `fullAt`.
@@ -35,7 +45,8 @@ export interface EventKindInfo {
     number | { readonly least: number; readonly most: number; readonly fullAt: number };
   /**
    * A report this soon after the beginning of an event of the same kind and `who`, and this near to
-   * its place, belongs to it: its numbers are added, and there is no second event.
+   * its place, belongs to it: its numbers are added (or see `joins`), and there is no
+   * second event.
    */
   readonly mergeWithin?: { readonly ticks: Tick; readonly metres: number };
   /**
@@ -51,6 +62,11 @@ export interface EventKindInfo {
    * beliefs about it.
    */
   readonly readings?: Readonly<Partial<Record<Reading, number>>>;
+  /**
+   * The need it eases (M5-36) of everyone in the settlement of `who[0]`, as far as `numbers[0]` says,
+   * in percent. Whoever slept through it was thirsty too, which counts when they are told.
+   */
+  readonly eases?: Need;
   /** Can set two houses against each other: `who[0]` wronged `who[1]`. */
   readonly startsFeud?: true;
 }
@@ -206,6 +222,43 @@ export const EVENTS = [
     numbers: [{ what: 'people', max: 100_000 }],
     weight: 50,
     seenFromM: 0,
+  },
+  {
+    name: 'storm',
+    major: false,
+    who: [{ role: 'place', is: 'settlement' }],
+    numbers: [{ what: 'strength', max: 100, joins: 'highest' }],
+    weight: { least: 15, most: 45, fullAt: 100 },
+    // It is over the whole land: whoever is outside sees it.
+    seenFromM: 5000,
+    loud: true,
+    readings: { [Wrath]: 34, [Wonder]: 32, [Chance]: 42 },
+    // One that comes back in the same night is the same.
+    mergeWithin: { ticks: 4800, metres: 600 },
+  },
+  {
+    name: 'rain',
+    major: false,
+    who: [{ role: 'place', is: 'settlement' }],
+    numbers: [{ what: 'drought', max: 100, joins: 'highest' }],
+    // Rain on an ordinary day is hardly worth a word, rain after a dry spell a story.
+    weight: { least: 10, most: 60, fullAt: 75 },
+    seenFromM: 1000,
+    // On the roof.
+    loud: true,
+    readings: { [Mercy]: 14, [Wonder]: 16, [Chance]: 50 },
+    eases: Need.Thirst,
+    mergeWithin: { ticks: 2400, metres: 600 },
+  },
+  {
+    name: 'dry spell',
+    major: false,
+    // There is no moment to see: everyone who lives there knows.
+    who: [{ role: 'place', is: 'settlement', touched: 'harmed' }],
+    numbers: [],
+    weight: 40,
+    seenFromM: 0,
+    readings: { [Wrath]: 4, [Neglect]: 22, [Chance]: 50 },
   },
 ] as const satisfies Readonly<Record<EventKind, EventKindInfo>> & readonly EventKindInfo[];
 

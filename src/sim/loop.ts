@@ -11,6 +11,9 @@
  *   runs slower for that frame.
  * - Paused (speed 0): no ticks accumulate and `alpha` holds; the driver still calls `sim.tick()`
  *   once per frame so queued commands (e.g. unpause) are applied (a paused tick does not advance).
+ * - Waiting (M5-36): if a tick does not move the clock although it runs, the sim waits for a worker,
+ *   whose answer cannot arrive within this frame: the other ticks of the frame are dropped, the
+ *   picture stands still just before the next tick, and each frame tries once more.
  * See docs/ARCHITECTURE.md, "Simulation loop".
  */
 
@@ -20,10 +23,15 @@ import type { Sim } from './sim';
 /** Most real time (seconds) one frame may feed into the sim. */
 export const MAX_FRAME_SECONDS = 0.25;
 
+/** Just short of a tick, but for more than the epsilon below. */
+const HELD = 1 - 1e-6;
+
 /** The accumulator. */
 export interface FixedStep {
   /** Adds a frame of `dtSeconds` at time speed `speed` and returns how many ticks to run now. */
   advance(dtSeconds: number, speed: number): number;
+  /** The sim could not go on: stands still just before the next tick, which is due in any frame. */
+  hold(): void;
   /** Fraction of the next tick already elapsed, in [0, 1). */
   readonly alpha: number;
 }
@@ -49,6 +57,9 @@ export function createFixedStep(options: FixedStepOptions = {}): FixedStep {
       acc = Math.max(0, acc - n);
       return n;
     },
+    hold() {
+      acc = HELD;
+    },
     get alpha() {
       return acc;
     },
@@ -70,9 +81,15 @@ export function createSimDriver(sim: Sim, options: FixedStepOptions = {}): SimDr
     frame(dtSeconds) {
       const { tick: t0, timeSpeed: speed } = sim.getView();
       const n = step.advance(dtSeconds, speed);
-      if (speed === 0)
-        sim.tick(); // applies queued commands; a paused tick does not advance
-      else for (let i = 0; i < n; i++) sim.tick();
+      if (speed === 0) sim.tick(); // applies queued commands; a paused tick does not advance
+      for (let i = 0; speed !== 0 && i < n; i++) {
+        const before = sim.getView();
+        sim.tick();
+        const after = sim.getView();
+        if (after.tick > before.tick) continue;
+        if (!after.paused) step.hold();
+        break;
+      }
       return sim.getView().tick - t0;
     },
     get renderTick() {
