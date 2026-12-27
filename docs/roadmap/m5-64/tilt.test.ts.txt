@@ -1,0 +1,42 @@
+import { it } from 'vitest';
+import * as THREE from 'three';
+import { writeFileSync } from 'node:fs';
+import { OrbitCamera, tiltOf } from '../src/render/orbitCamera';
+import { OrbitController } from '../src/render/orbitController';
+import { sharedPlanet } from './support/sharedPlanet';
+import { createPlanetTerrain, createPlanetDetail, planetDetailFields } from '../src/world/planetTerrain';
+import { createPlanetView } from '../src/world/planet';
+import { createTerrain } from '../src/world/terrain';
+const [W, H] = [412, 860], M = 6371, D = 180 / Math.PI;
+let seed = 1; const rnd = () => { seed = (seed * 1664525 + 1013904223) >>> 0; return seed / 2 ** 32; };
+const g = () => Math.sqrt(-2 * Math.log(rnd() + 1e-9)) * Math.cos(6.2832 * rnd());
+it('tilt', () => {
+  const out: string[] = [];
+  const data = sharedPlanet('deity', 128), view = createPlanetView(data), base = createTerrain('deity');
+  const ter = createPlanetTerrain(base, createPlanetDetail(view.grid, planetDetailFields(data.fields as never, data.cellCount)!, base, 'deity'));
+  const surf = (x: number, y: number, z: number) => Math.max(0, ter.heightAt(x, y, z));
+  const places: [number, number][] = [];
+  for (let k = 0; k < 4000 && places.length < 8; k += 7) { const y = 1 - 2 * (k + .5) / 4000, a = k * 2.39996, q = Math.sqrt(1 - y * y), x = q * Math.sin(a), z = q * Math.cos(a);
+    if (Math.abs(y) > .8 || surf(x, y, z) * M < 20) continue; const e = 50 / M, hs = [surf(x + e, y, z), surf(x - e, y, z), surf(x, y + e, z), surf(x, y, z + e)].map((h) => h * M), rise = Math.max(...hs) - Math.min(...hs);
+    if (rise > 5 && rise < 25) places.push([Math.atan2(x, z), Math.asin(y)]); }
+  // down and up again twice, 150 px each way; spread = slow drift of the fingers' distance (px)
+  for (const r of [60, 90, 180, 600]) for (const [name, spread, only] of [['steady fingers', 0, true], ['natural, +-15 px', 15, true], ['natural, +-30 px', 30, true], ['natural, +-30 px, zoom ignored', 30, false]] as const) {
+    let zoomed = 0, n = 0, back = 0, push = 0, rng = 0, eye = 0;
+    for (const [yaw, pitch] of places) for (let k = 0; k < 12; k++) {
+      const o = new OrbitCamera(new THREE.PerspectiveCamera(2 * Math.atan(Math.tan(25 / D) / (W / H)) * D, W / H, .1, 100), 1, { pitch, yaw, heading: k, distance: 1 + r / M });
+      o.setSurface(surf); o.update(0); o.lean(-.35); o.update(0);
+      if (!only) o.zoom = () => {};
+      const c = new OrbitController(o, { screen: () => ({ left: 0, top: 0, width: W, height: H }) });
+      const p1 = rnd() * 6.28, f = 1 + rnd(), s = spread * (.6 + .8 * rnd()); let t = 0; c.pointerDown(1, 140, 380, 0); c.pointerDown(2, 270, 340, 0);
+      let r0 = o.altitudeRatio(), dir = 0, rev = 0, lo = r0, hi = r0, e0 = 0, el = Infinity, eh = 0;
+      for (let i = 1; i <= 120; i++) { t += 1000 / 60; const y = 75 * (1 - Math.cos(i / 30 * Math.PI)), a = s * (Math.sin(p1 + f * i / 15) - Math.sin(p1)) / 2 + (s ? g() * .3 : 0);
+        c.pointerMove(1, 140 - a, 380 + y, t); c.pointerMove(2, 270 + a, 340 + y, t); c.update(1 / 60, t); o.update(1 / 60);
+        const now = o.altitudeRatio(); if (now !== r0) { const d2 = Math.sign(now - r0); if (dir && d2 !== dir) rev++; dir = d2; } r0 = now; lo = Math.min(lo, now); hi = Math.max(hi, now);
+        const po = o.pose; e0 = Math.hypot(po.position.x - po.target.x, po.position.y - po.target.y, po.position.z - po.target.z); el = Math.min(el, e0); eh = Math.max(eh, e0); if (o.clearance * M < 6.01) push++; n++; }
+      if (hi / lo > 1.001) zoomed++; back += rev; rng = Math.max(rng, hi / lo); eye += eh / el;
+    }
+    const N = places.length * 12;
+    out.push(`${r}m ${name}: zoomed in ${(100 * zoomed / N).toFixed(0)}% of tilts, up to x${rng.toFixed(2)}, zoom turned round ${(back / N).toFixed(0)}x per tilt; mean change of real distance x${(eye / N).toFixed(3)}; pushed up by ground ${(100 * push / n).toFixed(0)}% of frames`);
+  }
+  writeFileSync('/tmp/claude-0/s/061565025671/scratchpad/tilt.txt', out.join('\n'));
+});
