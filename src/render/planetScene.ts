@@ -39,7 +39,7 @@ import { CAMP_TAP_PX, EFFIGY_CLEARING_M, type EffigyMark, createEffigyLayer } fr
 import type { Effigy } from '../sim/effigies';
 import type { VillageLayout } from '../sim/settlements';
 import { SITE_PARAMS } from '../sim/settlements/params';
-import type { EntityId } from '../shared/types';
+import { type EntityId, entityId } from '../shared/types';
 import type { Whereabouts } from '../sim/movement';
 import { NO_PEOPLE, type People } from '../sim/people';
 import {
@@ -101,7 +101,7 @@ import {
 import { type AmbientStats, createAmbientLayer } from './ambient/layer';
 import { createWorld } from '../world/worldQuery';
 import { createSurfaceSample, drawnWaterKind } from '../world/chunkSurface';
-import { createPointing, type HoldPlace, meansSettlement } from './pointing';
+import { createPointing, type HoldPlace, meansPerson, meansSettlement } from './pointing';
 import { encodeSeasonRain } from '../world/vegetation/snap';
 import { CHUNK_SEASON_RAIN_FIELD } from '../world/terrainChunk';
 
@@ -121,9 +121,10 @@ export interface PlanetSceneOptions {
    * Called for every tap (M2-04 inspector) with the terrain point under it (on drawn water the
    * nearest point really in it, M3-30), or null when the tap missed the planet. The first tap of a double-tap is reported too (taps are not delayed).
    * `herd` (M3-08): id of the animal group drawn at or near the tap, or null; if only the group
-   * was hit (a flock against the sky), `hit` is the ground below it.
+   * was hit (a flock against the sky), `hit` is the ground below it. `person` (M5-35): the id of the
+   * person the tap means, or null; the other two are what it would mean without them.
    */
-  readonly onTap?: (hit: SurfaceHit | null, herd: number | null) => void;
+  readonly onTap?: (hit: SurfaceHit | null, herd: number | null, person: EntityId | null) => void;
   /**
    * Called when the player holds still on a point for `HOLD_MS` (M4-02), with the terrain point
    * under the finger (as for `onTap`; null = off the planet) and its client coordinates. `onWater`: see `HoldPlace`. No tap
@@ -480,24 +481,48 @@ export function createPlanetScene(
     const t = Math.hypot(x - camera.position.x, y - camera.position.y, z - camera.position.z);
     return { t, x, y, z, dirX: at.x, dirY: at.y, dirZ: at.z };
   };
+  /** Whether a person drawn at `at` is in sight: out of the fog and not behind a hill. */
+  const isPersonSeen = ({ x, y, z }: Vec3, from: Vec3): boolean => {
+    if (!isRevealedIn(fogView, x, y, z) || fogLife(fog.valueAt(x, y, z)) < 0.5) return false;
+    const metres = Math.hypot(from.x, from.y, from.z);
+    const [dx, dy, dz] = [from.x / metres, from.y / metres, from.z / metres];
+    const { x: ox, y: oy, z: oz } = camera.position;
+    const ground = raycastSurface(ox, oy, oz, dx, dy, dz, {
+      radius: PLANET_RADIUS,
+      maxHeight,
+      heightFn: drawnSurfaceFn,
+    });
+    // The drawn ground is coarser than the true one, the more so the farther away.
+    const slack = 3 + 0.03 * metres;
+    return !ground || (ground.t / PLANET_RADIUS) * PLANET_RADIUS_M > metres - slack;
+  };
   const tap = (clientX: number, clientY: number): void => {
     let hit = pick(clientX, clientY);
     const rect = canvas.getBoundingClientRect();
     const [x, y] = [clientX - rect.left, clientY - rect.top];
     const animals = wildlife.pick(x, y, hit?.t, (dx, dy, dz) => isRevealedIn(fogView, dx, dy, dz));
     const sign = effigies.signNear(x, y);
+    const size = { camera, width: rect.width, height: rect.height };
+    const near = people.pick(x, y, size, isPersonSeen);
+    const isMeant = meansPerson(
+      near?.px ?? null,
+      sign?.px ?? null,
+      animals?.px ?? null,
+      CAMP_TAP_PX,
+    );
+    const person = near && isMeant ? entityId(near.id) : null;
     if (sign && meansSettlement(sign.px, animals?.px ?? null, CAMP_TAP_PX, FINGER_PX)) {
-      onTap?.(hitAt(sign.home), null);
+      onTap?.(hitAt(sign.home), null, person);
       return;
     }
     if (!animals) {
-      onTap?.(pointing.tap(hit), null);
+      onTap?.(pointing.tap(hit), null, person);
       return;
     }
     // An animal is tapped where it stands.
     const at = hit ? null : wildlife.positionOf(animals.id);
     if (at) hit = hitAt(at);
-    onTap?.(hit, animals.id);
+    onTap?.(hit, animals.id, person);
   };
   const input = attachOrbitInput(canvas, orbit, {
     onIntent: (intent) => {

@@ -14,6 +14,9 @@ import { randomWorldSeed, unsavedWorldSearch } from './ui/newWorld';
 import { createOverlayControl } from './ui/overlayControl';
 import { createPeopleStopwatch } from './ui/peopleMeter';
 import { createPerfHud, type PerfHud } from './ui/perfHud';
+import { type CardView, villageBeliefRows } from './ui/personCard';
+import { PersonFlow } from './ui/personFlow';
+import { createPersonPanel } from './ui/personPanel';
 import { placeCard, placeKind, unexploredCard } from './ui/placeCard';
 import { createPowerControl } from './ui/powerControl';
 import { createQualityControl } from './ui/qualityControl';
@@ -36,6 +39,7 @@ import {
   createFogGrid,
   createSim,
   createSimDriver,
+  dayOf,
   findStartSite,
   isGroundRemade,
   isRevealedIn,
@@ -106,7 +110,58 @@ const closeInspector = (): void => {
   scene.setMarker(null);
   panel.hide();
 };
-const panel = createInspectorPanel(document.body, { onClose: closeInspector });
+const panel = createInspectorPanel(document.body, {
+  onClose: closeInspector,
+  onAction: () => {
+    const settlement = inspected && settlementAt(inspected);
+    if (!settlement) return;
+    cameFrom = inspected;
+    closeInspector();
+    personFlow.openPeople(settlement.id);
+  },
+});
+
+// The card of a person (M5-35): a tap on somebody, or the list of people on the settlement's card.
+const personFlow = new PersonFlow();
+/** The place whose card led to the people: back from their list it opens again. */
+let cameFrom: SurfaceHit | null = null;
+const closePerson = (): void => {
+  cameFrom = null;
+  personFlow.close();
+  personPanel.hide();
+};
+const personPanel = createPersonPanel({
+  onFollow: (step) => personFlow.follow(step),
+  onBack: () => {
+    if (personFlow.back()) return;
+    const place = cameFrom && scene.snapToSurface(cameFrom);
+    closePerson();
+    inspected = place;
+    scene.setMarker(place);
+    refreshInspector();
+  },
+  onClose: closePerson,
+});
+/** What the open card costs per frame; empty while none is open. */
+const cardStats = new FrameStats(600);
+const updatePerson = (nowMs: number): void => {
+  if (!personFlow.isOpen) return;
+  const t0 = performance.now();
+  const shown = personFlow.update(sim.getView(), nowMs);
+  if (shown === 'closed') closePerson();
+  else if (shown) personPanel.show(shown);
+  cardStats.record(nowMs, performance.now() - t0);
+};
+/** What a village believes, worked out again only when something of it has changed. */
+let villageSays: { of: readonly unknown[]; rows: ReturnType<typeof villageBeliefRows> } | null =
+  null;
+const villageRows = (settlement: SettlementView, view: CardView) => {
+  const of = [settlement.members, view.people, view.chronicle, view.fog, dayOf(view.tick)];
+  if (!villageSays || of.some((x, i) => x !== villageSays?.of[i])) {
+    villageSays = { of, rows: villageBeliefRows(settlement, view) };
+  }
+  return villageSays.rows;
+};
 let lastInspectorRefresh = -Infinity;
 /** `scene.skyClearing` the open card was written with (M4-08). */
 let inspectedSky = 0;
@@ -145,22 +200,27 @@ const refreshInspector = (): void => {
     deposit,
     fish,
     weather: w && clearedWeather(w, inspectedSky),
-    settlement: settlement ? settlementRows(settlement) : [],
+    settlement: settlement
+      ? [...settlementRows(settlement), ...villageRows(settlement, sim.getView())]
+      : [],
     flooding: river?.flooding ?? false,
     herd,
     animals: animals ? animalRows(placeKind(point), animals, ...place) : [],
   });
+  const count = settlement?.members.length ?? 0;
+  const action = count > 0 ? `Meet the people (${count}) \u203a` : null;
   if (!perfFlag) {
-    panel.show(card);
+    panel.show(card, [], action);
     return;
   }
-  panel.show(card, [
+  const raw = [
     { label: 'Raw data', value: '' },
     ...inspectionRows(point),
     ...resourceRows(deposit, fish),
     ...(w ? weatherRows(w, river) : []),
     ...(animals ? wildlifeRows(animals, ...place) : []),
-  ]);
+  ];
+  panel.show(card, raw, action);
 };
 
 // Perf HUD (M1-08): toggle in the menu or with backquote; `?perf=1` starts it visible.
@@ -326,8 +386,9 @@ const updateEffigies = (nowMs: number): void => {
   effigyFlow.update(nowMs);
   const { mark } = effigyFlow;
   scene.setEffigyMark(mark && { ...mark.place, refused: mark.refused });
-  const hint = playing && effigies.length === 0 && !panel.visible;
-  const shaping = shapeFlow.view(!panel.visible);
+  const isCardOpen = panel.visible || personPanel.visible;
+  const hint = playing && effigies.length === 0 && !isCardOpen;
+  const shaping = shapeFlow.view(!isCardOpen);
   if (shaping.kind !== 'none') effigyPrompt.update(shaping, shapeFlow.fingerY);
   else effigyPrompt.update(effigyFlow.view(hint), mark ? heldY : null);
   effigyPrompt.setPress(playing ? scene.press : null);
@@ -420,6 +481,7 @@ const scene = createPlanetScene(canvas, {
     updateShaping(t0);
     updateEffigies(t0);
     updateSaving(t0);
+    updatePerson(t0);
     faithReadout.update(playing ? view.faith : null, view.timeSpeed, t0);
     const { lat, lon } = scene.viewCenter;
     timeControl.update(driver.renderTick, view.timeSpeed, lat, lon, t0);
@@ -435,9 +497,16 @@ const scene = createPlanetScene(canvas, {
     playing = true;
     if (wildlifeOn) wildlife.setPlanet(planetView.data);
   },
-  onTap: (hit, herd) => {
+  onTap: (hit, herd, person) => {
     // Nothing to inspect on the bare ocean globe shown while the world is created (M3-01a).
     if (!planetView || effigyFlow.tap()) return;
+    closePerson();
+    // With a power on, a tap asks about the ground, as people are in the way of the work.
+    if (person !== null && !shapeFlow.power) {
+      closeInspector();
+      personFlow.openPerson(person);
+      return;
+    }
     inspected = hit;
     inspectedHerd = herd;
     scene.setMarker(hit);
@@ -449,6 +518,7 @@ const scene = createPlanetScene(canvas, {
   onHold: (hit, x, y, onWater) => {
     if (!playing) return;
     closeInspector();
+    closePerson();
     if (shapeFlow.power) {
       shapeFlow.start(x, y, performance.now());
       return;
@@ -562,6 +632,8 @@ if (perfFlag) {
     people: () => scene.debug.people(),
     // M5-33: who believes what about which event, and what they feel for the god now.
     beliefs: () => beliefList(sim.getView()),
+    // M5-35: main-thread cost per frame of the open card of a person.
+    personCard: () => cardStats.summary(),
     // M5-05: the huts, stores and fires.
     buildings: () => scene.debug.buildings(),
     // M4-05: the save slot; and the sim's whole view.

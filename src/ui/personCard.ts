@@ -1,0 +1,446 @@
+/**
+ * The small card of a person (M5-35), that of the dead, the list of a settlement's people and what
+ * a village believes, as plain text. Pure, tested; `personFlow.ts` says which one is open and
+ * `personPanel.ts` shows it. Nothing here may tell what lies under the fog. See
+ * docs/ARCHITECTURE.md, "Beliefs".
+ */
+
+import type { ChronicleEvent, EventId } from '../shared/chronicle';
+import { localPlane } from '../shared/localPlane';
+import { type EntityId, type SurfacePoint, assertNever } from '../shared/types';
+import { findEvent } from '../sim/chronicle';
+import { YEAR_LENGTH_DAYS, dayOf } from '../sim/clock';
+import { ACTS, Act, type AgeGroup, Block, type Doing, NEEDS, ageGroup } from '../sim/daily';
+import { isRevealedIn } from '../sim/fog';
+import {
+  arrivalTick,
+  createWalkPose,
+  isIndoors,
+  metresBetween,
+  walkPose,
+  type Whereabouts,
+} from '../sim/movement';
+import {
+  BELIEFS,
+  type Belief,
+  DEATH_CAUSE_NAMES,
+  type Dead,
+  type Kin,
+  type People,
+  type Person,
+  ageAt,
+  beliefWeight,
+  devotion,
+  feelingsOf,
+} from '../sim/people';
+import type { Settlement } from '../sim/settlements';
+import type { SimView } from '../sim/sim';
+import type { InspectorRow } from './inspectorFormat';
+import {
+  AUTHORS,
+  HIDDEN_STORY,
+  HIDDEN_TRUTH,
+  SEES,
+  factText,
+  findKin,
+  isEventHidden,
+  pronounsOf,
+  sureText,
+  thinksText,
+  toldText,
+} from './storyText';
+
+/** What the cards read. */
+export type CardView = Pick<
+  SimView,
+  'people' | 'chronicle' | 'whereabouts' | 'settlements' | 'fog' | 'tick'
+>;
+
+/** What can be open. */
+export type Step =
+  | {
+      readonly at: 'person';
+      readonly id: EntityId;
+      /** The story to show; null: the one that weighs most with them. */
+      readonly event: EventId | null;
+      /**
+       * `Belief.hops` of whoever was told by them, if the player followed a story here. It goes on
+       * only while this falls, as in `chainOf`.
+       */
+      readonly via: number | null;
+    }
+  | { readonly at: 'people'; readonly settlement: EntityId };
+
+export interface CardLine {
+  readonly label: string;
+  /** Lines are parted by `\n`. */
+  readonly text: string;
+  /** Leads on to somebody. */
+  readonly go?: Step;
+}
+
+export interface PersonCard {
+  readonly kind: 'person';
+  readonly title: string;
+  readonly lines: readonly CardLine[];
+  /** The story shown. */
+  readonly event: EventId | null;
+}
+
+export interface PeopleCard {
+  readonly kind: 'people';
+  readonly title: string;
+  readonly rows: readonly {
+    readonly id: EntityId;
+    readonly name: string;
+    readonly text: string;
+  }[];
+}
+
+export type OpenCard = PersonCard | PeopleCard;
+
+const TRAIL_ENDS = 'The trail ends here.';
+
+const capital = (s: string): string => s.charAt(0).toUpperCase() + s.slice(1);
+
+/** `Oda Heron`: a house is the family name. */
+export function fullName({ name, house }: Kin, { houses }: Pick<People, 'houses'>): string {
+  const family = houses.find((h) => h.id === house)?.name;
+  return family ? `${name} ${family}` : name;
+}
+
+/** On the way to it; when they are there, `ACTS[act].name` says it. */
+const GOING: Readonly<Record<Act, string>> = {
+  [Act.Stroll]: 'taking a walk',
+  [Act.ByFire]: 'going to the fire',
+  [Act.Eat]: 'going to the store to eat',
+  [Act.Drink]: 'going to the store to drink',
+  [Act.Sleep]: 'going to bed',
+  [Act.Work]: 'going out to work',
+  [Act.Haul]: 'bringing something to the store',
+  [Act.Worship]: 'going to pray',
+};
+
+/** Why, when no need drives them: the hour. Work is for the grown, prayer not for the smallest. */
+function hourText({ act, block }: Doing, group: AgeGroup): string {
+  switch (block) {
+    case Block.Sleep:
+      return 'it is time to sleep';
+    case Block.Free:
+      return 'it is a free hour';
+    case Block.Worship:
+      return act === Act.Worship ? 'it is the hour of prayer' : 'the smallest need not pray';
+    case Block.Work:
+      if (group !== 'adult') return `${group === 'child' ? 'children' : 'the old'} need not work`;
+      return act === Act.Work || act === Act.Haul
+        ? 'it is time to work'
+        : 'there is no work just now';
+    default:
+      return assertNever(block);
+  }
+}
+
+const pose = createWalkPose();
+
+function isOutOfSight(w: Whereabouts, { fog, tick }: CardView): boolean {
+  const { x, y, z } = walkPose(w.walk, tick, pose);
+  return !isRevealedIn(fog, x, y, z);
+}
+
+/** What they do: `going to the fire`; for a list also where they are out of reach. */
+function actText(w: Whereabouts | undefined, view: CardView): string {
+  if (!w) return 'looking for a place to live';
+  if (isOutOfSight(w, view)) return 'out of your sight';
+  const { act } = w.doing;
+  if (view.tick < arrivalTick(w.walk)) return GOING[act];
+  const there = ACTS[act]?.name ?? '';
+  return isIndoors(w, view.tick) ? `${there} in the hut` : there;
+}
+
+/** `By the fire, because of cold.` */
+export function doingText(
+  w: Whereabouts | undefined,
+  person: Pick<Person, 'birth'>,
+  view: CardView,
+): string {
+  const text = capital(actText(w, view));
+  if (!w || isOutOfSight(w, view)) return `${text}.`;
+  const { why } = w.doing;
+  if (why !== null) return `${text}, because of ${NEEDS[why]?.name ?? ''}.`;
+  return `${text}, because ${hourText(w.doing, ageGroup(ageAt(person, view.tick)))}.`;
+}
+
+/** `64 of 100, mostly awe`. */
+function devotionText(person: Person, { chronicle, tick }: CardView): string {
+  // Of this one only: `SimView.feelings` works out everyone's.
+  const felt = feelingsOf(person, (id) => findEvent(chronicle, id), dayOf(tick));
+  const points = Math.round(devotion(felt));
+  if (points === 0) return 'None';
+  const strongest = (['love', 'fear', 'awe'] as const).reduce((a, b) =>
+    felt[b] > felt[a] ? b : a,
+  );
+  return `${points} of 100, mostly ${strongest}`;
+}
+
+/** The belief that weighs most with them today; of equals the newer event. */
+export function heaviestBelief(
+  { beliefs }: Pick<Person, 'beliefs'>,
+  { chronicle, tick }: Pick<CardView, 'chronicle' | 'tick'>,
+): Belief | null {
+  const day = dayOf(tick);
+  let heaviest: Belief | null = null;
+  let most = -1;
+  for (const belief of beliefs) {
+    const event = findEvent(chronicle, belief.event);
+    if (!event) continue;
+    const weight = beliefWeight(belief, event, day);
+    if (weight < most || (weight === most && belief.event < (heaviest?.event ?? 0))) continue;
+    most = weight;
+    heaviest = belief;
+  }
+  return heaviest;
+}
+
+function agoText(days: number): string {
+  if (days <= 0) return 'today';
+  if (days === 1) return 'yesterday';
+  if (days < YEAR_LENGTH_DAYS) return `${days} days ago`;
+  const years = Math.floor(days / YEAR_LENGTH_DAYS);
+  return years === 1 ? 'a year ago' : `${years} years ago`;
+}
+
+const WINDS = [
+  'east',
+  'north-east',
+  'north',
+  'north-west',
+  'west',
+  'south-west',
+  'south',
+  'south-east',
+] as const;
+/** Nearer than this (metres) it was at their home; farther than the other a direction says little. */
+const AT_HOME_M = 60;
+const FAR_M = 5000;
+
+/** `700 m north-west of the village`. */
+export function whereText(at: SurfacePoint, home: SurfacePoint): string {
+  const metres = metresBetween(at, home);
+  if (metres < AT_HOME_M) return 'in the village';
+  if (metres > FAR_M) return 'far from the village';
+  const out: [number, number] = [0, 0];
+  localPlane(home).locate(at, out);
+  const eighth = Math.round((4 * Math.atan2(out[1], out[0])) / Math.PI);
+  const near = metres < 1000;
+  const far = near
+    ? `${Math.max(50, 50 * Math.round(metres / 50))} m`
+    : `${(metres / 1000).toFixed(1)} km`;
+  return `${far} ${WINDS[(eighth + 8) % 8] ?? ''} of the village`;
+}
+
+const homeOf = (id: EntityId, { settlements }: CardView): SurfacePoint | null =>
+  settlements.find((s) => s.members.includes(id))?.home ?? null;
+
+/** What truly happened, who did it, where and when; or that it is under the fog. */
+export function truthText(
+  event: ChronicleEvent,
+  view: CardView,
+  home: SurfacePoint | null,
+): string {
+  if (isEventHidden(event, view.fog)) return HIDDEN_TRUTH;
+  const { at } = event;
+  const where = at && home ? whereText({ x: at[0], y: at[1], z: at[2] }, home) : null;
+  const when = agoText(dayOf(view.tick) - dayOf(event.tick));
+  const place = capital([where, when].filter((x) => x !== null).join(', '));
+  return `${factText(event, view.people)} ${AUTHORS[event.by]}\n${place}.`;
+}
+
+/** Whom they have the story from, and on to them. */
+function sourceLine(person: Person, belief: Belief, trail: number | null, { people }: CardView) {
+  const label = 'Source';
+  const { from, hops } = belief;
+  // Whom they have it from now is another story than the one that was followed.
+  if (trail !== null && hops >= trail) {
+    return {
+      label,
+      text: `Has heard it anew or sees it differently since. ${TRAIL_ENDS}`,
+    };
+  }
+  if (from === null) {
+    const saw = `Saw it with ${pronounsOf(person).their} own eyes.`;
+    return { label, text: trail === null ? saw : `${saw} ${TRAIL_ENDS}` };
+  }
+  const teller = findKin(people, from);
+  if (!teller) return { label, text: `Heard it from someone nobody remembers. ${TRAIL_ENDS}` };
+  const go: Step = { at: 'person', id: from, event: belief.event, via: hops };
+  return { label, text: `Heard it from ${teller.name}`, go };
+}
+
+function livingCard(person: Person, step: Step & { at: 'person' }, view: CardView): PersonCard {
+  const { people, chronicle, tick, fog } = view;
+  const age = ageAt(person, tick);
+  const lines: CardLine[] = [
+    {
+      label: 'Now',
+      text: doingText(
+        view.whereabouts.find((w) => w.id === person.id),
+        person,
+        view,
+      ),
+    },
+    { label: 'Devotion', text: devotionText(person, view) },
+  ];
+  const title = `${fullName(person, people)}, ${age}`;
+  const pinned = person.beliefs.find((b) => b.event === step.event);
+  if (step.event !== null && step.via !== null && !pinned) {
+    const text = `Has forgotten the story. ${TRAIL_ENDS}`;
+    return { kind: 'person', title, lines: [...lines, { label: 'Believes', text }], event: null };
+  }
+  const belief = pinned ?? heaviestBelief(person, view);
+  const event = belief && findEvent(chronicle, belief.event);
+  if (!belief || !event) {
+    const text = age < BELIEFS.fromAge ? 'Too young to wonder about you.' : 'No story about you.';
+    return { kind: 'person', title, lines: [...lines, { label: 'Believes', text }], event: null };
+  }
+  const hidden = isEventHidden(event, fog);
+  const story = hidden ? HIDDEN_STORY : toldText(event, belief.grown, people);
+  const thinks = thinksText(hidden ? null : event.kind, belief.reading);
+  lines.push(
+    {
+      label: 'Believes',
+      text: `\u201c${story}\u201d\n${thinks} ${sureText(belief, person, hidden)}`,
+    },
+    sourceLine(person, belief, step.via, view),
+    { label: 'In truth', text: truthText(event, view, homeOf(person.id, view)) },
+  );
+  return { kind: 'person', title, lines, event: belief.event };
+}
+
+function deadCard(dead: Dead, step: Step & { at: 'person' }, view: CardView): PersonCard {
+  const { them } = pronounsOf(dead);
+  const trail = step.via === null ? '' : ` ${TRAIL_ENDS}`;
+  return {
+    kind: 'person',
+    title: `${fullName(dead, view.people)}, dead`,
+    lines: [
+      {
+        label: 'Died',
+        text: `At the age of ${ageAt(dead, dead.death)}, ${agoText(dayOf(view.tick) - dayOf(dead.death))}`,
+      },
+      { label: 'Cause', text: capital(DEATH_CAUSE_NAMES[dead.cause]) },
+      { label: 'Believed', text: `Nobody can ask ${them} any more.${trail}` },
+    ],
+    event: null,
+  };
+}
+
+function peopleCard(settlement: Settlement, view: CardView): PeopleCard {
+  const { people, whereabouts, tick } = view;
+  const places = new Map(whereabouts.map((w) => [w.id, w]));
+  const members = new Set(settlement.members);
+  // Families together, the eldest first: that order holds while people come and go.
+  const persons = people.persons
+    .filter((p) => members.has(p.id))
+    .sort((a, b) => a.house - b.house || a.birth - b.birth || a.id - b.id);
+  return {
+    kind: 'people',
+    title: persons.length === 1 ? '1 person' : `${persons.length} people`,
+    rows: persons.map((p) => ({
+      id: p.id,
+      name: `${fullName(p, people)}, ${ageAt(p, tick)}`,
+      text: capital(actText(places.get(p.id), view)),
+    })),
+  };
+}
+
+/** The card of a step, or null if there is nothing (left) to show of it. */
+export function openCard(step: Step, view: CardView): OpenCard | null {
+  switch (step.at) {
+    case 'person': {
+      const { persons, dead } = view.people;
+      const living = persons.find((p) => p.id === step.id);
+      if (living) return livingCard(living, step, view);
+      const gone = dead.find((p) => p.id === step.id);
+      return gone ? deadCard(gone, step, view) : null;
+    }
+    case 'people': {
+      const settlement = view.settlements.find((s) => s.id === step.settlement);
+      return settlement ? peopleCard(settlement, view) : null;
+    }
+    default:
+      return assertNever(step);
+  }
+}
+
+/** Where `Back` leads: `Oda`, `people`. */
+export function stepName(step: Step, { people }: Pick<CardView, 'people'>): string {
+  return step.at === 'people' ? 'people' : (findKin(people, step.id)?.name ?? 'someone');
+}
+
+/** Stories on the card of a settlement: the heaviest. */
+const VILLAGE_STORIES = 3;
+
+/** Whole percents of `counts` that come to 100: the largest remainders are rounded up. */
+export function percents(counts: readonly number[]): number[] {
+  const total = counts.reduce((a, b) => a + b, 0);
+  if (total === 0) return counts.map(() => 0);
+  const exact = counts.map((n) => (100 * n) / total);
+  const whole = exact.map(Math.floor);
+  const left = 100 - whole.reduce((a, b) => a + b, 0);
+  const order = exact
+    .map((x, i) => [x - Math.floor(x), i] as const)
+    .sort((a, b) => b[0] - a[0] || a[1] - b[1]);
+  for (const [, i] of order.slice(0, left)) whole[i] = (whole[i] as number) + 1;
+  return whole;
+}
+
+/**
+ * Rows for the card of a settlement: the events that weigh most with its people, each with the share
+ * of every reading among all who are old enough to believe something.
+ */
+export function villageBeliefRows(
+  settlement: Pick<Settlement, 'members' | 'home'>,
+  view: CardView,
+): readonly InspectorRow[] {
+  const { people, chronicle, fog, tick } = view;
+  const day = dayOf(tick);
+  const members = new Set(settlement.members);
+  const adults = people.persons.filter(
+    (p) => members.has(p.id) && ageAt(p, tick) >= BELIEFS.fromAge,
+  );
+  const label = 'They say';
+  const stories = new Map<EventId, { event: ChronicleEvent; weight: number; counts: number[] }>();
+  for (const { beliefs } of adults) {
+    for (const belief of beliefs) {
+      let story = stories.get(belief.event);
+      if (!story) {
+        const event = findEvent(chronicle, belief.event);
+        if (!event) continue;
+        story = { event, weight: 0, counts: Object.values(SEES).map(() => 0) };
+        stories.set(belief.event, story);
+      }
+      story.weight += beliefWeight(belief, story.event, day);
+      story.counts[belief.reading] = (story.counts[belief.reading] ?? 0) + 1;
+    }
+  }
+  if (stories.size === 0) return [{ label, value: 'No stories about you yet' }];
+  return [...stories.values()]
+    .sort((a, b) => b.weight - a.weight || b.event.id - a.event.id)
+    .slice(0, VILLAGE_STORIES)
+    .map(({ event, counts }, i) => {
+      const unaware = adults.length - counts.reduce((a, b) => a + b, 0);
+      const shares = percents([...counts, unaware]);
+      const parts = [...Object.values(SEES), 'have not heard of it']
+        .map((words, k) => ({ words, count: [...counts, unaware][k] ?? 0, share: shares[k] ?? 0 }))
+        .filter((x) => x.count > 0)
+        .sort((a, b) => b.count - a.count)
+        .map(({ words, share }) => `${share === 0 ? 'under 1' : share}% ${words}`);
+      const hidden = isEventHidden(event, fog);
+      const story = hidden ? HIDDEN_STORY : toldText(event, 0, people);
+      const when = hidden ? '' : ` (${agoText(day - dayOf(event.tick))})`;
+      return {
+        label: i === 0 ? label : '',
+        value: `\u201c${story}\u201d${when}\n${parts.join(', ')}`,
+      };
+    });
+}

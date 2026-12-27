@@ -1,5 +1,10 @@
 import { describe, expect, it } from 'vitest';
-import { type PointingOptions, createPointing, meansSettlement } from '../../src/render/pointing';
+import {
+  type PointingOptions,
+  createPointing,
+  meansPerson,
+  meansSettlement,
+} from '../../src/render/pointing';
 import { PLANET_RADIUS_M } from '../../src/shared/scale';
 import type { SurfaceHit } from '../../src/world/surfaceRaycast';
 import type { WaterKind } from '../../src/world/waterFlow';
@@ -104,5 +109,16 @@ describe('a tap near the sign of a settlement (M5-03)', () => {
     expect(means(23, 24)).toBe(false);
     expect(means(null, null)).toBe(false);
     expect(means(null, 3)).toBe(false);
+  });
+});
+
+describe('a tap near a person', () => {
+  it('means them before the ground, but not on the sign or on an animal that is nearer', () => {
+    expect(meansPerson(20, null, null, 15)).toBe(true);
+    expect(meansPerson(-3, 16, 5, 15)).toBe(true);
+    expect(meansPerson(null, null, null, 15)).toBe(false);
+    expect(meansPerson(-3, 15, null, 15)).toBe(false);
+    expect(meansPerson(10, null, 4, 15)).toBe(false);
+    expect(meansPerson(4, null, 4, 15)).toBe(true);
   });
 });
