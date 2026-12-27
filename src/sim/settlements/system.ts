@@ -86,7 +86,8 @@ export function createSettlementSystem(options: SettlementSystemOptions): Settle
   const { stepTicks, arrivalTicks } = SETTLEMENT_PARAMS;
   let world: SettlementWorld | null = null;
   let people = options.people ?? NO_PEOPLE;
-  let byId = new Map<EntityId, Person>();
+  /** Of `people`, made when needed: beliefs change more often than anybody asks. */
+  let byId: ReadonlyMap<EntityId, Person> | null = null;
   /** The first group as if it came at tick 0, the first of all. */
   let founders: Group | null = null;
   /** What the last search that found nothing knew, and the effigies tried since. */
@@ -94,17 +95,17 @@ export function createSettlementSystem(options: SettlementSystemOptions): Settle
 
   const setPeople = (next: People): void => {
     people = next;
-    byId = new Map(next.persons.map((p) => [p.id, p]));
+    byId = null;
   };
-  setPeople(people);
   const change = (by: (people: People) => People): void => {
     const next = by(people);
     if (next !== people) setPeople(next);
   };
 
   const handsOf = (members: readonly EntityId[], tick: Tick): Hands => {
+    const known = (byId ??= new Map(people.persons.map((p) => [p.id, p])));
     let adults = 0;
-    for (const id of members) if (isAdult(byId.get(id) as Person, tick)) adults++;
+    for (const id of members) if (isAdult(known.get(id) as Person, tick)) adults++;
     return { adults, children: members.length - adults };
   };
   /** Ages count from the last step on, so a saved world shows the same as the one it was. */

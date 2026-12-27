@@ -37,6 +37,8 @@ function describeEvent(ev: GameEvent): string {
       return `edited:${ev.metres}@${ev.tick}`;
     case 'EventRecorded':
       return `recorded:${ev.event.kind}@${ev.event.tick}`;
+    case 'StoryTold':
+      return `told:${ev.teller}->${ev.listener}:${ev.heard}@${ev.tick}`;
     case 'CommandRejected':
       return `rejected:${ev.command.type}:${ev.reason}@${ev.tick}`;
     case 'DayStarted':
@@ -139,6 +141,7 @@ describe('events', () => {
       | 'PeopleSettled'
       | 'TerrainEdited'
       | 'EventRecorded'
+      | 'StoryTold'
       | 'CommandRejected'
       | 'DayStarted'
       | 'SeasonChanged'

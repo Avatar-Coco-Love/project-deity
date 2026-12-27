@@ -125,8 +125,8 @@ export function checkedBelief(raw: RawBelief): Belief {
 /** What is left of each feeling after so many days, worked out once. */
 const fadeTables: Readonly<Record<keyof Feelings, number[]>> = { love: [], fear: [], awe: [] };
 
-/** How much of a feeling is left of a belief on day `day`. */
-function left({ tick }: Belief, feeling: keyof Feelings, day: number): number {
+/** How much of a feeling is left on day `day` of a belief since `tick`. */
+function left({ tick }: Pick<Belief, 'tick'>, feeling: keyof Feelings, day: number): number {
   const days = Math.max(0, day - dayOf(tick));
   return (fadeTables[feeling][days] ??= BELIEFS.fade[feeling] ** days);
 }
@@ -135,9 +135,17 @@ function left({ tick }: Belief, feeling: keyof Feelings, day: number): number {
 const strength = ({ certainty, grown }: Belief, event: SeenEvent): number =>
   (eventWeight(event) * certainty * (1 + BELIEFS.grownBy * grown)) / 100;
 
-/** How much a belief is on somebody's mind on day `day`: what they keep, and tell of (M5-34). */
-export function beliefWeight(belief: Belief, event: SeenEvent, day: number): number {
-  return strength(belief, event) * left(belief, readingInfo(belief.reading).lastsAs, day);
+/**
+ * How much a belief is on somebody's mind on day `day`: what they keep, and tell of (M5-34). It fades
+ * since they have it, or since `tick`.
+ */
+export function beliefWeight(
+  belief: Belief,
+  event: SeenEvent,
+  day: number,
+  tick: Tick = belief.tick,
+): number {
+  return strength(belief, event) * left({ tick }, readingInfo(belief.reading).lastsAs, day);
 }
 
 /** A belief with what it counts. One about a forgotten event counts nothing. */
@@ -258,6 +266,15 @@ export function withBelief<T extends Mind>(mind: T, raw: Belief, find: FindSeen,
     room = without(room, all, (b) => b === lightest, day);
   }
   return { ...room, beliefs: Object.freeze([...room.beliefs, belief]) };
+}
+
+/**
+ * Whether something that weighs so much on day `day` is worth a place: there is one free, or it
+ * weighs more than the lightest they have. For what is only heard of; `withBelief` does not ask.
+ */
+export function hasRoomFor({ beliefs }: Mind, weight: number, find: FindSeen, day: number) {
+  if (beliefs.length < BELIEFS.most) return true;
+  return weighed(beliefs, find, day).some((x) => x.weight < weight);
 }
 
 /** Everyone lets go of the beliefs that `goes` names. The same object if nobody has any. */

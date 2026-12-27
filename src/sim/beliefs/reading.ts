@@ -159,7 +159,7 @@ export function touchedBy(event: SeenEvent, { persons }: Pick<People, 'persons'>
 }
 
 /** Spouses, parents and children, siblings and half-siblings. */
-function isKin(a: Neighbour, b: Neighbour): boolean {
+export function isKin(a: Neighbour, b: Neighbour): boolean {
   const has = (list: readonly EntityId[], id: EntityId): boolean => list.includes(id);
   return (
     a.spouse === b.id ||

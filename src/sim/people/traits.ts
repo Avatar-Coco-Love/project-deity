@@ -47,6 +47,7 @@ export const TRAITS = [
     name: 'timid',
     opposite: Trait.Brave,
     effects: [
+      { on: 'growth', points: 10 },
       { on: 'reading', reading: Reading.Wrath, points: 16 },
       { on: 'jobChoice', skill: Skill.Hunting, points: -25 },
       { on: 'mood', when: 'storm', points: -10 },
@@ -73,6 +74,8 @@ export const TRAITS = [
     name: 'sociable',
     opposite: Trait.Solitary,
     effects: [
+      { on: 'trust', points: 5 },
+      { on: 'growth', points: 10 },
       { on: 'relationships', grows: 'friendship', factor: 1.5 },
       { on: 'mood', when: 'inCompany', points: 6 },
       { on: 'mood', when: 'alone', points: -8 },
@@ -82,6 +85,7 @@ export const TRAITS = [
     name: 'solitary',
     opposite: Trait.Sociable,
     effects: [
+      { on: 'trust', points: -10 },
       { on: 'relationships', grows: 'friendship', factor: 0.6 },
       { on: 'mood', when: 'alone', points: 6 },
       { on: 'mood', when: 'inCompany', points: -5 },
@@ -91,6 +95,7 @@ export const TRAITS = [
     name: 'kind',
     opposite: Trait.Vengeful,
     effects: [
+      { on: 'trust', points: 10 },
       { on: 'reading', reading: Reading.Mercy, points: 6 },
       { on: 'relationships', grows: 'grudge', factor: 0.5 },
       { on: 'jobChoice', skill: Skill.Healing, points: 20 },
@@ -128,6 +133,7 @@ export const TRAITS = [
     name: 'patient',
     opposite: Trait.Restless,
     effects: [
+      { on: 'growth', points: -10 },
       { on: 'workSpeed', skill: Skill.Fishing, factor: 1.15 },
       { on: 'workSpeed', skill: Skill.Crafting, factor: 1.15 },
       { on: 'relationships', grows: 'grudge', factor: 0.8 },
@@ -137,6 +143,7 @@ export const TRAITS = [
     name: 'restless',
     opposite: Trait.Patient,
     effects: [
+      { on: 'growth', points: 10 },
       { on: 'jobChoice', skill: Skill.Foraging, points: 15 },
       { on: 'jobChoice', skill: Skill.Herding, points: 15 },
       { on: 'mood', when: 'idle', points: -6 },
@@ -146,6 +153,7 @@ export const TRAITS = [
     name: 'devout',
     opposite: Trait.Doubting,
     effects: [
+      { on: 'trust', points: 10 },
       { on: 'reading', reading: Reading.Mercy, points: 14 },
       { on: 'reading', reading: Reading.Wonder, points: 8 },
       { on: 'reading', reading: Reading.Chance, points: -14 },
@@ -157,6 +165,7 @@ export const TRAITS = [
     name: 'doubting',
     opposite: Trait.Devout,
     effects: [
+      { on: 'trust', points: -25 },
       { on: 'reading', reading: Reading.Chance, points: 24 },
       { on: 'mood', when: 'atWorship', points: -8 },
     ],

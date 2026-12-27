@@ -2,4 +2,5 @@
 export * from './felt';
 export * from './params';
 export * from './reading';
+export * from './rumour';
 export * from './witness';

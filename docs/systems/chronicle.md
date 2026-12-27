@@ -1,13 +1,14 @@
 # Chronicle: deeds, beliefs and what is remembered
 Part of the [architecture index](../ARCHITECTURE.md). Designed in D-01 (2026-12-26).
 
-**Built:** the record, its registry, reports of the sim, merging, the daily sweep, the packed save (M5-32: "The event record", "Forgetting", "Size and cost"); witnesses, beliefs, how they are read, feelings and devotion (M5-33: "Beliefs" but for "Rumour" and "What the player sees"). What is not yet there is marked with its task. **Only designed:** rumour (M5-34), the card (M5-35), "Memories, inner life and dreams" but for the histories (M5-43), "Legends, prayers and notices" (M5-38, M5-44, M5-14) and the reports of the weather (M5-36). The task that builds a part corrects its text here. All numbers are starting values.
+**Built:** the record, its registry, reports of the sim, merging, the daily sweep, the packed save (M5-32: "The event record", "Forgetting", "Size and cost"); witnesses, beliefs, how they are read, feelings and devotion (M5-33) and rumour (M5-34): "Beliefs" but for "What the player sees". What is not yet there is marked with its task. **Only designed:** the card (M5-35), "Memories, inner life and dreams" but for the histories (M5-43), "Legends, prayers and notices" (M5-38, M5-44, M5-14) and the reports of the weather (M5-36). The task that builds a part corrects its text here. All numbers are starting values.
 
 **Interfaces** (stable: a change updates this list in the same PR):
 - The record (M5-32, `src/shared/chronicle.ts`): `EventId`, `Author`, `EventKind`, `ChronicleEvent`; signal `EventRecorded { event }`
 - The store (`src/sim/chronicle/`): `createChronicle(saved?, onRecorded?) -> ChronicleStore { chronicle, record(report) -> event, adopt(past), isSweepDue(tick), sweep(roots) }`, `Chronicle { nextId, events }`, read as `SimView.chronicle`; `findEvent(chronicle, id)`, `eventFinder(chronicle) -> (id) => event` (remembers what it found; for many questions), `EVENTS`, `eventInfo(kind)`, `eventWeight(event)`, `EventRoots { remembered, held }`, `packChronicle` / `readChronicle(raw, now)` (throws on any fault), limits in `CHRONICLE`
 - Beliefs of a person (M5-33, `src/sim/people/beliefs.ts`): `Belief`, `READINGS`, `ReadingReason` with `READING_REASON_NAMES`, `withBelief(mind, belief, find, day)` (the way in: replaces the one about the same event, makes room at the cap), `letGo(mind, goes, find, day)`, `fadeBeliefs` / `letBeliefsGo` (all people), `feelingsOf(mind, find, day)`, `beliefShares` (what each adds), `beliefWeight`; `Mind { feelings, beliefs }` is a `Person` or part of one; numbers in `BELIEFS`. In a save: `packBeliefs`, `readBeliefs`, `withBeliefs`, `withoutBeliefs`
 - How beliefs arise (M5-33, `src/sim/beliefs/`): `readEvent(event, reader, seed, told?) -> { reading, certainty, why } | null`, `touchedBy(event, people)`, `touchOf(person, touched)`, `isReadable(event)`; `witness(event, people, { seed, tick, whereabouts, find }) -> People`, `chanceToNotice`; numbers in `READING` and `NOTICE`. They take a `SeenEvent`, an event without `by`
+- Rumour (M5-34, `src/sim/beliefs/rumour.ts`): `tellStories(people, tellers, scene) -> { people, told }`, `isTellingTick(id, tick)`, `storiesOf(person, find, day)` (what they could tell, heaviest first), `trustIn(teller, listener, feuds)`; `chainOf(people, id, event) -> { links: { id, belief }[], end: 'witness' | 'differs' | 'forgotten' | 'gone', from } | null` (who told whom, step by step back); numbers in `RUMOUR`. Signal `StoryTold { teller, listener, event, reading, heard: 'new' | 'turned' | 'surer' | 'unmoved' | 'doubted', tick }` for each telling, also those that change nothing; nothing of it is saved
 - Feelings now: `SimView.feelings: Felt { id, love, fear, awe, devotion }[]`, in the order of `people.persons`, worked out when asked for. `Person.feelings` are only the settled ones. Debug (`?perf`): `__deityDebug.beliefs()`
 - People's side (`src/sim/people/history.ts`): `remember(history, item, eventOf)`, `rememberedEvents(people) -> EventRoots`, `forgetEvents(people, isKept) -> People`, `Group { people, events }`, `moveGroup(group, { ticks?, persons?, houses?, events? })`
 - Names (`src/sim/ids.ts`): `IdCounters { effigy, settlement, house, person }` = `SimView.nextIds`, `createIdSource(counters) -> { counters, take(sort, count?) }`, `idsAbove(things)`, `readIds(raw, things)`
@@ -124,7 +125,7 @@ Systems report in the middle of their step, so the sim looks for witnesses (`loo
 - *traits*: registry entries name the readings they lean to (devout to mercy and wonder, timid to wrath, doubting to chance, ...): an `Effect` with `on: 'reading'`.
 - *touched*: were they helped or harmed (32), or their spouse, parents, children or siblings (22), or someone they love or hate (up to 22 by the bond). Harm is read as wrath, or a little less as neglect, help as mercy; what happens to an enemy the other way round.
 - *feelings*: who loves the god sees mercy, who fears it wrath, who is in awe wonder. This lets villages drift apart, so its share is at most 25 points each. They are the feelings of the moment, without this event.
-- *told*: a listener's bonus for the teller's reading (30). Witnesses have none.
+- *told*: a listener's bonus for the teller's reading (12). Witnesses have none.
 - *noise*: 0-15 from `hashToUnit(seed, event, person, reading)`. No stream, so nothing depends on order.
 
 The highest score wins, certainty is 30 to 95 by its lead over the second. `why` is the largest term of 5 points or more; the base is never the reason, as it is the same for all and would nearly always win ("nothing special"). The event's `by` is **not** a term: nobody can feel the truth.
@@ -139,14 +140,39 @@ How often each comes out (40 generated groups each, five deeds; love, fear and a
 | saved a life | mercy 76 %, chance 24 % | chance 57 %, mercy 43 % |
 | burned the winter store | chance 45 %, wrath 41 %, neglect 11 %, mercy 4 % | chance 49 %, wrath 36 %, neglect 14 % |
 
-**Rumour.** Once per game hour (400 ticks, each person at their own tick) everyone awake and in company tells one belief to one person within 15 m, picked by hash. They tell what weighs most: weight x certainty x freshness, never `chance`, never under 20 certainty.
-- *Trust* 0-1 from the bond, kinship, a feud between the houses, and the listener's traits. Too little: not believed, nothing stored.
-- Otherwise the listener reads the event for themselves with the *told* bonus. So a story mostly keeps its reading and sometimes turns: "it spared us" becomes "it struck them".
-- `certainty` = the teller's x trust x 0.85. `grown` goes up by one with a chance that the teller's traits raise. A grown story moves feelings by 20 % more per step and is worded larger ("the bolt burned the whole hill"): each kind has its sentences per step.
-- Who already believes something about the event becomes surer when told the same (up to 95), and changes their mind only if the new version is surer than their own; own eyes count 1.5 times. That does not protect *chance*: who thought nothing of the rain can be talked into a miracle.
-- **Chains never go round.** A chain is followed only while `hops` falls from one person to the next. If the teller's belief has as many hops or more by now (they forgot and heard it again, or changed their mind), it ends there: "Ana tells it differently now". Nothing has to be checked when telling, and who has forgotten can hear the story back.
+**Rumour** (`rumour.ts`). Once per game hour (400 ticks, each person at their own tick, after everyone has moved and witnesses have made up their minds) everyone awake and in company tells one belief to one person within 15 m, picked by hash of seed, teller and tick.
+- **Who talks.** Teller and listener are awake, the listener is 6 or older. Walls are in the way: outdoors with outdoors, or both in the same hut. Praying and working people talk too, if somebody is near.
+- **What they tell**: what weighs most (weight x certainty x growth x freshness) *of what the listener has not heard of*, else what weighs most. Without news first, the greatest deed would be repeated for days and a smaller one after it would hardly be told. Never `chance`, never under 20 certainty, never what weighs less than 4 of 100. **Freshness counts from the day of the event**, not from when the teller heard it: otherwise retelling would renew a story for ever.
+- **Trust** 0-1: 0.75, +0.2 for spouses, parents, children and siblings, +-0.3 by the listener's regard for the teller, -0.5 between houses at feud, and the listener's traits (devout and kind +0.1, sociable +0.05, solitary -0.1, doubting -0.25). Below 0.35 nothing is believed or stored: across a feud only kin and good friends are.
+- Otherwise the listener reads the event for themselves with the *told* bonus, so most stories keep their reading and some turn. Measured on the first day after a great shaping 700 m away at noon (40 founding / 40 villages without faith, of all tellings that were believed as something new):
 
-Aim for tuning: half of a village of 36 has heard of a great deed within half a game day (8 minutes at 1x).
+  | | Raised land | Lowered land |
+  |---|---|---|
+  | turned to another miracle, and told on as that | 6.5 / 8.4 % | 9.5 / 6.4 % |
+  | turned to *chance*, and told no further | 8.1 / 15.8 % | 9.4 / 17.3 % |
+  | villages with a turn to another miracle | 29 / 31 of 40 | 39 / 27 of 40 |
+
+  With the bonus at 24 only 4 to 11 of the 40 had one. The price of 12: the listener's own character and feelings mostly win over an unusual version. A story of raised land as wrath turns with 61-73 % of its listeners, as wonder with 10-15 %, and somebody in great awe never takes it for wrath.
+- `certainty` = the teller's x trust x 0.85. `grown` goes up by one with a chance of 0.15, 0.1 more with a sociable, timid or restless teller and 0.1 less with a patient one. A grown story moves feelings by 20 % more per step and is worded larger ("the bolt burned the whole hill"): each kind gets its sentences per step with M5-35.
+- What would weigh less than 4 with the listener, or no more than the lightest of 16 beliefs they have, is not kept. (An event they *see* always is.) So it is rare that somebody forgets a story and hears it again (about 1 in 15 of those heard, with a deed a day), and none goes round for ever.
+- **Who already believes something about the event** becomes surer when told the same (a fifth of what is missing to 95, x trust), but not from the one they have it from, nor from one who has it from them. They change their mind only if the new version is surer than their own; own eyes count 1.5 times. That does not protect *chance*: who thought nothing of the rain can be talked into a miracle. Nobody is talked into *chance* by hearing of a miracle. Being surer changes nothing but the certainty; a changed mind is a new belief, with its teller, hops and tick.
+- **A village talks itself into certainty.** Not counting the echo only stops two people from confirming their own story to each other; the rest of the village still does, and by the third day nearly everyone is sure, however doubtful the source: from one witness at 45 % the believers come to 47 % on average after a day and 86 % after three (30 villages; a tenth of them below 73, a tenth above 90). Accepted; M5-41 judges how it feels.
+- **Chains never go round.** A chain is followed only while `hops` falls from one person to the next. If the teller's belief has as many hops or more by now (they forgot and heard it again, or changed their mind), it ends there: "Ana tells it differently now". Nothing has to be checked when telling, and who has forgotten can hear the story back. At 63 hops the number stops, so such a chain ends at once; in villages of 40 at most 5 were seen.
+- **No state of its own**, so nothing of it is saved: who tells whom follows from seed, tick and where people are. If several tell in one tick (ids 400 apart), they do so in the order of their ids.
+
+How far it gets (40 villages of 30-42 people on flat land, seeds 1-40; median of all inhabitants, a tenth to a fifth of whom are too small to believe anything; great = 160 m moved, small = 16 m):
+
+| Deed | Saw it | After 3 h | 12 h | 24 h | Half know within 12 h |
+|---|---|---|---|---|---|
+| great, 400 m away, by day (7:00, noon, 17:00) | 50 % | 74-76 % | 77-86 % | 87 % | 120 of 120 |
+| great, 700 m, by day | 24-25 % | 54-61 % | 66-85 % | 86 % | 114 of 120 |
+| great, 400 / 700 m, 21:00 | 23 / 10 % | the same | 66 / 45 % | 86 / 85 % | 31 / 13 of 40 |
+| great, 400 / 700 m, 2:00 | 8 / 3 % | the same | 71 / 46 % | 83 / 71 % | 28 / 17 of 40 |
+| small, 700 m, by day | 24-25 % | 46-52 % | 56-81 % | 85 % | 107 of 120 |
+| small, 400 / 700 m, 21:00 | 23 / 10 % | the same | 46 / 29 % | 84 / 77 % | 18 / 2 of 40 |
+| small, 400 / 700 m, 2:00 | 8 / 3 % | the same | 52 / 21 % | 79 / 35 % | 20 / 6 of 40 |
+
+So a deed by day is the talk of the village within hours; one at night waits for the morning, and if nobody woke (13 of 40 at 700 m, 3 of 40 at 400 m) there is no story. A stroke a day for 20 days ends in silence about 10 days after the last one, with the settled feelings where they are without rumour (+-1).
 
 **Things never done.** The god gets credit or blame for what nature or people did, loses credit for its own deeds, and small deeds grow. A story always starts from a real event, though; people do not invent one from nothing, so the player can always be shown what truly happened.
 
@@ -167,6 +193,8 @@ Aim for tuning: half of a village of 36 has heard of a great deed within half a 
 | Awe: a bolt and a shaping of the land a day, read as wonder | 25, 44, 60, 70 | days 3-4: 48-64 minutes |
 | Awe: only bolts, two a day | 26, 41, 52, 57, then falling | never: wonders must vary |
 | One rain, then nothing | 19, 18, 18, 17 | never |
+
+**With rumour it goes faster** than this table, which counts neither listeners nor their growing certainty. One great shaping 500 m from a village without faith (20 seeds, settled feelings of 4): 18 % take it for a wonder and 19 % for chance at once; three days later 70 % and 12 %, at a certainty of 82 instead of 46, and devotion is 17.1 instead of 12. M5-40 has to tune with that.
 
 Afterwards, without new deeds: love still 40 after ten more days, fear 38 after three. That is the character the three have in DESIGN.md. Income has to allow it: one believer's day of worship pays for one rain or two bolts (M5-38). A shower adds about 0.2 to `wetness`, so a dry spell takes several. A played village mixes all three; M5-40 tests the numbers with the real rules.
 
@@ -212,7 +240,8 @@ Measured on made-up events and beliefs, node 22, 4-core VM (M5-32, M5-33); an es
 - **Witnesses of an event**, 150 people by day, 120 of whom see it: 0.1-0.4 ms while they believe little, 0.8-1.3 ms (p95 1.4-1.7) if every one of them holds 16 beliefs and has to let one go for it; at night 0.05 and 0.2 ms. The first events after a start take 2-3 ms, before the code is compiled. That is ten times the 10 us guessed in D-01 and more, as whoever sees it needs their feelings first. It comes only with a new event, not with each dab of a stroke or in any other tick.
 - **The start of a day** with 2,400 beliefs: looking for faint ones 0.5-0.8 ms, sweeping and letting go 0.2-0.8 ms by the number of events. **Feelings** of 150 people with 16 beliefs each: 0.4-0.7 ms, only when asked for.
 - **Accepted exception:** a new event that is witnessed and the start of a day are rare single steps and may take more than 1 ms. They stay within the longest frame of the village, 3 (8) ms: estimated 5-7 ms on a CPU four times slower, not yet measured there nor on a phone (M5-41).
-- **Still an estimate**: a rumour round for 150 people ~0.5 ms, spread over 400 ticks. Budget for all of it: 0.2 ms per frame on average at 100x on the VM, no step over 1 ms but for that exception, within the budget of people in [simulation](simulation.md). Memory under 2 MB.
+- **Telling**, 150 people who all stand within reach of each other: 0.3-0.6 ms per game hour with one story, 0.9-1.1 with 8 beliefs each and 1.4-2.0 with 16, of which most are new to the listener (p95 up to 2.4), spread over the 150 ticks at which somebody tells. That is above the ~0.5 ms guessed in D-01 when much has happened, and accepted, as the average budget holds: whoever hears news needs their feelings first. One telling takes 0.005-0.016 ms (p95). In the whole sim, four days with nine deeds in the first three: 1.8 ms per game hour with everything around it (with the profiler on), so ~0.15 ms per frame at 100x and nothing to see at 1x. Changed beliefs make new records of the people up to 130 times an hour, so the movement takes those over without looking at the settlements again.
+- Budget for all of it: 0.2 ms per frame on average at 100x on the VM, no step over 1 ms but for that exception, within the budget of people in [simulation](simulation.md). Memory under 2 MB.
 
 ## Left out on purpose
 - Beliefs about other people (gossip, reputation among villagers): only events that may be the god's get beliefs. The record would allow it.

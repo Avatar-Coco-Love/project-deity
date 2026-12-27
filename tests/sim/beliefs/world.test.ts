@@ -1,20 +1,29 @@
 import { describe, expect, it } from 'vitest';
 import type { TimeSpeed } from '../../../src/shared/commands';
 import { latLonToVec3 } from '../../../src/shared/cubeSphere';
+import type { EventOf } from '../../../src/shared/events';
 import { PLANET_RADIUS_M } from '../../../src/shared/scale';
 import type { Tick } from '../../../src/shared/types';
 import {
   EventKind,
   FAITH_UNITS,
+  RUMOUR,
   type Sim,
   type SimWorld,
   TICKS_PER_DAY,
+  type WalkPose,
+  type Whereabouts,
   captureSave,
+  chainOf,
   createFogGrid,
   createSim,
   createSimDriver,
+  createWalkPose,
+  isAsleep,
+  metresBetween,
   readSave,
   savedSimOptions,
+  walkPose,
 } from '../../../src/sim';
 import { createTerrainEditField, editMetresAt } from '../../../src/world/terrainEdits';
 
@@ -42,9 +51,9 @@ const run = (sim: Sim, ticks: number): void => {
   for (let i = 0; i < ticks; i++) sim.tick();
 };
 /** A world whose settlement has just been founded beside its effigy. */
-function village(startTick: Tick): Sim {
+function village(startTick: Tick, seed = 3): Sim {
   const sim = createSim({
-    seed: 3,
+    seed,
     startTick,
     fog: createFogGrid(),
     faithUnits: 10_000 * FAITH_UNITS,
@@ -55,8 +64,8 @@ function village(startTick: Tick): Sim {
   return sim;
 }
 /** One dab, so many metres north of 300 m west of the effigy. */
-const raise = (sim: Sim, northM: number): void =>
-  sim.enqueue({ type: 'CastMiracle', miracle: 'raiseLand', target: at(-300, northM) });
+const raise = (sim: Sim, northM: number, eastM = -300): void =>
+  sim.enqueue({ type: 'CastMiracle', miracle: 'raiseLand', target: at(eastM, northM) });
 function resumed(sim: Sim): Sim {
   const reading = readSave(structuredClone(captureSave({ view: sim.getView(), camera: null })));
   if (reading.kind !== 'ok') throw new Error(JSON.stringify(reading));
@@ -135,6 +144,52 @@ describe('a village', () => {
   });
 });
 
+describe('a great deed', () => {
+  /** Seeds whose founding group has 36 people. */
+  const SEEDS = [6, 16, 20, 46, 65, 70, 81, 98];
+  /** Twenty dabs, 700 m away: a landmark that few see rise. */
+  const landmark = (sim: Sim): void => {
+    for (let i = 0; i < 20; i++) {
+      raise(sim, 12 * (i % 4), -700 - 12 * Math.floor(i / 4));
+      sim.tick();
+    }
+  };
+
+  it('is known to half of a village of 36 within half a day, from mouth to mouth', () => {
+    for (const seed of SEEDS) {
+      const sim = village(0.4 * TICKS_PER_DAY, seed);
+      const talks: EventOf<'StoryTold'>[] = [];
+      sim.on('StoryTold', (talk) => {
+        talks.push(talk);
+        const { whereabouts, tick } = sim.getView();
+        expect(talk.tick).toBe(tick);
+        const [a, b] = [talk.teller, talk.listener].map((id) => {
+          const w = whereabouts.find((x) => x.id === id) as Whereabouts;
+          expect(isAsleep(w, tick)).toBe(false);
+          return walkPose(w.walk, tick, createWalkPose());
+        }) as [WalkPose, WalkPose];
+        expect(metresBetween(a, b)).toBeLessThanOrEqual(RUMOUR.reachM);
+      });
+      const begun = sim.getView().tick;
+      landmark(sim);
+      expect(sim.getView().people.persons, `${seed}`).toHaveLength(36);
+      const saw = beliefs(sim).filter((b) => b.from === null).length;
+      expect(saw, `${seed}`).toBeLessThan(18);
+      while (sim.getView().tick < begun + TICKS_PER_DAY / 2) sim.tick();
+      expect(beliefs(sim).length, `${seed}`).toBeGreaterThanOrEqual(18);
+      for (const p of sim.getView().people.persons) {
+        for (const b of p.beliefs) {
+          // Whoever did not see it can name who told them, and when.
+          if (b.from === null) continue;
+          const told = talks.find((t) => t.listener === p.id && t.tick === b.tick);
+          expect(told).toMatchObject({ teller: b.from, event: b.event });
+          expect(chainOf(sim.getView().people, p.id, b.event)?.links.length).toBeGreaterThan(0);
+        }
+      }
+    }
+  });
+});
+
 describe('a stroke over midnight', () => {
   const stroke = (sim: Sim): Sim => {
     while (sim.getView().tick < TICKS_PER_DAY - 30) sim.tick();
@@ -197,6 +252,7 @@ describe('beliefs and feelings', () => {
 
   it('are the same after closing and reopening at any moment', () => {
     expect(beliefs(whole).length).toBeGreaterThan(10);
+    expect(beliefs(whole).filter((b) => b.from !== null).length).toBeGreaterThan(5);
     const midnight = TICKS_PER_DAY - begun;
     const stops = [0, 1, 2, 30, 401, 450, 2301, midnight - 1, midnight, midnight + 1, 5002, 6999];
     for (const stop of stops) {
@@ -207,6 +263,7 @@ describe('beliefs and feelings', () => {
       expect(later.people, `${stop}`).toEqual(whole.getView().people);
       expect(later.feelings, `${stop}`).toEqual(whole.getView().feelings);
       expect(later.chronicle, `${stop}`).toEqual(whole.getView().chronicle);
+      expect(later.whereabouts, `${stop}`).toEqual(whole.getView().whereabouts);
     }
   });
 
@@ -224,7 +281,7 @@ describe('beliefs and feelings', () => {
       const slow = village(FROM);
       raise(slow, 0);
       while (slow.getView().tick < tick) slow.tick();
-      expect(people.persons.some((p) => p.beliefs.length > 0)).toBe(true);
+      expect(people.persons.some((p) => p.beliefs.some((b) => b.from !== null))).toBe(true);
       expect(people, `${speed}`).toEqual(slow.getView().people);
       expect(feelings, `${speed}`).toEqual(slow.getView().feelings);
     }
@@ -237,13 +294,24 @@ describe('beliefs and feelings', () => {
     const settled = (view: typeof at0) =>
       view.people.persons.reduce((sum, p) => sum + p.feelings.awe, 0);
     let last = awe(at0);
+    // For some days word still goes round, and with it the awe may rise (M5-34).
+    let stirred: boolean;
+    let quiet = 0;
+    sim.on('StoryTold', ({ heard }) => {
+      if (heard !== 'unmoved' && heard !== 'doubted') stirred = true;
+    });
     expect(last).toBeGreaterThan(settled(at0));
     for (let day = 0; day < 60 && beliefs(sim).length > 0; day++) {
+      stirred = false;
       run(sim, TICKS_PER_DAY);
       const now = awe(sim.getView());
-      expect(now).toBeLessThan(last);
+      if (!stirred) {
+        expect(now).toBeLessThan(last);
+        quiet++;
+      }
       last = now;
     }
+    expect(quiet).toBeGreaterThan(10);
     // Every one was let go, and with the last the events; what stays is in the settled feelings.
     expect(beliefs(sim)).toEqual([]);
     expect(settled(sim.getView())).toBeGreaterThan(settled(at0));
