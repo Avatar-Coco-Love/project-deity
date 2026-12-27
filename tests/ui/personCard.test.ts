@@ -148,10 +148,13 @@ describe('the card of a person', () => {
     expect(card.title).toMatch(/^Ana \w+, 30$/);
     expect(line(card, 'Now')?.text).toBe('By the fire, because it is a free hour.');
     expect(line(card, 'Devotion')?.text).toMatch(/^\d+ of 100, mostly awe$/);
-    expect(line(card, 'Believes')?.text).toBe(
-      '“A great hill rose out of the land.”\n' +
-        'Thinks you did it to show your might. Quite sure, because she was told so.',
-    );
+    expect(line(card, 'Believes')?.text).toBe('“A great hill rose out of the land.”');
+    // Beside the mark that is also over whoever tells it.
+    expect(card.lines.find((l) => l.mark !== undefined)).toEqual({
+      label: '',
+      mark: Reading.Wonder,
+      text: 'Thinks you did it to show your might. Quite sure, because she was told so.',
+    });
     expect(line(card, 'Source')).toMatchObject({
       text: 'Heard it from Bor',
       go: { at: 'person', id: 2, event: 1, via: 1 },
@@ -285,7 +288,7 @@ describe('following a story', () => {
     expect(line(lastOf(differs), 'Source')?.text).toMatch(
       /differently since\. The trail ends here/,
     );
-    expect(line(lastOf(differs), 'Believes')?.text).toContain('Thinks');
+    expect(lastOf(differs).lines.find((l) => l.mark !== undefined)?.text).toContain('Thinks');
 
     const dead = viewOf([start], { dead: [deadBor] });
     expect(endOf(dead)).toBe('gone');

@@ -497,14 +497,14 @@ const scene = createPlanetScene(canvas, {
     playing = true;
     if (wildlifeOn) wildlife.setPlanet(planetView.data);
   },
-  onTap: (hit, herd, person) => {
+  onTap: (hit, herd, person, story) => {
     // Nothing to inspect on the bare ocean globe shown while the world is created (M3-01a).
     if (!planetView || effigyFlow.tap()) return;
     closePerson();
     // With a power on, a tap asks about the ground, as people are in the way of the work.
     if (person !== null && !shapeFlow.power) {
       closeInspector();
-      personFlow.openPerson(person);
+      personFlow.openPerson(person, story);
       return;
     }
     inspected = hit;
@@ -527,6 +527,9 @@ const scene = createPlanetScene(canvas, {
     effigyFlow.hold(hit, hit && (onWater ?? sim.check(placeEffigyAt(hit))), performance.now());
   },
 });
+
+// Talk that can be seen (M5-47).
+sim.on('StoryTold', (talk) => scene.showTalk(talk));
 
 /** Goes on with the saved world: the camera where it was (unless `?view=` says otherwise). */
 const resumeGame = ({ planetGenVersion, camera }: SaveData): void => {

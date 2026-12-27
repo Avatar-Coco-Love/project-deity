@@ -5,7 +5,8 @@
  */
 
 import { CLOSE_BUTTON_STYLE, LINK_BUTTON_STYLE, SHEET_STYLE } from './inspectorPanel';
-import type { PeopleCard, PersonCard, Step } from './personCard';
+import { READING_MARKS, markPath } from '../shared/readingMarks';
+import type { CardLine, PeopleCard, PersonCard, Step } from './personCard';
 import type { ShownCard } from './personFlow';
 
 export interface PersonPanel {
@@ -25,6 +26,31 @@ export interface PersonPanelOptions {
 const write = (element: HTMLElement, text: string): void => {
   if (element.textContent !== text) element.textContent = text;
 };
+
+/** The marks of the signs over people who talk (M5-47), drawn as there. */
+function createMark(): { readonly element: SVGElement; show(mark: CardLine['mark']): void } {
+  const element = document.createElementNS('http://www.w3.org/2000/svg', 'svg');
+  element.setAttribute('viewBox', '-1.05 -1.05 2.1 2.1');
+  element.setAttribute('aria-hidden', 'true');
+  Object.assign(element.style, { width: '20px', height: '20px', display: 'none' });
+  const path = document.createElementNS('http://www.w3.org/2000/svg', 'path');
+  path.setAttribute('fill-rule', 'evenodd');
+  element.append(path);
+  let shown: CardLine['mark'];
+  return {
+    element,
+    show(mark) {
+      if (mark === shown) return;
+      shown = mark;
+      element.style.display = mark === undefined ? 'none' : 'block';
+      if (mark === undefined) return;
+      const { color, shape } = READING_MARKS[mark];
+      path.setAttribute('fill', `#${color.toString(16).padStart(6, '0')}`);
+      path.setAttribute('d', markPath(shape));
+      element.dataset['mark'] = String(mark);
+    },
+  };
+}
 
 export function createPersonPanel(
   options: PersonPanelOptions,
@@ -107,8 +133,13 @@ export function createPersonPanel(
   parent.append(root);
 
   /** The lines of a person, made as they are needed. */
-  const lines: { row: HTMLElement; label: HTMLElement; text: HTMLElement; link: HTMLElement }[] =
-    [];
+  const lines: {
+    row: HTMLElement;
+    label: HTMLElement;
+    mark: ReturnType<typeof createMark>;
+    text: HTMLElement;
+    link: HTMLElement;
+  }[] = [];
   /** Where the link of each line leads now. */
   let goals: (Step | undefined)[] = [];
   const lineAt = (i: number) => {
@@ -117,7 +148,11 @@ export function createPersonPanel(
     const row = document.createElement('div');
     Object.assign(row.style, { display: 'flex', gap: '8px', marginBottom: '6px' });
     const label = document.createElement('div');
-    Object.assign(label.style, { flex: '0 0 62px', opacity: '0.7' });
+    Object.assign(label.style, { opacity: '0.7' });
+    const mark = createMark();
+    const head = document.createElement('div');
+    head.style.flex = '0 0 62px';
+    head.append(label, mark.element);
     const text = document.createElement('div');
     Object.assign(text.style, { flex: '1', whiteSpace: 'pre-line' });
     const link = document.createElement('button');
@@ -128,19 +163,20 @@ export function createPersonPanel(
       const goal = goals[i];
       if (goal) options.onFollow(goal);
     });
-    row.append(label, text, link);
+    row.append(head, text, link);
     story.append(row);
-    const line = { row, label, text, link };
+    const line = { row, label, mark, text, link };
     lines.push(line);
     return line;
   };
   const showPerson = (card: PersonCard): void => {
     goals = card.lines.map((line) => line.go);
-    for (const [i, { label, text, go }] of card.lines.entries()) {
+    for (const [i, { label, mark, text, go }] of card.lines.entries()) {
       const line = lineAt(i);
       line.row.style.display = 'flex';
-      line.row.style.alignItems = go ? 'center' : 'baseline';
+      line.row.style.alignItems = go ? 'center' : mark === undefined ? 'baseline' : 'flex-start';
       write(line.label, label);
+      line.mark.show(mark);
       write(go ? line.link : line.text, go ? `${text} \u203a` : text);
       line.text.style.display = go ? 'none' : 'block';
       line.link.style.display = go ? 'block' : 'none';

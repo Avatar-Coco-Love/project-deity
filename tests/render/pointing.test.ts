@@ -121,6 +121,9 @@ describe('a tap near a person', () => {
     expect(meansPerson(-3, 15, null, 15)).toBe(false);
     expect(meansPerson(10, null, 4, 15)).toBe(false);
     expect(meansPerson(4, null, 4, 15)).toBe(true);
+    // The sign over somebody who talks lies on top of the others.
+    expect(meansPerson(-3, 15, -9, 15, true)).toBe(true);
+    expect(meansPerson(null, 15, null, 15, true)).toBe(false);
   });
 });
 

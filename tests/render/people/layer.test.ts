@@ -77,7 +77,17 @@ function setup(slope = 0) {
     camera.up.set(0, 1, 0);
     camera.lookAt(0, 0, 0);
     camera.updateMatrixWorld();
-    layer.update({ camera, height: 800, people, whereabouts, renderTick: tick, dt, budget, show });
+    layer.update({
+      camera,
+      width: 400,
+      height: 800,
+      people,
+      whereabouts,
+      renderTick: tick,
+      dt,
+      budget,
+      show,
+    });
   };
   const array = (pool: number, name: string): Float32Array =>
     (layer.object.children[pool] as THREE.Mesh).geometry.getAttribute(name).array as Float32Array;
@@ -154,7 +164,8 @@ describe('meshes', () => {
 describe('the shader', () => {
   it('hides people under the fog of war', () => {
     const { layer } = setup();
-    for (const mesh of layer.object.children) {
+    // The signs of talk ask `lifeAt` (talk.test.ts).
+    for (const mesh of layer.object.children.slice(0, 2)) {
       const { vertexShader, fragmentShader } = (mesh as THREE.Mesh)
         .material as THREE.ShaderMaterial;
       expect(vertexShader).toMatch(/vFade = [^;]*\* fogLife\(fogValue\(up\)\);/);
@@ -183,9 +194,9 @@ describe('people layer', () => {
     }
   });
 
-  it('draws 150 within its share in 2 calls, the nearest in full', () => {
+  it('draws 150 within its share in 2 calls (a third for signs of talk), the nearest in full', () => {
     const { layer, frame } = setup();
-    expect(layer.object.children).toHaveLength(2);
+    expect(layer.object.children).toHaveLength(3);
     frame(crowd, { up: 90, north: 15 });
     const { near, far, triangles } = layer.stats;
     expect(near + far).toBe(150);
@@ -197,6 +208,14 @@ describe('people layer', () => {
     expect(layer.stats.far).toBeGreaterThan(50);
     frame(crowd, { up: 90, budget: -5 });
     expect(layer.stats.triangles).toBe(0);
+  });
+
+  it('fades people in, and then they are there', () => {
+    const { frame, array } = setup();
+    frame([stand(first.id, 0, 0)]);
+    expect(array(0, 'iFacing')[3]).toBeLessThan(0.1);
+    for (let i = 0; i < 60; i++) frame([stand(first.id, 0, 0)]);
+    expect(array(0, 'iFacing')[3]).toBe(1);
   });
 
   it('draws and keeps nothing from afar or while hidden', () => {

@@ -38,6 +38,8 @@ import {
 import { CAMP_TAP_PX, EFFIGY_CLEARING_M, type EffigyMark, createEffigyLayer } from './effigies';
 import type { Effigy } from '../sim/effigies';
 import type { VillageLayout } from '../sim/settlements';
+import type { EventId } from '../shared/chronicle';
+import type { StoryToldEvent } from '../shared/events';
 import { SITE_PARAMS } from '../sim/settlements/params';
 import { type EntityId, entityId } from '../shared/types';
 import type { Whereabouts } from '../sim/movement';
@@ -128,9 +130,15 @@ export interface PlanetSceneOptions {
    * nearest point really in it, M3-30), or null when the tap missed the planet. The first tap of a double-tap is reported too (taps are not delayed).
    * `herd` (M3-08): id of the animal group drawn at or near the tap, or null; if only the group
    * was hit (a flock against the sky), `hit` is the ground below it. `person` (M5-35): the id of the
-   * person the tap means, or null; the other two are what it would mean without them.
+   * person the tap means, or null; the other two are what it would mean without them. `story`
+   * (M5-47): what the sign over that person is about, or null.
    */
-  readonly onTap?: (hit: SurfaceHit | null, herd: number | null, person: EntityId | null) => void;
+  readonly onTap?: (
+    hit: SurfaceHit | null,
+    herd: number | null,
+    person: EntityId | null,
+    story: EventId | null,
+  ) => void;
   /**
    * Called when the player holds still on a point for `HOLD_MS` (M4-02), with the terrain point
    * under the finger (as for `onTap`; null = off the planet) and its client coordinates. `onWater`: see `HoldPlace`. No tap
@@ -214,6 +222,8 @@ export interface PlanetScene {
   setVillages(layouts: readonly VillageLayout[], burns: (settlement: EntityId) => boolean): void;
   /** Shows the people where they are at the time of `setTime` (M5-04). */
   setPeople(people: People, whereabouts: readonly Whereabouts[]): void;
+  /** Two people talked (`StoryTold`): shows it for a few seconds, if it was news (M5-47). */
+  showTalk(talk: StoryToldEvent): void;
   /** Shows the god's effigies (M4-02). Does nothing while the array is the same: call it every frame. */
   setEffigies(effigies: readonly Effigy[]): void;
   /** Marks a place the player holds on (M4-02), or none. */
@@ -509,20 +519,22 @@ export function createPlanetScene(
       sign?.px ?? null,
       animals?.px ?? null,
       CAMP_TAP_PX,
+      near?.onSign,
     );
     const person = near && isMeant ? entityId(near.id) : null;
+    const story = near && isMeant ? near.story : null;
     if (sign && meansSettlement(sign.px, animals?.px ?? null, CAMP_TAP_PX, FINGER_PX)) {
-      onTap?.(hitAt(sign.home), null, person);
+      onTap?.(hitAt(sign.home), null, person, story);
       return;
     }
     if (!animals) {
-      onTap?.(pointing.tap(hit), null, person);
+      onTap?.(pointing.tap(hit), null, person, story);
       return;
     }
     // An animal is tapped where it stands.
     const at = hit ? null : wildlife.positionOf(animals.id);
     if (at) hit = hitAt(at);
-    onTap?.(hit, animals.id, person);
+    onTap?.(hit, animals.id, person, story);
   };
   const input = attachOrbitInput(canvas, orbit, {
     onIntent: (intent) => {
@@ -645,6 +657,7 @@ export function createPlanetScene(
     uniforms,
     surfaceAt: (x, y, z, season, rise, out) => planet.surfaceAt(x, y, z, season, rise, out),
     surfaceHeight: surfaceFn,
+    lifeAt: (x, y, z) => fogLife(fog.valueAt(x, y, z)),
   });
   scene.add(people.object);
   renderer.compile(people.object, camera, scene);
@@ -655,6 +668,7 @@ export function createPlanetScene(
   const updatePeople = (dt: number, usedTriangles: number): void => {
     people.update({
       camera,
+      width: canvas.clientWidth,
       height: canvas.clientHeight,
       people: peopleView,
       whereabouts,
@@ -1006,6 +1020,7 @@ export function createPlanetScene(
       peopleView = all;
       whereabouts = places;
     },
+    showTalk: (talk) => people.talked(talk),
     setEffigyMark: (mark) => effigies.setMark(mark),
     setTerrainEdits(edits) {
       if (edits === editsShown) return;

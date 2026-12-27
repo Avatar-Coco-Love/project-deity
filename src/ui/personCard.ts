@@ -5,7 +5,7 @@
  * docs/ARCHITECTURE.md, "Beliefs".
  */
 
-import type { ChronicleEvent, EventId } from '../shared/chronicle';
+import type { ChronicleEvent, EventId, Reading } from '../shared/chronicle';
 import { localPlane } from '../shared/localPlane';
 import { type EntityId, type SurfacePoint, assertNever } from '../shared/types';
 import { findEvent } from '../sim/chronicle';
@@ -75,6 +75,8 @@ export interface CardLine {
   readonly label: string;
   /** Lines are parted by `\n`. */
   readonly text: string;
+  /** The mark of this reading stands in place of the label. */
+  readonly mark?: Reading;
   /** Leads on to somebody. */
   readonly go?: Step;
 }
@@ -319,10 +321,8 @@ function livingCard(person: Person, step: Step & { at: 'person' }, view: CardVie
   const story = hidden ? HIDDEN_STORY : toldText(event, belief.grown, people);
   const thinks = thinksText(hidden ? null : event.kind, belief.reading);
   lines.push(
-    {
-      label: 'Believes',
-      text: `\u201c${story}\u201d\n${thinks} ${sureText(belief, person, hidden)}`,
-    },
+    { label: 'Believes', text: `\u201c${story}\u201d` },
+    { label: '', mark: belief.reading, text: `${thinks} ${sureText(belief, person, hidden)}` },
     sourceLine(person, belief, step.via, view),
     { label: 'In truth', text: truthText(event, view, homeOf(person.id, view)) },
   );

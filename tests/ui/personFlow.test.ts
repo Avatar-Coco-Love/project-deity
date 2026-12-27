@@ -48,6 +48,18 @@ const linkOf = ({ card }: ShownCard): Step => {
 };
 
 describe('the open card', () => {
+  it('is about the story they were seen telling, if a sign was over them', () => {
+    const flow = new PersonFlow();
+    const step = (story?: EventId) => {
+      flow.openPerson(one.id, story);
+      const { card } = shown(flow.update(viewOf([belief(160), belief(1)]), 0));
+      return card.kind === 'person' ? card.event : null;
+    };
+    for (const id of [1, 160] as EventId[]) expect(step(id)).toBe(id);
+    // Forgotten meanwhile: as for any tap.
+    expect(step(999 as EventId)).toBe(step());
+  });
+
   it('costs nothing while none is open', () => {
     const untouchable = new Proxy({} as CardView, {
       get: () => {
@@ -107,7 +119,7 @@ describe('the open card', () => {
   it('closes when whoever it is about is not known any more', () => {
     const flow = new PersonFlow();
     flow.openPerson(12_345 as EntityId);
-    expect(flow.update(viewOf([]), 0)).toBe('closed');
+    expect(flow.update(viewOf([belief(160), belief(1)]), 0)).toBe('closed');
     expect(flow.isOpen).toBe(false);
   });
 });
