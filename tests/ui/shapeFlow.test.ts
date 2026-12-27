@@ -24,12 +24,12 @@ function setup() {
 }
 
 describe('ShapeFlow', () => {
-  it('one power at a time; a tap on the active one turns it off', () => {
+  it('one power at a time, or none', () => {
     const { flow } = setup();
-    flow.toggle('raiseLand');
-    flow.toggle('lowerLand');
+    flow.use('raiseLand');
+    flow.use('lowerLand');
     expect(flow.power).toBe('lowerLand');
-    flow.toggle('lowerLand');
+    flow.use(null);
     expect(flow.power).toBeNull();
   });
 
@@ -43,7 +43,7 @@ describe('ShapeFlow', () => {
 
   it('casts at once, then at a fixed pace, never before the answer', () => {
     const { s, flow } = setup();
-    flow.toggle('raiseLand');
+    flow.use('raiseLand');
     flow.start(1, 1, 1000);
     flow.update(1000, true);
     expect(s.cast).toEqual(['raiseLand@1,1']);
@@ -59,9 +59,51 @@ describe('ShapeFlow', () => {
     expect(s.cast).toHaveLength(3);
   });
 
+  it('a tap is one dab, also right after another, and none without a power', () => {
+    const { s, flow } = setup();
+    flow.tap(1, 1);
+    flow.use('raiseLand');
+    flow.update(0, true);
+    expect(s.cast).toEqual([]);
+    flow.tap(1, 1);
+    flow.update(10, true);
+    flow.answered('raiseLand', null, 20);
+    flow.tap(2, 2);
+    flow.update(30, true);
+    expect(s.cast).toEqual(['raiseLand@1,1']);
+    for (let t = 10 + DAB_MS; t < 2000; t += 16) {
+      flow.update(t, true);
+      flow.answered('raiseLand', null, t);
+    }
+    expect(s.cast).toEqual(['raiseLand@1,1', 'raiseLand@2,2']);
+    expect(flow.brush).toBeNull();
+  });
+
+  it('a tap that waits is forgotten with its power', () => {
+    const { s, flow } = setup();
+    flow.use('raiseLand');
+    flow.tap(1, 1);
+    flow.use('lowerLand');
+    flow.update(0, true);
+    expect(s.cast).toEqual([]);
+  });
+
+  it('a refused tap says why', () => {
+    const { s, flow } = setup();
+    flow.use('raiseLand');
+    s.reason = 'fog';
+    flow.tap(1, 1);
+    flow.update(0, true);
+    expect(s.cast).toEqual([]);
+    expect(flow.view(true)).toEqual({
+      kind: 'refusal',
+      text: shapeRejectionText('raiseLand', 'fog', 5),
+    });
+  });
+
   it('waits for the ground to be drawn, but not forever', () => {
     const { s, flow } = setup();
-    flow.toggle('raiseLand');
+    flow.use('raiseLand');
     flow.start(1, 1, 0);
     flow.update(0, true);
     flow.answered('raiseLand', null, 10);
@@ -73,7 +115,7 @@ describe('ShapeFlow', () => {
 
   it('a still finger keeps its place; a moved one is looked up again', () => {
     const { s, flow } = setup();
-    flow.toggle('lowerLand');
+    flow.use('lowerLand');
     flow.start(1, 1, 0);
     for (let t = 0; t < 2000; t += 16) {
       flow.update(t, true);
@@ -89,7 +131,7 @@ describe('ShapeFlow', () => {
 
   it('nothing is cast off the planet or after the finger is gone', () => {
     const { s, flow } = setup();
-    flow.toggle('raiseLand');
+    flow.use('raiseLand');
     flow.start(-1, 0, 0);
     flow.update(0, true);
     expect(s.cast).toEqual([]);
@@ -102,7 +144,7 @@ describe('ShapeFlow', () => {
 
   it('a refusal stays put while the finger rests on it, goes with the next dab', () => {
     const { s, flow } = setup();
-    flow.toggle('raiseLand');
+    flow.use('raiseLand');
     s.reason = 'faith';
     flow.start(1, 1, 0);
     const texts = new Set<string>();
@@ -123,7 +165,7 @@ describe('ShapeFlow', () => {
 
   it('a refusal by the sim itself is shown too, and fades', () => {
     const { flow } = setup();
-    flow.toggle('raiseLand');
+    flow.use('raiseLand');
     flow.start(1, 1, 0);
     flow.update(0, true);
     flow.answered('raiseLand', 'occupied', 50);
@@ -136,10 +178,10 @@ describe('ShapeFlow', () => {
 
   it('the hint tells how, until the first dab', () => {
     const { flow } = setup();
-    flow.toggle('lowerLand');
+    flow.use('lowerLand');
     expect(flow.view(true)).toEqual({
       kind: 'hint',
-      text: 'Hold on land to lower it, drag to shape.',
+      text: 'Tap land to lower it, or draw with one finger. Two fingers move the view.',
     });
     expect(flow.view(false)).toEqual({ kind: 'none' });
     flow.start(1, 1, 0);

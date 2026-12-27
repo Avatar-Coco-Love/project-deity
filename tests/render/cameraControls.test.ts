@@ -161,6 +161,16 @@ describe('one finger moves the ground (M5-53)', () => {
     }
   });
 
+  it('the middle mouse button moves the ground as a finger does, with Raise on too (M5-54)', () => {
+    const [finger, mouse] = [phone(at(300)), phone(at(300))];
+    finger.down(1, 200, 500);
+    finger.move({ 1: line(200, 500, 330, 440) }, 10);
+    mouse.ctl.tracker.holdDrags = true;
+    for (let i = 1; i <= 10; i++) mouse.ctl.pan(200 + 13 * i, 500 - 6 * i, 13, -6);
+    expect(metres(targetOf(mouse.orbit), targetOf(phone(at(300)).orbit))).toBeGreaterThan(20);
+    expect(metres(targetOf(mouse.orbit), targetOf(finger.orbit))).toBeLessThan(0.5);
+  });
+
   it('near the horizon and in the sky it goes on calmly', () => {
     const p = phone(at(60));
     p.down(1, 200, 20);

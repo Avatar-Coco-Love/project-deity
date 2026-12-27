@@ -414,6 +414,14 @@ Design: "Fog of war" and "Save system" in ARCHITECTURE.md; followers do not exis
   Done (2026-12-27): `render/cameraFeel.ts` (all numbers), `grabGround.ts` (the ground under the finger), `cameraFlight.ts`, two-finger gestures with dead zones in `gestures.ts`, flights and following in `orbitController.ts`; `ui/compass.ts`, `cameraControl.ts`, `cameraSetting.ts`, `yieldTaps.ts`, Follow on the person's card. Double tap no longer goes home: the compass has World. See "Camera controls" in [rendering](../systems/rendering.md).
   Left over: the feel on a phone (M5-46), a height limit by rank (M5-39), the player's own tilt is not saved with the world.
 
+- [x] **M5-54 - The one-button HUD**
+  Goal: nothing on screen that is not needed now.
+  Acceptance: Option A of the mock-ups, upright: faith and its ring top left (a tap tells the rate and the next effigy), menu top right, the clock bottom left (a tap opens the speeds), compass and one hand button bottom right; the hand fans out into Raise, Lower and Effigy, with places for Rain and Lightning (M5-37), and becomes the power that is on. Touch targets of at least 44 px. Tests: flows of the hand, readable at 412 x 860; sideways and desktop still work.
+  Notes: owner, 2026-12-27; upright is how the owner plays. Split: the hold ring and the full-page menu are M5-55.
+  Depends on: M5-53.
+  Done (2026-12-27): `ui/powers.ts` (the table of powers), `handFlow.ts`, `handControl.ts`, `fanLayout.ts`, `hud.ts` (places, look, the shield over the world), `icons.ts`; clock, faith and compass rebuilt; `powerControl.ts` is gone. One finger with Raise or Lower on always works on the land (`TAP.drawMs`), a tap is one dab; the middle mouse button moves the ground. See "The controls on the screen" in [rendering](../systems/rendering.md).
+  Left over: the feel on a phone (M5-46); the hand is at the right only, with no setting for left-handers; with five powers the fan reaches the clock on a screen 360 px wide.
+
 - [x] **M5-47 - Talk that can be seen**
   Goal: the story is seen spreading without opening a card.
   Acceptance: two people who tell and listen stand and face each other; a small sign over the teller in the colour of the reading, and another over a listener who changes their mind; signs fade with distance, never under the fog, at most 12 at once, nearest first; a tap on one is a tap on the person. Render only, from what the sim tells. Tests: which talks show a sign, the cap, 100x without flicker; screenshots by day and night.

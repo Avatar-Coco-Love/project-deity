@@ -4,7 +4,7 @@
  * Plain DOM, no framework; pointer-transparent so the planet stays rotatable underneath.
  */
 
-import { TIME_CONTROL_CLEARANCE_PX } from './timeControl';
+import { CARD_BOTTOM_PX } from './hud';
 
 /** Player-facing text per generation stage name; unknown stages show their name. */
 export const STAGE_LABELS: Readonly<Record<string, string>> = {
@@ -52,8 +52,8 @@ export function createCreatingWorldOverlay(
   Object.assign(root.style, {
     position: 'fixed',
     left: '50%',
-    // Above the time widget, which is there from the start.
-    bottom: `calc(env(safe-area-inset-bottom, 0px) + ${10 + TIME_CONTROL_CLEARANCE_PX}px)`,
+    // Above the clock, which is there from the start.
+    bottom: `calc(env(safe-area-inset-bottom, 0px) + ${CARD_BOTTOM_PX}px)`,
     transform: 'translateX(-50%)',
     width: 'min(80vw, 320px)',
     padding: '12px 16px',

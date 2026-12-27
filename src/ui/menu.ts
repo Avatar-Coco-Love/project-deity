@@ -4,6 +4,9 @@
  * controls put themselves into {@link Menu.items}.
  */
 
+import { GLASS_STYLE } from './hud';
+import { icon } from './icons';
+
 export interface Menu {
   /** The open menu's list. */
   readonly items: HTMLElement;
@@ -24,18 +27,19 @@ export function createMenu(parent: HTMLElement = document.body): Menu {
   });
   const button = document.createElement('button');
   button.type = 'button';
-  button.textContent = '\u2630';
+  button.innerHTML = icon('menu', 22);
   button.setAttribute('aria-label', 'Menu');
   button.setAttribute('aria-expanded', 'false');
   button.dataset['testid'] = 'menu';
-  Object.assign(button.style, place(10), {
+  Object.assign(button.style, GLASS_STYLE, place(10), {
+    display: 'grid',
+    placeItems: 'center',
     width: '44px',
     height: '44px',
     padding: '0',
     border: 'none',
-    borderRadius: '10px',
-    background: 'rgba(11, 13, 23, 0.6)',
-    font: '400 18px/1 system-ui, -apple-system, sans-serif',
+    borderRadius: '50%',
+    boxShadow: GLASS_STYLE.boxShadow,
     cursor: 'pointer',
     zIndex: '20',
   } satisfies Partial<CSSStyleDeclaration>);
@@ -55,7 +59,8 @@ export function createMenu(parent: HTMLElement = document.body): Menu {
     // Over the legend, the save notice and the perf panel.
     zIndex: '32',
     // Sideways it is higher than the screen.
-    maxHeight: 'calc(100dvh - 72px - env(safe-area-inset-top, 0px))',
+    maxHeight:
+      'calc(100dvh - 72px - env(safe-area-inset-top, 0px) - env(safe-area-inset-bottom, 0px))',
     overflowY: 'auto',
     overscrollBehavior: 'contain',
     display: 'none',

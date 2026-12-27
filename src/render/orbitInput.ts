@@ -36,13 +36,16 @@ export function attachOrbitInput(
   style.setProperty('-webkit-touch-callout', 'none');
   style.setProperty('-webkit-tap-highlight-color', 'transparent');
 
-  /** The right mouse button is down, and where it was last: it turns and tilts the view. */
-  let looking: { x: number; y: number } | null = null;
+  /**
+   * Another mouse button is down, and where it was last: the right one turns and tilts the view, the
+   * middle one moves the ground.
+   */
+  let looking: { x: number; y: number; readonly button: number } | null = null;
   const onPointerDown = (e: PointerEvent): void => {
     if (e.pointerType === 'mouse' && e.button !== 0) {
-      if (e.button !== 2) return;
+      if (e.button !== 2 && e.button !== 1) return;
       e.preventDefault();
-      looking = { x: e.clientX, y: e.clientY };
+      looking = { x: e.clientX, y: e.clientY, button: e.button };
       element.setPointerCapture(e.pointerId);
       return;
     }
@@ -58,8 +61,10 @@ export function attachOrbitInput(
   };
   const onPointerMove = (e: PointerEvent): void => {
     if (looking && e.pointerType === 'mouse') {
-      controller.look(e.clientX - looking.x, e.clientY - looking.y);
-      looking = { x: e.clientX, y: e.clientY };
+      const [dx, dy] = [e.clientX - looking.x, e.clientY - looking.y];
+      if (looking.button === 2) controller.look(dx, dy);
+      else controller.pan(e.clientX, e.clientY, dx, dy);
+      looking = { ...looking, x: e.clientX, y: e.clientY };
       return;
     }
     controller.pointerMove(e.pointerId, e.clientX, e.clientY, e.timeStamp);

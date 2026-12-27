@@ -310,14 +310,57 @@ describe('a hold that keeps its pointer (holdDrags, M4-04)', () => {
     for (const r of ofType(out, 'release')) expect(r).toMatchObject({ vx: 0, vy: 0 });
   });
 
-  it('a drag begun before the hold still turns the world', () => {
+  it('a finger that moves at once draws too, and never moves the camera (M5-54)', () => {
     const { g, out } = setup();
     g.holdDrags = true;
     g.pointerDown(1, 100, 100, 0);
-    drag(g, 1, 100, 100, 80, 0, 0, 100);
-    g.update(TAP.holdMs + 200);
-    expect(ofType(out, 'hold')).toEqual([]);
-    expect(sumDrag(out).dx).toBeGreaterThan(50);
+    drag(g, 1, 100, 100, 80, 0, 0, TAP.drawMs - 20);
+    g.update(TAP.drawMs - 1);
+    expect(out.map((i) => i.type)).toEqual(['grab']);
+    expect(g.press(TAP.drawMs - 1)).toBeNull();
+    g.update(TAP.drawMs);
+    expect(ofType(out, 'hold')).toEqual([{ type: 'hold', x: 180, y: 100 }]);
+    drag(g, 1, 180, 100, 60, 0, TAP.drawMs, 80);
+    g.pointerUp(1, 240, 100, TAP.drawMs + 90);
+    expect(ofType(out, 'drag')).toEqual([]);
+    expect(ofType(out, 'holdMove').length).toBeGreaterThan(0);
+    expect(ofType(out, 'holdEnd')).toHaveLength(1);
+  });
+
+  it('two fingers that land one after the other only move the camera', () => {
+    const { g, out } = setup();
+    g.holdDrags = true;
+    g.pointerDown(1, 100, 100, 0);
+    g.pointerMove(1, 85, 100, 40);
+    g.pointerDown(2, 200, 100, TAP.drawMs - 10);
+    for (let t = 160; t < 700; t += 16) {
+      g.pointerMove(1, 85 - t / 20, 100, t);
+      g.pointerMove(2, 200 + t / 10, 100, t);
+      g.update(t + 1);
+    }
+    g.pointerUp(2, 270, 100, 710);
+    g.update(1500);
+    g.pointerUp(1, 50, 100, 1510);
+    expect(ofType(out, 'fingers').some((i) => i.scale > 1)).toBe(true);
+    for (const type of ['hold', 'tap', 'holdMove'] as const) expect(ofType(out, type)).toEqual([]);
+  });
+
+  it('taps in a row are all taps: no flight, no zoom', () => {
+    const { g, out } = setup();
+    g.holdDrags = true;
+    for (const t of [0, 150, 300]) {
+      g.pointerDown(1, 100, 100, t);
+      g.update(t + 20);
+      g.pointerUp(1, 100, 100, t + 50);
+    }
+    expect(ofType(out, 'tap')).toHaveLength(3);
+    expect(ofType(out, 'doubleTap')).toEqual([]);
+    // A flick too short to draw does nothing.
+    g.pointerDown(1, 100, 100, 1000);
+    drag(g, 1, 100, 100, 90, 0, 1000, 60);
+    g.pointerUp(1, 190, 100, 1070);
+    expect(out.at(-1)).toMatchObject({ type: 'release', vx: 0, vy: 0 });
+    expect(ofType(out, 'tap')).toHaveLength(3);
   });
 
   it('a second finger ends it and pinches from there', () => {

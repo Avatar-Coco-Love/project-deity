@@ -171,8 +171,10 @@ export class GestureTracker {
   /** A hold owns the single pointer (see {@link holdDrags}). */
   #holding = false;
   /**
-   * Whether a hold that fires from now on takes over its pointer until it ends (M4-04): moves are
-   * `holdMove`, not `drag`, and the lift is no fling. Off: the world can still be dragged on.
+   * One finger works on the land and never moves the camera (M4-04, M5-54): a press becomes a hold
+   * after `TAP.drawMs`, moved or not, and keeps its pointer until it ends: moves are `holdMove`, not
+   * `drag`, and the lift is no fling. Every tap is a `tap`. Two fingers do what they always do. Off: a
+   * hold rests on its place, and the world can still be dragged on.
    */
   holdDrags = false;
   /** Last tap (release time, position), for double-tap; null after a double-tap or a non-tap. */
@@ -207,7 +209,7 @@ export class GestureTracker {
           t - this.#lastTap.t > TAP.doubleMs ||
           Math.hypot(x - this.#lastTap.x, y - this.#lastTap.y) > TAP.doublePx;
         if (far) this.#lastTap = null;
-        this.#isSecond = !far;
+        this.#isSecond = !far && !this.holdDrags;
       }
       this.#emit({ type: 'grab', x, y });
     }
@@ -236,6 +238,8 @@ export class GestureTracker {
       this.#emit({ type: 'holdMove', x, y });
       return;
     }
+    // Not known yet whether it draws or a second finger comes.
+    if (this.#canDraw()) return;
     if (this.#isSecond) {
       // Still a tap, or the first move of a slide, which begins here.
       if (!this.#moved) return;
@@ -293,7 +297,7 @@ export class GestureTracker {
       t - this.#gestureStart <= TAP.maxMs;
     if (!isTap) {
       this.#lastTap = null;
-    } else if (this.#lastTap) {
+    } else if (this.#lastTap && !this.holdDrags) {
       this.#lastTap = null;
       this.#emit({ type: 'doubleTap', x: p.startX, y: p.startY });
     } else {
@@ -324,7 +328,10 @@ export class GestureTracker {
   /** Call regularly (e.g. every frame) with the current time; fires holds, looks at two fingers. */
   update(now: number): void {
     this.#lookAtPair();
-    if (this.#canHold() && now - this.#holdStart >= TAP.holdMs) {
+    const isHold = this.holdDrags
+      ? this.#canDraw() && now - this.#holdStart >= TAP.drawMs
+      : this.#canHold() && now - this.#holdStart >= TAP.holdMs;
+    if (isHold) {
       this.#holdFired = true;
       this.#holding = this.holdDrags;
       this.#lastTap = null;
@@ -337,13 +344,19 @@ export class GestureTracker {
   /**
    * The press that is becoming a hold (M4-02 feedback): its position and how far it has come,
    * 0..1; null when nothing is pressed or the press can no longer be a hold (moved, second finger,
-   * already fired).
+   * already fired, or about to draw).
    */
   press(now: number): { readonly x: number; readonly y: number; readonly progress: number } | null {
-    if (!this.#canHold()) return null;
+    if (this.holdDrags || !this.#canHold()) return null;
     const p = this.#pointers.values().next().value as TrackedPointer;
     const progress = Math.min(1, Math.max(0, (now - this.#holdStart) / TAP.holdMs));
     return { x: p.x, y: p.y, progress };
+  }
+
+  /** One finger with a power on that has not begun to draw. */
+  #canDraw(): boolean {
+    if (!this.holdDrags || this.#isSecond || this.#holdFired) return false;
+    return this.#pointers.size === 1 && this.#maxPointers === 1;
   }
 
   #canHold(): boolean {

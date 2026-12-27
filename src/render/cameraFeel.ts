@@ -40,6 +40,12 @@ export const TAP = {
   doublePx: 40,
   /** A press this long without moving is a hold (ms). */
   holdMs: 500,
+  /**
+   * With Raise or Lower on, one finger draws once it has been down this long (ms), moving or not.
+   * Until then a second finger may join to move the camera, and no faith is spent. Shorter = answers
+   * sooner, but two fingers that land one after the other shape the land.
+   */
+  drawMs: 150,
 } as const;
 
 /**

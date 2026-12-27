@@ -1,7 +1,8 @@
 /**
- * Raising an effigy, step by step (M4-02): hold on a place, confirm, and it stands; or read why
- * not. Pure state (no DOM), tested; `effigyPrompt.ts` draws it and `main.ts` connects it to the
- * scene and the sim. Generic in the kind of place so it needs no render types.
+ * Raising an effigy, step by step (M4-02): hold on a place, or tap one with the effigy in the hand
+ * (M5-54), confirm, and it stands; or read why not. Pure state (no DOM), tested; `effigyPrompt.ts`
+ * draws it and `main.ts` connects it to the scene and the sim. Generic in the kind of place so it
+ * needs no render types.
  */
 
 import type { CommandRejectionReason } from '../shared/events';
@@ -34,7 +35,7 @@ export class EffigyFlow<P> {
     this.#cost = cost;
   }
 
-  /** The player held on `place` (null = off the planet); `refusal`: what `Sim.check` says of it. */
+  /** The player held on or chose `place` (null = off the planet); `refusal`: what `Sim.check` says of it. */
   hold(place: P | null, refusal: CommandRejectionReason | null, nowMs: number): void {
     if (this.#step.at === 'sent') return;
     if (place === null) this.#step = { at: 'idle' };

@@ -335,3 +335,14 @@ Record decisions here as they are made. Format: `YYYY-MM-DD - decision - reason`
 - 2026-12-27 - M5-53 compass stops are heights over the place in view and keep the heading; north is an entry of its own - each does one thing.
 - 2026-12-27 - M5-53 following goes on when the card is closed and through zoom, twist, tilt and stops; only moving the ground, or losing the person (death, fog), ends it - one wants to look around at whom one follows.
 - 2026-12-27 - M5-53 the right mouse button turns and tilts - on a desktop there is no second finger.
+- 2026-12-27 - M5-54 split: the hold ring and the full-page menu became M5-55 - the hand, clock and faith are a whole of their own.
+- 2026-12-27 - M5-54 the powers are one table (`ui/powers.ts`); a planned one has no price and is not shown, and before the first effigy only Effigy is offered - nobody is shown what cannot be done.
+- 2026-12-27 - M5-54 with a power on, the hand wears its sign and colour and stays the way to the fan; a cross with the power's name beside it puts it away - changing from Raise to Lower is common, so it should not need putting away first.
+- 2026-12-27 - M5-54 Effigy in the hand: the next tap picks the place and the question with the price follows; a refused place leaves it on, Cancel or the raised effigy empties the hand - the next one costs more and is asked for anew.
+- 2026-12-27 - M5-54 a power that is too dear is grey with a red price and cannot be taken; the tap says what is missing and how long it takes.
+- 2026-12-27 - M5-54 with Raise or Lower on, one finger never moves the camera: it draws after 150 ms, moving or not, and a tap is one dab; it replaces "a tap asks about the ground" and "a drag before the hold turns the world" - what a finger does should not depend on how fast it moves. Two fingers within 150 ms cost nothing.
+- 2026-12-27 - M5-54 the middle mouse button moves the ground - on a desktop there are no two fingers while a power is on.
+- 2026-12-27 - M5-54 a touch beside an open fan, clock, compass or faith only closes it; other controls still take it - a finger that closes something does not mean the world.
+- 2026-12-27 - M5-54 opening the hand closes cards and questions; cards stand above the bottom row - controls and cards never cover each other.
+- 2026-12-27 - M5-54 the closed clock shows time, season and speed, a world that stands still in gold; date and speeds after a tap.
+- 2026-12-27 - M5-54 icons are SVG drawn in the code - signs of a font differ from phone to phone.

@@ -190,10 +190,10 @@ The owner's idea (2026-12-23): start with a single effigy outside a small villag
 | Person | body, mood, skills, family, history |
 
 ### The screen and the camera
-Owner, 2026-12-27, from [mock-ups](https://claude.ai/artifact/4FiHwoQNsw97qk2pF5fdbt) (private to the owner; the tasks M5-53 and M5-54 say all that is needed):
+Owner, 2026-12-27, from [mock-ups](https://claude.ai/artifact/4FiHwoQNsw97qk2pF5fdbt) (private to the owner; the tasks M5-53 to M5-55 say all that is needed):
 - The owner plays upright: design for that first, sideways must work.
 - Less on the screen, as in Genshin Impact and Honkai: Star Rail. Taken from them are principles, not looks: the world has the middle, controls sit at the edges, actions in an arc around the thumb, details on a tap, the rare things on one full page.
-- Chosen: **one hand button** that fans out into the powers (Option A), plus **a hold on a place** that opens the same powers around the finger (from Option C). Not chosen: a bar of tabs along the bottom (Option B), as it always covers the world; its labelled trays are the fallback if the powers outgrow the fan.
+- Chosen: **one hand button** that fans out into the powers (Option A), plus **a hold on a place** that opens the same powers around the finger (from Option C). The hand is built (M5-54, "The controls on the screen" in [rendering](systems/rendering.md)), the hold comes with M5-55. Not chosen: a bar of tabs along the bottom (Option B), as it always covers the world; its labelled trays are the fallback if the powers outgrow the fan.
 - Camera first: one finger moves, two fingers zoom, turn and tilt, a double tap flies there, a compass jumps between heights, the camera can follow a person (built in M5-53, "Camera controls" in [rendering](systems/rendering.md)).
 
 ### Time

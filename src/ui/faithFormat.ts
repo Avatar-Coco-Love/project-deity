@@ -1,11 +1,11 @@
 /**
  * Faith as the player reads it (M4-03). Pure, tested. The rate is per hour of the clock in the
- * time widget, so it means the same at every time speed and while paused.
+ * clock, so it means the same at every time speed and while paused.
  */
 
 import type { TimeSpeed } from '../shared/commands';
 import { SIM_TICKS_PER_SECOND } from '../shared/constants';
-import { ticksUntilAffordable } from '../sim/faith';
+import { FAITH_UNITS, ticksUntilAffordable } from '../sim/faith';
 import type { FaithView } from '../sim/sim';
 
 /** A whole amount >= 0 in at most 5 characters or so: `950`, `9,999`, `12.3k`, `4.5M`. */
@@ -19,7 +19,7 @@ export function formatFaith(amount: number): string {
   return `${Math.floor(tenths / 10)}${tenths < 1000 ? `.${tenths % 10}` : ''}${unit}`;
 }
 
-/** The second line of the readout. */
+/** What the realm brings in. */
 export function formatFaithRate({ perHour }: Pick<FaithView, 'perHour'>): string {
   return `+${formatFaith(perHour)} / hour`;
 }
@@ -55,4 +55,28 @@ export function effigyOffer(
           ? 'waits while paused'
           : formatWait(ticks / (SIM_TICKS_PER_SECOND * speed));
   return { cost: `Next effigy: ${formatFaith(effigyCost)} faith`, when, ready: ticks === 0 };
+}
+
+export function hasFaithFor({ units }: Pick<FaithView, 'units'>, cost: number): boolean {
+  return ticksUntilAffordable(units, 0, cost) === 0;
+}
+
+/** How long until `cost` can be paid, as a sentence after "Not enough faith." */
+export function waitSentence(
+  { units, perHour }: Pick<FaithView, 'units' | 'perHour'>,
+  cost: number,
+  speed: TimeSpeed,
+): string {
+  const ticks = ticksUntilAffordable(units, perHour, cost);
+  if (ticks === Infinity) return 'No faith comes in.';
+  if (speed === 0) return 'Time stands still.';
+  return `Enough ${formatWait(ticks / (SIM_TICKS_PER_SECOND * speed))}.`;
+}
+
+/** Share of the next effigy's price that is there, whole percent: 100 only when it can be paid. */
+export function effigyPercent({
+  units,
+  effigyCost,
+}: Pick<FaithView, 'units' | 'effigyCost'>): number {
+  return Math.min(100, Math.floor((100 * units) / (effigyCost * FAITH_UNITS)));
 }
