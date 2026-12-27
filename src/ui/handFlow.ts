@@ -61,6 +61,11 @@ export class HandFlow {
     else this.#refusal = { text: offer.refusal, until: nowMs + REFUSAL_MS };
   }
 
+  /** The player went on to use the world: what the hand said gives way to what comes of that. */
+  used(): void {
+    this.#refusal = null;
+  }
+
   /** The hand is empty again. */
   putAway(): void {
     this.#refusal = null;

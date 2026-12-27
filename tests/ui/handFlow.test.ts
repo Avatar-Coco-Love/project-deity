@@ -80,6 +80,15 @@ describe('HandFlow', () => {
     expect(hand.view(false).kind).toBe('none');
   });
 
+  it('what it said gives way as soon as the player uses the world', () => {
+    const { hand, choose } = setup(50);
+    choose('raiseLand');
+    choose('placeEffigy');
+    hand.used();
+    expect(hand.view(true).kind).toBe('none');
+    expect(hand.power).toBe('raiseLand');
+  });
+
   it('what is not offered cannot be chosen, nor anything while the fan is closed', () => {
     const { s, hand, choose } = setup();
     hand.choose('raiseLand', 0);

@@ -199,6 +199,8 @@ export function createHandControl(options: HandControlOptions, corner: HTMLEleme
       'aria-label',
       isFanOpen ? 'Close powers' : power ? `Powers: ${power.name} is on` : 'Powers',
     );
+    // Whoever put it away with the keyboard goes on from the hand.
+    if (!power && document.activeElement === away) hand.focus();
     away.style.display = power ? 'flex' : 'none';
     awayName.textContent = power?.name ?? '';
     away.setAttribute('aria-label', `Put ${power?.name ?? ''} away`);

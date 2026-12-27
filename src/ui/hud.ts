@@ -1,6 +1,6 @@
 /**
  * What the controls at the edges of the screen share (M5-54): where they stand, how they look, and
- * the shield that keeps a tap beside something open from the world.
+ * what keeps touches that are meant for them from the world.
  */
 
 import { TAP } from '../render/cameraFeel';
@@ -114,7 +114,10 @@ export function createShield(
   parent.append(shield);
 
   let on = false;
-  /** Fingers that came down on the shield. It stays until they are gone, as all they do is its. */
+  /**
+   * Fingers that came down on the shield. It stays until they are gone, as all they do is its; the
+   * second tap of a double tap is kept off by {@link guardWorld}.
+   */
   const fingers = new Set<number>();
   const show = (): void => {
     shield.style.display = on || fingers.size > 0 ? 'block' : 'none';
@@ -125,9 +128,7 @@ export function createShield(
     if (on && !options.inside.some((el) => el.contains(e.target as Node))) options.onClose(false);
   };
   const onUp = (e: PointerEvent): void => {
-    if (!fingers.delete(e.pointerId) || fingers.size > 0) return;
-    // A mouse still has its click to come; and the second tap of a double tap is no first one.
-    window.setTimeout(show, TAP.doubleMs);
+    if (fingers.delete(e.pointerId)) show();
   };
   const onKey = (e: KeyboardEvent): void => {
     if (!on || e.key !== 'Escape') return;
@@ -155,6 +156,65 @@ export function createShield(
       window.removeEventListener('pointercancel', onUp, true);
       window.removeEventListener('keydown', onKey, true);
       shield.remove();
+    },
+  };
+}
+
+/**
+ * Keeps the second tap of a double tap on a control from the world: what was tapped may be gone by
+ * then, and with Raise on it would cost faith. Only a press as near and as soon after as a double tap
+ * is ignored (`TAP`), so whoever goes on elsewhere, or a moment later, notices nothing. If a second
+ * finger joins, two are meant and the world gets both.
+ */
+export function guardWorld(world: HTMLElement): { dispose(): void } {
+  /** Where and when a finger last left something that is not the world. */
+  let last: { readonly t: number; readonly x: number; readonly y: number } | null = null;
+  /** Ignored fingers that are still down, and where. */
+  const ignored = new Map<number, PointerEvent>();
+  let isReplaying = false;
+  const replay = (e: PointerEvent): void => {
+    const { pointerId, pointerType, isPrimary, clientX, clientY } = e;
+    world.dispatchEvent(
+      new PointerEvent('pointerdown', {
+        ...{ pointerId, pointerType, isPrimary, clientX, clientY },
+        ...{ button: 0, buttons: 1, bubbles: true, cancelable: true },
+      }),
+    );
+  };
+  const onDown = (e: PointerEvent): void => {
+    if (isReplaying || e.target !== world) return;
+    if (ignored.size > 0) {
+      isReplaying = true;
+      for (const finger of ignored.values()) replay(finger);
+      isReplaying = false;
+      ignored.clear();
+      return;
+    }
+    const isSecond =
+      last !== null &&
+      e.timeStamp - last.t <= TAP.doubleMs &&
+      Math.hypot(e.clientX - last.x, e.clientY - last.y) <= TAP.doublePx;
+    if (!isSecond) return;
+    ignored.set(e.pointerId, e);
+    e.stopPropagation();
+  };
+  const onMove = (e: PointerEvent): void => {
+    if (ignored.has(e.pointerId)) ignored.set(e.pointerId, e);
+  };
+  const onUp = (e: PointerEvent): void => {
+    ignored.delete(e.pointerId);
+    last = e.target === world ? null : { t: e.timeStamp, x: e.clientX, y: e.clientY };
+  };
+  window.addEventListener('pointerdown', onDown, true);
+  window.addEventListener('pointermove', onMove, true);
+  window.addEventListener('pointerup', onUp, true);
+  window.addEventListener('pointercancel', onUp, true);
+  return {
+    dispose() {
+      window.removeEventListener('pointerdown', onDown, true);
+      window.removeEventListener('pointermove', onMove, true);
+      window.removeEventListener('pointerup', onUp, true);
+      window.removeEventListener('pointercancel', onUp, true);
     },
   };
 }

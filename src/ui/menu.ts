@@ -1,10 +1,10 @@
 /**
  * The menu (M4-08): one 44 px button at the top right with what is needed now and then: map
- * overlays, a new world, the performance stats. It closes on a tap anywhere else. Thin DOM; the
+ * overlays, a new world, the performance stats. A tap anywhere else only closes it. Thin DOM; the
  * controls put themselves into {@link Menu.items}.
  */
 
-import { GLASS_STYLE } from './hud';
+import { GLASS_STYLE, createShield } from './hud';
 import { icon } from './icons';
 
 export interface Menu {
@@ -73,20 +73,26 @@ export function createMenu(parent: HTMLElement = document.body): Menu {
     open = next;
     items.style.display = next ? 'flex' : 'none';
     button.setAttribute('aria-expanded', String(next));
+    shield.set(next);
   };
+  const shield = createShield(
+    {
+      inside: [items, button],
+      onClose: (byKey) => {
+        set(false);
+        if (byKey) button.focus();
+      },
+    },
+    parent,
+  );
   button.addEventListener('click', () => set(!open));
-  const outside = (e: Event): void => {
+  const onPointer = (): void => {
     byKeyboard = false;
-    const at = e.target as Node;
-    if (open && !items.contains(at) && !button.contains(at)) set(false);
   };
-  const onKey = (e: KeyboardEvent): void => {
+  const onKey = (): void => {
     byKeyboard = true;
-    if (e.key !== 'Escape' || !open) return;
-    set(false);
-    button.focus();
   };
-  window.addEventListener('pointerdown', outside, true);
+  window.addEventListener('pointerdown', onPointer, true);
   window.addEventListener('keydown', onKey, true);
   return {
     items,
@@ -95,7 +101,8 @@ export function createMenu(parent: HTMLElement = document.body): Menu {
       if (!byKeyboard) set(false);
     },
     dispose() {
-      window.removeEventListener('pointerdown', outside, true);
+      shield.dispose();
+      window.removeEventListener('pointerdown', onPointer, true);
       window.removeEventListener('keydown', onKey, true);
       button.remove();
       items.remove();

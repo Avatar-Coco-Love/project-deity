@@ -346,3 +346,5 @@ Record decisions here as they are made. Format: `YYYY-MM-DD - decision - reason`
 - 2026-12-27 - M5-54 opening the hand closes cards and questions; cards stand above the bottom row - controls and cards never cover each other.
 - 2026-12-27 - M5-54 the closed clock shows time, season and speed, a world that stands still in gold; date and speeds after a tap.
 - 2026-12-27 - M5-54 icons are SVG drawn in the code - signs of a font differ from phone to phone.
+- 2026-12-27 - M5-54 the second tap of a double tap on a control never reaches the world, judged by time and place (300 ms, 40 px) instead of a full-screen shield that lingers - it would have cost faith, and a shield would swallow a first dab or a pinch right after.
+- 2026-12-27 - M5-54 a tap beside the open menu only closes it, like every other panel (before, it also acted on the world); one Escape closes one thing.

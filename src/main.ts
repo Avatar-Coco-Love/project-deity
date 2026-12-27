@@ -14,7 +14,7 @@ import { createEffigyPrompt } from './ui/effigyPrompt';
 import { createFaithReadout } from './ui/faithReadout';
 import { createHandControl } from './ui/handControl';
 import { HandFlow } from './ui/handFlow';
-import { createBottomCorner } from './ui/hud';
+import { createBottomCorner, guardWorld } from './ui/hud';
 import { inspectionRows, resourceRows } from './ui/inspectorFormat';
 import { createInspectorPanel } from './ui/inspectorPanel';
 import { createMenu } from './ui/menu';
@@ -103,6 +103,7 @@ const seed = saved?.seed ?? parseWorldSeed(window.location.search);
 
 /** `?perf`: the raw planet data on the place card, the HUD from the start, the debug hooks. */
 const perfFlag = parsePerfFlag(window.location.search);
+guardWorld(canvas);
 const menu = createMenu();
 
 // World inspector (M2-04): tap a point to read about it; tap empty space (or close) to dismiss.
@@ -587,6 +588,7 @@ const scene = createPlanetScene(canvas, {
   },
   onPlace: (hit, x, y, onWater) => {
     if (!playing) return;
+    hand.used();
     if (shapeFlow.power) shapeFlow.tap(x, y);
     else if (hand.power === 'placeEffigy') askForEffigy(hit, y, onWater);
   },
@@ -599,6 +601,7 @@ const scene = createPlanetScene(canvas, {
   onHoldEnd: () => shapeFlow.end(),
   onHold: (hit, x, y, onWater) => {
     if (!playing) return;
+    hand.used();
     closeInspector();
     closePerson();
     if (shapeFlow.power) {

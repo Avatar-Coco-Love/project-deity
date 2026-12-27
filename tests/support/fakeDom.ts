@@ -62,6 +62,11 @@ export class FakeElement extends FakeTarget {
     this.#found.set(selector, found);
     return found;
   }
+  /** Events the code under test makes itself. */
+  readonly dispatched: { readonly type: string; readonly [key: string]: unknown }[] = [];
+  dispatchEvent(e: { readonly type: string }): void {
+    this.dispatched.push(e);
+  }
   animate(): void {}
   focus(): void {
     page.activeElement = this;
@@ -78,7 +83,8 @@ export interface FakePage {
   isShown(testid: string): boolean;
   /** A finger or mouse goes down and up on it, then its click. */
   tap(target: FakeElement | string): void;
-  send(type: string, target: FakeElement, more?: object): void;
+  /** False if it was stopped on its way to the target. */
+  send(type: string, target: FakeElement, more?: object): boolean;
   readonly focused: FakeElement | null;
 }
 
@@ -95,6 +101,17 @@ export function createFakePage(): FakePage {
     },
   });
   vi.stubGlobal(
+    'PointerEvent',
+    class {
+      constructor(
+        readonly type: string,
+        init: object,
+      ) {
+        Object.assign(this, init);
+      }
+    },
+  );
+  vi.stubGlobal(
     'window',
     Object.assign(win, {
       setTimeout: (fn: () => void, ms: number) => setTimeout(fn, ms),
@@ -107,7 +124,7 @@ export function createFakePage(): FakePage {
     if (!found) throw new Error(`No ${testid} on the page`);
     return found;
   };
-  const send = (type: string, target: FakeElement, more: object = {}): void => {
+  const send = (type: string, target: FakeElement, more: object = {}): boolean => {
     let isStopped = false;
     const event = { type, target, ...more, stopPropagation: () => (isStopped = true) };
     const up: FakeTarget[] = [];
@@ -119,7 +136,9 @@ export function createFakePage(): FakePage {
       }
     };
     run(win, true);
+    const hasArrived = !isStopped;
     for (const on of [...up, win]) run(on, false);
+    return hasArrived;
   };
   return {
     body,
