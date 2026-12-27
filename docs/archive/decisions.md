@@ -348,3 +348,11 @@ Record decisions here as they are made. Format: `YYYY-MM-DD - decision - reason`
 - 2026-12-27 - M5-54 icons are SVG drawn in the code - signs of a font differ from phone to phone.
 - 2026-12-27 - M5-54 the second tap of a double tap on a control never reaches the world, judged by time and place (300 ms, 40 px) instead of a full-screen shield that lingers - it would have cost faith, and a shield would swallow a first dab or a pinch right after.
 - 2026-12-27 - M5-54 a tap beside the open menu only closes it, like every other panel (before, it also acted on the world); one Escape closes one thing.
+- 2026-12-27 - M5-55 in the ring a power is chosen by a tap after the lift or by sliding onto it, resting 120 ms and lifting - one way is easy to find, the other is fast, and neither happens by trembling or by the lift.
+- 2026-12-27 - M5-55 the ring always opens over the finger where there is room, and its powers are 112 px away or more - the hand covers what is under it.
+- 2026-12-27 - M5-55 where no power can do anything (water, fog, effigies, villages) a hold says why instead of opening a ring of grey powers; a person counts as the ground until M5-18.
+- 2026-12-27 - M5-55 the camera stands still while the ring is open, also when it follows somebody, and goes on afterwards - the marked place must not slide away.
+- 2026-12-27 - M5-55 a second finger closes the ring - the pinch that was meant is made anew.
+- 2026-12-27 - M5-55 time stands still behind the menu's page, without changing the speed - no time passes that the player does not see.
+- 2026-12-27 - M5-55 the second click of a double tap counts only on the button of the first - a question under the finger was answered, or what lay under a closed page pressed.
+- 2026-12-27 - M5-55 the menu's page shows all values of a setting side by side instead of a button that changes them; picking an overlay closes the page, and its legend has a cross.

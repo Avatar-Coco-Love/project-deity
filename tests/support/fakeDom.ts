@@ -26,11 +26,16 @@ class FakeTarget {
 export class FakeElement extends FakeTarget {
   readonly style: Record<string, string> = {};
   readonly dataset: Record<string, string> = {};
+  constructor(readonly tag = '') {
+    super();
+  }
   readonly attributes = new Map<string, string>();
   children: FakeElement[] = [];
   parent: FakeElement | null = null;
   textContent = '';
   innerHTML = '';
+  inert = false;
+  scrollTop = 0;
   readonly #found = new Map<string, FakeElement[]>();
 
   setAttribute(name: string, value: string): void {
@@ -56,6 +61,11 @@ export class FakeElement extends FakeTarget {
     for (let at = other; at; at = at.parent) if (at === this) return true;
     return false;
   }
+  /** `selector`: tags alone, with commas. */
+  closest(selector: string): FakeElement | null {
+    if (selector.split(', ').includes(this.tag)) return this;
+    return this.parent?.closest(selector) ?? null;
+  }
   /** What `innerHTML` made: always the same two. */
   querySelectorAll(selector: string): FakeElement[] {
     const found = this.#found.get(selector) ?? [new FakeElement(), new FakeElement()];
@@ -67,11 +77,20 @@ export class FakeElement extends FakeTarget {
   dispatchEvent(e: { readonly type: string }): void {
     this.dispatched.push(e);
   }
-  animate(): void {}
+  animate(): object {
+    return {};
+  }
+  /** Every element is as large as the screen, inside a notch of 0. */
+  getBoundingClientRect(): object {
+    return { left: 0, top: 0, right: SCREEN.width, bottom: SCREEN.height, ...SCREEN };
+  }
   focus(): void {
     page.activeElement = this;
   }
 }
+
+/** Of the page (CSS px): a phone held upright. */
+export const SCREEN = { width: 412, height: 860 };
 
 const page = { activeElement: null as FakeElement | null };
 
@@ -95,7 +114,7 @@ export function createFakePage(): FakePage {
   page.activeElement = null;
   vi.stubGlobal('document', {
     body,
-    createElement: () => new FakeElement(),
+    createElement: (tag: string) => new FakeElement(tag),
     get activeElement() {
       return page.activeElement;
     },
@@ -114,8 +133,10 @@ export function createFakePage(): FakePage {
   vi.stubGlobal(
     'window',
     Object.assign(win, {
+      innerHeight: SCREEN.height,
       setTimeout: (fn: () => void, ms: number) => setTimeout(fn, ms),
-      matchMedia: () => ({ matches: false }),
+      clearTimeout: (id: ReturnType<typeof setTimeout>) => clearTimeout(id),
+      matchMedia: () => ({ matches: false, addEventListener: () => undefined }),
     }),
   );
   const all = (from: FakeElement): FakeElement[] => [from, ...from.children.flatMap(all)];
@@ -126,13 +147,18 @@ export function createFakePage(): FakePage {
   };
   const send = (type: string, target: FakeElement, more: object = {}): boolean => {
     let isStopped = false;
-    const event = { type, target, ...more, stopPropagation: () => (isStopped = true) };
+    let isOver = false;
+    const event = {
+      ...{ type, target, preventDefault: () => undefined, ...more },
+      stopPropagation: () => (isStopped = true),
+      stopImmediatePropagation: () => (isStopped = isOver = true),
+    };
     const up: FakeTarget[] = [];
     for (let at: FakeElement | null = target; at; at = at.parent) up.push(at);
     const run = (on: FakeTarget, capture: boolean): void => {
       if (isStopped) return;
       for (const l of [...on.listeners]) {
-        if (l.type === type && l.capture === capture) l.fn(event);
+        if (!isOver && l.type === type && l.capture === capture) l.fn(event);
       }
     };
     run(win, true);

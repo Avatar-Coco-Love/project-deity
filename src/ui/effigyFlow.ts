@@ -1,6 +1,6 @@
 /**
- * Raising an effigy, step by step (M4-02): hold on a place, or tap one with the effigy in the hand
- * (M5-54), confirm, and it stands; or read why not. Pure state (no DOM), tested; `effigyPrompt.ts`
+ * Raising an effigy, step by step (M4-02): choose it in the ring around a held place (M5-55), or tap a
+ * place with the effigy in the hand (M5-54), confirm, and it stands; or read why not. Pure state (no DOM), tested; `effigyPrompt.ts`
  * draws it and `main.ts` connects it to the scene and the sim. Generic in the kind of place so it
  * needs no render types.
  */

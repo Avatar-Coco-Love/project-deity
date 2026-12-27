@@ -151,14 +151,15 @@ export interface PlanetSceneOptions {
   /**
    * Called when the player holds still on a point for `TAP.holdMs` (M4-02), with the terrain point
    * under the finger (as for `onTap`; null = off the planet) and its client coordinates. `onWater`: see `HoldPlace`. No tap
-   * follows a hold.
+   * follows a hold. If it returns true the finger is its until it lifts (`onHoldMove`, `onHoldEnd`)
+   * and does not move the camera (M5-55).
    */
   readonly onHold?: (
     hit: SurfaceHit | null,
     clientX: number,
     clientY: number,
     onWater: HoldPlace['onWater'],
-  ) => void;
+  ) => boolean;
   /**
    * Instead of `onTap` while a power is on ({@link PlanetScene.setPowerUse}): the place, as for
    * `onHold`, whoever stands there.
@@ -169,9 +170,12 @@ export interface PlanetSceneOptions {
     clientY: number,
     onWater: HoldPlace['onWater'],
   ) => void;
-  /** While a power draws ({@link PlanetScene.setPowerUse}): the held pointer moved, and the hold ended. */
-  readonly onHoldMove?: (clientX: number, clientY: number) => void;
-  readonly onHoldEnd?: () => void;
+  /**
+   * After a hold that keeps its finger ({@link onHold}, or a power that draws): it moved at time `t`
+   * (of the event), and it is over: lifted, or else (`isLift` false) cancelled or joined by another.
+   */
+  readonly onHoldMove?: (clientX: number, clientY: number, t: number) => void;
+  readonly onHoldEnd?: (t: number, isLift: boolean) => void;
   /**
    * Called at the end of every animation frame (perf HUD, M1-08) with the frame's start time and
    * the main-thread time spent in the frame callback, render submit included (ms).
@@ -275,6 +279,8 @@ export interface PlanetScene {
    * it also draws (`onHold`, `onHoldMove`, `onHoldEnd`) and no longer moves the camera.
    */
   setPowerUse(use: PowerUse | null): void;
+  /** While on, the camera does not move by itself; following goes on afterwards (M5-55). */
+  setCameraStill(on: boolean): void;
   /** Shows the footprint of the brush (M4-04), or none. */
   setBrush(mark: BrushMark | null): void;
   /** Shows the inspected-point marker at `hit`, or hides it (null). */
@@ -594,11 +600,11 @@ export function createPlanetScene(
         options.onPlace?.(hit, intent.x, intent.y, onWater);
       } else if (intent.type === 'tap' && onTap) tap(intent.x, intent.y);
       if (intent.type === 'doubleTap' || intent.type === 'slideZoom') options.onSecondTap?.();
-      if (intent.type === 'holdMove') options.onHoldMove?.(intent.x, intent.y);
-      if (intent.type === 'holdEnd') options.onHoldEnd?.();
+      if (intent.type === 'holdMove') options.onHoldMove?.(intent.x, intent.y, intent.t);
+      if (intent.type === 'holdEnd') options.onHoldEnd?.(intent.t, intent.isLift);
       if (intent.type === 'hold') {
         const { hit, onWater } = pointing.hold(pick(intent.x, intent.y));
-        options.onHold?.(hit, intent.x, intent.y, onWater);
+        if (options.onHold?.(hit, intent.x, intent.y, onWater)) input.controller.tracker.keepHold();
       }
     },
   });
@@ -1118,6 +1124,9 @@ export function createPlanetScene(
       input.controller.tracker.holdDrags = use === 'stroke';
     },
     setBrush: (mark) => brush.set(mark),
+    setCameraStill(on) {
+      input.controller.isStill = on;
+    },
     setPlanet(view, detailData) {
       planetView = view;
       sentGridN = null;

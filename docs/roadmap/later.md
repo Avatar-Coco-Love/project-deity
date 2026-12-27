@@ -158,7 +158,7 @@ Open tasks that are not next, moved out of [ROADMAP.md](../ROADMAP.md) to keep i
 
 - [ ] **M5-18 - The hand: lift, place and throw**
   Goal: pick people up and decide what happens.
-  Acceptance: hold on a person lifts, as described in DESIGN.md, and never conflicts with holding on land for effigies; gentle set-down, job by workplace, throw with sim-computed flight and landing (damage, drowning, swimming home); children cannot be thrown; commands are plain data. Tests: gesture arbitration, deterministic flight, landing outcomes, child rule enforced in the sim.
+  Acceptance: hold on a person lifts, as described in DESIGN.md, and never conflicts with holding on land, which opens the ring of powers (M5-55; today a person counts as the ground they stand on); gentle set-down, job by workplace, throw with sim-computed flight and landing (damage, drowning, swimming home); children cannot be thrown; commands are plain data. Tests: gesture arbitration, deterministic flight, landing outcomes, child rule enforced in the sim.
   Depends on: M5-12, M5-15.
 
 - [ ] **M5-19 - Altar and sacrifice**

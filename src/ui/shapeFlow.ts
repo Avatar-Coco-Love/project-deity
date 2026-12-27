@@ -77,6 +77,11 @@ export class ShapeFlow<P> {
     if (this.#power) this.#tapped = this.#o.pick(x, y);
   }
 
+  /** One dab at a place that is already chosen (the ring, M5-55). */
+  dab(place: P): void {
+    if (this.#power) this.#tapped = place;
+  }
+
   move(x: number, y: number): void {
     if (this.#finger) this.#finger = { x, y, moved: true };
   }

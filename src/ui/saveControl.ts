@@ -1,5 +1,5 @@
 /**
- * The player's side of saving (M4-05): "New world" in the menu (M4-08), its
+ * The player's side of saving (M4-05): "Start a new world" on the menu's page (M4-08), its
  * question, and a card that tells when progress is not saved. Thin DOM; written only when
  * something changed. Texts: `saveText.ts`.
  */
@@ -8,8 +8,11 @@ import { MENU_BUTTON_STYLE } from './menu';
 import { NEW_WORLD_FAILED_TEXT, NEW_WORLD_TITLE, type SaveNotice } from './saveText';
 
 export interface SaveControl {
-  /** `visible`: nothing else needs the place; `notice`: what to tell, or null. */
-  update(visible: boolean, notice: SaveNotice | null): void;
+  /**
+   * `playing`: there is a world to leave; `free`: nothing else needs the place of the card;
+   * `notice`: what to tell, or null.
+   */
+  update(playing: boolean, free: boolean, notice: SaveNotice | null): void;
   dispose(): void;
 }
 
@@ -21,6 +24,8 @@ export interface SaveControlOptions {
   /** After such a failure: a new world without saving. */
   readonly onPlayUnsaved: () => void;
   readonly onReload: () => void;
+  /** The player keeps this world: the question is gone. */
+  readonly onCancel: () => void;
   /** Where the button goes. */
   readonly menu: HTMLElement;
 }
@@ -98,7 +103,11 @@ export function createSaveControl(
       b.style.opacity = next === 'working' ? '0.5' : '1';
     }
   };
-  const cancel = button('Cancel', 'new-world-cancel', () => go('closed'));
+  const keep = (): void => {
+    go('closed');
+    options.onCancel();
+  };
+  const cancel = button('Cancel', 'new-world-cancel', () => keep());
   const confirm = button('New world', 'new-world-confirm', () => {
     if (step === 'failed') options.onPlayUnsaved();
     if (step !== 'asking') return;
@@ -116,7 +125,7 @@ export function createSaveControl(
     if (e.key !== 'Escape' || step === 'closed') return;
     // It lies over everything: nothing under it is meant.
     e.stopPropagation();
-    if (step !== 'working') go('closed');
+    if (step !== 'working') keep();
   };
   window.addEventListener('keydown', onKey, true);
   // Back from the new world by the browser's back button, the page may be shown as it was left.
@@ -125,15 +134,11 @@ export function createSaveControl(
   };
   window.addEventListener('pageshow', onShow);
 
-  const open = button('New world', 'new-world', () => {
+  const open = button('Start a new world\u2026', 'new-world', () => {
     go('asking');
     cancel.focus();
   });
-  Object.assign(open.style, MENU_BUTTON_STYLE, {
-    // Last in the menu: it is asked for least.
-    order: '1',
-    display: 'none',
-  });
+  Object.assign(open.style, MENU_BUTTON_STYLE, { display: 'none' });
 
   const note = document.createElement('div');
   note.dataset['testid'] = 'save-notice';
@@ -179,13 +184,14 @@ export function createSaveControl(
 
   let shown = '';
   return {
-    update(visible, notice) {
+    update(playing, free, notice) {
+      const visible = playing && free;
       const told = notice && notice.text !== closed ? notice : null;
       if (!notice) closed = null;
-      const key = visible ? `on ${told?.text ?? ''}` : '';
+      const key = `${playing} ${visible} ${told?.text ?? ''}`;
       if (key === shown) return;
       shown = key;
-      open.style.display = visible ? 'block' : 'none';
+      open.style.display = playing ? 'block' : 'none';
       note.style.display = visible && told ? 'flex' : 'none';
       if (!told) return;
       said.textContent = told.text;

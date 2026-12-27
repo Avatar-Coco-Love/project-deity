@@ -20,8 +20,10 @@ export const FROM_EDGE = {
   bottom: `calc(env(safe-area-inset-bottom, 0px) + ${EDGE_PX}px)`,
 } as const;
 
-/** Over the cards (20, 21), so that what a control opens lies on top; under the menu (32). */
+/** Over the cards (20, 21), so that what a control opens lies on top; under the menu's page (35). */
 const CONTROLS_Z = '25';
+/** The ring around a held place: over everything but the menu's page. */
+export const RING_Z = '33';
 /** Over the world and under every control and card. */
 const SHIELD_Z = '18';
 
@@ -82,14 +84,22 @@ export function createBottomCorner(
   return corner;
 }
 
+/** The shields that are on, the last one opened on top. */
+const opened: object[] = [];
+
+/** Something open lies over the world: a finger that is still down on it from before means nothing. */
+export const isWorldCovered = (): boolean => opened.length > 0;
+
 export interface Shield {
-  set(on: boolean): void;
+  /** `shade`: another one for this time. */
+  set(on: boolean, shade?: string): void;
   dispose(): void;
 }
 
 /**
- * Closes what is open when the player touches anything else, or presses Escape. Other controls and
- * cards still take that touch; the world does not: it would open a card, or shape the land.
+ * Closes what is open when the player touches anything else, or presses Escape: one Escape closes
+ * only what was opened last. Other controls and cards still take that touch; the world does not: it
+ * would open a card, or shape the land.
  */
 export function createShield(
   options: {
@@ -131,8 +141,9 @@ export function createShield(
     if (fingers.delete(e.pointerId)) show();
   };
   const onKey = (e: KeyboardEvent): void => {
-    if (!on || e.key !== 'Escape') return;
-    e.stopPropagation();
+    if (!on || e.key !== 'Escape' || opened.at(-1) !== options) return;
+    // Nor do the shields under it hear of it.
+    e.stopImmediatePropagation();
     options.onClose(true);
   };
   // No `click` after a touch: it would land on what is there when the shield is gone.
@@ -145,12 +156,16 @@ export function createShield(
   window.addEventListener('keydown', onKey, true);
   shield.addEventListener('touchend', onTouchEnd, { passive: false });
   return {
-    set(next) {
+    set(next, shade) {
       if (next === on) return;
       on = next;
+      if (next) opened.push(options);
+      else opened.splice(opened.indexOf(options), 1);
+      if (shade !== undefined) shield.style.background = shade;
       show();
     },
     dispose() {
+      if (on) opened.splice(opened.indexOf(options), 1);
       window.removeEventListener('pointerdown', onDown, true);
       window.removeEventListener('pointerup', onUp, true);
       window.removeEventListener('pointercancel', onUp, true);
@@ -164,9 +179,13 @@ export function createShield(
  * Keeps the second tap of a double tap on a control from the world: what was tapped may be gone by
  * then, and with Raise on it would cost faith. Only a press as near and as soon after as a double tap
  * is ignored (`TAP`), so whoever goes on elsewhere, or a moment later, notices nothing. If a second
- * finger joins, two are meant and the world gets both.
+ * finger joins, two are meant and the world gets both. `isOnControl`: a finger lifted from the world
+ * now is on a control all the same, to which it slid (the ring, M5-55).
  */
-export function guardWorld(world: HTMLElement): { dispose(): void } {
+export function guardWorld(
+  world: HTMLElement,
+  isOnControl: () => boolean = () => false,
+): { dispose(): void } {
   /** Where and when a finger last left something that is not the world. */
   let last: { readonly t: number; readonly x: number; readonly y: number } | null = null;
   /** Ignored fingers that are still down, and where. */
@@ -203,7 +222,8 @@ export function guardWorld(world: HTMLElement): { dispose(): void } {
   };
   const onUp = (e: PointerEvent): void => {
     ignored.delete(e.pointerId);
-    last = e.target === world ? null : { t: e.timeStamp, x: e.clientX, y: e.clientY };
+    last =
+      e.target === world && !isOnControl() ? null : { t: e.timeStamp, x: e.clientX, y: e.clientY };
   };
   window.addEventListener('pointerdown', onDown, true);
   window.addEventListener('pointermove', onMove, true);
@@ -215,6 +235,60 @@ export function guardWorld(world: HTMLElement): { dispose(): void } {
       window.removeEventListener('pointermove', onMove, true);
       window.removeEventListener('pointerup', onUp, true);
       window.removeEventListener('pointercancel', onUp, true);
+    },
+  };
+}
+
+/**
+ * Keeps the second tap of a double tap from a button that was not there for the first: the question
+ * the first one asked, the button under a page it closed (M5-55). Such a click is dropped; twice on
+ * the same button counts twice. Judged as by {@link guardWorld}, by the time stamps of the events.
+ */
+export function guardClicks(): { dispose(): void } {
+  interface Press {
+    /** When it came down and was lifted, and where. */
+    readonly from: number;
+    readonly t: number;
+    readonly x: number;
+    readonly y: number;
+    /** The control it came down on, or the world. */
+    readonly on: EventTarget | null;
+  }
+  const controlAt = (e: Event): EventTarget | null =>
+    (e.target as Element | null)?.closest?.('button, select') ?? e.target;
+  const down = new Map<number, Pick<Press, 'from' | 'on'>>();
+  /** The last ones, as clicks may come after the next press. */
+  const presses: Press[] = [];
+  const onDown = (e: PointerEvent): void =>
+    void down.set(e.pointerId, { from: e.timeStamp, on: controlAt(e) });
+  const onUp = (e: PointerEvent): void => {
+    const start = down.get(e.pointerId);
+    down.delete(e.pointerId);
+    if (!start) return;
+    presses.push({ ...start, t: e.timeStamp, x: e.clientX, y: e.clientY });
+    if (presses.length > 4) presses.shift();
+  };
+  const onClick = (e: MouseEvent): void => {
+    // By the keyboard.
+    if (e.detail === 0) return;
+    // The last of them is its own press.
+    const [first, own] = presses.filter(({ t }) => t <= e.timeStamp).slice(-2);
+    if (!first || !own || first.on === controlAt(e)) return;
+    const isSecond =
+      own.from - first.t <= TAP.doubleMs &&
+      Math.hypot(e.clientX - first.x, e.clientY - first.y) <= TAP.doublePx;
+    if (!isSecond) return;
+    e.stopPropagation();
+    e.preventDefault();
+  };
+  window.addEventListener('pointerdown', onDown, true);
+  window.addEventListener('pointerup', onUp, true);
+  window.addEventListener('click', onClick, true);
+  return {
+    dispose() {
+      window.removeEventListener('pointerdown', onDown, true);
+      window.removeEventListener('pointerup', onUp, true);
+      window.removeEventListener('click', onClick, true);
     },
   };
 }

@@ -33,6 +33,21 @@ describe('ShapeFlow', () => {
     expect(flow.power).toBeNull();
   });
 
+  it('one dab at a chosen place, nothing more, and only with a power on (M5-55)', () => {
+    const { s, flow } = setup();
+    flow.dab('hill');
+    flow.update(0, true);
+    expect(s.cast).toEqual([]);
+    flow.use('raiseLand');
+    flow.dab('hill');
+    for (let t = 0; t < 3000; t += 16) {
+      flow.update(t, true);
+      if (s.cast.length > 0) flow.answered('raiseLand', null, t);
+    }
+    expect(s.cast).toEqual(['raiseLand@hill']);
+    expect(flow.power).toBe('raiseLand');
+  });
+
   it('without a power a hold does nothing', () => {
     const { s, flow } = setup();
     flow.start(1, 1, 0);
