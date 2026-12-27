@@ -551,3 +551,107 @@ describe('following a person (M5-53)', () => {
     expect(Math.abs(wrapAngle(p.orbit.state.yaw - Math.PI))).toBeLessThan(0.05);
   });
 });
+
+describe('a hold and a flight never outlive what they were for (M5-53)', () => {
+  /** How far a drag of 2 px moves the target. */
+  const nudge = (p: ReturnType<typeof phone>, x: number, y: number): number => {
+    const from = targetOf(p.orbit);
+    p.down(1, x, y);
+    p.move({ 1: line(x, y, x + 2, y) }, 1);
+    const way = metres(from, targetOf(p.orbit));
+    p.up(1, x + 2, y);
+    p.wait(0.5);
+    return way;
+  };
+
+  it('a press where the last drag ended takes the ground anew, whatever moved the view between', () => {
+    const between: Record<string, (p: ReturnType<typeof phone>) => void> = {
+      wheel: (p) => p.ctl.wheel(-600),
+      stop: (p) => p.ctl.flyTo({ range: 300 / M }),
+      stopFar: (p) => p.ctl.flyTo({ range: 4000 / M }),
+    };
+    for (const glide of [true, false]) {
+      for (const move of Object.values(between)) {
+        const p = phone(at(500), flat, { glide });
+        p.down(1, 150, 500);
+        p.move({ 1: line(150, 500, 250, 560) }, 6);
+        p.wait(0.5);
+        p.up(1, 250, 560);
+        move(p);
+        p.wait(2);
+        const again = nudge(p, 250, 560);
+        const control = nudge(p, 280, 560);
+        expect(again).toBeLessThan(1.5 * control);
+      }
+    }
+  });
+
+  it('nor does a press in the middle of the screen after a drag from elsewhere', () => {
+    const p = phone(at(4000));
+    p.down(1, 100, 200);
+    p.move({ 1: line(100, 200, 160, 260) }, 6);
+    p.wait(0.5);
+    p.up(1, 160, 260);
+    p.wait(0.5);
+    expect(nudge(p, W / 2, H / 2)).toBeLessThan(1.5 * nudge(p, W / 2 + 20, H / 2));
+  });
+
+  it('a zoom from elsewhere in the middle of a drag does not make the next move jump', () => {
+    for (const zoom of ['wheel', 'stop', 'follow'] as const) {
+      const p = phone(at(500));
+      p.down(1, 150, 500);
+      p.move({ 1: line(150, 500, 250, 560) }, 6);
+      if (zoom === 'wheel') p.ctl.wheel(-600);
+      if (zoom === 'stop') p.ctl.flyTo({ range: 200 / M });
+      if (zoom === 'follow') p.ctl.follow(() => latLonToVec3(0.5, 0.41));
+      p.wait(2);
+      const from = targetOf(p.orbit);
+      p.move({ 1: line(250, 560, 252, 560) }, 1);
+      expect(metres(from, targetOf(p.orbit))).toBeLessThan(0.03 * p.orbit.altitudeRatio() * M);
+    }
+  });
+
+  it('pinch, twist and wheel win at once over the flight to whom the camera follows', () => {
+    const goal = latLonToVec3(0.5, 0.4 + 400 / M);
+    const pinch = (p: ReturnType<typeof phone>): void => {
+      p.down(1, 150, 500);
+      p.down(2, 250, 400);
+      p.move({ 1: line(150, 500, 100, 550), 2: line(250, 400, 300, 350) }, 8);
+    };
+    const twist = (p: ReturnType<typeof phone>): void => {
+      p.down(1, 150, 430);
+      p.down(2, 270, 430);
+      p.move({ 1: line(150, 430, 160, 370), 2: line(270, 430, 260, 490) }, 8);
+    };
+    for (const act of [pinch, twist, (p: ReturnType<typeof phone>) => p.ctl.wheel(300)]) {
+      const p = phone(at(2000));
+      p.ctl.follow(() => goal);
+      p.wait(0.2);
+      act(p);
+      const { distance, heading } = p.orbit.state;
+      expect(distance === 1 + 2000 / M && !heading).toBe(false);
+      let last = targetOf(p.orbit);
+      for (let i = 0; i < 120; i++) {
+        p.frame();
+        // The player's height and heading stay, and the way there has no jump.
+        expect(p.orbit.state.distance).toBe(distance);
+        expect(p.orbit.state.heading).toBe(heading);
+        expect(metres(targetOf(p.orbit), last)).toBeLessThan(40);
+        last = targetOf(p.orbit);
+      }
+      expect(p.ctl.following).toBe(true);
+      expect(metres(targetOf(p.orbit), goal)).toBeLessThan(0.1);
+    }
+  });
+
+  it('a second press that rests is no hold, and still zooms when it slides', () => {
+    const p = phone(at(900));
+    p.tap(200, 500);
+    p.down(1, 200, 500);
+    p.wait(1.5);
+    p.move({ 1: line(200, 500, 200, 600) }, 10);
+    p.up(1, 200, 600);
+    expect(p.intents.some((i) => i.type === 'hold')).toBe(false);
+    expect(p.orbit.altitudeRatio() * M).toBeLessThan(600);
+  });
+});

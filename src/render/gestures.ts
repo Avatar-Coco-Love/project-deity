@@ -328,7 +328,6 @@ export class GestureTracker {
       this.#holdFired = true;
       this.#holding = this.holdDrags;
       this.#lastTap = null;
-      this.#isSecond = false;
       const p = this.#pointers.values().next().value as TrackedPointer;
       // Where the finger is now: the ground followed its small moves (up to the slop).
       this.#emit({ type: 'hold', x: p.x, y: p.y });
@@ -348,7 +347,9 @@ export class GestureTracker {
   }
 
   #canHold(): boolean {
-    return this.#pointers.size === 1 && this.#maxPointers === 1 && !this.#moved && !this.#holdFired;
+    // The second press of a double tap may rest before it slides to zoom: it is never a hold.
+    if (this.#isSecond || this.#moved || this.#holdFired) return false;
+    return this.#pointers.size === 1 && this.#maxPointers === 1;
   }
 
   /** Drops all pointers silently (e.g. on detach or window blur). */

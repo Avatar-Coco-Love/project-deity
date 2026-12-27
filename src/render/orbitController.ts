@@ -131,7 +131,12 @@ export class OrbitController {
   settings: CameraSettings = DEFAULT_CAMERA_SETTINGS;
   readonly #options: OrbitControllerOptions;
   #screen: ScreenRect;
-  /** Where the ground is held (CSS px). */
+  /**
+   * The fingers of this gesture hold the ground at (#heldX, #heldY), and nothing else has moved the
+   * camera since. A new gesture never takes over the hold of the last one.
+   */
+  #isHeld = false;
+  /** Where the ground is held, or where a glide goes on (CSS px). */
   #heldX = 0;
   #heldY = 0;
   #flight: CameraFlight | null = null;
@@ -168,15 +173,14 @@ export class OrbitController {
 
   /** Wheel zoom; `deltaY` in pixels (positive = zoom out). */
   wheel(deltaY: number): void {
-    this.#stopFlight();
+    this.#yieldFlight();
+    this.#isHeld = false;
     this.orbit.zoom(wheelToZoomFactor(deltaY));
   }
 
   /** The right mouse button: sideways turns the view about the camera, up and down tilts it. */
   look(dx: number, dy: number): void {
-    this.inertia.stop();
-    this.#stopFlight();
-    this.stopFollowing();
+    this.stop();
     if (dx !== 0) this.orbit.turn(-dx * TURN_VIEW.perPx);
     this.#tilt(-dy);
   }
@@ -212,6 +216,7 @@ export class OrbitController {
   /** The camera was put elsewhere: nothing goes on that was going on. */
   stop(): void {
     this.inertia.stop();
+    this.#isHeld = false;
     this.#followed = null;
     this.#flight = null;
   }
@@ -224,7 +229,7 @@ export class OrbitController {
     const at = this.#followed?.() ?? null;
     if (this.#followed && !at) this.stopFollowing();
     if (this.#flight) {
-      this.orbit.state = this.#flight.step(step, at ?? undefined);
+      this.orbit.state = this.#flight.step(step, at ?? undefined, this.orbit.state);
       if (this.#flight.done) this.#flight = null;
     } else if (at) this.#goWith(at, step);
   }
@@ -235,6 +240,7 @@ export class OrbitController {
 
   #fly(goal: FlightGoal): void {
     this.inertia.stop();
+    this.#isHeld = false;
     const { radius, limits, state } = this.orbit;
     const range = clamp(
       goal.range ?? state.distance - radius,
@@ -244,9 +250,15 @@ export class OrbitController {
     this.#flight = new CameraFlight(state, radius, { ...goal, range });
   }
 
-  /** A flight that brings the camera to whom it follows is not cut short: it would jump there. */
-  #stopFlight(): void {
-    if (!this.#followed) this.#flight = null;
+  /**
+   * The player changes the height, heading or tilt: a flight ends. One that brings the camera to
+   * whom it follows goes on over the ground alone, and leaves the rest to the player.
+   */
+  #yieldFlight(): void {
+    if (!this.#flight || this.#flight.isPlaceOnly) return;
+    const at = this.#followed?.();
+    const { state, radius } = this.orbit;
+    this.#flight = at ? new CameraFlight(state, radius, { at }, true) : null;
   }
 
   #goWith(at: Vec3, dt: number): void {
@@ -272,15 +284,14 @@ export class OrbitController {
   }
 
   #startGlide(x: number, y: number, vx: number, vy: number): void {
-    if (!this.settings.glide) return;
+    const speed = Math.hypot(vx, vy);
+    if (!this.settings.glide || speed === 0) return;
     // From orbit a flick mostly ends past the rim of the planet, where the ground hardly moves: it
     // counts as one in the middle.
     const { left, top, width, height } = this.#screen;
     const near = this.orbit.groundBlend();
     this.#heldX = x = left + width / 2 + (x - left - width / 2) * near;
     this.#heldY = y = top + height / 2 + (y - top - height / 2) * near;
-    const speed = Math.hypot(vx, vy);
-    if (speed === 0) return;
     let share = 1;
     if (this.settings.oneFinger === 'moves') {
       // Toward the horizon a px is a long way: what counts is the speed over the ground.
@@ -302,7 +313,9 @@ export class OrbitController {
   /** Holds the ground at a point of the page, if it is not that ground already. */
   #hold(x: number, y: number): void {
     const same = Math.abs(x - this.#heldX) < 0.01 && Math.abs(y - this.#heldY) < 0.01;
-    if (!this.orbit.isGrabbing || !same) this.orbit.grab(...this.#onScreen(x, y));
+    if (this.#isHeld && this.orbit.isGrabbing && same) return;
+    this.orbit.grab(...this.#onScreen(x, y));
+    this.#isHeld = true;
   }
 
   #carry(x: number, y: number): void {
@@ -344,10 +357,11 @@ export class OrbitController {
   /** Two fingers: the ground between them stays there, or the middle of the view if they tilt. */
   #twoFingers(i: Extract<GestureIntent, { type: 'fingers' }>): void {
     if (i.slides) this.stopFollowing();
-    this.#stopFlight();
+    if (i.scale !== 1 || i.twist !== 0 || i.tilt !== 0) this.#yieldFlight();
     // Whoever is followed stays in the middle.
     const carries = i.carries && !this.#followed;
     if (carries) this.#hold(i.x - i.dx, i.y - i.dy);
+    else this.#isHeld = false;
     if (i.scale !== 1) this.orbit.zoom(1 / i.scale);
     // The ground turns with the fingers, so the view turns the other way.
     if (i.twist !== 0) this.orbit.twist(-i.twist * TWO_FINGERS.twistRate);
@@ -359,7 +373,9 @@ export class OrbitController {
     switch (intent.type) {
       case 'grab':
         this.inertia.stop();
-        this.#stopFlight();
+        this.#isHeld = false;
+        // The way to whom the camera follows goes on: this may be a tap.
+        if (!this.#followed) this.#flight = null;
         break;
       case 'drag':
         // The trembling of a tap does not let go of whom the camera follows.
@@ -377,12 +393,14 @@ export class OrbitController {
       case 'slideZoom': {
         // About the place that was tapped.
         const carries = !this.#followed;
+        if (intent.dy !== 0) this.#yieldFlight();
         if (carries) this.#hold(intent.x, intent.y);
         this.orbit.zoom(Math.exp(-intent.dy * ZOOM.slidePerPx));
         if (carries) this.#carry(intent.x, intent.y);
         break;
       }
       case 'release':
+        this.#isHeld = false;
         this.#startGlide(intent.x, intent.y, intent.vx, intent.vy);
         break;
       case 'doubleTap': {

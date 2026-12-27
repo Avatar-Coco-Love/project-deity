@@ -525,14 +525,17 @@ describe('double tap and slide (M5-53)', () => {
     expect(ofType(out, 'tap')).toHaveLength(1);
   });
 
-  it('held still it is a hold, once, and with a power on shapes from there', () => {
+  it('held still it is no hold, with a power on neither, and can still slide', () => {
     const { g, out } = secondPress();
     g.holdDrags = true;
     g.pointerMove(1, 106, 98, 200);
     g.update(160 + TAP.holdMs);
-    g.pointerMove(1, 160, 98, 700);
-    g.pointerUp(1, 160, 98, 800);
-    expect(out.map((i) => i.type)).toEqual(['hold', 'holdMove', 'holdEnd', 'release']);
+    expect(g.press(700)).toBeNull();
+    expect(out).toEqual([]);
+    g.pointerMove(1, 104, 150, 700);
+    g.pointerMove(1, 104, 190, 716);
+    g.pointerUp(1, 104, 190, 800);
+    expect(out.map((i) => i.type)).toEqual(['slideZoom', 'slideZoom', 'release']);
   });
 
   it('a second finger makes two fingers of it', () => {

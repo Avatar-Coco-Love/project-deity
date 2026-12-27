@@ -39,6 +39,8 @@ export function lookingAt(state: OrbitState, at: Vec3): OrbitState {
 
 export class CameraFlight {
   readonly duration: number;
+  /** Moves over the ground only: range, heading and tilt stay as they are, whoever changes them. */
+  readonly isPlaceOnly: boolean;
   readonly #from: OrbitState;
   readonly #start: Vec3;
   readonly #goal: FlightGoal;
@@ -47,8 +49,9 @@ export class CameraFlight {
   readonly #r1: number;
   #time = 0;
 
-  constructor(from: OrbitState, radius: number, goal: FlightGoal) {
+  constructor(from: OrbitState, radius: number, goal: FlightGoal, isPlaceOnly = false) {
     this.#from = from;
+    this.isPlaceOnly = isPlaceOnly;
     this.#radius = radius;
     this.#goal = goal;
     this.#start = latLonToVec3(from.pitch, from.yaw);
@@ -69,11 +72,14 @@ export class CameraFlight {
     return this.#time >= this.duration;
   }
 
-  /** The state `dt` seconds on. `at`: the place aimed at, if it moves. */
-  step(dt: number, at = this.#goal.at): OrbitState {
+  /** The state `dt` seconds on. `at`: the place aimed at, if it moves; `now`: the state as it is. */
+  step(dt: number, at = this.#goal.at, now = this.#from): OrbitState {
     this.#time = Math.min(this.duration, this.#time + Math.max(0, dt));
     const t = this.#time / this.duration;
     const e = t * t * (3 - 2 * t);
+    if (this.isPlaceOnly) {
+      return at ? lookingAt(now, between(this.#start, at, t < 1 ? e : 1)) : now;
+    }
     const range = this.#r0 * Math.exp(Math.log(this.#r1 / this.#r0) * e);
     const climb = this.#r1 - this.#r0;
     const share = Math.abs(climb) > 1e-3 * this.#r0 ? (range - this.#r0) / climb : e;
