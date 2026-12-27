@@ -179,7 +179,7 @@ The owner's idea (2026-12-23): start with a single effigy outside a small villag
 - **It starts without control.** The village is neutral and runs itself; its devotion is far below 60. The player has the hand, small miracles and one person's prayers. Belief spreads person by person through witnessed deeds and rumour, and planning controls unlock when the village is won. This also teaches the game one step at a time.
 - **Everyone in the starting village has a permanent record from the start**, an exception to the rule that settlements outside control are aggregates.
 - **Losing the only believer hurts but does not end the game**: after a while someone else is drawn to the effigy.
-- **Openings are data** (group and stage, effigy, starting feelings and relationships, season, stocks, history facts), so more can be added as content grows. Ideas: a wandering band that carries its effigy; a forgotten god with a ruined effigy and old legends; a god blamed for a disaster; shipwreck survivors; an empty world where the player chooses the site.
+- **Openings are data** (group and stage, effigy, starting feelings and relationships, season, stocks, history facts), so more can be added as content grows. Ideas: a wandering band that carries its effigy; a forgotten god with a ruined effigy and old legends; a god blamed for a disaster; shipwreck survivors. Each has to begin with one effigy and one believer ("The one who finds you"), so an empty world where the player chooses the site is dropped.
 
 ### Zoom decides the controls
 | Zoom | The player controls |
@@ -235,6 +235,61 @@ Agreed in discussion; of it the record of events (M5-32) and witnesses, beliefs 
 
 **Where people think.** The owner prefers it off the main thread. Settled in D-01: their state and quick rules stay on the main thread, because the hand, the miracles and the saves need them at once; slow thinking (paths, choice of work) is cut into jobs from the first task on and moves to a worker when a measurement says so (M5-42). Reasons and budgets: "Where people think" in [simulation](systems/simulation.md).
 
+## The first believer, guidance and touch (owner discussion 2026-12-27)
+Design only; nothing here is built. It sharpens "Openings", "The hand" and "Rank, belief and inner life" above. The idea that ties it together: *you are something immense, and you come to love someone small.*
+
+### The one who finds you
+- **Every new world starts with one effigy and one person at it** (owner). They find the god by being the first to believe; the player does not pick them. They belong to a small village that does not believe yet. What the bond becomes, loving, fearful or awed, is up to the player.
+- They are the thread through the game: a face to care about, a place to return to (one tap brings the camera back to them), and the first voice the player hears. They are a favourite from the start.
+- If they die or stop believing, the next one finds the god too (no dead end, "Openings").
+- Open: at player speeds a year takes 32 minutes to 2 hours, so nobody is followed from childhood to old age in a normal game. Whether that story is wanted, and how (faster ageing, skipping ahead, a child who inherits the bond), is asked in M5-41.
+
+### Why they need you
+- **The need differs from world to world** (owner). It follows from what is true there: place, season, weather, the village, the believer's kin and character. The seed decides between those that fit, so the same seed tells the same story.
+- **It is real.** The need exists in the sim before anyone prays for it, others may suffer from it too, and helping changes it. No need is only a line of text.
+- **There is always a way to help** (owner). A need is offered only if a power the player has now, at a place in reach, eases it, and the faith of a new world pays for that. This holds for later prayers too: people do not pray to this god for what no power can do. The faith for it may have to be saved up first, and then the prayer says so.
+- **The player can see what would help** (owner): the prayer says what is wrong, a mark shows where, and the powers that would help are lit in the hand. It does not say how the deed will be read; that stays the surprise.
+- Not helping is a choice with consequences, never the end of the game: nature may solve it, or it gets worse, and another need follows.
+- Needs are a registry, so each new power adds some:
+
+| Need | What helps | Possible from |
+|---|---|---|
+| The dry spell: the village is thirsty | rain | M5-40 |
+| Cut off: steep ground on the way to water or kin | raising or lowering land | M5-40 |
+| Someone lost, out in the wild | carrying them home | M5-58 |
+| No wood, a cold hearth | a tree set down at the store | M5-59 |
+| Someone sick or hurt | healing | M5-17 |
+
+### Guidance
+Something always tells the player what they could do next, and none of it is mandatory (owner).
+- **The believer is the guide.** Their prayers are the hints; there is no separate tutorial. Ignoring them is play too.
+- **The world points before the screen does**: a glow, smoke, a sign over a head. Then a mark at the edge of the screen for what is out of view.
+- **Notices are rare** and about someone by name ("Oda is calling you").
+- **A written guide** in the menu fills in as things are discovered (M5-60).
+
+### Touch what is there, call what is not
+- **What can be seen is touched**: a hold on a person, tree or rock lifts it; it is set down or thrown.
+- **What is not there yet is called**: a hold on empty ground opens the ring (rain, lightning, effigy).
+- **The god never explains.** What a deed meant is decided by those who saw it.
+- Not chosen: drawn gestures. They are easy to get wrong on a phone and compete with moving the world.
+- **Help has a price in meaning.** Pulling up trees for the village or speeding up a building (ideas of the owner) makes some grateful, some lazy, and angers whoever loved that tree. Otherwise a god who does all the work turns people into spectators.
+- A first small form of the hand comes early (M5-58, M5-59); throwing people and wounds stay with M5-18.
+
+### Mood follows reputation
+The mood on opening the game depends on how the god is seen: *loved*, warm light, songs, flowers at the effigy; *feared*, long shadows, hushed ways, people who flinch; *in awe*, mist, distant fires, pilgrims. Height matters too: far up is vast and lonely, close down intimate. It is read from the feelings that exist and changes nothing in the sim (M5-61).
+
+### Sound and voice
+The game has no sound yet. The owner wants the spoken word to be part of the guidance. Proposed, not yet decided: an invented language of murmurs, chants and cries, with the meaning as text, because names and stories are generated and cannot all be recorded. Music by reputation. Files are made outside (a music or voice tool, or an actor) and added to the project, with their licence noted; the game calls no such service while it runs. (M5-62.)
+
+### Pace of faith
+Faith comes too fast for what there is to spend it on (owner). One effigy gives 15 per game hour, which pays for a dab of land every 13 seconds at 1x.
+- It is slowed now as a trial (M5-57) and tuned again whenever there is more to buy.
+- **Income is planned as a whole, not per source.** The measure is how many minutes a player saves up for a typical miracle. A new source (worship, legends, festivals, sacrifice) shares in that income or replaces some of it, and does not simply add to it.
+- Slower must not mean only more waiting: until rain and lightning exist, shaping land is most of what one can do.
+
+### Developer mode
+One switch, off by default (owner's idea). Off, only the game is seen. On, the tools appear: performance figures, raw values and coordinates, map overlays, 10x and 100x, later "make it rain" or "give faith". It changes what is shown and offered, never the rules. (M5-56.)
+
 ## Decisions made for the owner (2026-12-22)
 The owner delegated these; the owner can change any of them, best before the milestone named.
 - **v1 ends at an early iron age.** Eras in v1: stone, bronze, iron (shelters, water collectors, docks, farms, workshops). Solar panels and automation come later as entries in the same building catalog plus the "Technology, logistics and automation" layer. This keeps v1 finishable and matches PILLARS.md. (Before M5.)
@@ -244,7 +299,7 @@ The owner delegated these; the owner can change any of them, best before the mil
 
 - **Models are animated in the shader (2026-12-24).** People and moving parts of buildings are animated the way the animals are (M3-08): each vertex knows its part, the vertex shader turns the part about its pivot. No skeletons and no animation files. M5-31 prepares the meshes, M5-04 brings walking and idling, M5-06 working. (Before M5-31.)
 - **Defaults for people and the god (2026-12-23).** Proposed in discussion and accepted by the owner as defaults: reliable obedience with shown reasons, rare permanent limb loss, 30 to 150 named people per settlement, fear as a viable strategy, followers who can turn on the god, dark comedy without gore. (Before M5.)
-- **The default opening is the lone believer (2026-12-23)**: one worshipper, one effigy, a village to win (see "Openings"). It replaces the player placing the first effigy, which stays as a possible other opening. (M5-40, complete in M5-21.)
+- **The default opening is the lone believer (2026-12-23)**: one worshipper, one effigy, a village to win (see "Openings"). It replaces the player placing the first effigy, which stays only for worlds saved before it. (M5-40, complete in M5-21.)
 - **Visual effects (2026-12-25).** The owner asked for richer light and water. Chosen, in this order: ripples, caustics, glowing leaves, cloud shadows (M3-31); close-up shadows and baked ambient occlusion (M3-32); mist and rim light (M3-33). Left out because they cost a phone too much for what they show: planar reflection (a second scene pass, and it needs one flat mirror while the sea is curved and lakes lie at many heights), ray-marched fog, screen-space ambient occlusion, true subsurface scattering, texture maps for roughness. All effects sit behind a quality setting.
 
 ## Working efficiently
