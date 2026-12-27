@@ -66,7 +66,9 @@ export function attachOrbitInput(
     // deltaMode 1 = lines; normalize roughly to pixels.
     controller.wheel(e.deltaMode === 1 ? e.deltaY * 16 : e.deltaY);
   };
-  const prevent = (e: Event): void => e.preventDefault();
+  const prevent = (e: Event): void => {
+    if (e.cancelable) e.preventDefault();
+  };
 
   const listeners: [EventTarget, string, EventListener, AddEventListenerOptions?][] = [
     [element, 'pointerdown', onPointerDown as EventListener],
@@ -74,6 +76,8 @@ export function attachOrbitInput(
     [element, 'pointerup', onPointerUp as EventListener],
     [element, 'pointercancel', onPointerCancel as EventListener],
     [element, 'lostpointercapture', onPointerCancel as EventListener],
+    // No `click` after a touch: a tap may open a card, and the click would land on its button.
+    [element, 'touchend', prevent, { passive: false }],
     [element, 'wheel', onWheel as EventListener, { passive: false }],
     [element, 'contextmenu', prevent],
     [element, 'dblclick', prevent],

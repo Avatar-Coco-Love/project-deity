@@ -204,7 +204,7 @@ Afterwards, without new deeds: love still 40 after ten more days, fear 38 after 
 | Line | Says |
 |---|---|
 | Title | name, house, age |
-| Now | what they do or are on the way to do, and why: the need that broke the schedule, else the hour |
+| Now | what they do or are on the way to do, and why: the need that broke the schedule, hunger or thirst for whoever eats or drinks, else the hour (children and the old need not work, but lend a hand with carrying) |
 | Devotion | of 100, and the strongest of the three feelings |
 | Believes | the belief that weighs most today (`beliefWeight`; *chance* counts too): the story as they tell it, what they think you had to do with it, how sure they are (below 40, 65, 85 or above) and why. If their character is the reason, the trait of theirs that leans most to the reading is named |
 | Source | own eyes, or "Heard it from Oda", a button that leads to Oda |
@@ -212,6 +212,7 @@ Afterwards, without new deeds: love still 40 after ten more days, fear 38 after 
 
 - **Sentences are made when shown** (`storyText.ts`), never stored. Tables by kind, reading, reason and author are complete by type, and a test goes through every combination, also for kinds that nobody has beliefs about: a new kind needs four sentences, each larger than the one before. Only the size may grow in them, never who, whom or where. Plain, short English that speaks to the player as "you"; "she" or "he" as the record says, "someone" for who is in no record.
 - **Following a story.** The teller's card shows their version *of that story*, not what weighs most with them, and so on to the end; the way is that of `chainOf` (`Step.via` = the `hops` of the listener), so it never goes round. The last card says that the trail ends there: they saw it; have forgotten it; have heard it anew or see it differently since (their version now is still shown, without a link: tapped themselves they start a trail of their own); are dead (the card of the dead: name, age, how long ago, cause, and that nobody can ask them any more). A teller in no record is "someone nobody remembers", without a card.
+- **More below**: a small arrow at the bottom edge while the card has more to scroll to.
 - **Back** leads the same way back, card by card, each with the story it was left at.
 - **The village**: the card of a settlement's ground says for the three heaviest stories what share of all from the age of 6 on reads it how, and how many have not heard of it (whole percents that come to 100). Its button "Meet the people" lists everyone by family with what they do; that is the way to who is inside a hut.
 - **Fog.** If the place of an event is hidden, the card says "Something happened out of your sight." for the story, the general words for the reading, "for reasons of her own" where the reason would tell whom it helped or harmed, and that the truth cannot be seen: neither kind, size, people, place, time nor author. A test holds that the text is the same whatever the event was. An event without a place (far away, long ago) hides nothing. Whoever stands under the fog is "Out of your sight".

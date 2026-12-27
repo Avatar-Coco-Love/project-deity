@@ -101,7 +101,13 @@ import {
 import { type AmbientStats, createAmbientLayer } from './ambient/layer';
 import { createWorld } from '../world/worldQuery';
 import { createSurfaceSample, drawnWaterKind } from '../world/chunkSurface';
-import { createPointing, type HoldPlace, meansPerson, meansSettlement } from './pointing';
+import {
+  createPointing,
+  type HoldPlace,
+  isClearOfGround,
+  meansPerson,
+  meansSettlement,
+} from './pointing';
 import { encodeSeasonRain } from '../world/vegetation/snap';
 import { CHUNK_SEASON_RAIN_FIELD } from '../world/terrainChunk';
 
@@ -482,20 +488,14 @@ export function createPlanetScene(
     return { t, x, y, z, dirX: at.x, dirY: at.y, dirZ: at.z };
   };
   /** Whether a person drawn at `at` is in sight: out of the fog and not behind a hill. */
-  const isPersonSeen = ({ x, y, z }: Vec3, from: Vec3): boolean => {
-    if (!isRevealedIn(fogView, x, y, z) || fogLife(fog.valueAt(x, y, z)) < 0.5) return false;
-    const metres = Math.hypot(from.x, from.y, from.z);
-    const [dx, dy, dz] = [from.x / metres, from.y / metres, from.z / metres];
-    const { x: ox, y: oy, z: oz } = camera.position;
-    const ground = raycastSurface(ox, oy, oz, dx, dy, dz, {
+  const isPersonSeen = ({ x, y, z }: Vec3, from: Vec3): boolean =>
+    isRevealedIn(fogView, x, y, z) &&
+    fogLife(fog.valueAt(x, y, z)) >= 0.5 &&
+    isClearOfGround(from, camera.position, {
       radius: PLANET_RADIUS,
       maxHeight,
       heightFn: drawnSurfaceFn,
     });
-    // The drawn ground is coarser than the true one, the more so the farther away.
-    const slack = 3 + 0.03 * metres;
-    return !ground || (ground.t / PLANET_RADIUS) * PLANET_RADIUS_M > metres - slack;
-  };
   const tap = (clientX: number, clientY: number): void => {
     let hit = pick(clientX, clientY);
     const rect = canvas.getBoundingClientRect();

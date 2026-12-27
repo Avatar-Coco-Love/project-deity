@@ -191,6 +191,30 @@ describe('the card of a person', () => {
     expect(line(lost, 'Now')?.text).toBe('Looking for a place to live.');
   });
 
+  it('gives a reason that fits what they do', () => {
+    const now = (act: Act, block: Block, age: number): string | undefined => {
+      const who = person(1, { birth: NOW - age * TICKS_PER_YEAR });
+      const whereabouts = [where(1, { doing: { act, block, why: null } })];
+      const text = line(cardOf(tapped(1), viewOf([who], { whereabouts })), 'Now')?.text;
+      return text?.split(', because ')[1];
+    };
+    expect(now(Act.Haul, Block.Work, 10)).toBe('children lend a hand.');
+    expect(now(Act.Haul, Block.Work, 70)).toBe('the old lend a hand.');
+    expect(now(Act.Haul, Block.Work, 30)).toBe('it is time to work.');
+    expect(now(Act.Stroll, Block.Work, 70)).toBe('the old need not work.');
+    expect(now(Act.ByFire, Block.Work, 10)).toBe('children need not work.');
+    for (const block of Object.values(Block)) {
+      for (const age of [3, 10, 30, 70]) {
+        expect(now(Act.Eat, block, age)).toBe('of hunger.');
+        expect(now(Act.Drink, block, age)).toBe('of thirst.');
+      }
+    }
+    // Who had to step aside, or came at night.
+    expect(now(Act.Stroll, Block.Sleep, 30)).toBe('there is no way to bed yet.');
+    expect(now(Act.Stroll, Block.Worship, 30)).toBe('there is no way to the prayer.');
+    expect(now(Act.Stroll, Block.Worship, 3)).toBe('the smallest need not pray.');
+  });
+
   it('shows the belief that weighs most, or that there is none', () => {
     const small = land(2, { numbers: [8] });
     const events = [land(1), small];
@@ -397,11 +421,16 @@ describe('a village', () => {
   });
 
   it('names the three heaviest stories', () => {
-    const events = [1, 2, 3, 4, 5].map((n) => land(n, { numbers: [30 * n] }));
+    // By weight neither the newest nor the oldest; the days ago tell them apart.
+    const metres = [160, 10, 80, 20, 40];
+    const events = metres.map((m, i) =>
+      land(i + 1, { numbers: [m], tick: NOW - (6 - i) * TICKS_PER_DAY }),
+    );
     const beliefs = events.map((e) => belief({ event: e.id }));
     const view = viewOf([person(1, { beliefs })], { events });
     const rows = villageBeliefRows({ members: [pid(1)], home: HOME }, view);
     expect(rows.map((r) => r.label)).toEqual(['They say', '', '']);
+    expect(rows.map((r) => /\((\d+) days ago\)/.exec(r.value)?.[1])).toEqual(['6', '4', '2']);
   });
 
   it('lists its people by family, with where they are', () => {

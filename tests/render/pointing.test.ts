@@ -2,6 +2,7 @@ import { describe, expect, it } from 'vitest';
 import {
   type PointingOptions,
   createPointing,
+  isClearOfGround,
   meansPerson,
   meansSettlement,
 } from '../../src/render/pointing';
@@ -120,5 +121,36 @@ describe('a tap near a person', () => {
     expect(meansPerson(-3, 15, null, 15)).toBe(false);
     expect(meansPerson(10, null, 4, 15)).toBe(false);
     expect(meansPerson(4, null, 4, 15)).toBe(true);
+  });
+});
+
+describe('a person behind a hill', () => {
+  /** On a planet of radius 1: a ridge 40 m high from 90 to 110 m east of (0, 0, 1). */
+  const ground = {
+    radius: 1,
+    maxHeight: 60 / M,
+    heightFn: (x: number, _y: number, z: number): number => {
+      const east = (x / z) * M;
+      return (east > 90 && east < 110 ? 40 : 1) / M;
+    },
+  };
+  /** Somebody `east` metres off, their middle 2 m up, seen from `up` metres above (0, 0, 1). */
+  const isSeen = (east: number, up: number): boolean => {
+    const { dirX, dirZ } = hitAt(east);
+    const [x, z] = [dirX * (M + 2), dirZ * (M + 2)];
+    const from = { x, y: 0, z: z - (M + up) };
+    return isClearOfGround(from, { x: 0, y: 0, z: 1 + up / M }, ground);
+  };
+
+  it('is out of sight, but not before the hill or from high above', () => {
+    expect(isSeen(150, 10)).toBe(false);
+    expect(isSeen(70, 10)).toBe(true);
+    expect(isSeen(150, 400)).toBe(true);
+  });
+
+  it('is in sight though the drawn ground is a little above their feet', () => {
+    const { dirX, dirZ } = hitAt(60);
+    const from = { x: dirX * (M - 1), y: 0, z: dirZ * (M - 1) - (M + 40) };
+    expect(isClearOfGround(from, { x: 0, y: 0, z: 1 + 40 / M }, ground)).toBe(true);
   });
 });

@@ -291,7 +291,7 @@ const ownReasons = ({ their }: Reasoner): string => `for reasons of ${their} own
 const REASONS: Readonly<
   Record<ReadingReason, { readonly text: (p: Reasoner) => string; readonly tells?: true }>
 > = {
-  [ReadingReason.Common]: { text: () => 'as most would' },
+  [ReadingReason.Common]: { text: () => 'as most would think' },
   [ReadingReason.Character]: {
     text: ({ they, their, trait }) =>
       trait ? `because ${they} is ${trait}` : `because it is ${their} nature`,

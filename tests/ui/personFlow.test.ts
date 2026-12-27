@@ -92,6 +92,18 @@ describe('the open card', () => {
     expect(flow.isOpen).toBe(false);
   });
 
+  it('takes one step for two taps on a name before the next card is written', () => {
+    const flow = new PersonFlow();
+    const view = viewOf([heard]);
+    flow.openPerson(one.id);
+    const link = linkOf(shown(flow.update(view, 0)));
+    flow.follow(link);
+    flow.follow(link);
+    expect(shown(flow.update(view, 1))).toMatchObject({ back: one.name });
+    expect(flow.back()).toBe(true);
+    expect(shown(flow.update(view, 2))).toMatchObject({ back: null });
+  });
+
   it('closes when whoever it is about is not known any more', () => {
     const flow = new PersonFlow();
     flow.openPerson(12_345 as EntityId);

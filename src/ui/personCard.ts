@@ -10,7 +10,7 @@ import { localPlane } from '../shared/localPlane';
 import { type EntityId, type SurfacePoint, assertNever } from '../shared/types';
 import { findEvent } from '../sim/chronicle';
 import { YEAR_LENGTH_DAYS, dayOf } from '../sim/clock';
-import { ACTS, Act, type AgeGroup, Block, type Doing, NEEDS, ageGroup } from '../sim/daily';
+import { ACTS, Act, Block, type Doing, NEEDS, Need, SMALL_CHILD_AGE, ageGroup } from '../sim/daily';
 import { isRevealedIn } from '../sim/fog';
 import {
   arrivalTick,
@@ -121,17 +121,30 @@ const GOING: Readonly<Record<Act, string>> = {
   [Act.Worship]: 'going to pray',
 };
 
-/** Why, when no need drives them: the hour. Work is for the grown, prayer not for the smallest. */
-function hourText({ act, block }: Doing, group: AgeGroup): string {
+/**
+ * Why, when no need breaks their day: what they eat or drink for, else the hour. Work is for the
+ * grown, though the others lend a hand, and prayer not for the smallest.
+ */
+function hourText({ act, block }: Doing, age: number): string {
+  if (act === Act.Eat || act === Act.Drink) {
+    return `of ${NEEDS[act === Act.Eat ? Need.Hunger : Need.Thirst]?.name ?? ''}`;
+  }
+  const group = ageGroup(age);
   switch (block) {
     case Block.Sleep:
-      return 'it is time to sleep';
+      return act === Act.Sleep ? 'it is time to sleep' : 'there is no way to bed yet';
     case Block.Free:
       return 'it is a free hour';
     case Block.Worship:
-      return act === Act.Worship ? 'it is the hour of prayer' : 'the smallest need not pray';
+      if (act === Act.Worship) return 'it is the hour of prayer';
+      return age <= SMALL_CHILD_AGE
+        ? 'the smallest need not pray'
+        : 'there is no way to the prayer';
     case Block.Work:
-      if (group !== 'adult') return `${group === 'child' ? 'children' : 'the old'} need not work`;
+      if (group !== 'adult') {
+        const who = group === 'child' ? 'children' : 'the old';
+        return act === Act.Haul ? `${who} lend a hand` : `${who} need not work`;
+      }
       return act === Act.Work || act === Act.Haul
         ? 'it is time to work'
         : 'there is no work just now';
@@ -167,7 +180,7 @@ export function doingText(
   if (!w || isOutOfSight(w, view)) return `${text}.`;
   const { why } = w.doing;
   if (why !== null) return `${text}, because of ${NEEDS[why]?.name ?? ''}.`;
-  return `${text}, because ${hourText(w.doing, ageGroup(ageAt(person, view.tick)))}.`;
+  return `${text}, because ${hourText(w.doing, ageAt(person, view.tick))}.`;
 }
 
 /** `64 of 100, mostly awe`. */

@@ -39,12 +39,15 @@ export class PersonFlow {
     this.#go([{ at: 'people', settlement }]);
   }
 
-  /** On from the open card, which stays with the story it shows. */
+  /**
+   * On from the open card, which stays with the story it shows. Only from a card that is written:
+   * a second tap before the next one is shown does nothing.
+   */
   follow(step: Step): void {
     const steps = [...this.#steps];
     const from = steps.pop();
-    if (!from) return;
-    const event = this.#card?.kind === 'person' ? this.#card.event : null;
+    if (!from || !this.#card) return;
+    const event = this.#card.kind === 'person' ? this.#card.event : null;
     this.#go([...steps, from.at === 'person' && event !== null ? { ...from, event } : from, step]);
   }
 

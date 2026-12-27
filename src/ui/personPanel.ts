@@ -80,7 +80,30 @@ export function createPersonPanel(
   };
   const story = body();
   const list = body();
-  root.append(header, story, list);
+  /** The last thing in the open body: while it is out of sight, there is more to scroll to. */
+  const end = document.createElement('div');
+  end.style.height = '1px';
+  const more = document.createElement('div');
+  more.dataset['testid'] = 'person-more';
+  more.setAttribute('aria-hidden', 'true');
+  more.textContent = '\u25be';
+  Object.assign(more.style, {
+    position: 'absolute',
+    inset: 'auto 0 0',
+    height: '32px',
+    display: 'none',
+    alignItems: 'flex-end',
+    justifyContent: 'center',
+    borderRadius: '0 0 12px 12px',
+    background: 'linear-gradient(transparent, rgb(11, 13, 23) 75%)',
+    pointerEvents: 'none',
+  } satisfies Partial<CSSStyleDeclaration>);
+  // Watched, not measured: asking for sizes at every write would cost a layout.
+  const watch = new IntersectionObserver((entries) => {
+    more.style.display = entries.at(-1)?.isIntersecting ? 'none' : 'flex';
+  });
+  watch.observe(end);
+  root.append(header, story, list, more);
   parent.append(root);
 
   /** The lines of a person, made as they are needed. */
@@ -178,6 +201,8 @@ export function createPersonPanel(
       back.style.display = to === null && !isList ? 'none' : 'block';
       if (isList) showPeople(card);
       else showPerson(card);
+      const open = isList ? list : story;
+      if (open.lastChild !== end) open.append(end);
       if (!turned && visible) return;
       visible = true;
       root.style.display = 'flex';
@@ -196,6 +221,7 @@ export function createPersonPanel(
       return visible;
     },
     dispose() {
+      watch.disconnect();
       root.remove();
     },
   };
