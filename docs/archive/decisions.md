@@ -326,3 +326,12 @@ Record decisions here as they are made. Format: `YYYY-MM-DD - decision - reason`
 - 2026-12-27 - M5-36 rain is told of only when it ends the wait of a dry spell, and everyone of the settlement knows of the dry spell at once - rain on an ordinary day is no story, and a dry spell has no moment to witness.
 - 2026-12-27 - M5-36 storms keep people in for at most 12 h and rain for 6 h, then only the cold does; the fire is out in both - they are seen to hide, but no wet land locks a village in.
 - 2026-12-27 - HUD: one hand button that fans out plus a hold on a place, upright first; camera controls (M5-53) are built before it (M5-54) - the owner wants less on the screen and chose from mock-ups.
+- 2026-12-27 - M5-53 one finger holds the ground point it took, worked out from the start of the drag; toward the horizon the ground falls behind the finger - a drag out and back returns exactly, and a finger near the horizon does not drag kilometres.
+- 2026-12-27 - M5-53 north stays on the screen while dragging, except for ground beyond 72 degrees of latitude, which rolls the planet - keeping north there would spin the world under the finger.
+- 2026-12-27 - M5-53 pinch, twist and tilt have dead zones of their own, and a later one needs twice as much - several work together only when each is clearly meant.
+- 2026-12-27 - M5-53 the player's tilt is an offset on the automatic one, full up to 0.3R of range, gone and forgotten at 1.2R, not saved - from orbit the planet is always seen straight.
+- 2026-12-27 - M5-53 a tap still acts at once; a second tap or slide closes the card that the first opened, and a new card lets touches through for 300 ms - no waiting on every tap for the sake of the double tap.
+- 2026-12-27 - M5-53 a double tap flies closer and no longer goes home; the way out is the compass (World) or tap and slide up - the owner asked for it.
+- 2026-12-27 - M5-53 compass stops are heights over the place in view and keep the heading; north is an entry of its own - each does one thing.
+- 2026-12-27 - M5-53 following goes on when the card is closed and through zoom, twist, tilt and stops; only moving the ground, or losing the person (death, fog), ends it - one wants to look around at whom one follows.
+- 2026-12-27 - M5-53 the right mouse button turns and tilts - on a desktop there is no second finger.
