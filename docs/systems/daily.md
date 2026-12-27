@@ -2,7 +2,7 @@
 Part of the [architecture index](../ARCHITECTURE.md). A section named in quotes ("Fog of war") that is not on this page is found through that index.
 
 **Interfaces** (stable: a change updates this list in the same PR):
-- What someone does and why: `Whereabouts.doing: Doing { act, block, why }`, their needs: `Whereabouts.needs` (by `Need`), whether they are in a hut: `isIndoors(whereabouts, tick)`, whether they sleep: `isAsleep(whereabouts, tick)`; words for a card: `ACTS[act].name`, `NEEDS[need].name`
+- What someone does and why: `Whereabouts.doing: Doing { act, block, why }`, their needs: `Whereabouts.needs` (by `Need`), whether they are in a hut: `isIndoors(whereabouts, tick)`, whether they sleep: `isAsleep(whereabouts, tick)`; words for a card: `ACTS[act].name` (when they are there; on the way `ui/personCard.ts` has its own), `NEEDS[need].name`
 - Needs: `needsAfter(needs, surroundings) -> Needs`, `urgentNeed(needs, asleep, canEase) -> Need | null`
 - Hours: `createSchedule(place) -> { blockAt(tick, shift?, earlier?), timeOfDay(tick) }`, `sunOfDay(day, lat, lon) -> { dawn, dusk, rises }`
 - Choosing: `actForBlock(person, block, needs, last, tick, seed) -> Act`, `chooseGoal(id, act, tick, place) -> { to, faces, into } | null`, `shiftOf(id, seed)`, `stayTicks`

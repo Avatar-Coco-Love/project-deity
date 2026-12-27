@@ -314,3 +314,8 @@ Record decisions here as they are made. Format: `YYYY-MM-DD - decision - reason`
 - 2026-12-27 - M5-34 the bonus for the teller's reading is 12, not 30 - stories should visibly change their meaning: at 12 most villages see one turn into another miracle on the first day, at 24 about one in five.
 - 2026-12-27 - M5-34 people talk outdoors or within one hut, not through walls - the same rule as for who sees something.
 - 2026-12-27 - M5-34 tellings are a signal (`StoryTold`), nothing is saved of them - who tells whom follows from seed, tick and places, and a belief names its teller.
+- 2026-12-27 - M5-35 a belief about an event under the fog is shown without what, whom, where, when and how large; only the reading, how sure they are and who told them - people may speak of it, but the player must not learn from words what the fog hides.
+- 2026-12-27 - M5-35 a tap means a person before the ground, not on the sign of their settlement, not if an animal is nearer, and not below 8 px - else a crowd would hide the ground and the sign of its own village.
+- 2026-12-27 - M5-35 who is in a hut is reached through a list of all people on the settlement's card, by family - one list serves day and night, and it stays in order while people come and go.
+- 2026-12-27 - M5-35 a followed story shows the teller's version of that story and ends where `chainOf` ends, with a way back card by card - a chain that jumped to what weighs most with each could not be followed.
+- 2026-12-27 - M5-35 the shares of a village count all from the age of 6 on, with those who have not heard of it - a story that three people know must not look like the belief of all.

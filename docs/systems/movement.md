@@ -8,7 +8,7 @@ Part of the [architecture index](../ARCHITECTURE.md). A section named in quotes 
 - Things smaller than a cell: `Round { east, north, radius }`, `bend(points, rounds, isOpen)`, `isClearOfRounds(ground, walk, tick, indoors)` (`rounds.ts`, `path.ts`)
 - `SimView.layouts: VillageLayout[]` comes from here (see "Settlements"); `MovementSystemOptions.take(settlement, resource, units)` is how meals reach the stores
 - Flat map: `localPlane(p) -> { at(east, north), locate(p, out) }` (`src/shared/localPlane.ts`)
-- Drawing (`src/render/people/`): `createPeopleLayer({ radius, uniforms, surfaceAt, surfaceHeight }) -> PeopleLayer { object, stats, reservedTriangles, update(frame), shown(), dispose() }`, `PEOPLE_TRIANGLES`; `PlanetScene.setPeople(people, whereabouts)` every frame
+- Drawing (`src/render/people/`): `createPeopleLayer({ radius, uniforms, surfaceAt, surfaceHeight }) -> PeopleLayer { object, stats, reservedTriangles, update(frame), shown(), pick(x, y, view, isSeen), dispose() }`, `PEOPLE_TRIANGLES`; `PlanetScene.setPeople(people, whereabouts)` every frame
 
 ## Movement (M5-04, `src/sim/movement/`)
 Everyone in a settlement with a home has a place and walks about. The seven points of "Where people think" hold; this is how.
@@ -55,5 +55,7 @@ Everyone in a settlement with a home has a place and walks about. The seven poin
 - They turn over ~0.2 s, and at the end toward what they came for (`faces`).
 
 **On the ground**: height and slope of the terrain as drawn (`PlanetLod.surfaceAt`), feet on the slope, legs upright. Under the fog of war nobody is seen (`fogLife`). Hidden while an overlay is on.
+
+**Tapped** (M5-35, `pick`): whoever was drawn last frame at least 8 px high (`TAP_PERSON_PX`, up to ~200 m on a phone) and is nearest to the finger, within 24 px of their body. `isSeen` (the scene) refuses those under the fog, drawn or by cell, and those behind a hill (a ray to their middle that meets the ground earlier). Worked out at the tap only.
 
 **Cost**: 0.1-0.2 ms of main thread with 41 people in the app, 0.15 ms with 150 in node. Debug: `__deityDebug.people()` (with `?perf`).
