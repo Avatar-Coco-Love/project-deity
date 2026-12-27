@@ -1,7 +1,7 @@
 /**
  * What a trait, a like or a dislike does, as data for the systems that come later: mood and
- * relationships (M5-13), work speed and job choice (M5-06). Only how events are read is used so far
- * (M5-33, `sim/beliefs/reading.ts`).
+ * relationships (M5-13), work speed and job choice (M5-06). Only how events are read and
+ * retold is used so far (M5-33, M5-34, `sim/beliefs`).
  */
 
 import type { Reading } from '../../shared/chronicle';
@@ -49,6 +49,10 @@ export type Effect =
   | { readonly on: 'jobChoice'; readonly skill: Skill; readonly points: number }
   /** Points (of 100) toward one way to read an event, or away from it. */
   | { readonly on: 'reading'; readonly reading: Reading; readonly points: number }
+  /** Points (of 100) added to the trust in whoever tells them something (M5-34). */
+  | { readonly on: 'trust'; readonly points: number }
+  /** Points (of 100) added to the chance that a story grows when they tell it (M5-34). */
+  | { readonly on: 'growth'; readonly points: number }
   /** Factor on how fast friendships or grudges grow. */
   | {
       readonly on: 'relationships';

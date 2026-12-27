@@ -6,7 +6,7 @@
  * Skeletons only; fields will grow as systems are built.
  */
 
-import type { ChronicleEvent } from './chronicle';
+import type { ChronicleEvent, EventId, Reading } from './chronicle';
 import type { Command, TimeSpeed } from './commands';
 import type { EntityId, SurfacePoint, Tick } from './types';
 
@@ -86,6 +86,22 @@ export type CommandRejectionReason =
 export interface EventRecordedEvent {
   readonly type: 'EventRecorded';
   readonly event: ChronicleEvent;
+}
+
+/** One person told another of an event (M5-34): what they believe about it is in their records. */
+export interface StoryToldEvent {
+  readonly type: 'StoryTold';
+  readonly teller: EntityId;
+  readonly listener: EntityId;
+  readonly event: EventId;
+  /** What the teller believes. */
+  readonly reading: Reading;
+  /**
+   * What came of it: `new` = the listener had no belief about it, `turned` = changed their mind,
+   * `surer` = believed the same, `unmoved` = nothing, `doubted` = they do not trust the teller.
+   */
+  readonly heard: 'new' | 'turned' | 'surer' | 'unmoved' | 'doubted';
+  readonly tick: Tick;
 }
 
 /** A command was refused; it changed nothing. */
@@ -181,6 +197,7 @@ export type GameEvent =
   | PeopleSettledEvent
   | TerrainEditedEvent
   | EventRecordedEvent
+  | StoryToldEvent
   | CommandRejectedEvent
   | DayStartedEvent
   | SeasonChangedEvent

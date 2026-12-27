@@ -4,8 +4,8 @@
  * headless in tests with a fixed seed and a fixed number of ticks. It owns the world time (tick
  * and time speed), the effigies (M4-02), the faith (M4-03) and the terrain edits (M4-04), the
  * people, their settlements (M5-03) and where they walk (M5-04), and the chronicle of what happened
- * (M5-32) with what people believe about it (M5-33), emits calendar events and advances the weather (M2-10, a `WeatherSystem`) and the
- * wildlife (M3-07, a `WildlifeSystem`), both worker-backed in the app; later systems become sim
+ * (M5-32) with what people believe (M5-33) and tell each other about it (M5-34), emits calendar events and
+ * advances the weather (M2-10, a `WeatherSystem`) and the wildlife (M3-07, a `WildlifeSystem`), both worker-backed in the app; later systems become sim
  * systems stepped from {@link Sim.tick}, and heavy ones move to a worker behind the same interface.
  * See docs/ARCHITECTURE.md, "Simulation loop" and "Day/night and seasons".
  */
@@ -20,7 +20,7 @@ import type {
 import { DEFAULT_WORLD_SEED } from '../shared/seed';
 import type { EventId } from '../shared/chronicle';
 import { hashString } from '../shared/rng';
-import { type Felt, createFelt, isReadable, witness } from './beliefs';
+import { type Felt, createFelt, isReadable, isTellingTick, tellStories, witness } from './beliefs';
 import { type Chronicle, createChronicle, eventFinder } from './chronicle';
 import { type Effigy, type EffigyWorld, createEffigySystem, effigyRevealRadius } from './effigies';
 import { FAITH_UNITS, createFaithStore, effigyCost, effigyFaithPerHour } from './faith';
@@ -315,6 +315,21 @@ export function createSim(options: SimOptions = {}): Sim {
     view = null;
   }
 
+  /** Whoever has their turn tells somebody near what they believe (M5-34). */
+  function talk(): void {
+    // Their turn is one of those at which they are stepped.
+    const tellers = movement.turnsAt(tick).filter((id) => isTellingTick(id, tick));
+    if (tellers.length === 0) return;
+    const { whereabouts } = movement;
+    const find = eventFinder(chronicle.chronicle);
+    settlements.change((people) => {
+      const scene = { seed: hashSeed, tick, whereabouts, find };
+      const { people: after, told } = tellStories(people, tellers, scene);
+      pending.push(...told);
+      return after;
+    });
+  }
+
   function apply(command: Command): void {
     switch (command.type) {
       case 'SetTimeSpeed': {
@@ -381,6 +396,7 @@ export function createSim(options: SimOptions = {}): Sim {
     const settled = settlements.advance(tick);
     movement.advance(tick);
     lookAround();
+    talk();
     if (chronicle.isSweepDue(tick)) {
       settlements.fade(tick);
       const before = chronicle.chronicle;

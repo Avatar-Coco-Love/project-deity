@@ -210,7 +210,7 @@ describe('a reading', () => {
     expect(readings({ feelings: { love: 0, fear: 100, awe: 0 } })[Wrath]).toBeGreaterThan(0.5);
   });
 
-  it('mostly keeps the reading of whoever tells of it, and sometimes turns (for M5-34)', () => {
+  it('mostly keeps the reading of whoever tells of it, and sometimes turns', () => {
     const alone = readings({ feelings: { love: 0, fear: 0, awe: 60 } });
     const told = readings({ feelings: { love: 0, fear: 0, awe: 60 } }, {}, Wrath);
     expect(told[Wrath]).toBeGreaterThan(alone[Wrath] + 0.3);

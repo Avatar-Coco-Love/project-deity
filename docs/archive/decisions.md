@@ -307,3 +307,10 @@ Record decisions here as they are made. Format: `YYYY-MM-DD - decision - reason`
 - 2026-12-26 - M5-33 beliefs are packed beside the people in the save, not within their records - the records keep their version, and 2,400 beliefs take 47 KB instead of 220.
 - 2026-12-26 - M5-33 feelings of the moment are worked out when asked for and never saved - they follow from saved beliefs and the day, so closing the game changes nothing.
 - 2026-12-26 - M5-33 a new witnessed event and the start of a day may take longer than the chronicle's 1 (4) ms, within the village's 3 (8) - they are rare single steps, the means hold, and M5-41 checks them on a phone.
+- 2026-12-27 - M5-34 a teller tells first what the listener has not heard, then what weighs most - else the greatest deed is repeated for days and smaller ones after it are never told.
+- 2026-12-27 - M5-34 a story grows old from the day of the event, not from when somebody heard it, and is not kept if it would weigh next to nothing or less than all else on a full mind - else retelling renews it for ever.
+- 2026-12-27 - M5-34 being told the same by whom they have it from, or by who has it from them, makes nobody surer - two people would talk each other into certainty.
+- 2026-12-27 - M5-34 who hears of a miracle never changes their mind to chance, and own eyes do not protect chance - a miracle told is no argument against one.
+- 2026-12-27 - M5-34 the bonus for the teller's reading is 24, not 30 - with 30 only 1-3 % of the stories in a village turned.
+- 2026-12-27 - M5-34 people talk outdoors or within one hut, not through walls - the same rule as for who sees something.
+- 2026-12-27 - M5-34 tellings are a signal (`StoryTold`), nothing is saved of them - who tells whom follows from seed, tick and places, and a belief names its teller.

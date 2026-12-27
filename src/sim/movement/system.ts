@@ -68,6 +68,8 @@ export interface MovementSystem {
    * when one of them moves. None before the world is there.
    */
   readonly layouts: readonly VillageLayout[];
+  /** Who is stepped at `tick` (`isStepOf`), so that nobody has to look through everyone. */
+  turnsAt(tick: Tick): readonly EntityId[];
   /** Whoever has no place yet gets one at once. */
   setWorld(world: WalkWorld | null, tick: Tick): void;
   /**
@@ -158,7 +160,9 @@ export function createMovementSystem(options: MovementSystemOptions): MovementSy
   const pose = createWalkPose();
 
   let world: WalkWorld | null = null;
-  const all = new Map<EntityId, Whereabouts>();
+  let all = new Map<EntityId, Whereabouts>();
+  /** Whether `all` is in the order of the ids. */
+  let inOrder = false;
   let list: readonly Whereabouts[] | null = null;
   let layouts: readonly VillageLayout[] = Object.freeze([]);
   let camps = new Map<EntityId, Camp>();
@@ -179,6 +183,7 @@ export function createMovementSystem(options: MovementSystemOptions): MovementSy
   const set = (next: Whereabouts): void => {
     const before = all.get(next.id)?.thought;
     if (before && before !== next.thought) thinker.forget(before.request.id);
+    if (!all.has(next.id)) inOrder = false;
     all.set(next.id, Object.freeze(next));
     list = null;
   };
@@ -259,10 +264,30 @@ export function createMovementSystem(options: MovementSystemOptions): MovementSy
   const blockAt = (person: Person, { schedule }: Camp, tick: Tick): Block =>
     schedule.blockAt(tick, shiftOf(person.id, seed), DAY.bedEarlier[ageGroup(ageAt(person, tick))]);
 
+  /**
+   * If the same people live in the same houses, as when somebody has only changed their mind (many
+   * times an hour, M5-34), keeps their new records and has nothing else to do.
+   */
+  const takeOver = (now: readonly Person[], before: readonly Person[]): boolean => {
+    if (now.length !== before.length) return false;
+    for (let i = 0; i < now.length; i++) {
+      const [p, q] = [now[i] as Person, before[i] as Person];
+      if (p !== q && (p.id !== q.id || p.house !== q.house)) return false;
+    }
+    for (let i = 0; i < now.length; i++) {
+      const p = now[i] as Person;
+      if (p !== before[i]) persons.set(p.id, p);
+    }
+    return true;
+  };
+
   /** Brings everything up to who lives where now. */
   const sync = (tick: Tick): void => {
     const people = options.people();
     const settlements = options.settlements();
+    if (seenPeople && people !== seenPeople && takeOver(people.persons, seenPeople.persons)) {
+      seenPeople = people;
+    }
     if (people === seenPeople && settlements === seenSettlements) return;
     if (
       people === seenPeople &&
@@ -541,11 +566,14 @@ export function createMovementSystem(options: MovementSystemOptions): MovementSy
 
   return {
     get whereabouts() {
-      return (list ??= Object.freeze([...all.values()].sort((a, b) => a.id - b.id)));
+      if (!inOrder) all = new Map([...all].sort(([a], [b]) => a - b));
+      inOrder = true;
+      return (list ??= Object.freeze([...all.values()]));
     },
     get layouts() {
       return layouts;
     },
+    turnsAt: (tick) => turns[tick % stepTicks] ?? [],
     setWorld(next, tick) {
       world = next;
       for (const camp of camps.values()) camp.ground = null;

@@ -379,6 +379,16 @@ Design: "Fog of war" and "Save system" in ARCHITECTURE.md; followers do not exis
   Not as designed: outdoors not everyone notices, the chance falls with the distance; the base points are never the reason given; a new belief is never the one dropped at the cap; a changed mind leaves nothing behind. Witnessing costs 0.12 ms per event for 150 people, 1.1 ms at worst, not 10 us.
   Left over: telling (M5-34), the card (M5-35), eased needs (M5-36), prayer (M5-38) and values (M5-43) as terms of a reading. A stroke over midnight that nobody saw begin starts anew; that stays.
 
+- [x] **M5-34 - Rumour**
+  Goal: stories spread and change.
+  Acceptance: telling, trust, changed readings, growing stories and chains by `hops`, as in "Beliefs"; feuding houses hardly believe each other; numbers in params. Tests: half of a village of 36 knows a great deed within half a game day; a doubted or feuding teller fails; every chain ends over a long run with forgetting and retelling; stories turn at a rate within set bounds over many seeds; 100x agrees with 1x.
+  Notes: left by M5-33: `readEvent` has the *told* bonus and `withBelief` takes what a listener makes of it; `ReadingReason.Told`, `from`, `hops` and `grown` are there and saved, nothing sets them yet. Of 41 people 14 see land rise 600 m away by day, a few by night.
+  Cost: the chronicle's line of the people budget (~0.5 ms per game hour for 150, spread).
+  Depends on: M5-33.
+  Done (2026-12-27): `sim/beliefs/rumour.ts` (who tells whom, trust, hearing, `chainOf`), `RUMOUR`, traits that lean to `trust` and `growth`, signal `StoryTold`. The save format did not change. See "Beliefs" in [chronicle](../systems/chronicle.md).
+  Not as designed: news comes first; a story grows old from the day of the event, and what is old, doubtful or lighter than all they have is not kept; an echo makes nobody surer; the *told* bonus is 24 instead of 30, so that stories turn now and then; walls of huts are in the way. Telling costs 0.3-1.7 ms per game hour for 150 people, not ~0.5.
+  Left over: sentences per growth step (M5-35), standing still to talk (M5-47), the pace of winning a village (M5-40).
+
 ## Design tasks
 
 - [x] **D-01 - Chronicle, beliefs and where people think**
