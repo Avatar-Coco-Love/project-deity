@@ -369,6 +369,16 @@ Design: "Fog of war" and "Save system" in ARCHITECTURE.md; followers do not exis
   Not as designed: the fields only witnesses and readers need come with them (M5-33); reports merge by the distance to the beginning of an event, so nothing else has to be saved; a sweep also comes early when there is too much; people remember that they settled.
   Left over: fields for witnesses, beliefs as roots, effigies and land forgotten after a day until somebody believes something about them (M5-33); how numbers of merged weather add up (M5-36).
 
+- [x] **M5-33 - Witnesses, beliefs and feelings**
+  Goal: people make up their minds about what they saw.
+  Acceptance: beliefs, `READINGS` and the reading function as in "Beliefs", with leanings of the traits (values come with M5-43); witnesses found in the tick of the event; feelings worked out from settled feelings and beliefs, devotion from those; readings also for deeds of people (`SavedLife`, `BurnedStore`); caps and letting go; saved, old saves keep their feelings; a debug hook lists beliefs. Tests: the same deed read differently by a devout, a doubting and a harmed person; the same event with another `by` gives the same beliefs and feelings; repeats count less; day and night leave part of the village without a witness; feelings the same after closing and reopening at any moment; determinism at all speeds and across a save.
+  Notes: left by M5-05: whoever is asleep or in a hut (`isAsleep`, `isIndoors`) is no witness. Left by M5-32: `EventKindInfo` gets `seenFromM`, `loud`, `readings` and `touched` here, with values for every kind there is; beliefs join `rememberedEvents` and `forgetEvents`, until then effigies and shaped land are forgotten at the next day; a merged report comes without a signal and must add no belief.
+  Cost: the chronicle's line of the people budget (~10 us per event for 150 people).
+  Depends on: M5-05, M5-32.
+  Done (2026-12-26): `sim/beliefs/` (reading, witnesses, feelings of the view), `people/beliefs.ts` (a person's beliefs, shares, letting go) and their packed form; `EVENTS` says who sees a kind and what can be made of it; nine traits lean to readings. `SimView.feelings`, `__deityDebug.beliefs()`. Save version 6. See "Beliefs", "Forgetting" and "Size and cost" in [chronicle](../systems/chronicle.md).
+  Not as designed: outdoors not everyone notices, the chance falls with the distance; the base points are never the reason given; a new belief is never the one dropped at the cap; a changed mind leaves nothing behind. Witnessing costs 0.12 ms per event for 150 people, 1.1 ms at worst, not 10 us.
+  Left over: telling (M5-34), the card (M5-35), eased needs (M5-36), prayer (M5-38) and values (M5-43) as terms of a reading. A stroke over midnight that nobody saw begin starts anew; that stays.
+
 ## Design tasks
 
 - [x] **D-01 - Chronicle, beliefs and where people think**

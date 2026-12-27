@@ -1,5 +1,6 @@
 /** Character traits (M5-02): a registry. A new trait is a new entry, with its effect. */
 
+import { Reading } from '../../shared/chronicle';
 import type { Effects } from './effects';
 import { Skill } from './skills';
 
@@ -37,6 +38,7 @@ export const TRAITS = [
     name: 'brave',
     opposite: Trait.Timid,
     effects: [
+      { on: 'reading', reading: Reading.Wonder, points: 8 },
       { on: 'jobChoice', skill: Skill.Hunting, points: 20 },
       { on: 'mood', when: 'storm', points: 4 },
     ],
@@ -45,6 +47,7 @@ export const TRAITS = [
     name: 'timid',
     opposite: Trait.Brave,
     effects: [
+      { on: 'reading', reading: Reading.Wrath, points: 16 },
       { on: 'jobChoice', skill: Skill.Hunting, points: -25 },
       { on: 'mood', when: 'storm', points: -10 },
       { on: 'mood', when: 'sawDeath', points: -10 },
@@ -88,6 +91,7 @@ export const TRAITS = [
     name: 'kind',
     opposite: Trait.Vengeful,
     effects: [
+      { on: 'reading', reading: Reading.Mercy, points: 6 },
       { on: 'relationships', grows: 'grudge', factor: 0.5 },
       { on: 'jobChoice', skill: Skill.Healing, points: 20 },
     ],
@@ -95,12 +99,16 @@ export const TRAITS = [
   {
     name: 'vengeful',
     opposite: Trait.Kind,
-    effects: [{ on: 'relationships', grows: 'grudge', factor: 2 }],
+    effects: [
+      { on: 'reading', reading: Reading.Wrath, points: 10 },
+      { on: 'relationships', grows: 'grudge', factor: 2 },
+    ],
   },
   {
     name: 'cheerful',
     opposite: Trait.Gloomy,
     effects: [
+      { on: 'reading', reading: Reading.Mercy, points: 8 },
       { on: 'mood', when: 'sunshine', points: 5 },
       { on: 'mood', when: 'withFamily', points: 5 },
       { on: 'relationships', grows: 'friendship', factor: 1.2 },
@@ -110,6 +118,8 @@ export const TRAITS = [
     name: 'gloomy',
     opposite: Trait.Cheerful,
     effects: [
+      { on: 'reading', reading: Reading.Neglect, points: 10 },
+      { on: 'reading', reading: Reading.Wrath, points: 5 },
       { on: 'mood', when: 'night', points: -5 },
       { on: 'mood', when: 'sawDeath', points: -8 },
     ],
@@ -136,6 +146,9 @@ export const TRAITS = [
     name: 'devout',
     opposite: Trait.Doubting,
     effects: [
+      { on: 'reading', reading: Reading.Mercy, points: 14 },
+      { on: 'reading', reading: Reading.Wonder, points: 8 },
+      { on: 'reading', reading: Reading.Chance, points: -14 },
       { on: 'mood', when: 'atWorship', points: 10 },
       { on: 'mood', when: 'sawMiracle', points: 10 },
     ],
@@ -143,11 +156,15 @@ export const TRAITS = [
   {
     name: 'doubting',
     opposite: Trait.Devout,
-    effects: [{ on: 'mood', when: 'atWorship', points: -8 }],
+    effects: [
+      { on: 'reading', reading: Reading.Chance, points: 24 },
+      { on: 'mood', when: 'atWorship', points: -8 },
+    ],
   },
   {
     name: 'greedy',
     effects: [
+      { on: 'reading', reading: Reading.Neglect, points: 10 },
       { on: 'mood', when: 'hungry', points: -10 },
       { on: 'jobChoice', skill: Skill.Mining, points: 15 },
       { on: 'relationships', grows: 'grudge', factor: 1.3 },

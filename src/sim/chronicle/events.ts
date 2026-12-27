@@ -3,7 +3,7 @@
  * is treated; sentences are written when shown (M5-35). See docs/ARCHITECTURE.md, "The event record".
  */
 
-import type { ChronicleEvent, EventKind } from '../../shared/chronicle';
+import { type ChronicleEvent, type EventKind, Reading } from '../../shared/chronicle';
 import type { Tick } from '../../shared/types';
 import type { IdSort } from '../ids';
 
@@ -15,6 +15,8 @@ export interface EventPart {
   readonly is: IdSort;
   /** Null when there is none. */
   readonly optional?: true;
+  /** What it does to them (M5-33); of a house: to everyone who belongs to it. */
+  readonly touched?: 'helped' | 'harmed';
 }
 
 export interface EventKindInfo {
@@ -36,6 +38,19 @@ export interface EventKindInfo {
    * its place, belongs to it: its numbers are added, and there is no second event.
    */
   readonly mergeWithin?: { readonly ticks: Tick; readonly metres: number };
+  /**
+   * How far off it can be seen (metres), and fewer notice it the farther they are; 0: only those in
+   * `who` know.
+   */
+  readonly seenFromM: number;
+  /** May wake sleepers. */
+  readonly loud?: true;
+  /**
+   * What people can make of it, and how near at hand each reading is (points, `sim/beliefs`): what
+   * is missing here nobody thinks. Absent: nobody asks whether the god did it, and there are no
+   * beliefs about it.
+   */
+  readonly readings?: Readonly<Partial<Record<Reading, number>>>;
   /** Can set two houses against each other: `who[0]` wronged `who[1]`. */
   readonly startsFeud?: true;
 }
@@ -49,6 +64,14 @@ const pair = (a: string, b: string) =>
     { role: a, is: 'person' },
     { role: b, is: 'person' },
   ] as const;
+/** One did it, the other was helped or harmed by it. */
+const deed = <T extends 'helped' | 'harmed'>(by: string, to: string, touched: T) =>
+  [
+    { role: by, is: 'person' },
+    { role: to, is: 'person', touched },
+  ] as const;
+
+const { Mercy, Wrath, Wonder, Neglect, Chance } = Reading;
 
 /** A stroke of the brush is one event: some 40 dabs, 10-50 s at 1x and up to 2,000 ticks at 4x. */
 const STROKE = { ticks: 2000, metres: 600 } as const;
@@ -58,55 +81,103 @@ const LAND = {
   who: [],
   numbers: [{ what: 'metres', max: 100_000 }],
   weight: { least: 15, most: 50, fullAt: 160 },
+  seenFromM: 1000,
+  loud: true,
   mergeWithin: STROKE,
 } as const;
 
 /** By {@link EventKind}. */
 export const EVENTS = [
-  { name: 'married', major: true, who: pair('spouse', 'spouse'), numbers: [], weight: 50 },
-  { name: 'taken in', major: true, who: pair('stranger', 'host'), numbers: [], weight: 45 },
-  { name: 'saved a life', major: true, who: pair('rescuer', 'rescued'), numbers: [], weight: 75 },
+  {
+    name: 'married',
+    major: true,
+    who: pair('spouse', 'spouse'),
+    numbers: [],
+    weight: 50,
+    seenFromM: 60,
+  },
+  {
+    name: 'taken in',
+    major: true,
+    who: [
+      { role: 'stranger', is: 'person', touched: 'helped' },
+      { role: 'host', is: 'person' },
+    ],
+    numbers: [],
+    weight: 45,
+    seenFromM: 40,
+  },
+  {
+    name: 'saved a life',
+    major: true,
+    who: deed('rescuer', 'rescued', 'helped'),
+    numbers: [],
+    weight: 75,
+    seenFromM: 80,
+    readings: { [Mercy]: 34, [Wonder]: 14, [Chance]: 40 },
+  },
   {
     name: 'slew',
     major: true,
-    who: pair('killer', 'victim'),
+    who: deed('killer', 'victim', 'harmed'),
     numbers: [],
     weight: 90,
+    seenFromM: 60,
     startsFeud: true,
   },
   {
     name: 'broke a betrothal',
     major: true,
-    who: pair('jilter', 'jilted'),
+    who: deed('jilter', 'jilted', 'harmed'),
     numbers: [],
     weight: 45,
+    seenFromM: 0,
     startsFeud: true,
   },
   {
     name: 'stole a herd',
     major: true,
-    who: pair('thief', 'owner'),
+    who: deed('thief', 'owner', 'harmed'),
     numbers: [{ what: 'animals', max: 1000 }],
     weight: 55,
+    seenFromM: 60,
     startsFeud: true,
   },
   {
     name: 'burned the winter store',
     major: true,
-    who: pair('culprit', 'owner'),
+    who: deed('culprit', 'owner', 'harmed'),
     numbers: [],
     weight: 70,
+    seenFromM: 300,
+    // Mercy: to those who hate whom it struck.
+    readings: { [Wrath]: 32, [Neglect]: 30, [Mercy]: 8, [Chance]: 40 },
     startsFeud: true,
   },
-  { name: 'became friends', major: false, who: pair('friend', 'friend'), numbers: [], weight: 20 },
-  { name: 'quarrelled', major: false, who: pair('one', 'other'), numbers: [], weight: 15 },
+  {
+    name: 'became friends',
+    major: false,
+    who: pair('friend', 'friend'),
+    numbers: [],
+    weight: 20,
+    seenFromM: 0,
+  },
+  {
+    name: 'quarrelled',
+    major: false,
+    who: pair('one', 'other'),
+    numbers: [],
+    weight: 15,
+    seenFromM: 30,
+  },
   {
     name: 'taught a skill',
     major: false,
-    who: pair('teacher', 'pupil'),
+    who: deed('teacher', 'pupil', 'helped'),
     // The highest `Skill`: the chronicle does not import the people, so a test compares them.
     numbers: [{ what: 'skill', max: 9 }],
     weight: 20,
+    seenFromM: 0,
   },
   {
     name: 'raised an effigy',
@@ -114,15 +185,27 @@ export const EVENTS = [
     who: [{ role: 'effigy', is: 'effigy' }],
     numbers: [],
     weight: 50,
+    seenFromM: 500,
+    loud: true,
+    readings: { [Mercy]: 36, [Wrath]: 18, [Wonder]: 44, [Chance]: 34 },
   },
-  { name: 'raised the land', ...LAND },
-  { name: 'lowered the land', ...LAND },
+  {
+    name: 'raised the land',
+    ...LAND,
+    readings: { [Mercy]: 26, [Wrath]: 26, [Wonder]: 38, [Chance]: 40 },
+  },
+  {
+    name: 'lowered the land',
+    ...LAND,
+    readings: { [Mercy]: 6, [Wrath]: 34, [Wonder]: 32, [Chance]: 40 },
+  },
   {
     name: 'settled',
     major: true,
     who: [{ role: 'settlement', is: 'settlement' }],
     numbers: [{ what: 'people', max: 100_000 }],
     weight: 50,
+    seenFromM: 0,
   },
 ] as const satisfies Readonly<Record<EventKind, EventKindInfo>> & readonly EventKindInfo[];
 

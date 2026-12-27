@@ -8,6 +8,7 @@ import { clamp } from '../../shared/math';
 import { type Rng, createRng } from '../../shared/rng';
 import { type EntityId, type Tick, entityId } from '../../shared/types';
 import { TICKS_PER_YEAR } from '../clock';
+import { NO_BELIEFS } from './beliefs';
 import type { Effects } from './effects';
 import { closeKin } from './family';
 import { type Group, remember } from './history';
@@ -236,6 +237,7 @@ export function generateGroup(options: GroupOptions): Group {
       ...rest,
       body: Array.from({ length: BODY_PART_COUNT }, () => 100),
       feelings: { love: feel(ranges.love), fear: feel(ranges.fear), awe: feel(ranges.awe) },
+      beliefs: NO_BELIEFS,
     };
   });
 

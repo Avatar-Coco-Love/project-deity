@@ -64,6 +64,18 @@ export function findEvent({ events }: Chronicle, id: EventId): ChronicleEvent | 
   return found?.id === id ? found : undefined;
 }
 
+/** `findEvent` for many questions about few events: it remembers what it found. */
+export function eventFinder(chronicle: Chronicle): (id: EventId) => ChronicleEvent | undefined {
+  const found = new Map<EventId, ChronicleEvent>();
+  return (id) => {
+    const known = found.get(id);
+    if (known) return known;
+    const event = findEvent(chronicle, id);
+    if (event) found.set(id, event);
+    return event;
+  };
+}
+
 /** 5 decimals, which is what the packed form keeps. No negative zero: it would not come back. */
 const round5 = (x: number): number => Math.round(x * 1e5) / 1e5 + 0;
 

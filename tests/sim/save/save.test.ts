@@ -34,6 +34,7 @@ import {
   sameSave,
   savedSimOptions,
   urgentNeed,
+  withoutBeliefs,
 } from '../../../src/sim';
 import { PLANET_GEN_VERSION, createPlanetView } from '../../../src/world/planet';
 import { createWorld } from '../../../src/world/worldQuery';
@@ -42,6 +43,7 @@ import { saveV1 } from './v1';
 import { saveV2 } from './v2';
 import { saveV3 } from './v3';
 import { saveV4 } from './v4';
+import { saveV5 } from './v5';
 import { sharedPlanet } from '../../support/sharedPlanet';
 
 const at = (eastM: number, northM = 0) =>
@@ -69,6 +71,7 @@ function plain(wet = Infinity): SimWorld {
 type Mutable = Record<string, any>;
 
 const noEdits = new Float64Array(0);
+const noBeliefs = new Int32Array(0);
 const camera = { lat: 0.3, lon: -2, distance: 1.02, heading: 1 };
 
 /** A world with some history: three effigies, hills and hollows, an odd amount of faith. */
@@ -318,6 +321,7 @@ describe('versions', () => {
       whereabouts: [],
       chronicle: packChronicle(EMPTY_CHRONICLE),
       nextIds: { effigy: 3, settlement: 1, house: 1, person: 1 },
+      beliefs: noBeliefs,
     });
     const view = resume(save).getView();
     expect(view).toMatchObject({ seed: 'atlantis', tick: 34567, timeSpeed: 10 });
@@ -350,9 +354,14 @@ describe('versions', () => {
     const v2 = saveV2();
     const save = stored(v2);
     const { people, chronicle, nextIds, ...rest } = save;
-    expect(rest).toEqual({ ...withoutPeople(v2), version: SAVE_VERSION, whereabouts: [] });
+    expect(rest).toEqual({
+      ...withoutPeople(v2),
+      version: SAVE_VERSION,
+      whereabouts: [],
+      beliefs: noBeliefs,
+    });
     const view = resume(save).getView();
-    expect(view.people).toEqual(people);
+    expect(withoutBeliefs(view.people)).toEqual(people);
     expect(packChronicle(view.chronicle)).toEqual(chronicle);
     expect(view.nextIds).toEqual(nextIds);
     expect(factsOf(save)).toEqual(oldFacts(v2));
@@ -400,7 +409,7 @@ describe('versions', () => {
     const old = v4['people'] as OldPeople;
     const save = stored(v4);
     const { people, chronicle: packed, nextIds, ...rest } = save;
-    expect(rest).toEqual({ ...withoutPeople(v4), version: SAVE_VERSION });
+    expect(rest).toEqual({ ...withoutPeople(v4), version: SAVE_VERSION, beliefs: noBeliefs });
     expect(factsOf(save)).toEqual(oldFacts(v4));
     // Everything else about the people is as it was.
     const bare = (list: readonly object[]) => list.map((x) => ({ ...x, history: [], began: 0 }));
@@ -430,7 +439,10 @@ describe('versions', () => {
     // It is the same people that a new world of this seed would get.
     const founded = save.settlements[0]?.founded ?? NaN;
     const made = moveGroup(generateGroup({ seed: save.seed, tick: 0 }), { ticks: founded });
-    expect({ people, events: chronicle.events }).toEqual(made);
+    expect({ people, events: chronicle.events }).toEqual({
+      ...made,
+      people: withoutBeliefs(made.people),
+    });
   });
 
   it('goes on from a save of version 4 and forgets at the next day (M5-32)', () => {
@@ -463,6 +475,34 @@ describe('versions', () => {
       spoil(v4['people'].persons.find((p: Mutable) => p['history'].length > 0).history[0]);
       expect(readSave(v4), String(spoil)).toMatchObject({ kind: 'unreadable' });
     }
+  });
+
+  it('keeps what people feel in a save of version 5; they believe nothing yet (M5-33)', () => {
+    const v5 = saveV5();
+    const { beliefs, ...rest } = stored(v5);
+    expect(beliefs).toEqual(noBeliefs);
+    expect(rest).toEqual({ ...v5, version: SAVE_VERSION });
+    const sim = resume(stored(v5));
+    const { people, feelings } = sim.getView();
+    expect(feelings.length).toBe(41);
+    feelings.forEach((f, i) => {
+      const old = (v5['people'] as SaveData['people']).persons[i];
+      expect(f).toMatchObject({ id: old?.id, ...old?.feelings });
+    });
+    expect(feelings.some((f) => f.love > 30 && f.devotion > 60)).toBe(true);
+    // The two strokes on the land were made before anyone could believe something about them: they
+    // are forgotten at the next day, and what everyone feels stays.
+    const shaped = () =>
+      sim.getView().chronicle.events.filter((e) => e.kind === EventKind.LandRaised).length;
+    expect(shaped()).toBe(2);
+    while (sim.getView().clock.dayIndex === 2) sim.tick();
+    expect(shaped()).toBe(0);
+    // (The sweep also takes small events of the past from their histories, as before.)
+    const later = sim.getView().people.persons.map((p) => ({ id: p.id, beliefs: p.beliefs }));
+    expect(later).toEqual(people.persons.map((p) => ({ id: p.id, beliefs: [] })));
+    expect(sim.getView().feelings).toEqual(feelings);
+    const again = resume(stored(captureSave({ view: sim.getView(), camera })));
+    expect(state(again.getView())).toEqual(state(sim.getView()));
   });
 
   it('has a migration from every older version', () => {
@@ -610,6 +650,22 @@ describe('data that is not a sound save', () => {
     ['a missing counter', (s) => delete s['nextIds'].house],
     ['a counter that would name an effigy again', (s) => (s['nextIds'].effigy = 3)],
     ['a counter that would name a person again', (s) => (s['nextIds'].person = 30)],
+    ['no beliefs (M5-33)', (s) => delete s['beliefs']],
+    [
+      'a belief about something nobody recorded (M5-33)',
+      (s) => (s['beliefs'] = new Int32Array([s['people'].persons[0].id, 5000, 600, 0, 60 << 3])),
+    ],
+    [
+      'a story told by someone still to come (M5-33)',
+      (s) =>
+        (s['beliefs'] = new Int32Array([
+          s['people'].persons[0].id,
+          s['chronicle'].nextId - 1,
+          s['tick'],
+          s['nextIds'].person,
+          (60 << 3) | (1 << 10),
+        ])),
+    ],
     ['an endless counter', (s) => (s['nextIds'].settlement = Infinity)],
   ])('is refused: %s (M5-03)', (_, spoil) => {
     const sim = played();
@@ -681,6 +737,25 @@ describe('data that is not a sound save', () => {
       events[about(is)] = 9999;
       expect(readSave(save).kind, is).toBe('ok');
     }
+  });
+
+  it('believes in a teller who is gone (M5-33)', () => {
+    const sim = played();
+    for (let i = 0; i < 200; i++) sim.tick();
+    const save = structuredClone(captureSave({ view: sim.getView(), camera })) as Mutable;
+    const { person } = save['nextIds'];
+    save['nextIds'].person += 1;
+    const believer = save['people'].persons[0].id;
+    const about = save['chronicle'].nextId - 1;
+    save['beliefs'] = new Int32Array([
+      believer,
+      about,
+      save['tick'],
+      person,
+      (60 << 3) | (1 << 10),
+    ]);
+    const [first] = resume(stored(save)).getView().people.persons;
+    expect(first?.beliefs).toMatchObject([{ event: about, from: person, hops: 1, certainty: 60 }]);
   });
 
   it('what is accepted can be saved again after the next effigy', () => {

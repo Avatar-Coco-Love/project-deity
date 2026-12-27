@@ -1,12 +1,13 @@
 /**
  * The person record (M5-02): plain data, part of the save. Nothing that can be worked out is
- * stored: age comes from the birth and the clock, kin from the parents, devotion from the
- * feelings. See docs/ARCHITECTURE.md, "People".
+ * stored: age comes from the birth and the clock, kin from the parents, what they feel now from the
+ * settled feelings and the beliefs (`feelingsOf`), devotion from that. See docs/ARCHITECTURE.md, "People".
  */
 
 import type { EventId } from '../../shared/chronicle';
 import type { EntityId, Tick } from '../../shared/types';
 import { TICKS_PER_YEAR } from '../clock';
+import type { Belief } from './beliefs';
 import type { Like } from './likes';
 import { ADULT_AGE, DEVOTION_WEIGHTS } from './params';
 import type { Trait } from './traits';
@@ -104,7 +105,10 @@ export interface Person extends Kin {
   readonly likes: readonly Like[];
   readonly dislikes: readonly Like[];
   readonly bonds: readonly Bond[];
+  /** The settled ones; what they feel now comes with the beliefs (`feelingsOf`, M5-33). */
   readonly feelings: Feelings;
+  /** What they think of events that may be the god's doing, in the order they came to them (M5-33). */
+  readonly beliefs: readonly Belief[];
 }
 
 export interface House {

@@ -200,7 +200,7 @@ Even so an infection could kill unseen. Serious events (danger to a favourite, a
 - Left out: Necesse's hero combat, because the player has no body in the world.
 
 ## Rank, belief and inner life (owner discussion 2026-12-26)
-Agreed in discussion; of it only the record of events is built (M5-32). Designed in D-01 ([chronicle](systems/chronicle.md)) and split into tasks (M5-32 to M5-47). It adds to "People, daily life and the god's character".
+Agreed in discussion; of it the record of events (M5-32) and witnesses, beliefs and feelings (M5-33) are built. Designed in D-01 ([chronicle](systems/chronicle.md)) and split into tasks (M5-32 to M5-47). It adds to "People, daily life and the god's character".
 
 **The arc.** The player starts by knowing one person and ends by holding a world, and can always zoom back to a single life. When goals conflict, attachment to people wins (confirmed by the owner, 2026-12-26, for now). The owner also likes the other three, power and spectacle, building, and exploring: they stay goals, they only give way.
 

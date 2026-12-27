@@ -1,0 +1,189 @@
+/**
+ * How somebody reads an event (M5-33): one pure function for whoever saw it and for whoever is told
+ * of it (M5-34). The true author is no term, and not even within reach: nobody can feel the truth.
+ * See docs/ARCHITECTURE.md, "Beliefs".
+ */
+
+import { Reading, type SeenEvent } from '../../shared/chronicle';
+import { hashToUnit } from '../../shared/rng';
+import type { EntityId } from '../../shared/types';
+import { EVENTS, type EventKindInfo, eventInfo } from '../chronicle';
+import { type Feelings, type People, type Person, ReadingReason, TRAITS } from '../people';
+import { READING } from './params';
+
+/** That an event helped or harmed them, or somebody they love or hate. */
+export interface Touch {
+  readonly how: 'helped' | 'harmed';
+  readonly whom: 'self' | 'loved' | 'hated';
+  readonly points: number;
+}
+
+/** What a reading depends on. */
+export interface Reader extends Pick<Person, 'id' | 'traits'> {
+  /** What they feel for the god now (`feelingsOf`). */
+  readonly feelings: Feelings;
+  /** `touchOf`. */
+  readonly touch: Touch | null;
+}
+
+export interface Judgement {
+  readonly reading: Reading;
+  /** 30 to 95, by the lead over the next reading. */
+  readonly certainty: number;
+  readonly why: ReadingReason;
+}
+
+/** The readings of each kind with their points, as a list: `EventKindInfo.readings`. */
+const CHOICES: readonly (readonly (readonly [Reading, number])[] | null)[] = EVENTS.map(
+  ({ readings }: EventKindInfo) =>
+    readings
+      ? Object.entries(readings).map(([r, points]) => [Number(r) as Reading, points] as const)
+      : null,
+);
+
+/** Whether people wonder about such an event at all. */
+export const isReadable = ({ kind }: Pick<SeenEvent, 'kind'>): boolean => CHOICES[kind] !== null;
+
+type Pull = readonly (readonly [reading: Reading, share: number])[];
+/** Where a touch pulls; only to what can be thought of the event (`EventKindInfo.readings`). */
+const TOUCHED: Readonly<
+  Record<Touch['how'], Readonly<Record<Touch['whom'], readonly [Pull, ReadingReason]>>>
+> = {
+  helped: {
+    self: [[[Reading.Mercy, 1]], ReadingReason.Helped],
+    loved: [[[Reading.Mercy, 1]], ReadingReason.LovedOneHelped],
+    hated: [[[Reading.Neglect, 1]], ReadingReason.EnemyHelped],
+  },
+  harmed: {
+    self: [
+      [
+        [Reading.Wrath, 1],
+        [Reading.Neglect, 0.8],
+      ],
+      ReadingReason.Harmed,
+    ],
+    loved: [
+      [
+        [Reading.Wrath, 1],
+        [Reading.Neglect, 0.8],
+      ],
+      ReadingReason.LovedOneHarmed,
+    ],
+    // It struck the right one.
+    hated: [[[Reading.Mercy, 1]], ReadingReason.EnemyHarmed],
+  },
+};
+
+const UNTOUCHED: readonly [Pull, ReadingReason] = [[], ReadingReason.Common];
+
+const FELT = [
+  ['love', Reading.Mercy, ReadingReason.Love],
+  ['fear', Reading.Wrath, ReadingReason.Fear],
+  ['awe', Reading.Wonder, ReadingReason.Awe],
+] as const;
+
+function characterOf(traits: Person['traits'], reading: Reading): number {
+  let points = 0;
+  for (const t of traits) {
+    for (const e of TRAITS[t].effects) {
+      if (e.on === 'reading' && e.reading === reading) points += e.points;
+    }
+  }
+  return points;
+}
+
+/**
+ * What `reader` makes of `event`: the reading with the highest score. `told`: the reading of whoever
+ * told them. Null for an event nobody wonders about. No random stream, so nothing depends on order.
+ */
+export function readEvent(
+  event: SeenEvent,
+  reader: Reader,
+  seed: number,
+  told: Reading | null = null,
+): Judgement | null {
+  const choices = CHOICES[event.kind];
+  if (!choices) return null;
+  const { id, traits, feelings, touch } = reader;
+  const [pull, touchReason] = touch ? TOUCHED[touch.how][touch.whom] : UNTOUCHED;
+  let reading: Reading = Reading.Chance;
+  let why: ReadingReason = ReadingReason.Common;
+  let best = -Infinity;
+  let second = -Infinity;
+  for (const [r, base] of choices) {
+    let score = base + READING.noise * hashToUnit(seed, event.id, id, r);
+    // The base is the same for all, so it is no reason of theirs unless they have no other.
+    let reason: ReadingReason = ReadingReason.Common;
+    let most: number = READING.reason;
+    const add = (points: number, because: ReadingReason): void => {
+      score += points;
+      if (points < most) return;
+      most = points;
+      reason = because;
+    };
+    add(characterOf(traits, r), ReadingReason.Character);
+    const felt = FELT.find((f) => f[1] === r);
+    if (felt) add((READING.feelings * feelings[felt[0]]) / 100, felt[2]);
+    for (const [to, share] of pull) if (to === r) add((touch?.points ?? 0) * share, touchReason);
+    if (told === r) add(READING.told, ReadingReason.Told);
+    if (score > best) {
+      second = best;
+      best = score;
+      reading = r;
+      why = reason;
+    } else second = Math.max(second, score);
+  }
+  const { unsure, perPoint, sure } = READING;
+  const certainty = Math.round(Math.min(sure, unsure + perPoint * (best - second)));
+  return { reading, certainty, why };
+}
+
+/** Whose kin and regard an event is held against. */
+export type Neighbour = Pick<Person, 'id' | 'house' | 'parents' | 'spouse' | 'bonds'>;
+
+/** Living persons whom an event helped or harmed, and how. */
+export type Touched = readonly (readonly [Neighbour, Touch['how']])[];
+
+/** Whom of the living it helped or harmed: `EventPart.touched`. */
+export function touchedBy(event: SeenEvent, { persons }: Pick<People, 'persons'>): Touched {
+  const parts = eventInfo(event.kind).who;
+  return event.who.flatMap((target, i) => {
+    const part = parts[i];
+    const how = part?.touched;
+    if (target === null || !part || !how) return [];
+    if (part.is !== 'person' && part.is !== 'house') return [];
+    return persons
+      .filter((p) => (part.is === 'person' ? p.id : p.house) === target)
+      .map((p) => [p, how] as const);
+  });
+}
+
+/** Spouses, parents and children, siblings and half-siblings. */
+function isKin(a: Neighbour, b: Neighbour): boolean {
+  const has = (list: readonly EntityId[], id: EntityId): boolean => list.includes(id);
+  return (
+    a.spouse === b.id ||
+    has(a.parents, b.id) ||
+    has(b.parents, a.id) ||
+    a.parents.some((p) => has(b.parents, p))
+  );
+}
+
+/** How an event touches `person`: of several ways the one that weighs most. */
+export function touchOf(person: Neighbour, touched: Touched): Touch | null {
+  let most: Touch | null = null;
+  const consider = (touch: Touch): void => {
+    if (touch.points > (most?.points ?? 0)) most = touch;
+  };
+  for (const [other, how] of touched) {
+    if (other.id === person.id) {
+      consider({ how, whom: 'self', points: READING.self });
+      continue;
+    }
+    if (isKin(person, other)) consider({ how, whom: 'loved', points: READING.kin });
+    const regard = person.bonds.find((b) => b.to === other.id)?.regard ?? 0;
+    const points = (READING.bond * Math.abs(regard)) / 100;
+    consider({ how, whom: regard > 0 ? 'loved' : 'hated', points });
+  }
+  return most;
+}

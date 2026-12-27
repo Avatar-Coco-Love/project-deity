@@ -4,7 +4,7 @@
  * headless in tests with a fixed seed and a fixed number of ticks. It owns the world time (tick
  * and time speed), the effigies (M4-02), the faith (M4-03) and the terrain edits (M4-04), the
  * people, their settlements (M5-03) and where they walk (M5-04), and the chronicle of what happened
- * (M5-32), emits calendar events and advances the weather (M2-10, a `WeatherSystem`) and the
+ * (M5-32) with what people believe about it (M5-33), emits calendar events and advances the weather (M2-10, a `WeatherSystem`) and the
  * wildlife (M3-07, a `WildlifeSystem`), both worker-backed in the app; later systems become sim
  * systems stepped from {@link Sim.tick}, and heavy ones move to a worker behind the same interface.
  * See docs/ARCHITECTURE.md, "Simulation loop" and "Day/night and seasons".
@@ -18,7 +18,10 @@ import type {
   GameEventType,
 } from '../shared/events';
 import { DEFAULT_WORLD_SEED } from '../shared/seed';
-import { type Chronicle, createChronicle } from './chronicle';
+import type { EventId } from '../shared/chronicle';
+import { hashString } from '../shared/rng';
+import { type Felt, createFelt, isReadable, witness } from './beliefs';
+import { type Chronicle, createChronicle, eventFinder } from './chronicle';
 import { type Effigy, type EffigyWorld, createEffigySystem, effigyRevealRadius } from './effigies';
 import { FAITH_UNITS, createFaithStore, effigyCost, effigyFaithPerHour } from './faith';
 import type { FogGrid, FogView } from './fog';
@@ -52,6 +55,7 @@ import {
   TICKS_PER_YEAR,
   type Season,
   type WorldClock,
+  dayOf,
   season as seasonOfTick,
   worldClock,
 } from './clock';
@@ -150,6 +154,11 @@ export interface SimView {
   readonly terrainEdits: readonly TerrainEdit[];
   /** Everyone known by name (M5-02): a new object whenever it changes. */
   readonly people: People;
+  /**
+   * What each of `people.persons` feels for the god now, in that order (M5-33): from their settled
+   * feelings, their beliefs and the day. A new array when one of these changes.
+   */
+  readonly feelings: readonly Felt[];
   /** What happened that somebody could still tell (M5-32): a new object whenever it changes. */
   readonly chronicle: Chronicle;
   /** What the next effigy, settlement, house and person will be called (M5-32). */
@@ -229,9 +238,13 @@ export function createSim(options: SimOptions = {}): Sim {
   const wildlife = options.wildlife ?? null;
   const fog = options.fog ?? null;
   const faith = createFaithStore(options.faithUnits);
-  const chronicle = createChronicle(options.chronicle, (event) =>
-    pending.push({ type: 'EventRecorded', event }),
-  );
+  /** Recorded in this tick, and nobody was asked yet whether they saw it. */
+  const unseen: EventId[] = [];
+  const chronicle = createChronicle(options.chronicle, (event) => {
+    pending.push({ type: 'EventRecorded', event });
+    if (isReadable(event)) unseen.push(event.id);
+  });
+  const felt = createFelt();
   const ids = createIdSource(
     options.nextIds ??
       idsAbove({
@@ -284,6 +297,23 @@ export function createSim(options: SimOptions = {}): Sim {
     thinker: options.thinker ?? createThinker((r) => metered('thinking', () => think(r))),
     thinkNow: (r) => metered('thinking', () => think(r)),
   });
+
+  const hashSeed = typeof seed === 'string' ? hashString(seed) : Math.trunc(seed);
+  /**
+   * Whoever sees what was recorded since the last call makes up their mind. Not at once when a
+   * system reports, which may be in the middle of a change to the people, but in the same tick.
+   */
+  function lookAround(): void {
+    if (unseen.length === 0) return;
+    const find = eventFinder(chronicle.chronicle);
+    const { whereabouts } = movement;
+    for (const id of unseen.splice(0)) {
+      const event = find(id);
+      if (!event) continue;
+      settlements.change((p) => witness(event, p, { seed: hashSeed, tick, whereabouts, find }));
+    }
+    view = null;
+  }
 
   function apply(command: Command): void {
     switch (command.type) {
@@ -350,10 +380,13 @@ export function createSim(options: SimOptions = {}): Sim {
     meter?.start('rules');
     const settled = settlements.advance(tick);
     movement.advance(tick);
+    lookAround();
     if (chronicle.isSweepDue(tick)) {
-      // Beliefs, legends and open prayers will be further roots.
+      settlements.fade(tick);
+      const before = chronicle.chronicle;
+      // Legends and open prayers will be further roots.
       chronicle.sweep([rememberedEvents(settlements.people)]);
-      settlements.forget();
+      settlements.forget(before, tick);
     }
     meter?.stop('rules');
     if (settled?.home) {
@@ -420,6 +453,7 @@ export function createSim(options: SimOptions = {}): Sim {
       if (queue.length > 0) {
         const commands = queue.splice(0, queue.length);
         for (const c of commands) apply(c);
+        lookAround();
       }
       if (speed > 0 && movement.isReady(tick + 1)) advance();
       if (weather) for (const e of weather.advanceTo(tick)) pending.push(e);
@@ -453,6 +487,10 @@ export function createSim(options: SimOptions = {}): Sim {
           effigies: effigies.effigies,
           terrainEdits: land.edits,
           people: settlements.people,
+          // Only worked out when somebody asks.
+          get feelings() {
+            return felt(this.people, this.chronicle, dayOf(this.tick));
+          },
           chronicle: chronicle.chronicle,
           nextIds: ids.counters,
           settlements: settlements.settlements,

@@ -6,7 +6,8 @@
 
 import { Author, type ChronicleEvent, type EventId, EventKind } from '../../shared/chronicle';
 import type { EntityId, SurfacePoint, Tick } from '../../shared/types';
-import { type ChronicleStore, findEvent } from '../chronicle';
+import { type Chronicle, type ChronicleStore, eventFinder, findEvent } from '../chronicle';
+import { dayOf } from '../clock';
 import type { Effigy } from '../effigies';
 import type { FogGrid } from '../fog';
 import type { IdSource } from '../ids';
@@ -16,8 +17,10 @@ import {
   type People,
   type Person,
   forgetEvents,
+  fadeBeliefs,
   generateGroup,
   isAdult,
+  letBeliefsGo,
   moveGroup,
   remember,
 } from '../people';
@@ -52,8 +55,15 @@ export interface SettlementSystem {
    * nearest good place, or looks for one later. Returns those that had to go.
    */
   recheck(): readonly SettlementView[];
-  /** Everyone lets go of the events that are not in the chronicle any more. */
-  forget(): void;
+  /** People change by something outside this system: they have seen or heard of an event (M5-33). */
+  change(by: (people: People) => People): void;
+  /** At the start of a day, before the sweep: beliefs that hardly weigh any more are let go. */
+  fade(tick: Tick): void;
+  /**
+   * After the sweep: everyone lets go of the events that are not in the chronicle any more. `before`
+   * is what it held then: a belief that goes leaves a part of what it added to the feelings.
+   */
+  forget(before: Chronicle, tick: Tick): void;
 }
 
 export interface SettlementSystemOptions {
@@ -87,6 +97,10 @@ export function createSettlementSystem(options: SettlementSystemOptions): Settle
     byId = new Map(next.persons.map((p) => [p.id, p]));
   };
   setPeople(people);
+  const change = (by: (people: People) => People): void => {
+    const next = by(people);
+    if (next !== people) setPeople(next);
+  };
 
   const handsOf = (members: readonly EntityId[], tick: Tick): Hands => {
     let adults = 0;
@@ -264,10 +278,20 @@ export function createSettlementSystem(options: SettlementSystemOptions): Settle
       }
       return gone;
     },
-    forget() {
+    change,
+    fade(tick) {
+      const find = eventFinder(chronicle.chronicle);
+      change((p) => fadeBeliefs(p, find, dayOf(tick)));
+    },
+    forget(before, tick) {
       const kept = new Set(chronicle.chronicle.events.map((e) => e.id));
-      const left = forgetEvents(people, (id) => kept.has(id));
-      if (left !== people) setPeople(left);
+      const isGone = (id: EventId): boolean => !kept.has(id);
+      change((p) =>
+        forgetEvents(
+          letBeliefsGo(p, (b) => isGone(b.event), eventFinder(before), dayOf(tick)),
+          (id) => !isGone(id),
+        ),
+      );
     },
   };
 }

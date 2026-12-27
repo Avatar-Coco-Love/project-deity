@@ -8,7 +8,7 @@ Pure TypeScript used by sim, world, workers, and render alike: no three.js, no D
 - `cubeSphere.ts` - `Face`, face bases, `faceUvToCube`, `cubeToSphere`, `faceUvToSphere`, `sphereToFaceUv`, `sphereToFaceUvInto(x, y, z, out)` (allocation-free variant for hot loops: writes u, v to `out[0..1]`, returns the face), `faceOf`, `latLonToVec3`, `vec3ToLatLon`, `localEastNorth(x, y, z, out)` (allocation-free local tangent basis: east toward +lon in `out[0..2]`, north toward +lat in `out[3..5]`; used by the climate upwind stencil and coast wave exposure).
 - `chunk.ts` - `ChunkId`, `chunkKey`, `parseChunkKey`, `isValidChunkId`, `chunkUvBounds`.
 - `types.ts` - `SurfacePoint`, `EntityId` (branded number, `entityId(n)`), `Tick`, `assertNever`.
-- `chronicle.ts` - the plain record of something that happened: `EventId`, `Author`, `EventKind`, `ChronicleEvent` (M5-32; what the kinds mean is in `sim/chronicle`, see "The event record").
+- `chronicle.ts` - the plain record of something that happened: `EventId`, `Author`, `EventKind`, `ChronicleEvent`, `SeenEvent` (what people can know of it: all but `by`), `Reading` (M5-32, M5-33; what the kinds mean is in `sim/chronicle`, see "The event record").
 - `commands.ts` / `events.ts` - `Command` and `GameEvent` discriminated unions (on `type`), `CommandType`, `CommandOf<T>`, `GameEventType`, `EventOf<T>`, `EventHandler<T>` (the handler type for `Sim.on(type, handler)`). `TIME_SPEEDS` (`[0, 1, 10, 100]`), `TimeSpeed`, `isTimeSpeed(x)` (M2-08).
 - `constants.ts` - global constants (e.g. `SIM_TICKS_PER_SECOND`).
 - `scale.ts` - physical scale: `PLANET_RADIUS_M`, `DEFAULT_LAND_RELIEF`, metre conversions (see "Scale and world clock").
