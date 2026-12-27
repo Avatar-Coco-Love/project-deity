@@ -34,7 +34,7 @@ So 150 people cost at most 7.2k triangles in the far version, 27k if all were ne
 | Planet from the cache | worker 82-105 ms, request to result 185-250 ms |
 | Main thread at planet arrival (`setPlanet` / weather start) | from the cache ~11 / 3-5 ms, once; freshly generated 95-195 / 8-11 ms, once, behind the loading box (measured in H-02, cause not looked into: M3-26) |
 
-| People (M5-04, with a day since M5-05) | sim 0.03 ms per tick with 150, 0.08 in the busiest hour, longest 0.8-2.2 ms, 100 ticks 3 ms (longest 8-9.5), after a dab of land 0.9 ms at p90 and 2.4 at most, ground around a home 20-120 ms once, behind the loading box; drawing 0.1-0.2 ms per frame |
+| People (M5-04, with a day since M5-05) | sim 0.03 ms per tick with 150, 0.08 in the busiest hour, longest 0.8-2.2 ms, 100 ticks 3 ms (longest 8-9.5), after a dab of land 0.9 ms at p90 and 2.4 at most, ground around a home 20-120 ms once, behind the loading box; drawing 0.1-0.2 ms per frame; 12 signs of talk (M5-47) 0.006-0.02 ms in node, ~0.06 in the app, 1 draw call, 24 triangles |
 
 **With huts and a day** (M5-05; as below, one run each, before -> after):
 

@@ -8,22 +8,21 @@ Task format: `ID - Title` / Goal / Acceptance criteria / Notes.
 
 ## Next up
 The order for "Continue, go ahead with N PRs" (see CLAUDE.md). Remove a task here when it merges and keep at least six listed.
-1. M5-47 - Talk that can be seen
-2. M5-46 - First phone look (**the owner's, 10 minutes**; nothing waits for it)
-3. M5-36 - Weather the village feels
-4. M5-37 - Rain and lightning
-5. M5-38 - Worship, faith and first prayers
-6. M5-39 - Power and the first two zoom ranks
-7. M5-40 - The small opening: a world that starts with one believer
-8. M5-45 - The small opening: the first minutes
-9. M5-48 - Time speeds for players
-10. M5-41 - Phone test of the opening (**the owner's**; the next three do not wait for it, M5-06 and what follows do)
+1. M5-46 - First phone look (**the owner's, 10 minutes**; nothing waits for it)
+2. M5-36 - Weather the village feels
+3. M5-37 - Rain and lightning
+4. M5-38 - Worship, faith and first prayers
+5. M5-39 - Power and the first two zoom ranks
+6. M5-40 - The small opening: a world that starts with one believer
+7. M5-45 - The small opening: the first minutes
+8. M5-48 - Time speeds for players
+9. M5-41 - Phone test of the opening (**the owner's**; the next three do not wait for it, M5-06 and what follows do)
 
 After the opening is built, full text in [later](roadmap/later.md) (bring it here when it is next):
 
-11. M3-32 - Close-up shadows and ambient occlusion
-12. M3-33 - Mist and rim light
-13. M5-42 - Does thinking need a worker?
+10. M3-32 - Close-up shadows and ambient occlusion
+11. M3-33 - Mist and rim light
+12. M5-42 - Does thinking need a worker?
 
 Needs the owner and a real phone, so it does not block the list: M1-10, M2-12, and the phone parts of M3-09 and M4-06 (list in "Milestone 4 review", ARCHITECTURE.md).
 
@@ -68,22 +67,15 @@ Design: "Settlements: control, planning and survival" and "People, daily life an
 Rules for every task here: state the cost (worker ms, main-thread ms, draw calls, memory) and measure it against the budget it names; what people could still tell tomorrow goes into the chronicle ("The event record"), nowhere else; what exists has a place in the world ("A grounded world" in DESIGN.md); 100x is a test tool, so budgets count at 1x to 4x while results agree at every speed; extend the save format with a migration; document the module on its page in `docs/systems/` and list its interface there; tune numbers in params modules.
 
 ### Phase A: people, belief and a first opening
-In playable slices (D-01): **1** people walk and live (M5-31, 04, 05: done); **2** they talk about you (M5-32 to 35: done; M5-47, 46: shape land near today's settlement and follow the story); **3** the small opening (M5-36 to 40, 45, 41); then daily work and building (M5-42, 06 to 11), in the order the phone test suggests. Design: [chronicle](systems/chronicle.md) and "Where people think" in [simulation](systems/simulation.md). "People budget" below means the table there.
+In playable slices (D-01): **1** people walk and live (M5-31, 04, 05: done); **2** they talk about you (M5-32 to 35 and 47: done; M5-46: shape land near today's settlement and follow the story); **3** the small opening (M5-36 to 40, 45, 41); then daily work and building (M5-42, 06 to 11), in the order the phone test suggests. Design: [chronicle](systems/chronicle.md) and "Where people think" in [simulation](systems/simulation.md). "People budget" below means the table there.
 
-M5-01 to M5-05 (deposits and fish, person records, first settlement, walking, needs and the day), M5-31 (settlement models), M5-32 (the record of what happened), M5-33 (witnesses, beliefs and feelings), M5-34 (rumour) and M5-35 (the card of a person) are done, see the [archive](archive/roadmap-done.md).
-
-- [ ] **M5-47 - Talk that can be seen**
-  Goal: the story is seen spreading without opening a card.
-  Acceptance: two people who tell and listen stand and face each other; a small sign over the teller in the colour of the reading, and another over a listener who changes their mind; signs fade with distance, never under the fog, at most 12 at once, nearest first; a tap on one is a tap on the person. Render only, from what the sim tells. Tests: which talks show a sign, the cap, 100x without flicker; screenshots by day and night.
-  Notes: left by M5-34: the signal `StoryTold` says who told whom, the teller's reading and what came of it (`turned` = changed their mind), also for the many that change nothing (`unmoved`, `doubted`); a talk is one moment and the two may be walking, so standing still and facing each other is to be drawn or decided here. Who talks may stand 15 m apart. Left by M5-35: `onTap` hands over the person a tap means (`pick` of the people layer, `meansPerson`), which a sign can join; the readings have words (`SEES`) but no colours yet.
-  Cost: 1 draw call, < 0.1 ms per frame, triangles from the 2k reserve.
-  Depends on: M5-35.
+M5-01 to M5-05 (deposits and fish, person records, first settlement, walking, needs and the day), M5-31 (settlement models), M5-32 (the record of what happened), M5-33 (witnesses, beliefs and feelings), M5-34 (rumour), M5-35 (the card of a person) and M5-47 (signs over people who talk) are done, see the [archive](archive/roadmap-done.md).
 
 - [ ] **M5-46 - First phone look**
   Goal: the owner sees early whether beliefs are fun, before the opening is built on them.
   Acceptance: ten minutes on a phone with today's start: shape land near the settlement, follow the story from person to person; notes on readable cards and signs, pace, frame rate; tasks adjusted.
-  Notes: needs the owner. The work goes on meanwhile. From M5-05: are huts and people large enough to read, is the pace of a day right, can the village be found in a dense forest from ~130 m, where the trees near the camera still hide it.
-  Depends on: M5-47.
+  Notes: needs the owner. The work goes on meanwhile. From M5-05: are huts and people large enough to read, is the pace of a day right, can the village be found in a dense forest from ~130 m, where the trees near the camera still hide it. From M5-47 (signs, "Signs of talk" in movement.md): are heart, bolt, star and ring told apart at arm's length by day, at night and in rain, and is it learned from the card what they mean; is the thought bubble (a changed mind) seen as something else than the speech bubble; are 5 s long enough, 12 at once too many; does it look right that who walks stops for a moment; is a sign easy to hit with a thumb; should who hears a story for the first time and reads it otherwise get a sign too.
+  Depends on: M5-47 (done).
 
 - [ ] **M5-36 - Weather the village feels**
   Goal: nature does things the god can be praised or blamed for.

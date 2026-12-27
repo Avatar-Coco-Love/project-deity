@@ -397,6 +397,15 @@ Design: "Fog of war" and "Save system" in ARCHITECTURE.md; followers do not exis
   Done (2026-12-27): `ui/storyText.ts` (words), `personCard.ts`, `personFlow.ts`, `personPanel.ts`, `pick` of the people layer, `meansPerson`; list of a settlement's people for whoever is in a hut. The save format did not change. 0.04-0.07 ms per frame in the mean while open. See "Beliefs" in [chronicle](../systems/chronicle.md).
   Left over: a mark in the world on whom the card is about and a camera that goes there (M5-09), colours of the readings (M5-47), whether it reads well on a phone (M5-46).
 
+- [x] **M5-47 - Talk that can be seen**
+  Goal: the story is seen spreading without opening a card.
+  Acceptance: two people who tell and listen stand and face each other; a small sign over the teller in the colour of the reading, and another over a listener who changes their mind; signs fade with distance, never under the fog, at most 12 at once, nearest first; a tap on one is a tap on the person. Render only, from what the sim tells. Tests: which talks show a sign, the cap, 100x without flicker; screenshots by day and night.
+  Notes: left by M5-34: the signal `StoryTold` says who told whom, the teller's reading and what came of it (`turned` = changed their mind), also for the many that change nothing (`unmoved`, `doubted`); a talk is one moment and the two may be walking, so standing still and facing each other is to be drawn or decided here. Who talks may stand 15 m apart. Left by M5-35: `onTap` hands over the person a tap means (`pick` of the people layer, `meansPerson`), which a sign can join; the readings have words (`SEES`) but no colours yet.
+  Cost: 1 draw call, < 0.1 ms per frame, triangles from the 2k reserve.
+  Depends on: M5-35.
+  Done (2026-12-27): `render/people/signs.ts` (which talks, how long, who first, drawing), `shared/readingMarks.ts` (colour and shape of each reading, also on the card), stopping and facing in `render/people/layer.ts`, `PlanetScene.showTalk`; a tap on somebody with a sign opens the card at that story. The sim and the save format did not change. 1 draw call and 24 triangles at most, 0.006-0.02 ms per frame in node, ~0.06 in the app. See "Signs of talk" in [movement](../systems/movement.md).
+  Left over: how it looks and reads on a phone, and whether first hearers who read a story otherwise need a sign (M5-46).
+
 ## Design tasks
 
 - [x] **D-01 - Chronicle, beliefs and where people think**

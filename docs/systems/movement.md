@@ -8,7 +8,8 @@ Part of the [architecture index](../ARCHITECTURE.md). A section named in quotes 
 - Things smaller than a cell: `Round { east, north, radius }`, `bend(points, rounds, isOpen)`, `isClearOfRounds(ground, walk, tick, indoors)` (`rounds.ts`, `path.ts`)
 - `SimView.layouts: VillageLayout[]` comes from here (see "Settlements"); `MovementSystemOptions.take(settlement, resource, units)` is how meals reach the stores
 - Flat map: `localPlane(p) -> { at(east, north), locate(p, out) }` (`src/shared/localPlane.ts`)
-- Drawing (`src/render/people/`): `createPeopleLayer({ radius, uniforms, surfaceAt, surfaceHeight }) -> PeopleLayer { object, stats, reservedTriangles, update(frame), shown(), pick(x, y, view, isSeen), dispose() }`, `PEOPLE_TRIANGLES`; `PlanetScene.setPeople(people, whereabouts)` every frame
+- Drawing (`src/render/people/`): `createPeopleLayer({ radius, uniforms, surfaceAt, surfaceHeight, lifeAt? }) -> PeopleLayer { object, stats, reservedTriangles, update(frame), talked(talk), shown(), pick(x, y, view, isSeen) -> { id, px, onSign, story } | null, dispose() }`, `PEOPLE_TRIANGLES`; `PlanetScene.setPeople(people, whereabouts)` every frame, `PlanetScene.showTalk(StoryToldEvent)` for every telling
+- Signs of talk (M5-47, `src/render/people/signs.ts`): `createTalkSigns(uniforms) -> TalkSigns { mesh, count, shown, add, clear, begin, isWaiting, offer, end, of, dispose }`, used by the people layer alone; the marks are `READING_MARKS` in `src/shared/readingMarks.ts`
 
 ## Movement (M5-04, `src/sim/movement/`)
 Everyone in a settlement with a home has a place and walks about. The seven points of "Where people think" hold; this is how.
@@ -40,7 +41,7 @@ Everyone in a settlement with a home has a place and walks about. The seven poin
 **Cost** (150 people in 11 huts, node, 4-core VM, two whole days, needs and meals included): 0.03 ms per tick in the mean (0.010 before there was a day), 0.01 at night and 0.08 in the busiest hour, the morning; so 0.005-0.015 ms per frame at 1x, and at 100x 100 ticks take 3 ms (longest 8-9.5). Longest tick 0.8-2.2 ms, also while everybody gets up or goes to bed. All ground around a home 20-40 ms (up to 120 near a lake), behind the loading box or spread over 150 ticks after an arrival: the longest tick after one is 1.4-2.4 ms on four planets (15-17 before, in the first long walk). Shaping land (200 dabs on each of three planets, 36-41 people, M5-04): the longest of the 8 ticks after a dab is 0.1-0.2 ms in the median, 0.9 at p90 and 2.4 at most. Save: 72 KB as text with 150 people.
 
 ## People rendering (M5-04, `src/render/people/`)
-**Everyone in 2 draw calls**: one pool for the full models, one for the far versions, a table of vertices in a texture with a row per look, as for the animals. `looks.ts` chooses from the record: under 16 the child (0.62 to 1.38 of the model by age), from 60 on the elder, else hunter or gatherer if that is their best skill, else villager. Clothes take the dye of the house, skin is near that of the house, hair turns grey, height varies by sex and person. Nothing of it is stored.
+**Everyone in 2 draw calls** (and one for the signs of talk, while there are any): one pool for the full models, one for the far versions, a table of vertices in a texture with a row per look, as for the animals. `looks.ts` chooses from the record: under 16 the child (0.62 to 1.38 of the model by age), from 60 on the elder, else hunter or gatherer if that is their best skill, else villager. Clothes take the dye of the house, skin is near that of the house, hair turns grey, height varies by sex and person. Nothing of it is stored.
 
 **Triangles**: a share of at most 12,000 (`PEOPLE_TRIANGLES`), ahead of animals and plants ("Triangle budget split"): 150 far versions and about 40 of them in full, the nearest, from 10 px on. Kept is what those in range can use, whichever way the camera looks: 150 far ones need 6,300, and the whole share would take every tree from a forest seen from 400 m up.
 
@@ -59,3 +60,27 @@ Everyone in a settlement with a home has a place and walks about. The seven poin
 **Tapped** (M5-35, `pick`): whoever was drawn last frame at least 8 px high (`TAP_PERSON_PX`, up to ~200 m on a phone) and is nearest to the finger, within 24 px of their body. `isSeen` (the scene) refuses those under the fog, drawn or by cell, and those behind a hill (a ray to their middle that meets the ground earlier). Worked out at the tap only.
 
 **Cost**: 0.1-0.2 ms of main thread with 41 people in the app, 0.15 ms with 150 in node. Debug: `__deityDebug.people()` (with `?perf`).
+
+## Signs of talk (M5-47, `src/render/people/signs.ts`)
+Stories are seen passing from one to the next. Drawing only: the sim knows nothing of it, nothing is saved, and a new or loaded world starts without signs.
+
+**Which talks**: those that are news to the listener, `new` or `turned` of `StoryTold`. The others (`surer`, `unmoved`, `doubted`) are most of all talks once a story is known; they show nothing, and nobody stops for them. So a village is busy while a story spreads and calm afterwards.
+- Over the **teller** a speech bubble with the mark of what they believe.
+- Over a **listener who changed their mind** (`turned`) a thought bubble (two drops in place of the tail) with the mark of what they believe now, from their record. Whoever hears a story for the first time gets no sign, also if they read it otherwise than it was told: they show it when they tell it.
+
+**The marks** (`src/shared/readingMarks.ts`) have a shape as well as a colour, on the dark ground of the cards by day and night, unlit: mercy a green heart, wrath a red bolt, wonder a yellow star, neglect a blue ring, chance a grey die (never told, so only on cards). The card of a person shows the same mark beside what they think; that is where the player learns them. A test holds that no two shapes are alike.
+
+**How long**: 5 s of real time from the talk, 0.3 s of fading at each end, at any time speed. While the world is paused they stay, so that there is time to read and tap. One sign per person: another talk of theirs shows nothing meanwhile, but a changed mind takes the place of what they told.
+
+**At most 12**, the nearest to the camera first. Whoever has a place keeps it until their sign ends; one that becomes free goes to the nearest who waits, for at most 3 s after their talk. So no sign lasts under 2 s because of others, and none comes and goes as the camera moves.
+
+**Where**: over the head of the person as drawn, 20-28 px wide, in full up to ~150 m and gone at ~200 m on a phone (`TAP_PERSON_PX`: who has a sign can be tapped). None under the fog of war, over anybody in a hut or about to enter one within 1.5 s. The ground, trees and huts hide them (depth test, as if 6 m nearer, so that what stands beside a person does not cut into the sign). Whoever goes into a hut or off the screen loses the sign for good; it ends where it was, outside, once it has stood for 1.5 s, since at 100x people are inside from one frame to the next.
+
+**Standing and facing each other**, up to 5x (all player speeds):
+- Who stands turns to the other for 5 s, if they are within 20 m, then back to what they looked at.
+- Who walks stands still for up to 1.5 s, but at most 3 m (or 40 ticks) behind where the sim has them, then goes 1.6 times as fast until they are there again: 2.5 s later at 1x. They are drawn at an earlier moment of their own way (`walkPose` at `tick - lag`), also from one walk into the next, so they never leave it, slide or jump. At 4x the stop is about 0.6 s.
+- Faster than 5x nobody stops or turns.
+
+**Tapped**: a finger on a sign means the person under it, before anything the sign covers (other people, animals, the sign of the settlement); beside it the thumb's 24 px count as for people. A tap on somebody with a sign, on either, opens their card at the story of the sign, not at the one that weighs most with them. Armed powers keep their taps.
+
+**Cost**: 1 draw call and at most 24 triangles from the 2k reserve, none without signs. With 12 signs over 40 / 150 people 0.006 / 0.02 ms per frame more than without (node); in the app, 41 people, 0.21 ms for the whole people layer instead of 0.15, 36 draw calls instead of 35. Taps are worked out at the tap.
