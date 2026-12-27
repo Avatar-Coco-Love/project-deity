@@ -45,8 +45,14 @@ Following was not measured, nor was how many of the 41 were in view.
 - The same stroke moves the same distance forward and back near the ground. That gives up "the ground stays exactly under the finger", so show the owner both.
 - Frame times: profile what runs while standing still first, since that is already over budget when slowed.
 
-## Ask the owner first
-- Does the picture stutter, or go the wrong way? When: dragging, pinching, turning, following, after letting go?
-- Should zooming never change the angle, or only less?
-- Equal speed forward and back, or ground glued to the finger?
-- Which phone?
+## The owner's answers (2026-12-27)
+- It stutters while touching, goes the wrong way, and is wrong after letting go. Following was not named.
+- Zooming never changes the angle; only the tilt gesture does. From high up one arrives looking straight down. Compass and double tap may still fly to an angle.
+- The same stroke moves the same distance forward and back near the ground, although the ground then slips a little under the finger.
+- Phone: Galaxy S26 Ultra, quality high.
+
+## Where the stutter comes from (2026-12-27, after the answers)
+- **Not the main thread.** Profile of the production build (quality high, village, 180 m): our code and three.js take ~2 ms per frame, still or dragging, spread thin; the largest single function 0.1 ms.
+- **The camera is pushed over the ground without softness.** An even drag at 60 frames per second over hilly land (`jerk.test.ts.txt`: copy to `tests/`, fix its output path; 8 places, 3 headings): dragging back at 60-90 m the ground lifts the camera in 8-16 % of the frames, its climb changes by up to 1.3 m from one frame to the next and the view turns by up to 0.6 degrees. Forward up to 0.3 m, sideways nothing, from 180 m on almost nothing. Causes: the hard limit of `GROUND_CLEARANCE_M` and of `GRAB.levelShare`.
+- **The frame clock is uneven.** `planetScene.ts` takes `performance.now()` when its callback starts, not the time of the picture, so glides, flights and following move by uneven steps when a callback starts late. Seen in the code, not measured.
+- **GPU: open.** 90-110 FPS on a screen of up to 120 Hz would mean pictures that come at uneven times, but no GPU was measured. Test for the owner: does quality low stutter too?
