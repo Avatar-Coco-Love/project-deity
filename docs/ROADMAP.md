@@ -9,20 +9,19 @@ Task format: `ID - Title` / Goal / Acceptance criteria / Notes.
 ## Next up
 The order for "Continue, go ahead with N PRs" (see CLAUDE.md). Remove a task here when it merges and keep at least six listed.
 1. M5-46 - First phone look (**the owner's, 10 minutes**; nothing waits for it)
-2. M5-36 - Weather the village feels
-3. M5-37 - Rain and lightning
-4. M5-38 - Worship, faith and first prayers
-5. M5-39 - Power and the first two zoom ranks
-6. M5-40 - The small opening: a world that starts with one believer
-7. M5-45 - The small opening: the first minutes
-8. M5-48 - Time speeds for players
-9. M5-41 - Phone test of the opening (**the owner's**; the next three do not wait for it, M5-06 and what follows do)
+2. M5-37 - Rain and lightning
+3. M5-38 - Worship, faith and first prayers
+4. M5-39 - Power and the first two zoom ranks
+5. M5-40 - The small opening: a world that starts with one believer
+6. M5-45 - The small opening: the first minutes
+7. M5-48 - Time speeds for players
+8. M5-41 - Phone test of the opening (**the owner's**; the next three do not wait for it, M5-06 and what follows do)
 
 After the opening is built, full text in [later](roadmap/later.md) (bring it here when it is next):
 
-10. M3-32 - Close-up shadows and ambient occlusion
-11. M3-33 - Mist and rim light
-12. M5-42 - Does thinking need a worker?
+9. M3-32 - Close-up shadows and ambient occlusion
+10. M3-33 - Mist and rim light
+11. M5-42 - Does thinking need a worker?
 
 Needs the owner and a real phone, so it does not block the list: M1-10, M2-12, and the phone parts of M3-09 and M4-06 (list in "Milestone 4 review", ARCHITECTURE.md).
 
@@ -67,28 +66,22 @@ Design: "Settlements: control, planning and survival" and "People, daily life an
 Rules for every task here: state the cost (worker ms, main-thread ms, draw calls, memory) and measure it against the budget it names; what people could still tell tomorrow goes into the chronicle ("The event record"), nowhere else; what exists has a place in the world ("A grounded world" in DESIGN.md); 100x is a test tool, so budgets count at 1x to 4x while results agree at every speed; extend the save format with a migration; document the module on its page in `docs/systems/` and list its interface there; tune numbers in params modules.
 
 ### Phase A: people, belief and a first opening
-In playable slices (D-01): **1** people walk and live (M5-31, 04, 05: done); **2** they talk about you (M5-32 to 35 and 47: done; M5-46: shape land near today's settlement and follow the story); **3** the small opening (M5-36 to 40, 45, 41); then daily work and building (M5-42, 06 to 11), in the order the phone test suggests. Design: [chronicle](systems/chronicle.md) and "Where people think" in [simulation](systems/simulation.md). "People budget" below means the table there.
+In playable slices (D-01): **1** people walk and live (M5-31, 04, 05: done); **2** they talk about you (M5-32 to 35 and 47: done; M5-46: shape land near today's settlement and follow the story); **3** the small opening (M5-36: done; M5-37 to 40, 45, 41); then daily work and building (M5-42, 06 to 11), in the order the phone test suggests. Design: [chronicle](systems/chronicle.md) and "Where people think" in [simulation](systems/simulation.md). "People budget" below means the table there.
 
-M5-01 to M5-05 (deposits and fish, person records, first settlement, walking, needs and the day), M5-31 (settlement models), M5-32 (the record of what happened), M5-33 (witnesses, beliefs and feelings), M5-34 (rumour), M5-35 (the card of a person) and M5-47 (signs over people who talk) are done, see the [archive](archive/roadmap-done.md).
+M5-01 to M5-05 (deposits and fish, person records, first settlement, walking, needs and the day), M5-31 (settlement models), M5-32 (the record of what happened), M5-33 (witnesses, beliefs and feelings), M5-34 (rumour), M5-35 (the card of a person), M5-36 (storm, rain and dry spells) and M5-47 (signs over people who talk) are done, see the [archive](archive/roadmap-done.md).
 
 - [ ] **M5-46 - First phone look**
   Goal: the owner sees early whether beliefs are fun, before the opening is built on them.
   Acceptance: ten minutes on a phone with today's start: shape land near the settlement, follow the story from person to person; notes on readable cards and signs, pace, frame rate; tasks adjusted.
-  Notes: needs the owner. The work goes on meanwhile. From M5-05: are huts and people large enough to read, is the pace of a day right, can the village be found in a dense forest from ~130 m, where the trees near the camera still hide it. From M5-47 (signs, "Signs of talk" in movement.md): are heart, bolt, star and ring told apart at arm's length by day, at night and in rain, and is it learned from the card what they mean; is the thought bubble (a changed mind) seen as something else than the speech bubble; are 5 s long enough, 12 at once too many; does it look right that who walks stops for a moment; is a sign easy to hit with a thumb; should who hears a story for the first time and reads it otherwise get a sign too.
+  Notes: needs the owner. The work goes on meanwhile. From M5-05: are huts and people large enough to read, is the pace of a day right, can the village be found in a dense forest from ~130 m, where the trees near the camera still hide it. From M5-47 (signs, "Signs of talk" in movement.md): are heart, bolt, star and ring told apart at arm's length by day, at night and in rain, and is it learned from the card what they mean; is the thought bubble (a changed mind) seen as something else than the speech bubble; are 5 s long enough, 12 at once too many; does it look right that who walks stops for a moment; is a sign easy to hit with a thumb; should who hears a story for the first time and reads it otherwise get a sign too. From M5-36: is it seen why people go in when it rains, and is a village that hides for half a day dull to watch.
   Depends on: M5-47 (done).
-
-- [ ] **M5-36 - Weather the village feels**
-  Goal: nature does things the god can be praised or blamed for.
-  Acceptance: the weather worker watches the settlements' cells and reports rain and storm there every game hour, compared with what is normal for the place, and its progress after every slice; the settlement keeps and saves how dry it has been (`sky`), and storm, rain and dry spell follow from that; reports enter at a fixed tick and the sim waits for a late worker, not for a failed one ("How a system reports"); in a dry spell people bring home less water and grow thirsty (nobody dies of it yet), rain ends that. Tests: same events at 1x and 100x and with a slow fake worker, a failed worker does not stop the game, closing and reopening ten times does not end a dry spell or repeat a storm, a storm read as wrath by some and as chance by others; a report that enters with the first tick of a day is witnessed before the sweep, so its event stays (`lookAround` in `advance` of `sim.ts`, which no event needs before this task).
-  Notes: left by M5-05: people stand by the fire in any rain, and cold comes from the season alone; storm and rain should send them into their huts and make them cold. Left by M5-32: the numbers of merged reports are added up (`mergeWithin`); a ratio of rain may want the highest instead. Left by M5-33: `eases` of a kind and thirst that was eased as a term and a reason of a reading, also for whoever slept through the rain; `seenFromM`, `loud` and `readings` of storm, rain and dry spell. Left by M5-34: people awake in the same hut tell each other stories, which nobody is before storms send them inside.
-  Cost: worker < 0.05 ms per weather step; main thread nothing measurable; at the player speeds (up to 4x) the wait must not show (time runs at 95 % or more of its speed); at 100x it may.
-  Depends on: M5-34.
 
 - [ ] **M5-37 - Rain and lightning**
   Goal: two small miracles, one kind and one frightening, that look like nature.
   Acceptance: `CastMiracle` with `rain` and a new `lightning`, by touch at a revealed place, with cost, refusals and `Sim.check` like the others; rain is a local shower of its own in the sim (place, size, end; saved) that is drawn and eases thirst like natural rain, the weather model does not know it; lightning is one bolt with light and a scorched spot, a hut it hits is blackened (`house` in the event), but nobody is hurt before M5-12; storms over a settlement now strike by themselves too; miracle and nature are the same event kinds, only `by` differs. Tests: costs and refusals, both readings possible for each, ends of showers across a save; screenshots by day and night.
+  Notes: left by M5-36: a shower joins as rain in the hour of the settlement's `sky` (`skyAfter`, "The sky" in people.md), and `Rain` is only recorded when a dry spell is on (`tellOfSky`): decide what a shower on an ordinary day tells. Natural rain is also a reason to go indoors and puts the fire out.
   Cost: at most 2 draw calls and 1k triangles from the 2k reserve; full-screen rain is the existing pass.
-  Depends on: M5-36. Split from M5-17.
+  Depends on: M5-36 (done). Split from M5-17.
 
 - [ ] **M5-38 - Worship, faith and first prayers**
   Goal: faith comes from people.
@@ -106,7 +99,7 @@ M5-01 to M5-05 (deposits and fish, person records, first settlement, walking, ne
 - [ ] **M5-40 - The small opening: a world that starts with one believer**
   Goal: a new world starts with one worshipper and a village that does not believe.
   Acceptance: opening registry with "the lone believer" as first entry and default: the straw effigy (small reveal) outside a village of 30-42 people who all have records, almost no devotion, and are not controlled; one believer who built it, with kin in the village and an event as the reason: a rescue the believer takes for mercy and the others do not; a dry spell that has begun; the camera starts low at the effigy; the village counts as won when its devotion first reaches 60. No dead end: if nobody believes any more, whoever doubts least starts to visit the effigy. The arrival of M5-03 stays for saved worlds. Tests: valid effigy, path and village over 100 seeds; determinism; scripted runs win the village by love, by fear and by awe, each within 40-120 minutes of play at 1x ("Can a village be won?"), and one kind of wonder alone or doing nothing does not.
-  Notes: left by M5-34: with rumour, devotion rises faster than in the table of "Can a village be won?" (one great shaping: 70 % of a village without faith take it for a wonder after three days, 18 % at once).
+  Notes: left by M5-34: with rumour, devotion rises faster than in the table of "Can a village be won?" (one great shaping: 70 % of a village without faith take it for a wonder after three days, 18 % at once). Left by M5-36: the weather alone moves the devotion of a founding group by -4 to +11 in a year, storms and rain by awe and love, so check "doing nothing" with it; a dry spell that has begun is a `Settlement.sky` with `dry` set and low `wetness`, plus its event, but the real weather may end it soon.
   Cost: people budget; triangles and draw calls of the start view within the split; loading < 0.3 s more on the VM.
   Depends on: M5-31, M5-35, M5-36, M5-39. First form of M5-21.
 

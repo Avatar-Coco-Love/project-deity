@@ -4,6 +4,7 @@ Part of the [architecture index](../ARCHITECTURE.md). A section named in quotes 
 **Interfaces** (stable: a change updates this list in the same PR):
 - People (M5-02, `src/sim/people/`): `generateGroup({ seed, tick, size?, feelings? }) -> Group { people, events }`, `readPeople(raw, now, chronicle, beliefs?) -> People` (throws on any fault), `remember(history, item, eventOf)`, `closeKin(a, b, find)`, `ageAt`, `isAdult`, `devotion(feelings)` (see "People")
 - Layout (M5-05, `src/sim/settlements/layout.ts`): `layoutVillage({ world, settlement, home, houses }) -> VillageLayout { settlement, home, fire, fireRadiusM, store, huts }`, `Hut { at, radiusM, houses, door, inside }`; `SimView.layouts`, a new array only when something moves
+- Sky (M5-36, `src/sim/settlements/sky.ts`): `Sky { since, wetness, dry, storm, rain }` as `SettlementView.sky`, `skyAfter(sky, hour, tick)`, `waterShare(sky)`, `thirstOf(sky)`; `SettlementSystem.weathered(report, tick)`
 - Stores: `SettlementSystem.take(settlement, resource, units)`, `mealUnits(resource, adult)`
 - Drawing: `createBuildingLayer(options) -> BuildingLayer { object, stats, reservedTriangles, setVillages, setBurning, update, shown, dispose }`, `BUILDING_TRIANGLES`, `campSignShare(distanceM, focal)` (`src/render/buildings.ts`); `PlanetScene.setVillages(layouts, burns)` every frame
 
@@ -27,7 +28,7 @@ Records of persons and the generator of a founding group. The sim holds them as 
 ## Settlements (M5-03, layout M5-05, `src/sim/settlements/`)
 A group of people, the place they live at and what they have in store. Pure, on the main thread, stepped from `Sim.tick()`.
 
-**State**: `Settlement { id, stage, home, founded, members, stocks }`, plain data. `stage` is a `Stage` (band, tribe, village, city, civilization; the first group is a band), `home` a unit direction or null (looking for a place), `members` ids of `People.persons` (everyone is a member of exactly one), `stocks` whole `STOCK_UNITS_PER_KG`ths (1/1,920 kg) by `Resource`. Stages and resources are saved ids: append only.
+**State**: `Settlement { id, stage, home, founded, members, stocks, sky }`, plain data. `stage` is a `Stage` (band, tribe, village, city, civilization; the first group is a band), `home` a unit direction or null (looking for a place), `members` ids of `People.persons` (everyone is a member of exactly one), `stocks` whole `STOCK_UNITS_PER_KG`ths (1/1,920 kg) by `Resource`. Stages and resources are saved ids: append only.
 - `SimView.settlements` adds what follows from it: `controlled` (always true until M5-40) and `stores: Store { kg, roomKg, needPerDay, gatheredPerDay, days }[]`. `SimView.people` is everyone; `SimView.settling` is `coming`, `noSite` or null.
 - Everything but meals happens on ticks that are multiples of `stepTicks` (50); the views stay the same objects until something changes, and nothing depends on the time speed or on when a world was saved.
 
@@ -37,18 +38,43 @@ A group of people, the place they live at and what they have in store. Pure, on 
 - The first effigy is asked first, then the others in turn, at most two per step. `noSite`: there is no place at any. They look again when the effigies, the fog or the terrain edits change. The player is told once per wait (once more after a reload, as that is not saved).
 - **Its ground**: no effigy within 60 m of the middle, no shaping within 35 m (`occupied`).
 
-**Stocks** (`resources.ts`, registry `RESOURCES`): food, water and wood, each with the need of an adult and a child, what an adult brings home, room and what the group arrives with, in kg or days. Each step `flowOf(resource, stock, hands) -> { need, gathered, used, room }`, all whole numbers; the new stock is `stock + gathered - used`, never below 0. Wood is used evenly; food and water (`meals`) when people eat and drink ("Needs and the day"), which comes to the same need per day. People gather what still fits, so stores fill toward their room (10, 2 and 6 days) and dip with every meal, also with two thirds children. **Until M5-06** this is the same everywhere, takes nothing from the land, and running out only leaves people hungry. A change of the unit, the step or the day needs a save migration.
+**Stocks** (`resources.ts`, registry `RESOURCES`): food, water and wood, each with the need of an adult and a child, what an adult brings home, room and what the group arrives with, in kg or days. Each step `flowOf(resource, stock, hands, share?) -> { need, gathered, used, room }`, all whole numbers; the new stock is `stock + gathered - used`, never below 0. Wood is used evenly; food and water (`meals`) when people eat and drink ("Needs and the day"), which comes to the same need per day. People gather what still fits, so stores fill toward their room (10, 2 and 6 days) and dip with every meal, also with two thirds children. **Until M5-06** this is the same everywhere, takes nothing from the land, and running out only leaves people hungry. A change of the unit, the step or the day needs a save migration.
+
+**The sky** (`sky.ts`, `SKY` in `params.ts`, M5-36): the settlement, not the weather, remembers what the sky has done, from the hourly reports ("The settlements' sky" in [weather](weather.md)). `wetness` is the mean of the hourly rain over about 36 h, 1 = as ever; `dry`, `storm` and `rain` hold since when there has been one, or null, each with one threshold to begin and another to end. `since` is when they took this place: a new home has a new sky.
+
+| | Begins | Ends |
+|---|---|---|
+| Dry spell | wetness below 0.4 | above 0.7: a day of good rain, not one shower |
+| Storm | strength 20 of 100 | below 5 |
+| Rain | 150 % of normal and 1.5 mm/day | below 100 % or half of that |
+
+- **Rain is measured by what is normal for the place and season**, so a desert is not always dry nor a rainforest always wet; the 1.5 mm are so that rain can be seen.
+- **Water** brought home: as ever; in a dry spell x wetness, at least 0.2; in rain x 4, so the store fills within a few hours.
+- **Events** at the home, by nature: `Storm` when one begins (while it grows within 12 h it stays one event, with its worst hour), `DrySpell`, and `Rain` only when it was missed, with how much and the dry spell as its cause.
+- **For M5-37**: a shower of the god joins as more rain in the hour (`skyAfter`), under the same kinds.
+
+**How often** (8 planets, 4 years, 3,381 places up to 66 degrees; per place and year of 8 days):
+
+| Normal rain | Dry spells | Share of the year, mean (p95) | Storms | Rain, all / after a dry spell |
+|---|---|---|---|---|
+| arid, < 0.7 mm/day | 0.63 | 20 % (43 %) | 0.10 | 1.0 / 0.18 |
+| dry, to 1.5 | 0.62 | 19 % (41 %) | 0.42 | 2.6 / 0.54 |
+| temperate, to 3 | 0.65 | 19 % (41 %) | 0.60 | 3.1 / 0.71 |
+| wet, to 5 | 0.61 | 18 % (46 %) | 0.89 | 3.3 / 0.71 |
+| rainforest | 0.66 | 18 % (39 %) | 0.95 | 3.4 / 0.74 |
+
+A dry spell lasts 43 h (median; 90 % under 5 days, the longest 19 days), a storm 12 h (90 % under 25), rain 13 h (90 % under 36). In 16 played villages, a year each: 13 storms, 13 dry spells and 11 rains that ended one, so about two stories per village and year. Everyone lived, ate, slept and prayed; thirst was full in 0-2 % of the time, in the two villages with the longest dry spells in 8 and 11 %.
 
 **The layout** (`layout.ts`, `LAYOUT_PARAMS`), a stopgap until people build (M5-07): a fire near the middle where it is level, and round it the store and a hut per house of living members (at most 13; further houses share). They stand evenly on a ring of 16 m, from eight buildings on also on one of 26 m, a little out of line, doors to the fire, by chance of settlement and place. Where one does not fit it shifts to the nearest place that does: dry, all of it within the settlement's 35 m (where the god cannot shape), 3 m from the others, and height differences under it up to 1 m, else 1.8, else 3.5. A house that finds no place shares.
 - **Not saved**, and nothing depends on when it is worked out: a function of the home, its houses and the ground. That is done again when the houses change or land changes near it (the world made anew, for now); if nothing moves, the objects stay the same.
 - It knows nothing of effigies or the walk map, so a new effigy moves no hut. A hut whose door lies on ground that cannot be walked stands empty.
-- Without a hut they sleep by the fire. The fire burns while there is wood (`stocks`); without it, it warms nobody.
+- Without a hut they sleep by the fire. The fire burns while there is wood (`stocks`) and neither rain nor storm (`isFireLit`); without it, it warms nobody.
 
 **Another planet version** (`recheckSettlements`): a settlement with water within its 35 m moves to the best place around the old one; if there is none, `home` is null, the people live on, and they settle (`PeopleSettled`) by the rules above. Slope takes no home. The notice of the remade world says so.
 
 **The check** (`readSettlements`) refuses the save, as for everything else in it, if anyone living is in no settlement or in two, or if a home, stage, date or stock is impossible.
 
-**Shown**: a notice on arrival or when there is no place; a tent sign of fixed size (one more beacon in the effigies' second draw call); its huts, store and fire ("Buildings"); the site free of plants, and trees grow back to their full number between 35 and 75 m, so the huts are seen from village height (`Clearing.thinM`, render only: no chunk is rebuilt; which ones are spared follows from each plant's own size, tint and turn, so ground of another height changes nothing); rows "Settlement: 36 people" and "Stores: Food for 10 days, ..." and "They say" (what its people believe) on the card of its ground, with a button to the list of its people ("What the player sees" in [chronicle](chronicle.md), M5-35). A tap on the sign (15 px) means the settlement, and so does one within a finger (22 px) unless a group of animals is nearer to it (`meansSettlement` in `render/pointing.ts`). Notices are shown one after the other.
+**Shown**: a notice on arrival or when there is no place; a tent sign of fixed size (one more beacon in the effigies' second draw call); its huts, store and fire ("Buildings"); the site free of plants, and trees grow back to their full number between 35 and 75 m, so the huts are seen from village height (`Clearing.thinM`, render only: no chunk is rebuilt; which ones are spared follows from each plant's own size, tint and turn, so ground of another height changes nothing); rows "Sky: A dry spell for 2 days" (only when there is something), "Settlement: 36 people" and "Stores: Food for 10 days, ..." and "They say" (what its people believe) on the card of its ground, with a button to the list of its people ("What the player sees" in [chronicle](chronicle.md), M5-35). A tap on the sign (15 px) means the settlement, and so does one within a finger (22 px) unless a group of animals is nearer to it (`meansSettlement` in `render/pointing.ts`). Notices are shown one after the other.
 
 **Cost** (4-core VM): behind the loading box, only while a group is still to come, 80-200 ms in the browser (generator 15-40, fresh water distances 30-55); arrival, once, one frame with 5-8 ms of sim work (`findSite` median 3.5, p95 11, max 21 ms over 1,600 effigies on 4 planets, all of which found a place); not measured on a phone. A tick 0.3 us with 36 people, 0.7 us with 150 (0.15-0.25 without). +2 triangles, no draw call, ~0.1 MB of records.
 
