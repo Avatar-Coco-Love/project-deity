@@ -37,6 +37,8 @@ export interface PeopleMeshes {
   readonly swing: Float32Array;
   /** Height of the hips by row (metres): the length of a leg. */
   readonly legs: Float32Array;
+  /** Top by row (metres): the head, or what is held over it; not a spear beside it. */
+  readonly tops: Float32Array;
 }
 
 const SWING = 0.5;
@@ -58,6 +60,7 @@ export function peopleMeshes(far: boolean): PeopleMeshes {
   const pivots = new Float32Array(3 * rows * PART_COUNT);
   const swing = new Float32Array(3 * rows);
   const legs = new Float32Array(rows);
+  const tops = new Float32Array(rows);
   models.forEach((model, row) => {
     const { position, tint, part, material } = decodeModel(model);
     const paints = model.materials.map(({ name }) => PAINT_OF[name] ?? PAINT.Fixed);
@@ -76,11 +79,15 @@ export function peopleMeshes(far: boolean): PeopleMeshes {
       !holders.includes(arm) ? SWING : holders.length > 1 ? 0 : SWING_HOLDING;
     const right = armSwing('arm_right');
     swing.set([armSwing('arm_left'), right, holders.length === 1 ? right : 0], 3 * row);
+    for (let v = 0; v < part.length; v++) {
+      if (part[v] === PERSON_PART.Carried && holders.length === 1) continue;
+      tops[row] = Math.max(tops[row] as number, position[3 * v + 1] as number);
+    }
     // What is carried turns with the arm, about the shoulder.
     if (holders.length === 1) {
       const from = 3 * (PART_COUNT * row + PERSON_PART.ArmRight);
       pivots.copyWithin(3 * (PART_COUNT * row + PERSON_PART.Carried), from, from + 3);
     }
   });
-  return { vertexCount, rows, texels, pivots, swing, legs };
+  return { vertexCount, rows, texels, pivots, swing, legs, tops };
 }

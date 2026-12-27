@@ -9,6 +9,7 @@ Pure TypeScript used by sim, world, workers, and render alike: no three.js, no D
 - `chunk.ts` - `ChunkId`, `chunkKey`, `parseChunkKey`, `isValidChunkId`, `chunkUvBounds`.
 - `types.ts` - `SurfacePoint`, `EntityId` (branded number, `entityId(n)`), `Tick`, `assertNever`.
 - `chronicle.ts` - the plain record of something that happened: `EventId`, `Author`, `EventKind`, `ChronicleEvent`, `SeenEvent` (what people can know of it: all but `by`), `Reading` (M5-32, M5-33; what the kinds mean is in `sim/chronicle`, see "The event record").
+- `readingMarks.ts` - `READING_MARKS`: colour and shape of each `Reading` for signs and cards, `markPath(shape)` as an SVG path, `MARK_GROUND` (M5-47).
 - `commands.ts` / `events.ts` - `Command` and `GameEvent` discriminated unions (on `type`), `CommandType`, `CommandOf<T>`, `GameEventType`, `EventOf<T>`, `EventHandler<T>` (the handler type for `Sim.on(type, handler)`). `TIME_SPEEDS` (`[0, 1, 10, 100]`), `TimeSpeed`, `isTimeSpeed(x)` (M2-08).
 - `constants.ts` - global constants (e.g. `SIM_TICKS_PER_SECOND`).
 - `scale.ts` - physical scale: `PLANET_RADIUS_M`, `DEFAULT_LAND_RELIEF`, metre conversions (see "Scale and world clock").

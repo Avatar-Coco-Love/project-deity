@@ -33,14 +33,17 @@ export function meansSettlement(
 /**
  * Whether a tap near a person means them (M5-35): always before the ground, but not on the sign of
  * their settlement (`signPx`, its radius), which would else be out of reach behind the people around
- * it, nor if an animal is nearer. The other arguments are CSS px from the finger, null for none.
+ * it, nor if an animal is nearer. `onTalk`: the finger is on the sign over them (M5-47), which lies on
+ * top of all of that. The other arguments are CSS px from the finger, null for none.
  */
 export function meansPerson(
   toPerson: number | null,
   toSign: number | null,
   toHerd: number | null,
   signPx: number,
+  onTalk = false,
 ): boolean {
+  if (toPerson !== null && onTalk) return true;
   if (toPerson === null || (toSign !== null && toSign <= signPx)) return false;
   return toHerd === null || toPerson <= toHerd;
 }

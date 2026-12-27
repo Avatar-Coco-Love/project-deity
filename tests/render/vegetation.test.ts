@@ -314,6 +314,7 @@ describe('vegetation layer', () => {
       if (people && village) {
         people.update({
           camera,
+          width: 800 * camera.aspect,
           height: 800,
           people: TOWNSFOLK,
           whereabouts: village,

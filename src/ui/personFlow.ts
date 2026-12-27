@@ -4,6 +4,7 @@
  * a few times a second at most, and nothing is done while none is open.
  */
 
+import type { EventId } from '../shared/chronicle';
 import type { EntityId } from '../shared/types';
 import { type CardView, type OpenCard, type Step, openCard, stepName } from './personCard';
 
@@ -29,9 +30,9 @@ export class PersonFlow {
     return this.#steps.length > 0;
   }
 
-  /** The player tapped somebody. */
-  openPerson(id: EntityId): void {
-    this.#go([{ at: 'person', id, event: null, via: null }]);
+  /** The player tapped somebody. `story`: the one they were seen telling, else what weighs most. */
+  openPerson(id: EntityId, story: EventId | null = null): void {
+    this.#go([{ at: 'person', id, event: story, via: null }]);
   }
 
   /** The player asked who lives in a settlement. */

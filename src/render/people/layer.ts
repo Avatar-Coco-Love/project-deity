@@ -1,15 +1,25 @@
 /**
  * People on the ground (M5-04): everyone who is near enough to be seen, at the place the sim gives
  * for the moment (`walkPose`), on the drawn terrain. Two draw calls, one for the full and one for
- * the far version of the models. Render only. See docs/ARCHITECTURE.md, "People rendering".
+ * the far version of the models, and one for the signs of their talk. Two who talk stand still for a
+ * moment and face each other: drawn a little behind the sim, never elsewhere than on their way.
+ * Render only. See docs/ARCHITECTURE.md, "People rendering" and "Signs of talk".
  */
 
 import * as THREE from 'three';
 import { PLANET_RADIUS_M } from '../../shared/scale';
+import type { EventId } from '../../shared/chronicle';
+import type { StoryToldEvent } from '../../shared/events';
 import { PERSON_LOOKS } from '../../shared/models/settlement';
 import type { Vec3 } from '../../shared/math';
 import type { EntityId } from '../../shared/types';
-import { type Whereabouts, createWalkPose, isIndoors, walkPose } from '../../sim/movement';
+import {
+  type Whereabouts,
+  arrivalTick,
+  createWalkPose,
+  isIndoors,
+  walkPose,
+} from '../../sim/movement';
 import { type People, type Person, ageAt } from '../../sim/people';
 import { SIM_TICKS_PER_SECOND } from '../../shared/constants';
 import {
@@ -24,6 +34,7 @@ import { animalGeometry } from '../wildlife/materials';
 import { type PersonStyle, styleOf } from './looks';
 import { CYCLE_LEGS, PERSON_ATTRIBUTES, createPeopleMaterial } from './material';
 import { type PeopleMeshes, peopleMeshes } from './meshes';
+import { LEAST_S, type TalkSign, createTalkSigns, isTold } from './signs';
 
 /**
  * The most triangles kept for people ahead of the animals and plants: 150 in their far version, 40 of
@@ -54,6 +65,27 @@ const MAX_CADENCE = 2.2;
 /** A jump longer than this (metres) between two frames is another place, not a walk. */
 const JUMP_M = 60;
 
+/**
+ * Whoever walks when a talk begins stands still for so long (s of real time while the world runs),
+ * but falls no farther behind the sim than this (m on their way; ticks: less than a step of the
+ * sim, so that at most one walk is waiting), and then makes up for it by going faster.
+ */
+const HOLD_S = 1.5;
+const HOLD_M = 3;
+const HOLD_TICKS = 40;
+const CATCH_UP = 0.6;
+/** Whoever stands anyway faces the other for so long (s), and only as near as this (m). */
+const FACE_S = 5;
+const FACE_M = 20;
+/** Faster than this (times real time) nobody stops or turns for a talk; there is the sign alone. */
+const TALK_RATE = 5;
+/** Radius of a sign (CSS px) by the height of the person, between a readable least and a most. */
+const SIGN_SIZE = 0.72;
+const MIN_SIGN_PX = 10;
+const MAX_SIGN_PX = 14;
+/** Height of a person (CSS px) from which their sign is in full: ~150 m; at `TAP_PERSON_PX` it is gone. */
+const SIGN_FULL_PX = 10.5;
+
 const smooth = (e0: number, e1: number, x: number): number => {
   const t = Math.min(1, Math.max(0, (x - e0) / (e1 - e0)));
   return t * t * (3 - 2 * t);
@@ -74,7 +106,8 @@ export function personPx(distanceM: number, focal: number): number {
 
 export interface PeopleFrame {
   readonly camera: THREE.PerspectiveCamera;
-  /** Canvas height, CSS px. */
+  /** Canvas size, CSS px. */
+  readonly width: number;
   readonly height: number;
   readonly people: People;
   readonly whereabouts: readonly Whereabouts[];
@@ -93,6 +126,9 @@ export interface PeopleStats {
   readonly far: number;
   /** Of those how many walk. */
   readonly walking: number;
+  /** Signs of talk drawn. */
+  readonly signs: number;
+  /** The signs included. */
   readonly triangles: number;
   /** Main-thread time of the last update. */
   readonly updateMs: number;
@@ -106,6 +142,18 @@ export interface ShownPerson {
   readonly px: number;
   readonly walking: number;
   readonly distanceM: number;
+  /** Where the sim has them farther along: ticks they are drawn behind. */
+  readonly lag: number;
+  /** The sign over them: `turned` if they changed their mind. */
+  readonly sign: { readonly reading: number; readonly turned: boolean } | null;
+}
+
+/** Somebody the finger may mean. */
+export interface PickedPerson extends Picked {
+  /** The finger is on the sign over them, which is drawn on top of everything around. */
+  readonly onSign: boolean;
+  /** The story of that sign, wherever on them the finger is. */
+  readonly story: EventId | null;
 }
 
 export interface PeopleLayer {
@@ -114,9 +162,11 @@ export interface PeopleLayer {
   /** What the animals and plants have to leave: what those in range can use, in view or not. */
   readonly reservedTriangles: number;
   update(frame: PeopleFrame): void;
+  /** Two people talked; shown from the next `update` on if it was news to the listener. */
+  talked(talk: StoryToldEvent): void;
   shown(): ShownPerson[];
   /**
-   * The person drawn last frame at or nearest to a CSS pixel of a canvas `width` px wide and
+   * The person, themselves or the sign over them, drawn last frame at or nearest to a CSS pixel of a canvas `width` px wide and
    * `height` high, or null. `isSeen` has the last word on each: their unit direction and the middle
    * of their body from the camera (metres). Costs nothing until asked.
    */
@@ -129,7 +179,7 @@ export interface PeopleLayer {
       readonly height: number;
     },
     isSeen: (at: Vec3, from: Vec3) => boolean,
-  ): Picked | null;
+  ): PickedPerson | null;
   dispose(): void;
 }
 
@@ -147,6 +197,8 @@ export interface PeopleLayerOptions {
   ) => boolean;
   /** Height of the full terrain over the radius (world units), until the drawn one is known. */
   readonly surfaceHeight: (x: number, y: number, z: number) => number;
+  /** How much of what lives there is seen under the fog, 0..1 (as the shader has it). Default 1. */
+  readonly lifeAt?: (x: number, y: number, z: number) => number;
 }
 
 /** What is remembered of a person from frame to frame. */
@@ -177,12 +229,20 @@ interface Figure {
   distance: number;
   boost: number;
   px: number;
+  /** Whom they talk with, and seconds since that began. */
+  partner: EntityId | null;
+  talk: number;
+  /** Ticks they are drawn behind the sim; of what: they finish the walk they are on. */
+  lag: number;
+  drawn: Whereabouts | null;
+  /** The way they go is held. */
+  held: boolean;
 }
 
-const NO_STATS: PeopleStats = { near: 0, far: 0, walking: 0, triangles: 0, updateMs: 0 };
+const NO_STATS: PeopleStats = { near: 0, far: 0, walking: 0, signs: 0, triangles: 0, updateMs: 0 };
 
 export function createPeopleLayer(options: PeopleLayerOptions): PeopleLayer {
-  const { radius, uniforms, surfaceAt, surfaceHeight } = options;
+  const { radius, uniforms, surfaceAt, surfaceHeight, lifeAt = () => 1 } = options;
   const M = PLANET_RADIUS_M;
   const time = { value: 0 };
   const object = new THREE.Group();
@@ -205,6 +265,11 @@ export function createPeopleLayer(options: PeopleLayerOptions): PeopleLayer {
   const pools = [full.pool, far.pool];
   for (const p of pools) p.mesh.visible = false;
 
+  const signs = createTalkSigns(uniforms);
+  object.add(signs.mesh);
+  /** Talks since the last update. */
+  const talks: StoryToldEvent[] = [];
+
   const figures = new Map<EntityId, Figure>();
   let persons = new Map<EntityId, Person>();
   let seenPeople: People | null = null;
@@ -220,6 +285,7 @@ export function createPeopleLayer(options: PeopleLayerOptions): PeopleLayer {
   let reserved = 0;
   let stats = NO_STATS;
   const picks = createPickPoints();
+  const signPick = createPickPoints();
 
   const figureOf = (id: EntityId, tick: number): Figure | null => {
     const person = persons.get(id);
@@ -231,8 +297,9 @@ export function createPeopleLayer(options: PeopleLayerOptions): PeopleLayer {
     const fresh = {
       age: 0,
       frame: -1,
-      ...{ x: 0, y: 0, z: 1, r: Number.NaN, fx: 0, fy: 0, fz: 0, gx: 0, gy: 0, gz: 0 },
+      ...{ x: 0, y: 0, z: 0, r: Number.NaN, fx: 0, fy: 0, fz: 0, gx: 0, gy: 0, gz: 0 },
       ...{ phase: 2 * Math.PI * style.luck, walk: 0, distance: 0, boost: 1, px: 0 },
+      ...{ partner: null, talk: Infinity, lag: 0, drawn: null, held: false },
     };
     const figure = {
       ...(old ?? fresh),
@@ -245,12 +312,59 @@ export function createPeopleLayer(options: PeopleLayerOptions): PeopleLayer {
     return figure;
   };
 
-  const place = (w: Whereabouts, f: PeopleFrame, focal: number, rate: number): Figure | null => {
-    const c = figureOf(w.id, f.renderTick);
-    if (!c) return null;
-    c.age += f.dt;
-    walkPose(w.walk, f.renderTick, pose);
+  /** Both turn to each other, and get their signs. */
+  const begin = (talk: StoryToldEvent, tick: number): void => {
+    const teller = figureOf(talk.teller, tick);
+    const listener = figureOf(talk.listener, tick);
+    if (!teller || !listener) return;
+    teller.partner = talk.listener;
+    listener.partner = talk.teller;
+    teller.talk = listener.talk = 0;
+    signs.add(talk.teller, talk.reading, false, talk.event);
+    if (talk.heard !== 'turned') return;
+    // What they think now is in their record.
+    const belief = listener.person.beliefs.find((b) => b.event === talk.event);
+    if (belief) signs.add(talk.listener, belief.reading, true, talk.event);
+  };
+
+  /** Chooses the moment of their way that is drawn: writes `pose`, returns false for who is indoors. */
+  const follow = (
+    c: Figure,
+    w: Whereabouts,
+    tick: number,
+    passed: number,
+    rate: number,
+  ): boolean => {
+    c.held = false;
+    const old = c.drawn;
+    const holds = c.talk < HOLD_S && rate <= TALK_RATE;
+    if (!holds && c.lag > 0) c.lag = Math.max(0, c.lag - CATCH_UP * passed);
+    // The next walk begins where this one is left.
+    const late = c.lag > 0 && old !== null && old.walk !== w.walk;
+    const from = late && tick - c.lag < w.walk.startTick ? old : w;
+    c.drawn = from;
+    walkPose(from.walk, tick - c.lag, pose);
+    if (holds && pose.moving) {
+      if (
+        c.lag + passed <=
+        Math.min(HOLD_TICKS, (HOLD_M * SIM_TICKS_PER_SECOND) / from.walk.speed)
+      ) {
+        c.lag += passed;
+        c.held = true;
+        walkPose(from.walk, tick - c.lag, pose);
+      } else c.talk = HOLD_S;
+    }
+    return !isIndoors(from, tick - c.lag);
+  };
+
+  const place = (c: Figure, f: PeopleFrame, focal: number, rate: number): Figure | null => {
+    const w = c.drawn as Whereabouts;
+    const moving = pose.moving && !c.held;
     const { x, y, z } = pose;
+    const moved = Math.hypot(x - c.x, y - c.y, z - c.z) * M;
+    c.x = x;
+    c.y = y;
+    c.z = z;
     const cam = f.camera.position;
     const near = c.r > 0 ? c.r : 1;
     const ex = x * near - cam.x / radius;
@@ -268,12 +382,8 @@ export function createPeopleLayer(options: PeopleLayerOptions): PeopleLayer {
     sphere.radius = ((c.r > 0 ? 4 * c.boost : 400) / M) * radius;
     if (!frustum.intersectsSphere(sphere)) return null;
 
-    const moved = Math.hypot(x - c.x, y - c.y, z - c.z) * M;
     const fresh = c.frame !== frame - 1 || moved > JUMP_M * Math.max(1, rate / 10);
     c.frame = frame;
-    c.x = x;
-    c.y = y;
-    c.z = z;
     // Ground: height as drawn, slope a little smoothed, so that nobody nods at every facet.
     const { uSeasonW, uRiverRise } = uniforms.values;
     if (surfaceAt(x, y, z, uSeasonW.value, uRiverRise.value, sample)) {
@@ -289,7 +399,12 @@ export function createPeopleLayer(options: PeopleLayerOptions): PeopleLayer {
     let hx = pose.hx;
     let hy = pose.hy;
     let hz = pose.hz;
-    if (!pose.moving && w.faces) {
+    const other = !moving && c.talk < FACE_S && rate <= TALK_RATE ? partnerOf(c) : null;
+    if (other) {
+      hx = other.x - x;
+      hy = other.y - y;
+      hz = other.z - z;
+    } else if (!moving && w.faces) {
       hx = w.faces.x - x;
       hy = w.faces.y - y;
       hz = w.faces.z - z;
@@ -321,14 +436,43 @@ export function createPeopleLayer(options: PeopleLayerOptions): PeopleLayer {
     }
 
     // Steps: by the ground covered, so that the feet do not slide.
-    if (fresh) c.walk = pose.moving ? 1 : 0;
+    if (fresh) c.walk = moving ? 1 : 0;
     else if (rate > 0) {
-      c.walk = approach(c.walk, pose.moving ? 1 : 0, f.dt, 0.12);
+      c.walk = approach(c.walk, moving ? 1 : 0, f.dt, 0.12);
       const legs = full.meshes.legs[c.row] as number;
       const cycles = moved / (CYCLE_LEGS * legs * c.style.size * c.boost);
       c.phase = (c.phase + 2 * Math.PI * Math.min(cycles, MAX_CADENCE * f.dt)) % (2 * Math.PI);
     }
     return c;
+  };
+
+  /** Whom they talk with, if near; off the screen too. */
+  const partnerOf = (c: Figure): Figure | null => {
+    const other = c.partner === null ? undefined : figures.get(c.partner);
+    if (!other) return null;
+    return Math.hypot(other.x - c.x, other.y - c.y, other.z - c.z) * M <= FACE_M ? other : null;
+  };
+
+  /** Room for a sign over them. */
+  const offerSign = (c: Figure, rate: number): void => {
+    const id = c.person.id;
+    // Not to somebody who is as good as in their hut.
+    if (signs.isWaiting(id) && c.drawn?.indoors) {
+      const ticks = arrivalTick(c.drawn.walk) - (lastTick - c.lag);
+      if (ticks < LEAST_S * SIM_TICKS_PER_SECOND * rate) return;
+    }
+    const near = smooth(TAP_PERSON_PX, SIGN_FULL_PX, c.px);
+    const strength = near > 0 ? near * lifeAt(c.x, c.y, c.z) : 0;
+    const height = full.meshes.tops[c.row] as number;
+    const top = c.r + (height * c.style.size * c.boost) / M;
+    signs.offer(
+      id,
+      c.x * top * M,
+      c.y * top * M,
+      c.z * top * M,
+      Math.min(MAX_SIGN_PX, Math.max(MIN_SIGN_PX, SIGN_SIZE * c.px)),
+      strength,
+    );
   };
 
   const pack = (pool: InstancePool, c: Figure, f: PeopleFrame): void => {
@@ -369,13 +513,17 @@ export function createPeopleLayer(options: PeopleLayerOptions): PeopleLayer {
     get reservedTriangles() {
       return reserved;
     },
+    talked(talk) {
+      if (isTold(talk)) talks.push(talk);
+    },
     update(f) {
       const t0 = performance.now();
       frame++;
       reserved = 0;
       seen.length = 0;
       const { camera, people, whereabouts, renderTick, dt } = f;
-      const rate = dt > 0 ? Math.max(0, renderTick - lastTick) / (dt * SIM_TICKS_PER_SECOND) : 0;
+      const passed = Math.max(0, renderTick - lastTick) || 0;
+      const rate = dt > 0 ? passed / (dt * SIM_TICKS_PER_SECOND) : 0;
       lastTick = renderTick;
       if (people !== seenPeople) {
         seenPeople = people;
@@ -391,17 +539,33 @@ export function createPeopleLayer(options: PeopleLayerOptions): PeopleLayer {
       object.visible = f.show && whereabouts.length > 0;
       if (!object.visible) {
         stats = NO_STATS;
+        talks.length = 0;
+        signs.clear();
+        // A way that was stopped before is long over when they are shown again.
+        for (const c of figures.values()) {
+          c.lag = 0;
+          c.drawn = null;
+          c.talk = Infinity;
+        }
         return;
       }
-      time.value = (time.value + dt * Math.min(1, rate || 0)) % 3600;
+      time.value = (time.value + dt * Math.min(1, rate)) % 3600;
       const focal = focalPx(camera, f.height);
       matrix.multiplyMatrices(camera.projectionMatrix, camera.matrixWorldInverse);
       frustum.setFromProjectionMatrix(matrix);
+      // Signs and talks last by the clock of the player, but wait while the world is paused.
+      const lived = rate > 0 ? dt : 0;
+      for (const talk of talks) begin(talk, renderTick);
+      talks.length = 0;
       for (const w of whereabouts) {
+        const c = figureOf(w.id, renderTick);
+        if (!c) continue;
+        c.age += dt;
+        c.talk += lived;
         // In their huts they are not seen, and take nothing from the plants.
-        if (isIndoors(w, renderTick)) continue;
-        const c = place(w, f, focal, rate || 0);
-        if (c) seen.push(c);
+        if (follow(c, w, renderTick, passed, rate) && place(c, f, focal, rate)) seen.push(c);
+        // Out of sight there is nothing to make up for.
+        else c.lag = 0;
       }
       seen.sort((a, b) => a.distance - b.distance);
       const [fullT, farT] = pools.map((p) => p.trianglesPerInstance) as [number, number];
@@ -416,23 +580,32 @@ export function createPeopleLayer(options: PeopleLayerOptions): PeopleLayer {
         pack(i < most && c.px >= FULL_PX ? full.pool : far.pool, c, f);
       }
       for (const p of pools) p.end();
+      signs.begin(dt, lived);
+      for (let i = 0; i < n; i++) offerSign(seen[i] as Figure, rate);
+      signs.end(camera, focal, radius, f);
       stats = {
         near: full.pool.count,
         far: far.pool.count,
         walking,
-        triangles: full.pool.triangles + far.pool.triangles,
+        signs: signs.count,
+        triangles: full.pool.triangles + far.pool.triangles + signs.triangles,
         updateMs: performance.now() - t0,
       };
     },
     shown: () =>
-      (object.visible ? seen : []).map((c) => ({
-        id: c.person.id,
-        look: c.style.look,
-        at: [c.x, c.y, c.z],
-        px: c.px,
-        walking: c.walk,
-        distanceM: c.distance,
-      })),
+      (object.visible ? seen : []).map((c) => {
+        const sign = signs.of(c.person.id);
+        return {
+          id: c.person.id,
+          look: c.style.look,
+          at: [c.x, c.y, c.z],
+          px: c.px,
+          walking: c.walk,
+          distanceM: c.distance,
+          lag: c.lag,
+          sign: sign && { reading: sign.reading, turned: sign.turned },
+        };
+      }),
     pick(x, y, { camera, width, height }, isSeen) {
       if (!object.visible) return null;
       picks.count = 0;
@@ -448,6 +621,10 @@ export function createPeopleLayer(options: PeopleLayerOptions): PeopleLayer {
         }) as [number, number, number];
         addPickPoint(picks, ...rel, half, i);
       }
+      for (const s of signs.shown) {
+        const i = s.left ? -1 : drawn.findIndex((c) => c.person.id === s.id);
+        if (i >= 0) addPickPoint(picks, s.x, s.y, s.z, s.radiusM, i);
+      }
       const e = camera.projectionMatrix.elements;
       const view = {
         view: camera.matrixWorldInverse.elements,
@@ -456,7 +633,21 @@ export function createPeopleLayer(options: PeopleLayerOptions): PeopleLayer {
         width,
         height,
       };
-      const picked = pickNearest(picks, view, x, y, PICK_TOLERANCE_PX, Infinity, (i) => {
+      const answer = (id: EntityId, px: number, onSign: boolean): PickedPerson => {
+        return { id, px, onSign, story: signs.of(id)?.event ?? null };
+      };
+      // The signs lie over everybody, the nearest on top.
+      let picked: Picked | null = null;
+      for (let i = signs.shown.length - 1; i >= 0 && !picked; i--) {
+        const s = signs.shown[i] as TalkSign;
+        const who = figures.get(s.id as EntityId);
+        if (!who || s.left || s.opacity * s.strength < 0.3 || !isSeen(who, s)) continue;
+        signPick.count = 0;
+        addPickPoint(signPick, s.x, s.y, s.z, s.radiusM, 0);
+        picked = pickNearest(signPick, view, x, y, 0);
+        if (picked) return answer(who.person.id, picked.px, true);
+      }
+      picked = pickNearest(picks, view, x, y, PICK_TOLERANCE_PX, Infinity, (i) => {
         const c = drawn[i] as Figure;
         const [px, py, pz] = picks.data.subarray(4 * i, 4 * i + 3) as unknown as [
           number,
@@ -465,9 +656,10 @@ export function createPeopleLayer(options: PeopleLayerOptions): PeopleLayer {
         ];
         return isSeen({ x: c.x, y: c.y, z: c.z }, { x: px, y: py, z: pz });
       });
-      return picked && { id: (drawn[picked.id] as Figure).person.id, px: picked.px };
+      return picked && answer((drawn[picked.id] as Figure).person.id, picked.px, false);
     },
     dispose() {
+      signs.dispose();
       for (const p of pools) {
         const material = p.mesh.material as THREE.ShaderMaterial;
         (material.uniforms.uMesh?.value as THREE.DataTexture).dispose();
