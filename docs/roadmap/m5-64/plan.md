@@ -1,5 +1,5 @@
 # M5-64: the plan (2026-12-27)
-Shown to the owner, **not yet approved by them, nothing built**. This page is enough to build from; open [findings](findings.md) only for a number. One PR, ask the owner before the merge; then M5-65 in a PR of its own.
+Shown to the owner, nothing built yet; the owner approves it with the prompt that starts the work. This page is enough to build from; open [findings](findings.md) only for a number. One PR, then M5-65 in a PR of its own; merge them yourself when the review passes and CI is green (owner, 2026-12-27).
 
 Keep the conversation small: the main one plans and reviews, one subagent builds from this page, another one reviews. Do not print whole files (`orbitCamera.ts` is 900 lines): search for the names below.
 
