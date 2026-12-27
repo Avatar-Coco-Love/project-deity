@@ -41,11 +41,13 @@ Everyone in a settlement with a home has a place and walks about. The seven poin
 **Cost** (150 people in 11 huts, node, 4-core VM, two whole days, needs and meals included): 0.03 ms per tick in the mean (0.010 before there was a day), 0.01 at night and 0.08 in the busiest hour, the morning; so 0.005-0.015 ms per frame at 1x, and at 100x 100 ticks take 3 ms (longest 8-9.5). Longest tick 0.8-2.2 ms, also while everybody gets up or goes to bed. All ground around a home 20-40 ms (up to 120 near a lake), behind the loading box or spread over 150 ticks after an arrival: the longest tick after one is 1.4-2.4 ms on four planets (15-17 before, in the first long walk). Shaping land (200 dabs on each of three planets, 36-41 people, M5-04): the longest of the 8 ticks after a dab is 0.1-0.2 ms in the median, 0.9 at p90 and 2.4 at most. Save: 72 KB as text with 150 people.
 
 ## People rendering (M5-04, `src/render/people/`)
-**Everyone in 2 draw calls** (and one for the signs of talk, while there are any): one pool for the full models, one for the far versions, a table of vertices in a texture with a row per look, as for the animals. `looks.ts` chooses from the record: under 16 the child (0.62 to 1.38 of the model by age), from 60 on the elder, else hunter or gatherer if that is their best skill, else villager. Clothes take the dye of the house, skin is near that of the house, hair turns grey, height varies by sex and person. Nothing of it is stored.
+**Everyone in 2 draw calls** (and one for the signs of talk and one for the dots, while there are any): one pool for the full models, one for the far versions, a table of vertices in a texture with a row per look, as for the animals. `looks.ts` chooses from the record: under 16 the child (0.62 to 1.38 of the model by age), from 60 on the elder, else hunter or gatherer if that is their best skill, else villager. Clothes take the dye of the house, skin is near that of the house, hair turns grey, height varies by sex and person. Nothing of it is stored.
 
 **Triangles**: a share of at most 12,000 (`PEOPLE_TRIANGLES`), ahead of animals and plants ("Triangle budget split"): 150 far versions and about 40 of them in full, the nearest, from 10 px on. Kept is what those in range can use, whichever way the camera looks: 150 far ones need 6,300, and the whole share would take every tree from a forest seen from 400 m up.
 
-**Size**: the models are true size, which is 12 px at the lowest camera on a phone and 6 px at 130 m. So people are drawn at least 16 px high by up to 2.2 times their size, as the animals are, and are gone below 2.6 px (~600 m on a phone, more on a large screen).
+**Size** (M5-65): true size at every height of the camera, so that nobody grows or shrinks against huts and trees while zooming: on a phone ~90 px high from 8 m, 12 from 60 m, 4 from 180 m, gone below 1.6 px (~450 m).
+
+**Dots** (M5-65, `people/marks.ts`): from ~95 m on a light dot with a dark rim stands over everybody, 7 px wide at any distance, gone again at ~350 m, where the sign of the settlement stands for all; none under the fog, and the sign of a talk takes over as it fades in. Drawn as if 30 m nearer: crowns around a village do not hide them, hills do. Their triangles come out of the people's share.
 
 **In their huts** (`isIndoors`) they are not drawn and leave their triangles to the plants.
 
@@ -57,7 +59,7 @@ Everyone in a settlement with a home has a place and walks about. The seven poin
 
 **On the ground**: height and slope of the terrain as drawn (`PlanetLod.surfaceAt`), feet on the slope, legs upright. Under the fog of war nobody is seen (`fogLife`). Hidden while an overlay is on.
 
-**Tapped** (M5-35, `pick`): whoever was drawn last frame at least 8 px high (`TAP_PERSON_PX`, up to ~200 m on a phone) and is nearest to the finger, within 24 px of their body. `isSeen` (the scene) refuses those under the fog, drawn or by cell, and those behind a hill (a ray to their middle that meets the ground earlier). Worked out at the tap only.
+**Tapped** (M5-35, `pick`): whoever was drawn last frame at least 3.6 px high (`TAP_PERSON_PX`, up to ~200 m on a phone) and is nearest to the finger, within 24 px of their body. `isSeen` (the scene) refuses those under the fog, drawn or by cell, and those behind a hill (a ray to their middle that meets the ground earlier). Worked out at the tap only.
 
 **Cost**: 0.1-0.2 ms of main thread with 41 people in the app, 0.15 ms with 150 in node. Debug: `__deityDebug.people()` (with `?perf`).
 

@@ -105,6 +105,8 @@ export interface OrbitTarget {
   readonly isGrabbing: boolean;
   carry(nx: number, ny: number): void;
   groundAngle(ax: number, ay: number, bx: number, by: number): number;
+  /** Whether it looks at somebody who has to stay in sight. */
+  watch(on: boolean): void;
 }
 
 /** A rectangle of the page (CSS px). */
@@ -205,7 +207,7 @@ export class OrbitController {
    * place is named.
    */
   flyTo(goal: FlightGoal): void {
-    if (goal.at) this.#followed = null;
+    if (goal.at) this.#letGo();
     this.#fly(goal);
   }
 
@@ -218,21 +220,27 @@ export class OrbitController {
     const at = place();
     if (!at) return;
     this.#followed = place;
+    this.orbit.watch(true);
     const toM = this.#rangeM() > FOLLOW.fromM ? FOLLOW.toM : this.#rangeM();
     this.#fly({ at, range: (toM / PLANET_RADIUS_M) * this.orbit.radius });
   }
 
   stopFollowing(): void {
     if (!this.#followed) return;
-    this.#followed = null;
+    this.#letGo();
     this.#flight = null;
+  }
+
+  #letGo(): void {
+    this.#followed = null;
+    this.orbit.watch(false);
   }
 
   /** The camera was put elsewhere: nothing goes on that was going on. */
   stop(): void {
     this.inertia.stop();
     this.#isHeld = false;
-    this.#followed = null;
+    this.#letGo();
     this.#flight = null;
   }
 

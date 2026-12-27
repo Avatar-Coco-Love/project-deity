@@ -18,6 +18,7 @@ import { InstancePool } from './instancing';
 import { decodeModel } from './models';
 import { type PlanetUniforms, cloudFieldUniforms } from './planetMaterials';
 import { QUALITY_DEFINE } from './quality';
+import { type Sight, seenShare } from './sight';
 import { animalGeometry } from './wildlife/materials';
 
 /** Rows of the table. */
@@ -33,6 +34,8 @@ const THERE_PX = 6.5;
 const GLOW_M = 3.2;
 const GLOW_PX = 7;
 const POOL_M = 14;
+/** Share of its radius that the way kept clear ends short of a hut: it is not behind the person. */
+const BEHIND = 1.3;
 /** The ground under a fire is looked at so far from its middle (metres). */
 const FIRE_FOOT_M = 1.5;
 /** Of the glows of all fires, kept apart. */
@@ -68,6 +71,8 @@ export interface BuildingFrame {
   /** Triangles left in the frame; at most {@link BUILDING_TRIANGLES} are used. */
   readonly budget: number;
   readonly show: boolean;
+  /** What stands in the way of the camera is seen through (M5-65). Default: nothing. */
+  readonly sight?: Sight;
 }
 
 export interface BuildingStats {
@@ -490,6 +495,19 @@ export function createBuildingLayer(options: BuildingLayerOptions): BuildingLaye
     b.slope = [ahead, right];
   };
 
+  /** How much of a hut or store is seen that may stand in the way. */
+  const inSight = ({ dir, clearM }: Sight, [x, y, z]: readonly number[], b: Standing): number => {
+    const wide = LAYOUT_PARAMS.scale * (b.row === HUT ? LAYOUT_PARAMS.hutM : LAYOUT_PARAMS.storeM);
+    const tall = HUT_M / 2;
+    const { at: up } = b;
+    const middle = {
+      x: (x as number) + tall * up.x,
+      y: (y as number) + tall * up.y,
+      z: (z as number) + tall * up.z,
+    };
+    return seenShare({ dir, clearM: clearM - BEHIND * wide }, middle, up, wide, tall);
+  };
+
   return {
     object,
     get stats() {
@@ -508,7 +526,7 @@ export function createBuildingLayer(options: BuildingLayerOptions): BuildingLaye
     setBurning(next) {
       burns = next;
     },
-    update({ camera, focal, width, height, nowS, budget, show }) {
+    update({ camera, focal, width, height, nowS, budget, show, sight }) {
       reserved = 0;
       pool.begin();
       glows.begin();
@@ -540,7 +558,9 @@ export function createBuildingLayer(options: BuildingLayerOptions): BuildingLaye
           (b.at.z * r - cam.z) * toM,
         ] as const;
         const lit = burns(b.village.settlement);
-        const fade = smooth(GONE_PX, THERE_PX, hutPx(b.distance, focal));
+        const fade =
+          smooth(GONE_PX, THERE_PX, hutPx(b.distance, focal)) *
+          (sight && b.row !== FIRE ? inSight(sight, at, b) : 1);
         const { x, y, z } = b.ahead;
         const i = pool.reserve(1);
         pool.array('iPos').set([...at, LAYOUT_PARAMS.scale], 4 * i);

@@ -9,24 +9,23 @@ Task format: `ID - Title` / Goal / Acceptance criteria / Notes.
 ## Next up
 The order for "Continue, go ahead with N PRs" (see CLAUDE.md). Remove a task here when it merges and keep at least six listed.
 1. M5-46 - First phone look (**the owner's, 10 minutes**; nothing waits for it)
-2. M5-65 - Close to a person
-3. M5-56 - Developer mode
-4. M5-48 - Time speeds for players
-5. M5-57 - Slower faith
-6. M5-37 - Rain and lightning
-7. M5-38 - Worship, faith and first prayers
-8. M5-39 - Power and the first two zoom ranks
-9. M5-40 - The small opening: a world that starts with one believer
-10. M5-45 - The small opening: the first minutes
-11. M5-58 - The hand, first form: lift and set down
-12. M5-41 - Phone test of the opening (**the owner's**; the next four do not wait for it, M5-06 and what follows do)
+2. M5-56 - Developer mode
+3. M5-48 - Time speeds for players
+4. M5-57 - Slower faith
+5. M5-37 - Rain and lightning
+6. M5-38 - Worship, faith and first prayers
+7. M5-39 - Power and the first two zoom ranks
+8. M5-40 - The small opening: a world that starts with one believer
+9. M5-45 - The small opening: the first minutes
+10. M5-58 - The hand, first form: lift and set down
+11. M5-41 - Phone test of the opening (**the owner's**; the next four do not wait for it, M5-06 and what follows do)
 
 After the opening is built, full text in [later](roadmap/later.md) (bring it here when it is next):
 
-13. M5-59 - Lift trees
-14. M3-32 - Close-up shadows and ambient occlusion
-15. M3-33 - Mist and rim light
-16. M5-42 - Does thinking need a worker?
+12. M5-59 - Lift trees
+13. M3-32 - Close-up shadows and ambient occlusion
+14. M3-33 - Mist and rim light
+15. M5-42 - Does thinking need a worker?
 
 Needs the owner and a real phone, so it does not block the list: M1-10, M2-12, and the phone parts of M3-09 and M4-06 (list in "Milestone 4 review", ARCHITECTURE.md).
 
@@ -71,21 +70,15 @@ Design: "Settlements: control, planning and survival" and "People, daily life an
 Rules for every task here: state the cost (worker ms, main-thread ms, draw calls, memory) and measure it against the budget it names; what people could still tell tomorrow goes into the chronicle ("The event record"), nowhere else; what exists has a place in the world ("A grounded world" in DESIGN.md); 100x is a test tool, so budgets count at 1x to 4x while results agree at every speed; extend the save format with a migration; document the module on its page in `docs/systems/` and list its interface there; tune numbers in params modules.
 
 ### Phase A: people, belief and a first opening
-In playable slices (D-01): **1** people walk and live (M5-31, 04, 05: done); **2** they talk about you (M5-32 to 35 and 47: done; M5-46: shape land near today's settlement and follow the story); **3** the small opening (M5-36, 64: done; M5-65, 56, 48, 57, 37 to 40, 45, 58, 41); then daily work and building (M5-42, 06 to 11), in the order the phone test suggests. Design: [chronicle](systems/chronicle.md) and "Where people think" in [simulation](systems/simulation.md). "People budget" below means the table there.
+In playable slices (D-01): **1** people walk and live (M5-31, 04, 05: done); **2** they talk about you (M5-32 to 35 and 47: done; M5-46: shape land near today's settlement and follow the story); **3** the small opening (M5-36, 64, 65: done; M5-56, 48, 57, 37 to 40, 45, 58, 41); then daily work and building (M5-42, 06 to 11), in the order the phone test suggests. Design: [chronicle](systems/chronicle.md) and "Where people think" in [simulation](systems/simulation.md). "People budget" below means the table there.
 
-M5-01 to M5-05 (deposits and fish, person records, first settlement, walking, needs and the day), M5-31 (settlement models), M5-32 (the record of what happened), M5-33 (witnesses, beliefs and feelings), M5-34 (rumour), M5-35 (the card of a person), M5-36 (storm, rain and dry spells), M5-47 (signs over people who talk), M5-53 (camera controls), M5-54 (the one-button HUD) and M5-55 (the ring and the menu's page) are done, see the [archive](archive/roadmap-done.md).
+M5-01 to M5-05 (deposits and fish, person records, first settlement, walking, needs and the day), M5-31 (settlement models), M5-32 (the record of what happened), M5-33 (witnesses, beliefs and feelings), M5-34 (rumour), M5-35 (the card of a person), M5-36 (storm, rain and dry spells), M5-47 (signs over people who talk), M5-53 (camera controls), M5-54 (the one-button HUD) M5-55 (the ring and the menu's page), M5-64 (movement without jank) and M5-65 (close to a person) are done, see the [archive](archive/roadmap-done.md).
 
 - [ ] **M5-46 - First phone look**
   Goal: the owner sees early whether beliefs are fun, before the opening is built on them.
   Acceptance: ten minutes on a phone with today's start: shape land near the settlement, follow the story from person to person; notes on readable cards and signs, pace, frame rate; tasks adjusted.
-  Notes: needs the owner. The work goes on meanwhile. From M5-05: are huts and people large enough to read, is the pace of a day right, can the village be found in a dense forest from ~130 m, where the trees near the camera still hide it. From M5-47 (signs, "Signs of talk" in movement.md): are heart, bolt, star and ring told apart at arm's length by day, at night and in rain, and is it learned from the card what they mean; is the thought bubble (a changed mind) seen as something else than the speech bubble; are 5 s long enough, 12 at once too many; does it look right that who walks stops for a moment; is a sign easy to hit with a thumb; should who hears a story for the first time and reads it otherwise get a sign too. From M5-36: is it seen why people go in when it rains, and is a village that hides for half a day dull to watch. From M5-53 (numbers to tune: `src/render/cameraFeel.ts`): does the ground stay under the finger, also near the horizon; does a pinch ever turn or tilt by accident, does a twist or tilt start too late; is "two fingers up = to the horizon" the right way round; does a flick glide too far; are the four heights right; is double tap and slide found, and is down = closer right; is following calm enough at 1x, and does it end when expected. From M5-54: does the thumb reach all three powers without shifting the grip, also with the phone in the left hand; is it clear that the cross puts a power away; does a tap or a stroke with Raise ever happen by accident while two fingers are meant (`TAP.drawMs`); is the ring around the flame understood as "the next effigy"; is pausing with two taps too slow. From M5-55 (the ring; numbers: `ui/fanLayout.ts`, `SLIDE_REST_MS`): is it found that one can slide to a power and lift, and is that or the tap used; does the hand cover a power, also with the left hand and near the edges; is half a second the right time, does the ring ever come when only a pause in moving the land was meant; ring or hand for an effigy; does Effigy as the only power before the first one need the ring at all; is it right that the world stands still behind the menu's page, and is anything on it needed so often that it belongs on the screen.
+  Notes: needs the owner. The work goes on meanwhile. From M5-05: are huts and people large enough to read, is the pace of a day right, can the village be found in a dense forest from ~130 m, where the trees near the camera still hide it. From M5-47 (signs, "Signs of talk" in movement.md): are heart, bolt, star and ring told apart at arm's length by day, at night and in rain, and is it learned from the card what they mean; is the thought bubble (a changed mind) seen as something else than the speech bubble; are 5 s long enough, 12 at once too many; does it look right that who walks stops for a moment; is a sign easy to hit with a thumb; should who hears a story for the first time and reads it otherwise get a sign too. From M5-36: is it seen why people go in when it rains, and is a village that hides for half a day dull to watch. From M5-53 (numbers to tune: `src/render/cameraFeel.ts`): does the ground stay under the finger, also near the horizon; does a pinch ever turn or tilt by accident, does a twist or tilt start too late; is "two fingers up = to the horizon" the right way round; does a flick glide too far; are the four heights right; is double tap and slide found, and is down = closer right; is following calm enough at 1x, and does it end when expected. From M5-65 (`CLOSE_UP`, `FOLLOW`): is 8 m near enough, is Ground at 25 m the right first stop, do the dots over far people read as signs, does it disturb that trees and huts in the way are seen through. From M5-54: does the thumb reach all three powers without shifting the grip, also with the phone in the left hand; is it clear that the cross puts a power away; does a tap or a stroke with Raise ever happen by accident while two fingers are meant (`TAP.drawMs`); is the ring around the flame understood as "the next effigy"; is pausing with two taps too slow. From M5-55 (the ring; numbers: `ui/fanLayout.ts`, `SLIDE_REST_MS`): is it found that one can slide to a power and lift, and is that or the tap used; does the hand cover a power, also with the left hand and near the edges; is half a second the right time, does the ring ever come when only a pause in moving the land was meant; ring or hand for an effigy; does Effigy as the only power before the first one need the ring at all; is it right that the world stands still behind the menu's page, and is anything on it needed so often that it belongs on the screen.
   Depends on: M5-47 (done).
-
-- [ ] **M5-65 - Close to a person**
-  Goal: a person can fill a good part of the screen.
-  Acceptance: the camera comes near enough to see who someone is and what they do (trial: 8 m, a person ~90 px high on a screen 412 px wide, against ~16 px today, of which ~12 are real); people do not seem to change size while zooming; Follow goes there by itself; the look is at the body, not at the feet; no tree, hut or slope between camera and person hides them, nor does the camera end up inside one; ground, plants and people hold up at that distance; budgets met. Tests: limits, clearance over slopes, Follow, no jump at the change from far to near.
-  Notes: owner, 2026-12-27: "I can't zoom close enough to the person". And: people change size a little while zooming. That is `MIN_PERSON_PX` and `MAX_BOOST` in `render/people/layer.ts`: they are drawn up to 2.2 times larger to be at least 16 px high, so between ~100 and ~45 m they stay the same on the screen while huts and trees grow. Coming nearer must not end in that; find a way to keep them visible from afar without it (a sign, or a fixed factor). Three limits today: `MIN_RANGE_M` 60 m (`orbitCamera.ts`), `FOLLOW.toM` 90 m and the compass stop Ground at 60 m (`cameraFeel.ts`), `GROUND_CLEARANCE_M` 6 m, which lifts a camera that comes nearer at a low angle. So near is possible anywhere, at any time, not only when following (owner, 2026-12-27); M3-28 (plants next to the camera) may be needed in part.
-  Depends on: M5-64 (done). Its zoom keeps the tilt, so what is near may be seen from any angle; the soft rise over hills (`RISE_FROM_M`, `SOFT_CLEARANCE_M` in `orbitCamera.ts`) and the even strokes scale with the range.
 
 - [ ] **M5-56 - Developer mode**
   Goal: players see a game, the owner also sees the tools.

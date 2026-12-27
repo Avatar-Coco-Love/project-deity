@@ -8,6 +8,7 @@ import {
   personPx,
 } from '../../../src/render/people/layer';
 import { lookOf, styleOf } from '../../../src/render/people/looks';
+import { markStrength } from '../../../src/render/people/marks';
 import { CYCLE_LEGS } from '../../../src/render/people/material';
 import { PAINT, PART_COUNT, peopleMeshes } from '../../../src/render/people/meshes';
 import { createPlanetUniforms } from '../../../src/render/planetMaterials';
@@ -179,8 +180,8 @@ describe('people layer', () => {
     const { layer, frame, array, camera } = setup(0.3);
     const some = crowd.slice(0, 20);
     frame(some);
-    expect(layer.stats.near).toBe(20);
-    const iPos = array(0, 'iPos');
+    expect(layer.stats.far).toBe(20);
+    const iPos = array(1, 'iPos');
     for (let i = 0; i < 20; i++) {
       const p = [0, 1, 2].map(
         (k) => camera.position.getComponent(k) + (iPos[4 * i + k] as number) / M,
@@ -188,20 +189,27 @@ describe('people layer', () => {
       const ground = 1 + (100 + 0.3 * Math.atan2(p[0], p[2]) * M) / M;
       expect((Math.hypot(...p) - ground) * M).toBeCloseTo(0, 2);
       // They look east, uphill.
-      expect(array(0, 'iFacing')[4 * i]).toBeGreaterThan(0.99);
-      expect(array(0, 'iMotion')[4 * i + 2]).toBeCloseTo(0.3, 2);
-      expect(array(0, 'iMotion')[4 * i + 3]).toBeCloseTo(0, 2);
+      expect(array(1, 'iFacing')[4 * i]).toBeGreaterThan(0.99);
+      expect(array(1, 'iMotion')[4 * i + 2]).toBeCloseTo(0.3, 2);
+      expect(array(1, 'iMotion')[4 * i + 3]).toBeCloseTo(0, 2);
     }
   });
 
-  it('draws 150 within its share in 2 calls (a third for signs of talk), the nearest in full', () => {
+  it('draws 150 within its share in 2 calls (two more for signs of talk and dots), the nearest in full', () => {
     const { layer, frame } = setup();
-    expect(layer.object.children).toHaveLength(3);
+    expect(layer.object.children).toHaveLength(4);
     frame(crowd, { up: 90, north: 15 });
     const { near, far, triangles } = layer.stats;
     expect(near + far).toBe(150);
-    expect(near).toBeGreaterThan(30);
+    // Too small for the full version (M5-65: they are no longer drawn larger from afar).
+    expect(near).toBe(0);
+    expect(layer.stats.marks).toBe(150);
     expect(triangles).toBeLessThanOrEqual(PEOPLE_TRIANGLES);
+    expect(layer.reservedTriangles).toBe(triangles);
+    frame(crowd, { up: 25, north: 15 });
+    expect(layer.stats.near).toBeGreaterThan(30);
+    expect(layer.stats.marks).toBe(0);
+    expect(layer.stats.triangles).toBeLessThanOrEqual(PEOPLE_TRIANGLES);
     expect(layer.reservedTriangles).toBe(PEOPLE_TRIANGLES);
     frame(crowd, { up: 90, north: 15, budget: 3000 });
     expect(layer.stats.triangles).toBeLessThanOrEqual(3000);
@@ -212,9 +220,12 @@ describe('people layer', () => {
 
   it('fades people in, and then they are there', () => {
     const { frame, array } = setup();
-    frame([stand(first.id, 0, 0)]);
+    const near = { up: 25 };
+    frame([stand(first.id, 0, 0)], near);
+    frame([stand(first.id, 0, 0)], near);
+    expect(array(0, 'iFacing')[3]).toBeGreaterThan(0);
     expect(array(0, 'iFacing')[3]).toBeLessThan(0.1);
-    for (let i = 0; i < 60; i++) frame([stand(first.id, 0, 0)]);
+    for (let i = 0; i < 60; i++) frame([stand(first.id, 0, 0)], near);
     expect(array(0, 'iFacing')[3]).toBe(1);
   });
 
@@ -239,13 +250,16 @@ describe('people layer', () => {
     const { layer, frame, array } = setup();
     const walk: Walk = { path: [at(0), at(8), at(8, 40)], startTick: 0, speed: 1.25 };
     const w: Whereabouts = { id: first.id, walk, faces: null, ...AT_EASE };
-    frame([w]);
+    const up = 30;
+    // Their ground is known from the first frame on, and so how near they are.
+    frame([w], { up });
+    frame([w], { up });
     const cycle = CYCLE_LEGS * (peopleMeshes(false).legs[array(0, 'iLook')[0] as number] as number);
     let steps = 0;
     let phase = array(0, 'iMotion')[0] as number;
     let face = [0, 1, 2].map((k) => array(0, 'iFacing')[k] as number);
     for (let i = 0; i < 600; i++) {
-      frame([w]);
+      frame([w], { up });
       const next = array(0, 'iMotion')[0] as number;
       steps += (next - phase + 2 * Math.PI) % (2 * Math.PI);
       phase = next;
@@ -258,14 +272,14 @@ describe('people layer', () => {
     expect(array(0, 'iMotion')[1]).toBeGreaterThan(0.99);
     const size = array(0, 'iPos')[3] as number;
     expect((steps / (2 * Math.PI)) * cycle * size).toBeCloseTo(12.5, 0);
-    frame([w], { rate: 0 });
-    frame([w], { rate: 0 });
+    frame([w], { rate: 0, up });
+    frame([w], { rate: 0, up });
     expect(array(0, 'iMotion')[0]).toBe(phase);
     expect(layer.stats.walking).toBe(1);
     // At 100x nobody's legs whirl.
-    for (let i = 0; i < 3; i++) frame([w], { rate: 30 });
+    for (let i = 0; i < 3; i++) frame([w], { rate: 30, up });
     const late = array(0, 'iMotion')[0] as number;
-    frame([w], { rate: 30 });
+    frame([w], { rate: 30, up });
     const turn = ((array(0, 'iMotion')[0] as number) - late + 2 * Math.PI) % (2 * Math.PI);
     expect(turn / (2 * Math.PI) / (1 / 60)).toBeLessThan(2.3);
   });
@@ -280,22 +294,61 @@ describe('who sleeps', () => {
       indoors: true,
       doing: { act: Act.Sleep, block: Block.Sleep, why: null },
     };
-    frame([w]);
+    frame([w], { up: 25 });
+    frame([w], { up: 25 });
     expect(layer.stats.near).toBe(1);
-    for (let i = 0; i < 12; i++) frame([w], { dt: 0.25 });
+    for (let i = 0; i < 12; i++) frame([w], { dt: 0.25, up: 25 });
     expect([layer.stats.near, layer.stats.far, layer.reservedTriangles]).toEqual([0, 0, 0]);
     // The same person outside is seen.
-    frame([{ ...w, indoors: false }]);
+    frame([{ ...w, indoors: false }], { up: 25 });
     expect(layer.stats.near).toBe(1);
   });
 });
 
 describe('sizes on screen', () => {
-  it('people stay readable at village height', () => {
-    const camera = new THREE.PerspectiveCamera(88, 0.48);
-    const focal = focalPx(camera, 860);
-    expect(personPx(60, focal)).toBeGreaterThanOrEqual(15);
-    expect(personPx(130, focal)).toBeGreaterThan(10);
+  const phone = focalPx(new THREE.PerspectiveCamera(88, 0.48), 860);
+
+  it('a person is ~90 px high from 8 m, and grows as everything else does (M5-65)', () => {
+    expect(personPx(8, phone)).toBeGreaterThan(85);
+    for (const m of [8, 20, 45, 60, 100, 130, 300])
+      expect(personPx(m, phone) * m).toBeCloseTo(personPx(8, phone) * 8, 9);
+  });
+
+  it('is drawn at one size at every height, the steps too (M5-65)', () => {
+    const { layer, frame, array } = setup();
+    const size = styleOf(first, 0).size;
+    for (const up of [8, 20, 45, 60, 100, 130, 200, 300]) {
+      frame([stand(first.id, 0, 0)], { up });
+      expect(layer.stats.near + layer.stats.far).toBe(1);
+      expect(array(layer.stats.near ? 0 : 1, 'iPos')[3]).toBeCloseTo(size, 6);
+    }
+  });
+
+  it('from afar a dot stands for them, and is gone near by and where the settlement has its sign', () => {
+    const strength = (m: number): number => markStrength(personPx(m, phone));
+    for (const m of [8, 25, 60, 90]) expect(strength(m)).toBe(0);
+    for (const m of [130, 180, 240]) expect(strength(m)).toBeGreaterThan(0.85);
+    expect(strength(400)).toBe(0);
+    // It comes and goes softly.
+    for (let m = 60; m < 450; m *= 1.01)
+      expect(Math.abs(strength(m * 1.01) - strength(m))).toBeLessThan(0.08);
+    // The village stop shows everybody, one way or the other.
+    const { layer, frame } = setup();
+    for (let i = 0; i < 40; i++) frame(crowd, { up: 180, dt: 1 / 30 });
+    expect(layer.stats.marks).toBe(150);
+    expect(layer.stats.triangles).toBeLessThanOrEqual(layer.reservedTriangles);
+  });
+
+  it('tells where somebody is drawn, for the camera that follows them (M5-65)', () => {
+    const { layer, frame } = setup();
+    const walk: Walk = { path: [at(0), at(40)], startTick: 0, speed: 1 };
+    const w: Whereabouts = { id: first.id, walk, faces: null, ...AT_EASE };
+    expect(layer.placeOf(first.id, 0)).toBeNull();
+    for (let i = 0; i < 120; i++) frame([w], { up: 25 });
+    const p = layer.placeOf(first.id, 20) as { x: number; z: number };
+    expect(Math.atan2(p.x, p.z) * M).toBeCloseTo(2, 3);
+    frame([{ ...w, indoors: true, walk: { ...walk, path: [at(0)] } }], { up: 25 });
+    expect(layer.placeOf(first.id, 20)).toBeNull();
   });
 });
 

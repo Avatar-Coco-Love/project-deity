@@ -15,8 +15,8 @@ Open tasks that are not next, moved out of [ROADMAP.md](../ROADMAP.md) to keep i
 
 - [ ] **M3-28 - Plants next to the ground camera**
   Goal: standing in a meadow or a wood looks right once followers are watched from there (M5-04).
-  Acceptance: a crown within a few metres of the eye no longer fills the screen (faded or thinned); grass near the camera at true scale and density, inside its own triangle share taken from the vegetation's; frame budget test extended; before/after screenshots at the ground view.
-  Notes: collected in H-02 from M3-05, M3-06 and M3-16.
+  Acceptance: grass near the camera at true scale and density, inside its own triangle share taken from the vegetation's (tufts are drawn 1.6 times too large there, shrubs 1.2 times, and no size may change while zooming near people, M5-65); frame budget test extended; before/after screenshots at the ground view.
+  Notes: collected in H-02 from M3-05, M3-06 and M3-16. Done in M5-65: a plant around the camera or in its way is seen through (`sight.ts`).
 
 - [ ] **M3-29 - Desktop controls and heading**
   Goal: the game plays well with a keyboard, and nobody loses north.
@@ -34,6 +34,11 @@ Open tasks that are not next, moved out of [ROADMAP.md](../ROADMAP.md) to keep i
   Acceptance: mist by height in the existing haze (`applyHaze`), no ray marching: over lakes, rivers and valley floors around dawn, by humidity, season and wind from the `World` and weather queries; it thins as the sun climbs; the same on terrain, plants, animals, people and effigies. It cannot be mistaken for the fog of war (pale and see-through against dark and solid) and never hides what the player must tap. A subtle rim light on people and effigies, readable at small sizes by day and night. No extra draw calls or triangles; part of the quality setting (M3-31). Tests for the mist rules; screenshots at dawn, noon and midnight, with the fog's edge in view.
   Notes: render only, the sim does not know it. Check against M4-09 (nights) if that is done first.
   Depends on: M3-31, M5-04.
+
+- [ ] **M3-34 - Animals keep their size**
+  Goal: animals do not grow and shrink against trees and people while zooming.
+  Acceptance: one size at every height of the camera, as for people since M5-65; herds are still found from afar (the group dots there are, or a sign for each animal); taps still find them; budgets met. Tests: size by distance, taps.
+  Notes: found in M5-65. `MAX_BOOST` and `MIN_ANIMAL_PX` in `render/wildlife/layer.ts`.
 
 ## Milestone 4: Fog of war and effigies
 

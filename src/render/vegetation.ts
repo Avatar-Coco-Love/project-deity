@@ -33,6 +33,7 @@ import { CLOUD_SHADOW_GLSL } from './cloudField';
 import { FOG_GLSL } from './fog';
 import { type PlanetUniforms, cloudFieldUniforms } from './planetMaterials';
 import { QUALITY_DEFINE } from './quality';
+import { SIGHT_GLSL, type Sight } from './sight';
 import { LEAF_GLSL } from './shine';
 import {
   AUTUMN_COLD_C,
@@ -237,6 +238,14 @@ function typeTables(): Record<string, THREE.IUniform> {
   };
 }
 
+/**
+ * Defined in the shaders used while the camera is near the ground ({@link VEGETATION_NEAR_M}): plants
+ * around it and in its way are seen through (M5-65). Else no fragment is ever thrown away.
+ */
+const NEAR_DEFINE = 'NEAR_VIEW';
+/** Up to this height of the camera over the ground (metres): higher than any tree. */
+const VEGETATION_NEAR_M = 45;
+
 const N = PLANT_TYPE_COUNT;
 const VERTEX = /* glsl */ `
 uniform float uPlanetRadius;
@@ -265,6 +274,11 @@ varying mediump float vSnow;
 varying highp vec3 vWorld;
 ${INSTANCE_GLSL}
 ${FOG_GLSL}
+#ifdef ${NEAR_DEFINE}
+uniform vec4 uSight;
+varying mediump float vSeen;
+${SIGHT_GLSL}
+#endif
 #ifdef ${QUALITY_DEFINE}
 varying mediump float vCloudShade;
 // Share of the vertex that is leaf (M3-31).
@@ -321,6 +335,18 @@ void main() {
   vCloudShade = fade > 0.0 ? cloudShade(iPos) : 0.0;
   vLeaf = trunk ? 0.0 : fol * (1.0 - snow) * (t == ${PlantType.Cactus} ? 0.0 : 1.0);
 #endif
+#ifdef ${NEAR_DEFINE}
+  // The crown as a ball about its widest place, the trunk as a pillar.
+  vec3 foot = (iPos - cameraPosition) * ${f(PLANET_RADIUS_M)} / uPlanetRadius;
+  float wide = A.w * crown * metres;
+  float middle = blade ? 0.5 * A.z : A.y;
+  float tall = blade ? 0.5 * A.z : max(A.z - A.y, A.y - A.x);
+  vSeen = seenShare(uSight, foot + up * (middle * metres), up, wide, tall * metres);
+  if (B.x > 0.0) {
+    float pillar = 0.5 * B.x * metres;
+    vSeen = min(vSeen, seenShare(uSight, foot + up * pillar, up, B.y * metres, pillar));
+  }
+#endif
   gl_Position = projectionMatrix * viewMatrix * vec4(world, 1.0);
 }
 `;
@@ -333,12 +359,20 @@ varying mediump vec3 vAlbedo;
 varying mediump float vSnow;
 varying highp vec3 vWorld;
 ${ATMOSPHERE_GLSL}
+#ifdef ${NEAR_DEFINE}
+varying mediump float vSeen;
+#endif
 #ifdef ${QUALITY_DEFINE}
 varying mediump float vCloudShade;
 varying mediump float vLeaf;
 ${LEAF_GLSL}
 #endif
 void main() {
+#ifdef ${NEAR_DEFINE}
+  // Fades are a fine dither, as the animals'.
+  highp float grain = fract(52.9829189 * fract(dot(floor(gl_FragCoord.xy), vec2(0.06711056, 0.00583715))));
+  if (vSeen < 0.995 && vSeen <= grain) discard;
+#endif
   // Flat faces (low-poly): the triangle's own normal, facing the camera.
   // highp: close up a pixel spans millimetres, and the product of two such steps is 0 in 16 bits.
   highp vec3 facet = cross(dFdx(vOffset), dFdy(vOffset));
@@ -541,6 +575,12 @@ export interface VegetationLayer {
    * stylized ones toward {@link VEGETATION_GROUND_SCALE}.
    */
   setGround(ground: number): void;
+  /**
+   * What stands in the way of a camera so many metres over the ground is seen through (M5-65).
+   */
+  setSight(sight: Sight, heightM: number): void;
+  /** Calls `compile` with every material there is on the meshes, so that none waits for its first use. */
+  compileAll(compile: () => void): void;
   readonly stats: VegetationStats;
   dispose(): void;
 }
@@ -564,35 +604,43 @@ export function createVegetationLayer(options: VegetationLayerOptions): Vegetati
   const fullFar = VEGETATION_FADE_FAR_M.map((m) => m * toWorld);
   const fadeFar = [...fullFar];
   const bases = VEGETATION_POOLS.map((_, kind) => shapeGeometry(kind as PlantKind));
+  const sightNow = { value: new THREE.Vector4() };
+  /** By pool: the material from above, and the one near the ground. */
+  const materials: (readonly [THREE.ShaderMaterial, THREE.ShaderMaterial])[] = [];
   const pools = VEGETATION_POOLS.map((name, kind) => {
-    const material = options.uniforms.quality.add(
-      new THREE.ShaderMaterial({
-        name: `vegetation-${name}`,
-        uniforms: {
-          uSunDir: shared.uSunDir,
-          uGround: shared.uGround,
-          uPlanetRadius: shared.uPlanetRadius,
-          uFogMap: shared.uFogMap,
-          uFogOn: shared.uFogOn,
-          uFogMix: shared.uFogMix,
-          uSeasonW: shared.uSeasonW,
-          uSeasonTrendW: shared.uSeasonTrendW,
-          ...cloudFieldUniforms(options.uniforms),
-          ...tables,
-          uFade: fades[kind] as THREE.IUniform,
-          uSizeScale: sizeScales[kind] as THREE.IUniform,
-          uTime: time,
-          uWind: wind,
-        },
-        vertexShader: VERTEX,
-        fragmentShader: FRAGMENT,
-        side: kind === PlantKind.Grass ? THREE.DoubleSide : THREE.FrontSide,
-      }),
-    );
+    const material = (isNear: boolean): THREE.ShaderMaterial =>
+      options.uniforms.quality.add(
+        new THREE.ShaderMaterial({
+          name: `vegetation-${name}`,
+          defines: isNear ? { [NEAR_DEFINE]: '' } : {},
+          uniforms: {
+            uSunDir: shared.uSunDir,
+            uGround: shared.uGround,
+            uPlanetRadius: shared.uPlanetRadius,
+            uFogMap: shared.uFogMap,
+            uFogOn: shared.uFogOn,
+            uFogMix: shared.uFogMix,
+            uSeasonW: shared.uSeasonW,
+            uSeasonTrendW: shared.uSeasonTrendW,
+            ...cloudFieldUniforms(options.uniforms),
+            ...tables,
+            uFade: fades[kind] as THREE.IUniform,
+            uSizeScale: sizeScales[kind] as THREE.IUniform,
+            uTime: time,
+            uWind: wind,
+            uSight: sightNow,
+          },
+          vertexShader: VERTEX,
+          fragmentShader: FRAGMENT,
+          side: kind === PlantKind.Grass ? THREE.DoubleSide : THREE.FrontSide,
+        }),
+      );
+    const both = [material(false), material(true)] as const;
+    materials.push(both);
     const pool = new InstancePool({
       name: `vegetation-${name}`,
       geometry: bases[kind] as THREE.BufferGeometry,
-      material,
+      material: both[0],
       attributes: INSTANCE_ATTRIBUTES,
       capacity: 1024,
     });
@@ -646,6 +694,11 @@ export function createVegetationLayer(options: VegetationLayerOptions): Vegetati
     updateMs: 0,
     repacked: false,
   };
+  const useNear = (isNear: boolean): void => {
+    pools.forEach(
+      (p, k) => (p.mesh.material = (materials[k] as (typeof materials)[number])[isNear ? 1 : 0]),
+    );
+  };
   const setWind = (x: number, y: number, z: number): void => {
     wind.value.set(x, y, z).multiplyScalar(VEGETATION_SWAY_PER_MPS);
   };
@@ -662,6 +715,17 @@ export function createVegetationLayer(options: VegetationLayerOptions): Vegetati
       if (places === clearings) return;
       clearings = places;
       drawnOrder = [];
+    },
+    setSight({ dir, clearM }, heightM) {
+      const isNear = heightM < VEGETATION_NEAR_M || clearM > 0;
+      sightNow.value.set(dir.x, dir.y, dir.z, clearM);
+      useNear(isNear);
+    },
+    compileAll(compile) {
+      for (const isNear of [true, false]) {
+        useNear(isNear);
+        compile();
+      }
     },
     setGround(ground) {
       const g = Math.min(1, Math.max(0, Number.isFinite(ground) ? ground : 0));
@@ -810,7 +874,7 @@ export function createVegetationLayer(options: VegetationLayerOptions): Vegetati
       for (const [i, pool] of pools.entries()) {
         pool.dispose();
         (bases[i] as THREE.BufferGeometry).dispose();
-        (pool.mesh.material as THREE.Material).dispose();
+        for (const m of materials[i] ?? []) m.dispose();
       }
       chunks.clear();
     },

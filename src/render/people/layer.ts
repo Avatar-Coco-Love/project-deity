@@ -3,6 +3,8 @@
  * for the moment (`walkPose`), on the drawn terrain. Two draw calls, one for the full and one for
  * the far version of the models, and one for the signs of their talk. Two who talk stand still for a
  * moment and face each other: drawn a little behind the sim, never elsewhere than on their way.
+ * They are as large against huts and trees at any height of the camera; from afar a dot over each
+ * stands for them (M5-65, `marks.ts`).
  * Render only. See docs/ARCHITECTURE.md, "People rendering" and "Signs of talk".
  */
 
@@ -32,6 +34,7 @@ import { type Picked, addPickPoint, createPickPoints, pickNearest } from '../wil
 import type { PlanetUniforms } from '../planetMaterials';
 import { animalGeometry } from '../wildlife/materials';
 import { type PersonStyle, styleOf } from './looks';
+import { MARK_TRIANGLES, createPersonMarks, markStrength } from './marks';
 import { CYCLE_LEGS, PERSON_ATTRIBUTES, createPeopleMaterial } from './material';
 import { type PeopleMeshes, peopleMeshes } from './meshes';
 import { LEAST_S, type TalkSign, createTalkSigns, isTold } from './signs';
@@ -45,19 +48,16 @@ export const PEOPLE_TRIANGLES = 12_000;
 
 /** Height of a grown person (metres), for sizes on screen. */
 const PERSON_M = 1.65;
-/** People are drawn at least this high (CSS px), by drawing them up to `MAX_BOOST` times larger. */
-const MIN_PERSON_PX = 16;
-const MAX_BOOST = 2.2;
-/** Height on screen (CSS px) at which they are gone, and fully there. */
-const GONE_PX = 2.6;
-const THERE_PX = 4;
+/** Height on screen (CSS px) at which they are gone, and fully there: ~450 and ~300 m. */
+const GONE_PX = 1.6;
+const THERE_PX = 2.4;
 /** From this height on in the full version, as far as the triangles go. */
 const FULL_PX = 10;
 /**
  * From this height on (CSS px) they can be tapped: ~200 m off on a phone, from where the sign of
  * their settlement stands for all of them. Smaller ones would cover the ground of the village.
  */
-export const TAP_PERSON_PX = 8;
+export const TAP_PERSON_PX = 3.6;
 /** A tap this near to their body (CSS px) means them: a thumb. */
 const PICK_TOLERANCE_PX = 24;
 /** No faster than this, however fast the time runs (cycles of two steps per second). */
@@ -84,7 +84,7 @@ const SIGN_SIZE = 0.72;
 const MIN_SIGN_PX = 10;
 const MAX_SIGN_PX = 14;
 /** Height of a person (CSS px) from which their sign is in full: ~150 m; at `TAP_PERSON_PX` it is gone. */
-const SIGN_FULL_PX = 10.5;
+const SIGN_FULL_PX = 4.8;
 
 const smooth = (e0: number, e1: number, x: number): number => {
   const t = Math.min(1, Math.max(0, (x - e0) / (e1 - e0)));
@@ -96,12 +96,9 @@ export function focalPx(camera: THREE.PerspectiveCamera, height: number): number
   return 0.5 * height * (camera.projectionMatrix.elements[5] as number);
 }
 
-const boostAt = (distanceM: number, focal: number): number =>
-  Math.min(MAX_BOOST, Math.max(1, (MIN_PERSON_PX * distanceM) / (PERSON_M * focal)));
-
 /** Height (CSS px) a person is drawn with. */
 export function personPx(distanceM: number, focal: number): number {
-  return (PERSON_M * boostAt(distanceM, focal) * focal) / Math.max(1, distanceM);
+  return (PERSON_M * focal) / Math.max(1, distanceM);
 }
 
 export interface PeopleFrame {
@@ -128,7 +125,9 @@ export interface PeopleStats {
   readonly walking: number;
   /** Signs of talk drawn. */
   readonly signs: number;
-  /** The signs included. */
+  /** Dots over those who are far away. */
+  readonly marks: number;
+  /** The signs and dots included. */
   readonly triangles: number;
   /** Main-thread time of the last update. */
   readonly updateMs: number;
@@ -165,6 +164,8 @@ export interface PeopleLayer {
   /** Two people talked; shown from the next `update` on if it was news to the listener. */
   talked(talk: StoryToldEvent): void;
   shown(): ShownPerson[];
+  /** Where somebody drawn last frame will be drawn at `tick` (unit direction); null: is not drawn. */
+  placeOf(id: EntityId, tick: number): Vec3 | null;
   /**
    * The person, themselves or the sign over them, drawn last frame at or nearest to a CSS pixel of a canvas `width` px wide and
    * `height` high, or null. `isSeen` has the last word on each: their unit direction and the middle
@@ -227,7 +228,6 @@ interface Figure {
   walk: number;
   // Of this frame.
   distance: number;
-  boost: number;
   px: number;
   /** Whom they talk with, and seconds since that began. */
   partner: EntityId | null;
@@ -239,7 +239,15 @@ interface Figure {
   held: boolean;
 }
 
-const NO_STATS: PeopleStats = { near: 0, far: 0, walking: 0, signs: 0, triangles: 0, updateMs: 0 };
+const NO_STATS: PeopleStats = {
+  near: 0,
+  far: 0,
+  walking: 0,
+  signs: 0,
+  marks: 0,
+  triangles: 0,
+  updateMs: 0,
+};
 
 export function createPeopleLayer(options: PeopleLayerOptions): PeopleLayer {
   const { radius, uniforms, surfaceAt, surfaceHeight, lifeAt = () => 1 } = options;
@@ -267,6 +275,8 @@ export function createPeopleLayer(options: PeopleLayerOptions): PeopleLayer {
 
   const signs = createTalkSigns(uniforms);
   object.add(signs.mesh);
+  const marks = createPersonMarks(uniforms);
+  object.add(marks.mesh);
   /** Talks since the last update. */
   const talks: StoryToldEvent[] = [];
 
@@ -298,7 +308,7 @@ export function createPeopleLayer(options: PeopleLayerOptions): PeopleLayer {
       age: 0,
       frame: -1,
       ...{ x: 0, y: 0, z: 0, r: Number.NaN, fx: 0, fy: 0, fz: 0, gx: 0, gy: 0, gz: 0 },
-      ...{ phase: 2 * Math.PI * style.luck, walk: 0, distance: 0, boost: 1, px: 0 },
+      ...{ phase: 2 * Math.PI * style.luck, walk: 0, distance: 0, px: 0 },
       ...{ partner: null, talk: Infinity, lag: 0, drawn: null, held: false },
     };
     const figure = {
@@ -375,11 +385,11 @@ export function createPeopleLayer(options: PeopleLayerOptions): PeopleLayer {
     if (c.px <= GONE_PX) return null;
     // From here on they count, whether the camera turns to them or not.
     const pool = c.px >= FULL_PX ? full.pool : far.pool;
-    reserved = Math.min(PEOPLE_TRIANGLES, reserved + pool.trianglesPerInstance);
-    c.boost = boostAt(c.distance, focal);
+    const dot = markStrength(c.px) > 0 ? MARK_TRIANGLES : 0;
+    reserved = Math.min(PEOPLE_TRIANGLES, reserved + pool.trianglesPerInstance + dot);
     sphere.center.set(x, y, z).multiplyScalar(near * radius);
     // Before the ground is known they may be some hundred metres higher up.
-    sphere.radius = ((c.r > 0 ? 4 * c.boost : 400) / M) * radius;
+    sphere.radius = ((c.r > 0 ? 4 : 400) / M) * radius;
     if (!frustum.intersectsSphere(sphere)) return null;
 
     const fresh = c.frame !== frame - 1 || moved > JUMP_M * Math.max(1, rate / 10);
@@ -440,7 +450,7 @@ export function createPeopleLayer(options: PeopleLayerOptions): PeopleLayer {
     else if (rate > 0) {
       c.walk = approach(c.walk, moving ? 1 : 0, f.dt, 0.12);
       const legs = full.meshes.legs[c.row] as number;
-      const cycles = moved / (CYCLE_LEGS * legs * c.style.size * c.boost);
+      const cycles = moved / (CYCLE_LEGS * legs * c.style.size);
       c.phase = (c.phase + 2 * Math.PI * Math.min(cycles, MAX_CADENCE * f.dt)) % (2 * Math.PI);
     }
     return c;
@@ -464,7 +474,7 @@ export function createPeopleLayer(options: PeopleLayerOptions): PeopleLayer {
     const near = smooth(TAP_PERSON_PX, SIGN_FULL_PX, c.px);
     const strength = near > 0 ? near * lifeAt(c.x, c.y, c.z) : 0;
     const height = full.meshes.tops[c.row] as number;
-    const top = c.r + (height * c.style.size * c.boost) / M;
+    const top = c.r + (height * c.style.size) / M;
     signs.offer(
       id,
       c.x * top * M,
@@ -475,12 +485,30 @@ export function createPeopleLayer(options: PeopleLayerOptions): PeopleLayer {
     );
   };
 
+  /** A dot over them, unless a sign is there. */
+  const offerMark = (c: Figure, f: PeopleFrame): void => {
+    let strength = markStrength(c.px);
+    if (strength === 0) return;
+    // The sign of a talk takes over as it fades in.
+    if (signs.of(c.person.id)) strength *= 1 - smooth(TAP_PERSON_PX, SIGN_FULL_PX, c.px);
+    strength *= Math.min(1, c.age / 0.6) * lifeAt(c.x, c.y, c.z);
+    if (strength <= 0) return;
+    const { x, y, z } = f.camera.position;
+    const top = c.r + ((full.meshes.tops[c.row] as number) * c.style.size) / M;
+    marks.add(
+      (c.x * top - x / radius) * M,
+      (c.y * top - y / radius) * M,
+      (c.z * top - z / radius) * M,
+      strength,
+    );
+  };
+
   const pack = (pool: InstancePool, c: Figure, f: PeopleFrame): void => {
     const cam = f.camera.position;
     const rx = (c.x * c.r - cam.x / radius) * M;
     const ry = (c.y * c.r - cam.y / radius) * M;
     const rz = (c.z * c.r - cam.z / radius) * M;
-    const size = c.style.size * c.boost;
+    const { size } = c.style;
     const eye = Math.sqrt(rx * rx + ry * ry + rz * rz);
     const fade = smooth(GONE_PX, THERE_PX, c.px) * Math.min(1, c.age / 0.6) * smooth(2, 4, eye);
     const i = pool.reserve(1);
@@ -570,8 +598,8 @@ export function createPeopleLayer(options: PeopleLayerOptions): PeopleLayer {
       seen.sort((a, b) => a.distance - b.distance);
       const [fullT, farT] = pools.map((p) => p.trianglesPerInstance) as [number, number];
       const budget = Math.max(0, Math.min(PEOPLE_TRIANGLES, f.budget));
-      const n = Math.min(seen.length, Math.floor(budget / farT));
-      const most = Math.floor((budget - n * farT) / (fullT - farT));
+      const n = Math.min(seen.length, Math.floor(budget / (farT + MARK_TRIANGLES)));
+      const most = Math.floor((budget - n * (farT + MARK_TRIANGLES)) / (fullT - farT));
       let walking = 0;
       for (const p of pools) p.begin();
       for (let i = 0; i < n; i++) {
@@ -583,12 +611,16 @@ export function createPeopleLayer(options: PeopleLayerOptions): PeopleLayer {
       signs.begin(dt, lived);
       for (let i = 0; i < n; i++) offerSign(seen[i] as Figure, rate);
       signs.end(camera, focal, radius, f);
+      marks.begin();
+      for (let i = 0; i < n; i++) offerMark(seen[i] as Figure, f);
+      marks.end(f.width, f.height);
       stats = {
         near: full.pool.count,
         far: far.pool.count,
         walking,
         signs: signs.count,
-        triangles: full.pool.triangles + far.pool.triangles + signs.triangles,
+        marks: marks.count,
+        triangles: full.pool.triangles + far.pool.triangles + signs.triangles + marks.triangles,
         updateMs: performance.now() - t0,
       };
     },
@@ -606,6 +638,12 @@ export function createPeopleLayer(options: PeopleLayerOptions): PeopleLayer {
           sign: sign && { reading: sign.reading, turned: sign.turned },
         };
       }),
+    placeOf(id, tick) {
+      const c = figures.get(id);
+      if (!object.visible || c?.frame !== frame || !c.drawn) return null;
+      walkPose(c.drawn.walk, tick - c.lag, pose);
+      return { x: pose.x, y: pose.y, z: pose.z };
+    },
     pick(x, y, { camera, width, height }, isSeen) {
       if (!object.visible) return null;
       picks.count = 0;
@@ -613,7 +651,7 @@ export function createPeopleLayer(options: PeopleLayerOptions): PeopleLayer {
       // The nearest are drawn first, as far as the triangles go.
       const drawn = seen.slice(0, stats.near + stats.far).filter((c) => c.px >= TAP_PERSON_PX);
       for (const [i, c] of drawn.entries()) {
-        const half = 0.5 * PERSON_M * c.style.size * c.boost;
+        const half = 0.5 * PERSON_M * c.style.size;
         const up = c.r + half / M;
         const rel = [cam.x, cam.y, cam.z].map((v, k) => {
           const at = [c.x, c.y, c.z][k] as number;
@@ -660,6 +698,7 @@ export function createPeopleLayer(options: PeopleLayerOptions): PeopleLayer {
     },
     dispose() {
       signs.dispose();
+      marks.dispose();
       for (const p of pools) {
         const material = p.mesh.material as THREE.ShaderMaterial;
         (material.uniforms.uMesh?.value as THREE.DataTexture).dispose();

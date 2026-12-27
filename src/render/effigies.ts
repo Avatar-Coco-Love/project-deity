@@ -18,9 +18,14 @@ import { CLOUD_SHADOW_GLSL } from './cloudField';
 import { FOG_GLSL } from './fog';
 import { type PlanetUniforms, cloudFieldUniforms } from './planetMaterials';
 import { QUALITY_DEFINE } from './quality';
+import { type Sight, seenShare } from './sight';
 
 /** Height of the flame above the ground (metres); trees reach 25 m, rainforest 40 m. */
 const EFFIGY_FLAME_M = 40;
+/** Radius of the plinth (metres). */
+const STATUE_WIDE_M = 8;
+/** The way that is kept clear ends so far (metres, level) short of the target: a statue there stays. */
+const BEHIND_M = 1.4 * STATUE_WIDE_M;
 /** Plants are kept this far (metres) from the middle of an effigy. */
 export const EFFIGY_CLEARING_M = 22;
 /** Statues are drawn nearer than this (metres); farther only the beacon is. */
@@ -63,6 +68,8 @@ export interface EffigyFrame {
   readonly campShare?: (distanceM: number) => number;
   /** False until the terrain is shown. */
   readonly show: boolean;
+  /** What stands in the way of the camera is seen through (M5-65). Default: nothing. */
+  readonly sight?: Sight;
 }
 
 /** The place the player is choosing. */
@@ -149,6 +156,8 @@ uniform float uPlanetRadius;
 uniform float uFlicker;
 attribute vec4 tint;
 attribute vec4 iPos;
+attribute float iSeen;
+varying mediump float vSeen;
 varying highp vec3 vOffset;
 varying mediump vec3 vUp;
 varying mediump vec4 vTint;
@@ -171,6 +180,7 @@ void main() {
   vec3 off = x * p.x + up * p.y + cross(x, up) * p.z;
   vOffset = off;
   vUp = up;
+  vSeen = iSeen;
   vTint = tint;
   vHeight = position.y / ${f(EFFIGY_FLAME_M)};
   vWorld = cameraPosition + (iPos.xyz + off) * toWorld;
@@ -188,12 +198,16 @@ varying highp vec3 vOffset;
 varying mediump vec3 vUp;
 varying mediump vec4 vTint;
 varying mediump float vHeight;
+varying mediump float vSeen;
 varying highp vec3 vWorld;
 ${ATMOSPHERE_GLSL}
 #ifdef ${QUALITY_DEFINE}
 varying mediump float vCloudShade;
 #endif
 void main() {
+  // Fades are a fine dither, as the animals'.
+  highp float grain = fract(52.9829189 * fract(dot(floor(gl_FragCoord.xy), vec2(0.06711056, 0.00583715))));
+  if (vSeen < 0.995 && vSeen <= grain) discard;
   highp vec3 facet = cross(dFdx(vOffset), dFdy(vOffset));
   highp float area = length(facet);
   mediump vec3 up = normalize(vUp);
@@ -362,7 +376,10 @@ export function createEffigyLayer(options: EffigyLayerOptions): EffigyLayer {
         side: THREE.DoubleSide,
       }),
     ),
-    attributes: [{ name: 'iPos', itemSize: 4, type: 'float32' }],
+    attributes: [
+      { name: 'iPos', itemSize: 4, type: 'float32' },
+      { name: 'iSeen', itemSize: 1, type: 'float32' },
+    ],
     capacity: EFFIGY_MAX_STATUES,
   });
   const quad = new THREE.BufferGeometry();
@@ -445,7 +462,7 @@ export function createEffigyLayer(options: EffigyLayerOptions): EffigyLayer {
       for (const p of placed) p.height = null;
       homeHeights = [];
     },
-    update({ camera, width, height, nowS, budget, campShare, show }) {
+    update({ camera, width, height, nowS, budget, campShare, show, sight }) {
       clock = nowS;
       shown = show;
       signs = [];
@@ -503,6 +520,22 @@ export function createEffigyLayer(options: EffigyLayerOptions): EffigyLayer {
         statues
           .array('iPos')
           .set([at[0] - d.x * h, at[1] - d.y * h, at[2] - d.z * h, s.rise], 4 * i);
+        const middle = {
+          x: at[0] - (d.x * h) / 2,
+          y: at[1] - (d.y * h) / 2,
+          z: at[2] - (d.z * h) / 2,
+        };
+        let share = 1;
+        if (sight) {
+          const { dir, clearM } = sight;
+          // The steeper the look, the farther back along it that is.
+          const level = Math.sqrt(
+            Math.max(1e-6, 1 - (dir.x * d.x + dir.y * d.y + dir.z * d.z) ** 2),
+          );
+          const way = { dir, clearM: clearM - BEHIND_M / level };
+          share = seenShare(way, middle, d, STATUE_WIDE_M, h / 2);
+        }
+        statues.array('iSeen')[i] = share;
       }
       statues.end();
 
