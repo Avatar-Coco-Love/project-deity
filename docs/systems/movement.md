@@ -47,7 +47,7 @@ Everyone in a settlement with a home has a place and walks about. The seven poin
 
 **Size** (M5-65): true size at every height of the camera, so that nobody grows or shrinks against huts and trees while zooming: on a phone ~90 px high from 8 m, 12 from 60 m, 4 from 180 m, gone below 1.6 px (~450 m).
 
-**Dots** (M5-65, `people/marks.ts`): from ~95 m on a light dot with a dark rim stands over everybody, 7 px wide at any distance, gone again at ~350 m, where the sign of the settlement stands for all; none under a sign of talk or the fog. Drawn as if 30 m nearer: crowns around a village do not hide them, hills do. Their triangles come out of the people's share.
+**Dots** (M5-65, `people/marks.ts`): from ~95 m on a light dot with a dark rim stands over everybody, 7 px wide at any distance, gone again at ~350 m, where the sign of the settlement stands for all; none under the fog, and the sign of a talk takes over as it fades in. Drawn as if 30 m nearer: crowns around a village do not hide them, hills do. Their triangles come out of the people's share.
 
 **In their huts** (`isIndoors`) they are not drawn and leave their triangles to the plants.
 

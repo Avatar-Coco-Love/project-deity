@@ -488,7 +488,9 @@ export function createPeopleLayer(options: PeopleLayerOptions): PeopleLayer {
   /** A dot over them, unless a sign is there. */
   const offerMark = (c: Figure, f: PeopleFrame): void => {
     let strength = markStrength(c.px);
-    if (strength === 0 || signs.of(c.person.id)) return;
+    if (strength === 0) return;
+    // The sign of a talk takes over as it fades in.
+    if (signs.of(c.person.id)) strength *= 1 - smooth(TAP_PERSON_PX, SIGN_FULL_PX, c.px);
     strength *= Math.min(1, c.age / 0.6) * lifeAt(c.x, c.y, c.z);
     if (strength <= 0) return;
     const { x, y, z } = f.camera.position;

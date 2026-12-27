@@ -180,8 +180,8 @@ export const CLOSE_UP = {
   farM: 60,
   nearM: 16,
   /** What stands between the camera and the place it looks at is seen through: from, and fully (m). */
-  clearFromM: 140,
-  clearM: 50,
+  clearFromM: 60,
+  clearM: 25,
 } as const;
 
 /** Following a person. */

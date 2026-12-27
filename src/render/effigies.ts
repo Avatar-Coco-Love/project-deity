@@ -24,6 +24,8 @@ import { type Sight, seenShare } from './sight';
 const EFFIGY_FLAME_M = 40;
 /** Radius of the plinth (metres). */
 const STATUE_WIDE_M = 8;
+/** The way that is kept clear ends so far (metres, level) short of the target: a statue there stays. */
+const BEHIND_M = 1.4 * STATUE_WIDE_M;
 /** Plants are kept this far (metres) from the middle of an effigy. */
 export const EFFIGY_CLEARING_M = 22;
 /** Statues are drawn nearer than this (metres); farther only the beacon is. */
@@ -523,7 +525,17 @@ export function createEffigyLayer(options: EffigyLayerOptions): EffigyLayer {
           y: at[1] - (d.y * h) / 2,
           z: at[2] - (d.z * h) / 2,
         };
-        statues.array('iSeen')[i] = sight ? seenShare(sight, middle, d, STATUE_WIDE_M, h / 2) : 1;
+        let share = 1;
+        if (sight) {
+          const { dir, clearM } = sight;
+          // The steeper the look, the farther back along it that is.
+          const level = Math.sqrt(
+            Math.max(1e-6, 1 - (dir.x * d.x + dir.y * d.y + dir.z * d.z) ** 2),
+          );
+          const way = { dir, clearM: clearM - BEHIND_M / level };
+          share = seenShare(way, middle, d, STATUE_WIDE_M, h / 2);
+        }
+        statues.array('iSeen')[i] = share;
       }
       statues.end();
 
