@@ -325,3 +325,4 @@ Record decisions here as they are made. Format: `YYYY-MM-DD - decision - reason`
 - 2026-12-27 - M5-36 dry and rainy are measured by the normal rain of place and season, rain also needs 1.5 mm/day; storm by its strength alone - dry spells are as frequent in a desert as in a rainforest, storms belong to wet lands.
 - 2026-12-27 - M5-36 rain is told of only when it ends the wait of a dry spell, and everyone of the settlement knows of the dry spell at once - rain on an ordinary day is no story, and a dry spell has no moment to witness.
 - 2026-12-27 - M5-36 storms keep people in for at most 12 h and rain for 6 h, then only the cold does; the fire is out in both - they are seen to hide, but no wet land locks a village in.
+- 2026-12-27 - HUD: one hand button that fans out plus a hold on a place, upright first; camera controls (M5-53) are built before it (M5-54) - the owner wants less on the screen and chose from mock-ups.

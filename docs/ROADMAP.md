@@ -9,19 +9,21 @@ Task format: `ID - Title` / Goal / Acceptance criteria / Notes.
 ## Next up
 The order for "Continue, go ahead with N PRs" (see CLAUDE.md). Remove a task here when it merges and keep at least six listed.
 1. M5-46 - First phone look (**the owner's, 10 minutes**; nothing waits for it)
-2. M5-37 - Rain and lightning
-3. M5-38 - Worship, faith and first prayers
-4. M5-39 - Power and the first two zoom ranks
-5. M5-40 - The small opening: a world that starts with one believer
-6. M5-45 - The small opening: the first minutes
-7. M5-48 - Time speeds for players
-8. M5-41 - Phone test of the opening (**the owner's**; the next three do not wait for it, M5-06 and what follows do)
+2. M5-53 - Camera controls (**owner: first**)
+3. M5-54 - The one-button HUD
+4. M5-37 - Rain and lightning
+5. M5-38 - Worship, faith and first prayers
+6. M5-39 - Power and the first two zoom ranks
+7. M5-40 - The small opening: a world that starts with one believer
+8. M5-45 - The small opening: the first minutes
+9. M5-48 - Time speeds for players
+10. M5-41 - Phone test of the opening (**the owner's**; the next three do not wait for it, M5-06 and what follows do)
 
 After the opening is built, full text in [later](roadmap/later.md) (bring it here when it is next):
 
-9. M3-32 - Close-up shadows and ambient occlusion
-10. M3-33 - Mist and rim light
-11. M5-42 - Does thinking need a worker?
+11. M3-32 - Close-up shadows and ambient occlusion
+12. M3-33 - Mist and rim light
+13. M5-42 - Does thinking need a worker?
 
 Needs the owner and a real phone, so it does not block the list: M1-10, M2-12, and the phone parts of M3-09 and M4-06 (list in "Milestone 4 review", ARCHITECTURE.md).
 
@@ -75,6 +77,18 @@ M5-01 to M5-05 (deposits and fish, person records, first settlement, walking, ne
   Acceptance: ten minutes on a phone with today's start: shape land near the settlement, follow the story from person to person; notes on readable cards and signs, pace, frame rate; tasks adjusted.
   Notes: needs the owner. The work goes on meanwhile. From M5-05: are huts and people large enough to read, is the pace of a day right, can the village be found in a dense forest from ~130 m, where the trees near the camera still hide it. From M5-47 (signs, "Signs of talk" in movement.md): are heart, bolt, star and ring told apart at arm's length by day, at night and in rain, and is it learned from the card what they mean; is the thought bubble (a changed mind) seen as something else than the speech bubble; are 5 s long enough, 12 at once too many; does it look right that who walks stops for a moment; is a sign easy to hit with a thumb; should who hears a story for the first time and reads it otherwise get a sign too. From M5-36: is it seen why people go in when it rains, and is a village that hides for half a day dull to watch.
   Depends on: M5-47 (done).
+
+- [ ] **M5-53 - Camera controls**
+  Goal: the camera goes where the player wants, with one thumb or two.
+  Acceptance: one finger always moves the ground, sideways too (today it turns the view near the ground; a setting brings that back); two fingers: pinch zooms, twist turns, sliding both up or down tilts, each starting only when clearly meant; double tap flies to the place and closer (today it goes out to the home view), double tap and slide zooms with one thumb; a compass button shows north and opens the stops Ground, Village, Valley, World; the camera can follow a person from their card until the player moves it; settings in the menu, kept on the device: one finger moves / turns, tilt direction, glide on / off. Tests: gestures tell apart, no jump when fingers change, a drag back retraces the path, limits near the poles and the ground, settings kept; tap, hold and shaping land still work.
+  Notes: owner, 2026-12-27. Mock-ups and reasons: "The screen and the camera" in DESIGN.md. Leave the stops open to a height limit, which M5-39 adds by rank. A tilt of the player's own must fade into the automatic one when zooming out. The owner judges the feel on a phone after the merge; put the numbers to tune in one place.
+  Depends on: no other task.
+
+- [ ] **M5-54 - The one-button HUD**
+  Goal: nothing on screen that is not needed now.
+  Acceptance: Option A of the mock-ups, upright: faith and its ring top left (a tap tells the rate and the next effigy), menu top right, the clock bottom left (a tap opens the speeds), compass and one hand button bottom right; the hand fans out into Raise, Lower and Effigy, with places for Rain and Lightning (M5-37), and becomes the power that is on; a hold on a place with no power on opens the same powers around the finger (from Option C), which replaces the direct effigy question; what is rarely needed is on a full-page menu. Touch targets of at least 44 px. Tests: flows of the hand and the hold ring, the ring stays on the screen near its edges, readable at 412 x 860; sideways and desktop still work.
+  Notes: owner, 2026-12-27; upright is how the owner plays. Split it if it grows (hand and clock, hold ring, menu page). M5-48 changes the speeds shown.
+  Depends on: M5-53 (compass button).
 
 - [ ] **M5-37 - Rain and lightning**
   Goal: two small miracles, one kind and one frightening, that look like nature.
