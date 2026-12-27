@@ -439,6 +439,15 @@ Design: "Fog of war" and "Save system" in ARCHITECTURE.md; followers do not exis
   Done (2026-12-27): `render/people/signs.ts` (which talks, how long, who first, drawing), `shared/readingMarks.ts` (colour and shape of each reading, also on the card), stopping and facing in `render/people/layer.ts`, `PlanetScene.showTalk`; a tap on somebody with a sign opens the card at that story. The sim and the save format did not change. 1 draw call and 24 triangles at most, 0.006-0.02 ms per frame in node, ~0.06 in the app. See "Signs of talk" in [movement](../systems/movement.md).
   Left over: how it looks and reads on a phone, and whether first hearers who read a story otherwise need a sign (M5-46).
 
+- [x] **M5-64 - Movement without jank**
+  Goal: moving over the world feels smooth and does what the fingers mean.
+  Acceptance: the owner's complaints written down one by one, each with its cause (dropped frames or feel), then fixed or tuned; frame times before and after, scripted, for turning low, pinching in and out and following, with people in view and the CPU slowed 4x, against the 10 ms budget; the controls of M5-53 still work. Tests: for each cause that is found. The owner judges it on the phone.
+  Notes: owner, 2026-12-27: movement is "janky" and annoys more than the screen does. What exactly is not known yet: ask when it happens (dragging, pinching, turning, tilting, following, after letting go), whether the picture stutters or goes the wrong way, near the ground or far up, on which phone. A lead, not a finding: turning low took 11.9 ms on average and 23.7 at most with the CPU slowed 4x ("Milestone 4 review"), before there were people; nobody has measured since. Numbers of the feel: `render/cameraFeel.ts`; "Camera controls" in rendering.md.
+  Measured, asked and planned on 2026-12-27: build from the [plan](../roadmap/m5-64/plan.md), numbers in the [findings](../roadmap/m5-64/findings.md).
+  Depends on: no other task.
+  Done (2026-12-27): the six changes of the plan. A tilt is alone until a finger lifts and waits for the slower finger (`gestures.ts`); zooming keeps the tilt (`keepTilt`, `withTilt`), flights go to the tilt of their height (`FlightGoal.tilt`); even strokes and glide for one finger in a tilted view (`groundOfStroke`, `EVEN_STROKES`); `softEdge.ts` for the rise over hills and the level kept while dragging; `FrameClock`. See "Camera controls" in [rendering](../systems/rendering.md).
+  Left over: the feel on a phone; resolution and graphics chip only if it still stutters there (Galaxy S26 Ultra, quality high).
+
 ## Design tasks
 
 - [x] **D-01 - Chronicle, beliefs and where people think**
