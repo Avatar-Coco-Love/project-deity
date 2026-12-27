@@ -365,3 +365,4 @@ Record decisions here as they are made. Format: `YYYY-MM-DD - decision - reason`
 - 2026-12-27 - the mood of the world follows how the god is seen: loved, feared or in awe.
 - 2026-12-27 - a developer mode, off by default, holds the tools; it never changes the rules.
 - 2026-12-27 - when the first believer dies the bond passes to their child; without one the player chooses someone of strong enough faith (owner) - a year is too long at player speeds to follow one whole life.
+- 2026-12-27 - The main conversation reads no source, subagents report in at most 30 lines, output of commands and file reads is capped in `.claude/settings.json` - the owner wants the context as small as possible

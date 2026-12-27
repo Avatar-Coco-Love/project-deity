@@ -2,10 +2,10 @@
 
 Working title: **Project Deity**. A phone-first, fully 3D, procedurally generated, rotatable-world god game (Black & White inspired). You are a god; followers build effigies that extend your reach through fog of war.
 
-Read this small core before any work, in order:
-1. `docs/PILLARS.md` - what the game is and is not
-2. `docs/ARCHITECTURE.md` - how the code is structured, and the index of system pages
-3. `docs/ROADMAP.md` - the task queue; your task comes from here
+Read before any work, in order (the main conversation reads only what is said in brackets):
+1. `docs/PILLARS.md` - what the game is and is not (skip it unless planning new features)
+2. `docs/ARCHITECTURE.md` - how the code is structured, and the index of system pages (skip it: the subagents read it)
+3. `docs/ROADMAP.md` - the task queue; your task comes from here ("Next up" and the text of your own tasks, found by search)
 
 Then read only what the task touches:
 - `docs/systems/<topic>.md` - the pages of the systems you change or call (index in ARCHITECTURE.md)
@@ -49,6 +49,14 @@ tests/        Mirrors src/
 5. **Small modules, explicit interfaces.** Cross-module calls go through the interfaces documented in ARCHITECTURE.md. If you need a new one, update the doc in the same PR.
 6. **Mobile first.** Touch input is primary; mouse/keyboard are secondary.
 7. **No new dependencies without a reason** stated in the PR description.
+
+## Keep the context small
+The owner's rule (2026-12-27), for every conversation. What is printed once is paid for until the end.
+- **The main conversation talks with the owner, plans, reviews reports and merges.** It does not read source files, profile, measure or debug: a subagent does, and reports in at most 30 lines: result, cause, numbers that decide something, `file:line`.
+- **Never print a whole file over 150 lines.** Search for the name, then read those lines. Same for docs: the section, not the page.
+- **Cut the output of commands** (`| tail -20`, `grep` for failures). Long results go to a file in the scratchpad; print the summary.
+- **What is written in a plan or findings page is not worked out again.**
+- **One topic per conversation.** When talking or investigating is done, write the plan into the docs, push, and give the owner a short prompt for a new conversation that builds it. Offer that yourself, before the owner has to ask.
 
 ## Workflow
 - One task from `docs/ROADMAP.md` = one branch = one PR. Branch name: `task/<id>-<short-name>` (e.g. `task/m1-03-terrain-noise`).
