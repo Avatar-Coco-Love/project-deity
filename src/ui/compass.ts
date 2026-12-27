@@ -15,6 +15,10 @@ const NARROW = '(max-width: 391px)';
 /** Height of the powers and the gap to them (CSS px). */
 const POWERS_PX = 116;
 
+/** Where the list opens. */
+const ABOVE = { position: 'static', top: '', right: '' } as const;
+const BESIDE = { position: 'absolute', top: '0', right: `${COMPASS_CLEARANCE_PX}px` } as const;
+
 /** Smaller turns are not worth a repaint (degrees). */
 const NEEDLE_STEP_DEG = 0.5;
 
@@ -152,6 +156,8 @@ export function createCompass(
     root.style.bottom = `calc(env(safe-area-inset-bottom, 0px) + ${
       narrow.matches ? `${20 + TIME_CONTROL_CLEARANCE_PX + POWERS_PX}px + 36vh` : '12px'
     })`;
+    // Up there the list has no room above: it opens beside the compass and downwards.
+    Object.assign(list.style, narrow.matches ? BESIDE : ABOVE);
   };
   place();
   narrow.addEventListener('change', place);
