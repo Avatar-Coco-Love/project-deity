@@ -385,7 +385,9 @@ describe('vegetation layer', () => {
   const orbitStates: CameraState[] = [6, 3, 1.5, 1.2, 1.1, 1.08, 1.07].flatMap((distance) =>
     [-1.2, 0.35, 1.45].map((pitch) => ({ distance, pitch, heading: 0 })),
   );
-  const groundStates: CameraState[] = [1.03, 1.015, MIN_DISTANCE_FACTOR].flatMap((distance) =>
+  const groundStates: CameraState[] = [
+    ...[1.03, 1.015, 1 + 60 / PLANET_RADIUS_M, MIN_DISTANCE_FACTOR],
+  ].flatMap((distance) =>
     [0, 2.2, -2.2].flatMap((heading) =>
       [-1.2, 0.35].map((pitch) => ({ distance, pitch, heading })),
     ),

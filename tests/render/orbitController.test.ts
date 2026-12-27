@@ -163,6 +163,7 @@ describe('OrbitController', () => {
     pinch(20, 1500, 2000);
     expect(orbit.state.distance).toBe(orbit.limits.minDistance);
     pinch(1500, 20, 4000);
+    pinch(1500, 20, 6000);
     expect(orbit.state.distance).toBe(orbit.limits.maxDistance);
   });
 

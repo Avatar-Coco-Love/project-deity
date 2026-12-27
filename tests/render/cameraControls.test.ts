@@ -17,7 +17,10 @@ import {
   OrbitCamera,
   type OrbitState,
   type SurfaceHeightFn,
+  MIN_RANGE_M,
   autoTilt,
+  groundClearanceM,
+  lookUpM,
   wrapAngle,
 } from '../../src/render/orbitCamera';
 import { OrbitController } from '../../src/render/orbitController';
@@ -620,7 +623,10 @@ describe('the compass (M5-53)', () => {
       least = Math.min(least, Math.abs(p.orbit.state.heading ?? 0));
     }
     expect(least).toBe(0);
-    expect(p.orbit.altitudeRatio() * M).toBeCloseTo(60, 6);
+    expect(p.orbit.altitudeRatio() * M).toBeCloseTo(
+      (CAMERA_STOPS[0] as { rangeM: number }).rangeM,
+      6,
+    );
   });
 });
 
@@ -716,14 +722,20 @@ describe('following a person (M5-53)', () => {
       p.ctl.follow(place);
       walk(FLIGHT.maxS + 0.5);
       expect(p.orbit.altitudeRatio() * M).toBeCloseTo(FOLLOW.toM, 6);
-      walk(3, () => expect(off(p, place())).toBeLessThan(FOLLOW.leash * FOLLOW.toM + 0.01));
+      walk(3, () => {
+        expect(off(p, place())).toBeLessThan(FOLLOW.leash * FOLLOW.toM + 0.01);
+        // The look stays at the body on the way up and down the hills (M5-65).
+        const { x, y, z } = p.orbit.pose.target;
+        const r = Math.hypot(x, y, z);
+        expect(Math.abs((r - 1 - hills(x / r, y / r, z / r)) * M - 1)).toBeLessThan(0.6);
+      });
       expect(p.ctl.following).toBe(true);
     }
     // From near it keeps its height.
-    const p = phone(at(70));
+    const p = phone(at(15));
     p.ctl.follow(walker(p, 1).place);
     p.wait(2);
-    expect(p.orbit.altitudeRatio() * M).toBeCloseTo(70, 6);
+    expect(p.orbit.altitudeRatio() * M).toBeCloseTo(15, 6);
   });
 
   it('waits while the camera is to be still (the ring, M5-55), and then goes on', () => {
@@ -907,5 +919,161 @@ describe('a hold and a flight never outlive what they were for (M5-53)', () => {
     p.up(1, 200, 600);
     expect(p.intents.some((i) => i.type === 'hold')).toBe(false);
     expect(p.orbit.altitudeRatio() * M).toBeLessThan(600);
+  });
+});
+
+describe('close to a person (M5-65)', () => {
+  /** Steep and near: 5 m in 25 m of way, all over. */
+  const bumps: SurfaceHeightFn = (x, y, z) => {
+    const lat = Math.asin(y / Math.hypot(x, y, z));
+    return (30 + 5 * Math.sin((lat * M) / 8) * Math.cos((Math.atan2(x, z) * M) / 9)) / M;
+  };
+  const eyeOver = (p: ReturnType<typeof phone>, surface: SurfaceHeightFn): number => {
+    const { x, y, z } = p.camera.position;
+    const r = Math.hypot(x, y, z);
+    return (r - 1 - surface(x / r, y / r, z / r)) * M;
+  };
+
+  it('zooms to 8 m anywhere, at any angle, and not nearer', () => {
+    for (const tilt of [0, 0.7, MAX_TILT]) {
+      const p = phone(at(1800), hills);
+      p.orbit.lean(tilt - p.orbit.pose.tilt);
+      const angle = p.orbit.pose.tilt;
+      for (let i = 0; i < 40; i++) {
+        p.ctl.wheel(-300);
+        p.wait(0.05);
+        expect(p.orbit.pose.tilt).toBeCloseTo(angle, 6);
+      }
+      expect(p.orbit.altitudeRatio() * M).toBeCloseTo(MIN_RANGE_M, 9);
+      expect(MIN_RANGE_M).toBe(8);
+    }
+  });
+
+  it('the way there is even: no jump, no turn, never into the ground, also low over steep land', () => {
+    for (const surface of [hills, bumps]) {
+      for (const tilt of [0.2, 0.9, MAX_TILT]) {
+        for (const heading of [0, 1.9]) {
+          const p = phone(at(400, { heading }), surface);
+          p.orbit.lean(tilt - p.orbit.pose.tilt);
+          p.wait(1);
+          const step = 0.02;
+          let [last, dir] = [p.camera.position.clone(), p.look()];
+          for (let i = 0; i < 220; i++) {
+            p.orbit.zoom(Math.exp(-step / 2));
+            p.frame();
+            const rangeM = p.orbit.altitudeRatio() * M;
+            // A step of the zoom moves the camera by about that share of what is left.
+            expect(p.camera.position.distanceTo(last) * M).toBeLessThan(0.05 * rangeM + 0.03);
+            expect(p.look().angleTo(dir)).toBeLessThan(0.04);
+            const over = eyeOver(p, surface);
+            expect(over).toBeGreaterThan(groundClearanceM(rangeM) - 0.01);
+            expect(p.camera.near * M).toBeLessThan(over);
+            expect(p.camera.far / p.camera.near).toBeLessThan(12_000);
+            [last, dir] = [p.camera.position.clone(), p.look()];
+          }
+          expect(p.orbit.altitudeRatio() * M).toBeCloseTo(MIN_RANGE_M, 9);
+        }
+      }
+    }
+  });
+
+  it('strokes, glide and a pinch keep to the scale of the view', () => {
+    const wayOf = (rangeM: number): number => {
+      const p = phone(at(rangeM));
+      const from = targetOf(p.orbit);
+      p.down(1, 206, 430);
+      p.move({ 1: line(206, 430, 206, 530) }, 10);
+      p.wait(0.2);
+      p.up(1, 206, 530);
+      return metres(from, targetOf(p.orbit));
+    };
+    expect(wayOf(8) / 8).toBeCloseTo(wayOf(60) / 60, 2);
+    // The ground between two fingers stays there while the look goes over to the body.
+    const p = phone(at(60), flat);
+    const held = p.under(150, 500) as Vec3;
+    p.down(1, 100, 500);
+    p.down(2, 200, 500);
+    p.move({ 1: line(100, 500, 20, 500), 2: line(200, 500, 280, 500) }, 30);
+    expect(p.orbit.altitudeRatio() * M).toBeLessThan(35);
+    const [x, y] = p.seenAt(held);
+    expect(Math.hypot(x - 150, y - 500)).toBeLessThan(1);
+    // Moving on over steep land it never dips into it.
+    const q = phone(at(8), bumps);
+    for (let k = 0; k < 6; k++) {
+      q.down(1, 206, 300);
+      q.move({ 1: line(206, 300, 260, 600) }, 20, () =>
+        expect(eyeOver(q, bumps)).toBeGreaterThan(groundClearanceM(8) - 0.01),
+      );
+      q.up(1, 260, 600);
+      q.wait(0.4);
+    }
+  });
+
+  it('Follow comes to 8 m and looks at the body, which stays in the middle', () => {
+    const p = phone(at(3000), hills);
+    const who = latLonToVec3(0.5, 0.41);
+    p.ctl.follow(() => who);
+    p.wait(FLIGHT.maxS + 1);
+    expect(p.orbit.altitudeRatio() * M).toBeCloseTo(8, 6);
+    const seen = (up: number): number => {
+      const r = 1 + hills(who.x, who.y, who.z) + up / M;
+      p.camera.updateMatrixWorld();
+      const v = new THREE.Vector3(who.x * r, who.y * r, who.z * r).project(p.camera);
+      expect(Math.abs(v.x)).toBeLessThan(0.01);
+      return ((1 - v.y) / 2) * H;
+    };
+    expect(seen(1)).toBeCloseTo(H / 2, 0);
+    expect(seen(0) - seen(1.65)).toBeGreaterThan(80);
+    expect(lookUpM(8)).toBe(1);
+    expect(lookUpM(60)).toBe(0);
+    // The whole way to them is kept clear, on the way out too.
+    expect(p.orbit.sight.clearM).toBeCloseTo(7, 1);
+    p.orbit.zoom(3);
+    p.wait(0.2);
+    expect(p.orbit.sight.clearM).toBeGreaterThan(50);
+  });
+
+  it('sees whom it follows over a slope between, and letting go moves nothing', () => {
+    // A bank 4 m high between the camera, south of them, and the person.
+    const bank: SurfaceHeightFn = (_x, y) => {
+      const north = (Math.asin(y) - 0.5) * M;
+      return (20 + 4 * Math.exp(-(((north + 5) / 1.8) ** 2))) / M;
+    };
+    const isHidden = (p: ReturnType<typeof phone>, who: Vec3): boolean => {
+      const [o, r] = [p.camera.position, 1 + bank(who.x, who.y, who.z) + 1 / M];
+      for (let s = 0.02; s < 1; s += 0.02) {
+        const q = new THREE.Vector3(who.x * r, who.y * r, who.z * r).lerp(o, s);
+        const l = q.length();
+        if (l < 1 + bank(q.x / l, q.y / l, q.z / l)) return true;
+      }
+      return false;
+    };
+    const who = latLonToVec3(0.5, 0.4);
+    const free = phone(at(11), bank);
+    expect(isHidden(free, who)).toBe(true);
+
+    const p = phone(at(11), bank);
+    p.ctl.follow(() => who);
+    const dir = p.look();
+    for (let i = 0; i < 90; i++) {
+      p.frame();
+      // It goes up over the bank, it does not jump.
+      expect(p.look().angleTo(dir)).toBeLessThan(0.1);
+      dir.copy(p.look());
+    }
+    expect(isHidden(p, who)).toBe(false);
+    const range = p.camera.position.distanceTo(
+      new THREE.Vector3(who.x, who.y, who.z).multiplyScalar(1 + 21 / M),
+    );
+    expect(range * M).toBeCloseTo(11, 0);
+    const pos = p.camera.position.clone();
+    p.ctl.stopFollowing();
+    p.wait(1);
+    expect(p.camera.position.distanceTo(pos) * M).toBeLessThan(0.05);
+    // On flat ground nothing is tilted.
+    const q = phone(at(8));
+    q.ctl.follow(() => who);
+    q.wait(2);
+    expect(q.orbit.pose.tilt).toBeCloseTo(MAX_TILT, 6);
   });
 });

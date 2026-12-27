@@ -15,8 +15,8 @@ export interface CameraStop {
 
 /** The stops of the compass, from low to high. */
 export const CAMERA_STOPS: readonly CameraStop[] = [
-  // The lowest there is: among the people, the horizon in sight.
-  { id: 'ground', label: 'Ground', rangeM: 60 },
+  // Among the people, a person ~30 px high, the horizon in sight. Nearer by zooming or following.
+  { id: 'ground', label: 'Ground', rangeM: 25 },
   // The huts and who is between them; people are still large enough to be tapped.
   { id: 'village', label: 'Village', rangeM: 180 },
   // The land around, still a little tilted.
@@ -170,15 +170,36 @@ export const FLIGHT = {
   maxS: 1.4,
 } as const;
 
+/**
+ * Close to a person (M5-65). `OrbitCamera` can come as near as `MIN_RANGE_M` (8 m, a person ~90 px
+ * high on a phone) anywhere; from `farM` down to `nearM` the view goes over to that of a person.
+ */
+export const CLOSE_UP = {
+  /** The camera looks this high over the ground (m): at the body, not at the feet. */
+  lookUpM: 1,
+  farM: 60,
+  nearM: 16,
+  /** What stands between the camera and the place it looks at is seen through: from, and fully (m). */
+  clearFromM: 140,
+  clearM: 50,
+} as const;
+
 /** Following a person. */
 export const FOLLOW = {
   /** From farther away than this (m) the camera comes this near first. */
-  fromM: 140,
-  toM: 90,
+  fromM: 20,
+  toM: 8,
   /** How softly the camera goes with them (s). */
   tauS: 0.25,
   /** They are never farther from the middle than this share of the range (fast time). */
   leash: 0.2,
+  /**
+   * The person is kept in sight: the view tilts up over a slope between, within this time (s), up
+   * to the first range (m), and not at all from the second on.
+   */
+  sightS: 0.4,
+  sightM: 400,
+  noSightM: 1000,
 } as const;
 
 /**

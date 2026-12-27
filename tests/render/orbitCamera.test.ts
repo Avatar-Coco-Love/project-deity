@@ -14,7 +14,8 @@ import {
   type OrbitState,
   parseViewParam,
   MIN_RANGE_M,
-  GROUND_CLEARANCE_M,
+  groundClearanceM,
+  lookUpM,
   MAX_TILT,
   TILT_FULL_RANGE,
   TILT_START_RANGE,
@@ -246,8 +247,9 @@ describe('ground view (M3-06)', () => {
     const cam = new THREE.PerspectiveCamera(50, 1.6, 0.1, 100);
     const orbit = new OrbitCamera(cam, R, { yaw: 0.2, pitch: 0.1, distance: 3 });
     orbit.setSurface(surface);
-    const clearance = GROUND_CLEARANCE_M / PLANET_RADIUS_M;
     const check = (): void => {
+      // Nearer than 40 m less is enough (M5-65).
+      const clearance = groundClearanceM(orbit.altitudeRatio() * PLANET_RADIUS_M) / PLANET_RADIUS_M;
       const p = cam.position;
       const r = p.length();
       const ground = surface(p.x / r, p.y / r, p.z / r);
@@ -528,7 +530,9 @@ describe('turning about the camera keeps it in place (M3-06)', () => {
       const t = orbit.pose.target;
       const height = Math.hypot(t.x, t.y, t.z) - 1;
       const ground = groundBlend(range);
-      expect(Math.abs(height - surface(d.x, d.y, d.z) * ground)).toBeLessThan(1e-5);
+      // Near by the camera looks at the body of a person, not at the ground (M5-65).
+      const up = lookUpM(range * PLANET_RADIUS_M) / PLANET_RADIUS_M;
+      expect(Math.abs(height - up - surface(d.x, d.y, d.z) * ground)).toBeLessThan(1e-5);
     }
   });
 });

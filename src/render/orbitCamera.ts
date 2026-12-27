@@ -13,7 +13,7 @@ import { latLonToVec3, localEastNorth } from '../shared/cubeSphere';
 import { clamp, degToRad, type Vec3 } from '../shared/math';
 import { PLANET_RADIUS_M } from '../shared/scale';
 import { raycastSurface } from '../world/surfaceRaycast';
-import { GRAB, OWN_TILT } from './cameraFeel';
+import { CLOSE_UP, FOLLOW, GRAB, OWN_TILT } from './cameraFeel';
 import {
   type Aim,
   type GrabView,
@@ -25,6 +25,7 @@ import {
   wayOf,
   toWorld,
 } from './grabGround';
+import type { Sight } from './sight';
 import { softFloor, softLevel, unsoftLevel } from './softEdge';
 
 /**
@@ -75,10 +76,10 @@ export interface OrbitLimits {
 }
 
 /**
- * Lowest range from the camera to its target, metres (M3-06 ground view): with the full tilt the
- * eye is ~15 m above the target's ground and ~58 m behind it.
+ * Lowest range from the camera to its target, metres (M5-65; 60 before): with the full tilt the eye
+ * is ~3 m above the target's ground and ~8 m behind it, and a person ~90 px high on a phone.
  */
-export const MIN_RANGE_M = 60;
+export const MIN_RANGE_M = 8;
 /**
  * Default min distance as a multiple of the planet radius: the radius plus {@link MIN_RANGE_M}
  * (M3-06; was 1.07R, 0.03R above the highest terrain, while the camera looked straight down).
@@ -111,13 +112,23 @@ export const TILT_START_RANGE = 0.5;
 export const TILT_FULL_RANGE = 0.012;
 /** Largest tilt from looking straight down (76 degrees: the horizon in the upper fifth). */
 export const MAX_TILT = degToRad(76);
-/** Least height of the camera above the ground or water under it and around it (metres). */
+/**
+ * Least height of the camera above the ground or water under it and around it (metres), at
+ * {@link CLEARANCE_RANGE_M} of range and above; nearer it shrinks with the range (M5-65), and with it
+ * the ground looked at and the soft rise: 1.2 m at 8 m ({@link groundClearanceM}).
+ */
 export const GROUND_CLEARANCE_M = 6;
+const CLEARANCE_RANGE_M = 40;
 /**
  * Over a hill the camera begins to rise (M5-64) where the ground comes within the height it has over
  * its target, at most this many metres, and reaches {@link SOFT_CLEARANCE_M} softly.
  */
 const RISE_FROM_M = 30;
+/** Where the ground between the camera and whom it follows is looked at: shares of the way. */
+const SIGHT_AT = [0.12, 0.25, 0.4, 0.55, 0.7, 0.85];
+/** The line of sight stays this far above it (metres), and rises softly from this share of the range. */
+const SIGHT_OVER_M = 0.3;
+const SIGHT_BAND = 0.15;
 /**
  * The soft rise ends this high (metres), over a mean of the ground around that leans to the highest:
  * so much higher than {@link GROUND_CLEARANCE_M} that the hard limit is never met on the way.
@@ -171,6 +182,22 @@ export function ownTiltShare(range: number): number {
   return t >= 1 ? 0 : 1 - t * t * (3 - 2 * t);
 }
 
+/** 0 at `far` metres of range and beyond, 1 at `near` and below, smooth in log range. */
+function nearShare(rangeM: number, far: number, near: number): number {
+  const t = clamp(Math.log(far / Math.max(rangeM, 1e-6)) / Math.log(far / near), 0, 1);
+  return t * t * (3 - 2 * t);
+}
+
+/** How high over the ground the camera looks at a range (metres; {@link CLOSE_UP}). */
+export function lookUpM(rangeM: number): number {
+  return CLOSE_UP.lookUpM * nearShare(rangeM, CLOSE_UP.farM, CLOSE_UP.nearM);
+}
+
+/** Least height of the camera over the ground at a range (metres). */
+export function groundClearanceM(rangeM: number): number {
+  return GROUND_CLEARANCE_M * Math.min(1, rangeM / CLEARANCE_RANGE_M);
+}
+
 /** Tilt (radians from straight down) of a view on a planet of `radius`. */
 export function tiltOf(state: OrbitState, radius: number): number {
   if (state.tilt !== undefined) return state.tilt;
@@ -205,7 +232,7 @@ export function keepTilt(before: OrbitState, next: OrbitState, radius: number): 
   return withTilt(next, radius, from > 0 ? (tiltOf(before, radius) / from) * share(next) : 0);
 }
 
-/** Default limits for a planet of `radius`: distance in [R + 60 m, 6R], pitch within +-85 degrees. */
+/** Default limits for a planet of `radius`: distance in [R + 8 m, 6R], pitch within +-85 degrees. */
 export function orbitLimitsForRadius(radius: number): OrbitLimits {
   return {
     minDistance: radius * MIN_DISTANCE_FACTOR,
@@ -527,6 +554,9 @@ export class OrbitCamera {
   /** How much the camera was put farther out to keep above the ground (`GrabView.raise`). */
   #raise = 1;
   #grab: Grab | null = null;
+  /** Somebody is looked at ({@link watch}), and how far the view has gone over to that (0..1). */
+  #isWatching = false;
+  #watched = 0;
 
   constructor(
     camera: PerspectiveCamera,
@@ -682,6 +712,45 @@ export class OrbitCamera {
     this.#grab = { view, followed, at, aim, point, way, under, isMoved: false };
   }
 
+  /**
+   * Whether the camera looks at somebody who has to stay in sight (M5-65): over a slope in the way it
+   * goes up and looks down more steeply. When that ends the view stays as it is.
+   */
+  watch(on: boolean): void {
+    if (on === this.#isWatching) return;
+    this.#isWatching = on;
+    if (on) return;
+    const tilt = this.#pose.tilt;
+    const isSteeper = this.#watched > 0 && tilt < tiltOf(this.#state, this.radius) - 1e-9;
+    this.#watched = 0;
+    if (isSteeper) this.#state = withTilt(this.#state, this.radius, tilt);
+    this.apply();
+  }
+
+  /**
+   * The way that plants and huts leave free (M5-65): to the place looked at, short of it by a
+   * metre, near the ground or while somebody is followed; else only around the camera.
+   */
+  get sight(): Sight {
+    const { position: o, target: t } = this.#pose;
+    const way = Math.hypot(t.x - o.x, t.y - o.y, t.z - o.z) || 1;
+    const dir = { x: (t.x - o.x) / way, y: (t.y - o.y) / way, z: (t.z - o.z) / way };
+    const { clearFromM, clearM } = CLOSE_UP;
+    const rangeM = this.#rangeM();
+    const share = Math.max(this.#watchShare(), nearShare(rangeM, clearFromM, clearM));
+    return { dir, clearM: share * Math.max(0, way * (PLANET_RADIUS_M / this.radius) - 1) };
+  }
+
+  #rangeM(): number {
+    return this.altitudeRatio() * PLANET_RADIUS_M;
+  }
+
+  #watchShare(): number {
+    if (this.#watched === 0) return 0;
+    const w = this.#watched;
+    return w * w * (3 - 2 * w) * nearShare(this.#rangeM(), FOLLOW.noSightM, FOLLOW.sightM);
+  }
+
   /** Whether the ground is held. */
   get isGrabbing(): boolean {
     return this.#grab !== null;
@@ -748,7 +817,7 @@ export class OrbitCamera {
       radius,
       range: this.#state.distance - radius,
       tilt: tiltOf(this.#state, radius),
-      lift: this.#surface ? this.#targetHeight * ground : 0,
+      lift: this.#lift(ground),
       raise: this.#raise,
       ground,
       tanX: 1 / (e[0] as number),
@@ -759,9 +828,18 @@ export class OrbitCamera {
     return { view, followed: this.#groundUnderTarget() + held };
   }
 
+  /** Height of the place looked at over the radius (world units). */
+  #lift(ground: number): number {
+    return this.#surface ? this.#targetHeight * ground + this.#lookUp() : 0;
+  }
+
+  #lookUp(): number {
+    return this.#surface ? (lookUpM(this.#rangeM()) * this.radius) / PLANET_RADIUS_M : 0;
+  }
+
   /** How far from the centre of the planet the ground is that is seen at a place on the screen. */
   #heightAt(view: GrabView, nx: number, ny: number): number {
-    const level = this.radius + view.lift;
+    const level = this.radius + view.lift - this.#lookUp();
     if (!this.#surface || view.ground === 0) return level;
     const { position: o, target, up } = this.#pose;
     const l = { x: target.x - o.x, y: target.y - o.y, z: target.z - o.z };
@@ -800,13 +878,17 @@ export class OrbitCamera {
    * then the state is applied (the camera is kept above the ground).
    */
   update(dt: number): void {
+    if (this.#isWatching && dt > 0) this.#watched = Math.min(1, this.#watched + dt / FOLLOW.sightS);
     if (this.#surface) {
       const h = this.#groundUnderTarget() + this.#heldHeight;
       if (!this.#targetHeightSet || !(dt > 0)) {
         this.#targetHeight = h;
         this.#targetHeightSet = true;
       } else {
-        this.#targetHeight += (h - this.#targetHeight) * (1 - Math.exp(-dt / TARGET_HEIGHT_TAU_S));
+        // Close to whom it follows quicker: in fast time they run up a hill within a few frames.
+        const near = this.#watched * (1 - Math.min(1, this.#rangeM() / CLEARANCE_RANGE_M));
+        const tau = TARGET_HEIGHT_TAU_S * (1 - near);
+        this.#targetHeight += (h - this.#targetHeight) * (1 - Math.exp(-dt / tau));
       }
     }
     this.apply();
@@ -818,7 +900,7 @@ export class OrbitCamera {
     const ground = groundBlend((s.distance - this.radius) / this.radius);
     const tilted = tiltOf(s, this.radius) > 0 || (s.heading ?? 0) !== 0;
     this.#raise = 1;
-    const lift = this.#surface ? this.#targetHeight * ground : 0;
+    const lift = this.#lift(ground);
     if (!tilted && ground === 0) {
       // The M1-05 orbit camera, exactly: looking at the centre, north up.
       const p = orbitPosition(s);
@@ -836,7 +918,7 @@ export class OrbitCamera {
       this.#setClip(clipPlanesForDistance(s.distance, this.radius, this.maxSurfaceHeight));
       return;
     }
-    let pose = orbitPose(s, this.radius, lift);
+    let pose = this.#inSight(orbitPose(s, this.radius, lift), lift);
     let p = pose.position;
     let r = Math.hypot(p.x, p.y, p.z);
     let clearance = Infinity;
@@ -844,18 +926,20 @@ export class OrbitCamera {
     const metre = this.radius / PLANET_RADIUS_M;
     if (surface && r < this.radius + this.maxSurfaceHeight + 2 * RISE_FROM_M * metre) {
       // Keep the camera above the ground (or water) under and around it.
-      const { most: ground, mean } = this.#groundAround(p.x / r, p.y / r, p.z / r, surface);
-      const height = (s.distance - this.radius) * Math.cos(pose.tilt);
-      const soft = SOFT_CLEARANCE_M * metre;
+      const least = groundClearanceM(this.#rangeM()) * metre;
+      const k = least / (GROUND_CLEARANCE_M * metre);
+      const { most: ground, mean } = this.#groundAround(p.x / r, p.y / r, p.z / r, surface, k);
+      const height = (s.distance - this.radius) * Math.cos(pose.tilt) + this.#lookUp();
+      const soft = SOFT_CLEARANCE_M * k * metre;
       const band = Math.min(height, RISE_FROM_M * metre) - soft;
       const minR = Math.max(
-        this.radius + mean + softFloor(r - this.radius - mean, soft, Math.max(band, metre)),
-        this.radius + ground + GROUND_CLEARANCE_M * metre,
+        this.radius + mean + softFloor(r - this.radius - mean, soft, Math.max(band, k * metre)),
+        this.radius + ground + least,
       );
       if (r < minR) {
-        const k = minR / r;
-        this.#raise = k;
-        p = { x: p.x * k, y: p.y * k, z: p.z * k };
+        const up = minR / r;
+        this.#raise = up;
+        p = { x: p.x * up, y: p.y * up, z: p.z * up };
         r = minR;
         pose = { ...pose, position: p, up: screenUp(p, pose.target, pose.up) };
       }
@@ -878,6 +962,30 @@ export class OrbitCamera {
     );
   }
 
+  /** `pose`, tilted up as far as needed to see over the ground between, while somebody is watched. */
+  #inSight(pose: OrbitPose, lift: number): OrbitPose {
+    const surface = this.#surface;
+    const share = this.#watchShare();
+    if (!surface || share === 0) return pose;
+    const { position: o, target: t } = pose;
+    const metre = this.radius / PLANET_RADIUS_M;
+    let up = -Infinity;
+    for (const s of SIGHT_AT) {
+      const x = t.x + s * (o.x - t.x);
+      const y = t.y + s * (o.y - t.y);
+      const z = t.z + s * (o.z - t.z);
+      const r = Math.hypot(x, y, z);
+      const ground = Math.max(0, surface(x / r, y / r, z / r));
+      // So much higher at the camera lifts the line enough there.
+      up = Math.max(up, (this.radius + ground + SIGHT_OVER_M * metre - r) / s);
+    }
+    const range = this.#state.distance - this.radius;
+    up = share * softFloor(up, 0, SIGHT_BAND * range);
+    if (!(up > 0)) return pose;
+    const tilt = Math.atan2(range * Math.sin(pose.tilt), range * Math.cos(pose.tilt) + up);
+    return orbitPose({ ...this.#state, tilt }, this.radius, lift);
+  }
+
   /** Ground or water height (>= 0, world units) under the target; 0 without a surface. */
   #groundUnderTarget(): number {
     if (!this.#surface) return 0;
@@ -887,17 +995,19 @@ export class OrbitCamera {
 
   /**
    * The surface (>= 0, world units) under a unit direction and at 4 points around it: the highest,
-   * and a mean that leans to it (at most a metre's worth of ln 5 lower) and has no corners.
+   * and a mean that leans to it (at most a metre's worth of ln 5 lower) and has no corners. `k`:
+   * how much nearer, and finer, than at {@link CLEARANCE_RANGE_M}.
    */
   #groundAround(
     x: number,
     y: number,
     z: number,
     surface: SurfaceHeightFn,
+    k: number,
   ): { most: number; mean: number } {
     const heights = [Math.max(0, surface(x, y, z))];
     localEastNorth(x, y, z, EN);
-    const a = (GROUND_CLEARANCE_M * 1.5) / PLANET_RADIUS_M;
+    const a = (k * GROUND_CLEARANCE_M * 1.5) / PLANET_RADIUS_M;
     for (let i = 0; i < 4; i++) {
       const e = i === 0 ? a : i === 1 ? -a : 0;
       const n = i === 2 ? a : i === 3 ? -a : 0;
@@ -908,7 +1018,7 @@ export class OrbitCamera {
       heights.push(Math.max(0, surface(qx / l, qy / l, qz / l)));
     }
     const most = Math.max(...heights);
-    const metre = this.radius / PLANET_RADIUS_M;
+    const metre = (k * this.radius) / PLANET_RADIUS_M;
     const sum = heights.reduce((all, h) => all + Math.exp((h - most) / metre), 0);
     return { most, mean: most + metre * Math.log(sum / heights.length) };
   }
