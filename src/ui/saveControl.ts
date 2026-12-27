@@ -113,9 +113,12 @@ export function createSaveControl(
   card.append(title, text, row);
   shade.append(card);
   const onKey = (e: KeyboardEvent): void => {
-    if (e.key === 'Escape' && (step === 'asking' || step === 'failed')) go('closed');
+    if (e.key !== 'Escape' || step === 'closed') return;
+    // It lies over everything: nothing under it is meant.
+    e.stopPropagation();
+    if (step !== 'working') go('closed');
   };
-  window.addEventListener('keydown', onKey);
+  window.addEventListener('keydown', onKey, true);
   // Back from the new world by the browser's back button, the page may be shown as it was left.
   const onShow = (e: PageTransitionEvent): void => {
     if (e.persisted) go('closed');
@@ -189,7 +192,7 @@ export function createSaveControl(
       reload.style.display = told.reload ? 'block' : 'none';
     },
     dispose() {
-      window.removeEventListener('keydown', onKey);
+      window.removeEventListener('keydown', onKey, true);
       window.removeEventListener('pageshow', onShow);
       upright.removeEventListener('change', place);
       open.remove();

@@ -1,5 +1,5 @@
 /**
- * Time widget text (M2-08), pure and tested: the clock as the player reads it at the view centre
+ * Text of the clock (M2-08), pure and tested: the clock as the player reads it at the view centre
  * (the point under the camera). Time of day is local solar time at that longitude (24 h, a
  * sundial: rotating the planet changes it), the date is the local day (it rolls over at local
  * midnight), and the season is the local one (opposite in the southern hemisphere). See
@@ -14,7 +14,7 @@ import {
   seasonAt,
 } from '../sim/clock';
 
-/** What the time widget shows. */
+/** What the clock shows. */
 export interface ClockDisplay {
   /** Local solar time, `HH:MM` (24 h). */
   readonly time: string;
@@ -32,7 +32,7 @@ export function formatTimeOfDay(fraction: number): string {
   return `${pad2(Math.floor(minutes / 60))}:${pad2(minutes % 60)}`;
 }
 
-/** The widget text at (possibly fractional) `tick` for a viewer at `lat`, `lon` (radians). */
+/** The text at (possibly fractional) `tick` for a viewer at `lat`, `lon` (radians). */
 export function clockDisplay(tick: number, lat: number, lon: number): ClockDisplay {
   const localDay = Math.max(0, Math.floor(tick / TICKS_PER_DAY + lon / (2 * Math.PI)));
   const dayOfYear = localDay % YEAR_LENGTH_DAYS;

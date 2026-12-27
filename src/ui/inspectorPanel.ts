@@ -3,9 +3,9 @@
  * DOM; content comes from `placeCard.ts` (pure, tested), with `?perf` the raw data below it.
  */
 
+import { CARD_BOTTOM_PX, GLASS_STYLE } from './hud';
 import type { InspectorRow } from './inspectorFormat';
 import type { Card } from './placeCard';
-import { TIME_CONTROL_CLEARANCE_PX } from './timeControl';
 import { yieldTaps } from './yieldTaps';
 
 export interface InspectorPanel {
@@ -27,20 +27,21 @@ export interface InspectorPanelOptions {
   readonly onAction?: () => void;
 }
 
-/** A card at the bottom: thumb-reachable on phones, above the time widget (bottom left, M2-08). */
+/** A card at the bottom: thumb-reachable on phones, above the bottom row (`hud.ts`). */
 export const SHEET_STYLE = {
   position: 'fixed',
   left: 'calc(env(safe-area-inset-left, 0px) + 10px)',
-  bottom: `calc(env(safe-area-inset-bottom, 0px) + ${10 + TIME_CONTROL_CLEARANCE_PX}px)`,
+  bottom: `calc(env(safe-area-inset-bottom, 0px) + ${CARD_BOTTOM_PX}px)`,
   width: 'min(calc(100vw - 20px), 380px)',
   boxSizing: 'border-box',
-  // The powers stand above it (`powerControl.ts`).
-  maxHeight: '36vh',
+  // The world keeps the middle. Sideways there is little height, but room beside the card: there it
+  // may go up to the faith readout.
+  maxHeight: `max(36vh, min(240px, 100dvh - ${CARD_BOTTOM_PX + 64}px))`,
   borderRadius: '12px',
   background: 'rgba(11, 13, 23, 0.82)',
   color: '#e8eaf6',
   font: '400 14px/1.35 system-ui, -apple-system, sans-serif',
-  boxShadow: '0 4px 16px rgba(0, 0, 0, 0.35)',
+  boxShadow: GLASS_STYLE.boxShadow,
   zIndex: '20',
   display: 'none',
   touchAction: 'pan-y',

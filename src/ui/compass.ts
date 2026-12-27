@@ -1,23 +1,20 @@
 /**
- * The compass (M5-53), bottom right in reach of the thumb: its needle points north, a tap opens the
+ * The compass (M5-53), bottom right beside the hand: its needle points north, a tap opens the
  * heights to fly to and the way back to north. Thin DOM; written only when something changed.
  */
 
 import type { CameraStop } from '../render/cameraFeel';
-import { TIME_CONTROL_CLEARANCE_PX } from './timeControl';
+import {
+  BOTTOM_ROW_PX,
+  BUTTON_STYLE,
+  GLASS_STYLE,
+  HUD_FONT,
+  POPOVER_STYLE,
+  createShield,
+} from './hud';
 
-/** The button is this large (CSS px); what stands above it at the right edge keeps clear of it. */
+/** The button is this large (CSS px). */
 const COMPASS_PX = 48;
-export const COMPASS_CLEARANCE_PX = COMPASS_PX + 8;
-
-/** On a narrower screen the time widget needs the whole row: the compass stands above the powers. */
-const NARROW = '(max-width: 391px)';
-/** Height of the powers and the gap to them (CSS px). */
-const POWERS_PX = 116;
-
-/** Where the list opens. */
-const ABOVE = { position: 'static', top: '', right: '' } as const;
-const BESIDE = { position: 'absolute', top: '0', right: `${COMPASS_CLEARANCE_PX}px` } as const;
 
 /** Smaller turns are not worth a repaint (degrees). */
 const NEEDLE_STEP_DEG = 0.5;
@@ -40,38 +37,24 @@ export function needleDeg(heading: number): number {
   return (-heading * 180) / Math.PI;
 }
 
-export function createCompass(
-  options: CompassOptions,
-  parent: HTMLElement = document.body,
-): Compass {
+export function createCompass(options: CompassOptions, corner: HTMLElement): Compass {
   const root = document.createElement('div');
   root.setAttribute('role', 'group');
   root.setAttribute('aria-label', 'Camera');
   Object.assign(root.style, {
-    position: 'fixed',
-    right: 'calc(env(safe-area-inset-right, 0px) + 10px)',
+    position: 'relative',
     display: 'none',
-    flexDirection: 'column',
-    alignItems: 'flex-end',
-    gap: '8px',
-    // The open list lies over the cards and the powers; only what is seen takes taps.
-    zIndex: '25',
-    pointerEvents: 'none',
-    color: '#e8eaf6',
-    userSelect: 'none',
+    pointerEvents: 'auto',
   } satisfies Partial<CSSStyleDeclaration>);
 
   const list = document.createElement('div');
   list.dataset['testid'] = 'compass-stops';
-  Object.assign(list.style, {
-    display: 'none',
+  Object.assign(list.style, POPOVER_STYLE, {
+    right: '0',
+    bottom: `${(COMPASS_PX + BOTTOM_ROW_PX) / 2 + 8}px`,
     flexDirection: 'column',
     gap: '4px',
     padding: '4px',
-    borderRadius: '12px',
-    background: 'rgba(11, 13, 23, 0.92)',
-    boxShadow: '0 4px 16px rgba(0, 0, 0, 0.35)',
-    pointerEvents: 'auto',
   } satisfies Partial<CSSStyleDeclaration>);
 
   const button = document.createElement('button');
@@ -79,18 +62,11 @@ export function createCompass(
   button.dataset['testid'] = 'compass';
   button.setAttribute('aria-label', 'Compass: heights and north');
   button.setAttribute('aria-expanded', 'false');
-  Object.assign(button.style, {
+  Object.assign(button.style, BUTTON_STYLE, GLASS_STYLE, {
+    display: 'block',
     width: `${COMPASS_PX}px`,
     height: `${COMPASS_PX}px`,
-    padding: '0',
-    border: 'none',
     borderRadius: '50%',
-    background: 'rgba(11, 13, 23, 0.78)',
-    boxShadow: '0 4px 16px rgba(0, 0, 0, 0.3)',
-    color: 'inherit',
-    cursor: 'pointer',
-    touchAction: 'manipulation',
-    pointerEvents: 'auto',
   } satisfies Partial<CSSStyleDeclaration>);
   button.innerHTML =
     '<svg viewBox="-24 -24 48 48" width="48" height="48" aria-hidden="true" style="display:block">' +
@@ -99,7 +75,7 @@ export function createCompass(
     'style="font:700 11px system-ui,-apple-system,sans-serif">N</text></svg>';
   const needle = button.firstElementChild as SVGElement;
   root.append(list, button);
-  parent.append(root);
+  corner.append(root);
 
   let open = false;
   const item = (label: string, id: string, onPick: () => void): HTMLButtonElement => {
@@ -107,18 +83,14 @@ export function createCompass(
     b.type = 'button';
     b.textContent = label;
     b.dataset['testid'] = id;
-    Object.assign(b.style, {
+    Object.assign(b.style, BUTTON_STYLE, {
       minWidth: '116px',
       minHeight: '44px',
       padding: '0 14px',
-      border: 'none',
       borderRadius: '9px',
       background: 'rgba(232, 234, 246, 0.12)',
-      color: 'inherit',
-      font: '600 15px/1 system-ui, -apple-system, sans-serif',
+      font: `600 15px/1 ${HUD_FONT}`,
       textAlign: 'left',
-      cursor: 'pointer',
-      touchAction: 'manipulation',
     } satisfies Partial<CSSStyleDeclaration>);
     b.addEventListener('click', () => {
       set(false);
@@ -131,6 +103,7 @@ export function createCompass(
     open = next;
     list.style.display = next ? 'flex' : 'none';
     button.setAttribute('aria-expanded', String(next));
+    shield.set(next);
     if (!next) return;
     // The highest on top, as they lie in the world.
     const stops = [...options.stops()].reverse();
@@ -140,27 +113,13 @@ export function createCompass(
     );
   };
   button.addEventListener('click', () => set(!open));
-  const outside = (e: Event): void => {
-    if (open && !root.contains(e.target as Node)) set(false);
-  };
-  const onKey = (e: KeyboardEvent): void => {
-    if (e.key !== 'Escape' || !open) return;
-    set(false);
-    button.focus();
-  };
-  window.addEventListener('pointerdown', outside, true);
-  window.addEventListener('keydown', onKey, true);
-
-  const narrow = window.matchMedia(NARROW);
-  const place = (): void => {
-    root.style.bottom = `calc(env(safe-area-inset-bottom, 0px) + ${
-      narrow.matches ? `${20 + TIME_CONTROL_CLEARANCE_PX + POWERS_PX}px + 36vh` : '12px'
-    })`;
-    // Up there the list has no room above: it opens beside the compass and downwards.
-    Object.assign(list.style, narrow.matches ? BESIDE : ABOVE);
-  };
-  place();
-  narrow.addEventListener('change', place);
+  const shield = createShield({
+    inside: [root],
+    onClose: (byKey) => {
+      set(false);
+      if (byKey) button.focus();
+    },
+  });
 
   let visible = false;
   let shown = Number.NaN;
@@ -168,7 +127,7 @@ export function createCompass(
     update(heading) {
       if ((heading !== null) !== visible) {
         visible = heading !== null;
-        root.style.display = visible ? 'flex' : 'none';
+        root.style.display = visible ? 'block' : 'none';
         if (!visible) set(false);
       }
       if (heading === null) return;
@@ -178,9 +137,7 @@ export function createCompass(
       needle.style.transform = `rotate(${deg.toFixed(1)}deg)`;
     },
     dispose() {
-      window.removeEventListener('pointerdown', outside, true);
-      window.removeEventListener('keydown', onKey, true);
-      narrow.removeEventListener('change', place);
+      shield.dispose();
       root.remove();
     },
   };

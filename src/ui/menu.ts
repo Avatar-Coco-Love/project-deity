@@ -1,8 +1,11 @@
 /**
  * The menu (M4-08): one 44 px button at the top right with what is needed now and then: map
- * overlays, a new world, the performance stats. It closes on a tap anywhere else. Thin DOM; the
+ * overlays, a new world, the performance stats. A tap anywhere else only closes it. Thin DOM; the
  * controls put themselves into {@link Menu.items}.
  */
+
+import { GLASS_STYLE, createShield } from './hud';
+import { icon } from './icons';
 
 export interface Menu {
   /** The open menu's list. */
@@ -24,18 +27,19 @@ export function createMenu(parent: HTMLElement = document.body): Menu {
   });
   const button = document.createElement('button');
   button.type = 'button';
-  button.textContent = '\u2630';
+  button.innerHTML = icon('menu', 22);
   button.setAttribute('aria-label', 'Menu');
   button.setAttribute('aria-expanded', 'false');
   button.dataset['testid'] = 'menu';
-  Object.assign(button.style, place(10), {
+  Object.assign(button.style, GLASS_STYLE, place(10), {
+    display: 'grid',
+    placeItems: 'center',
     width: '44px',
     height: '44px',
     padding: '0',
     border: 'none',
-    borderRadius: '10px',
-    background: 'rgba(11, 13, 23, 0.6)',
-    font: '400 18px/1 system-ui, -apple-system, sans-serif',
+    borderRadius: '50%',
+    boxShadow: GLASS_STYLE.boxShadow,
     cursor: 'pointer',
     zIndex: '20',
   } satisfies Partial<CSSStyleDeclaration>);
@@ -55,7 +59,8 @@ export function createMenu(parent: HTMLElement = document.body): Menu {
     // Over the legend, the save notice and the perf panel.
     zIndex: '32',
     // Sideways it is higher than the screen.
-    maxHeight: 'calc(100dvh - 72px - env(safe-area-inset-top, 0px))',
+    maxHeight:
+      'calc(100dvh - 72px - env(safe-area-inset-top, 0px) - env(safe-area-inset-bottom, 0px))',
     overflowY: 'auto',
     overscrollBehavior: 'contain',
     display: 'none',
@@ -68,20 +73,26 @@ export function createMenu(parent: HTMLElement = document.body): Menu {
     open = next;
     items.style.display = next ? 'flex' : 'none';
     button.setAttribute('aria-expanded', String(next));
+    shield.set(next);
   };
+  const shield = createShield(
+    {
+      inside: [items, button],
+      onClose: (byKey) => {
+        set(false);
+        if (byKey) button.focus();
+      },
+    },
+    parent,
+  );
   button.addEventListener('click', () => set(!open));
-  const outside = (e: Event): void => {
+  const onPointer = (): void => {
     byKeyboard = false;
-    const at = e.target as Node;
-    if (open && !items.contains(at) && !button.contains(at)) set(false);
   };
-  const onKey = (e: KeyboardEvent): void => {
+  const onKey = (): void => {
     byKeyboard = true;
-    if (e.key !== 'Escape' || !open) return;
-    set(false);
-    button.focus();
   };
-  window.addEventListener('pointerdown', outside, true);
+  window.addEventListener('pointerdown', onPointer, true);
   window.addEventListener('keydown', onKey, true);
   return {
     items,
@@ -90,7 +101,8 @@ export function createMenu(parent: HTMLElement = document.body): Menu {
       if (!byKeyboard) set(false);
     },
     dispose() {
-      window.removeEventListener('pointerdown', outside, true);
+      shield.dispose();
+      window.removeEventListener('pointerdown', onPointer, true);
       window.removeEventListener('keydown', onKey, true);
       button.remove();
       items.remove();

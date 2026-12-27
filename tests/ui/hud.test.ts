@@ -1,0 +1,253 @@
+import { afterEach, beforeEach, describe, expect, it, vi } from 'vitest';
+import { TAP } from '../../src/render/cameraFeel';
+import type { TimeSpeed } from '../../src/shared/commands';
+import { FAITH_UNITS } from '../../src/sim/faith';
+import { createFaithReadout } from '../../src/ui/faithReadout';
+import { createHandControl } from '../../src/ui/handControl';
+import { HandFlow } from '../../src/ui/handFlow';
+import { createBottomCorner, guardWorld } from '../../src/ui/hud';
+import { createMenu } from '../../src/ui/menu';
+import { powerOffers } from '../../src/ui/powers';
+import { createTimeControl } from '../../src/ui/timeControl';
+import { FakeElement, type FakePage, createFakePage } from '../support/fakeDom';
+
+let page: FakePage;
+beforeEach(() => {
+  vi.useFakeTimers();
+  page = createFakePage();
+});
+afterEach(() => {
+  vi.useRealTimers();
+});
+
+/** The shields that lie over the world now. */
+const shields = () =>
+  page.body.children.filter(
+    (e) => e.dataset['testid'] === 'shield' && e.style['display'] !== 'none',
+  );
+const label = (id: string) => page.find(id).getAttribute('aria-label');
+
+describe('the clock (M5-54)', () => {
+  const setup = () => {
+    const picked: TimeSpeed[] = [];
+    const clock = createTimeControl({ onSpeed: (s) => picked.push(s) }, createBottomCorner('left'));
+    clock.update(0, 1, 0, 0, 0);
+    return { clock, picked };
+  };
+
+  it('shows the speeds after a tap, and takes one', () => {
+    const { clock, picked } = setup();
+    expect(page.isShown('time-panel')).toBe(false);
+    expect(page.find('time-speed').textContent).toBe('1\u00d7');
+    page.tap('clock');
+    expect(page.isShown('time-panel')).toBe(true);
+    expect(page.find('time-speed-1').getAttribute('aria-pressed')).toBe('true');
+    page.tap('time-speed-0');
+    expect(picked).toEqual([0]);
+    expect(page.isShown('time-panel')).toBe(false);
+    clock.update(0, 0, 0, 0, 10);
+    expect(label('clock')).toContain('Pause');
+  });
+
+  it('closes on a second tap, a touch elsewhere and Escape', () => {
+    const { picked } = setup();
+    page.tap('clock');
+    page.tap('clock');
+    expect(page.isShown('time-panel')).toBe(false);
+    page.tap('clock');
+    page.tap(page.body);
+    expect(page.isShown('time-panel')).toBe(false);
+    page.tap('clock');
+    page.send('keydown', page.body, { key: 'Escape' });
+    expect(page.isShown('time-panel')).toBe(false);
+    expect(page.focused).toBe(page.find('clock'));
+    expect(picked).toEqual([]);
+  });
+});
+
+describe('faith (M5-54)', () => {
+  const faith = (amount: number) => ({
+    units: amount * FAITH_UNITS,
+    amount,
+    perHour: 15,
+    effigyCost: 100,
+  });
+
+  it('is an amount and a ring; a tap tells the rate and the next effigy', () => {
+    const readout = createFaithReadout();
+    readout.update(null, 1, 0);
+    expect(page.isShown('faith')).toBe(false);
+    readout.update(faith(40), 1, 0);
+    expect(page.isShown('faith')).toBe(true);
+    expect(page.isShown('faith-details')).toBe(false);
+    expect(page.find('faith-amount').textContent).toBe('40');
+    page.tap('faith-button');
+    expect(page.isShown('faith-details')).toBe(true);
+    expect(page.find('faith-rate').textContent).toBe('+15 / hour from your effigies');
+    expect(page.find('faith-next').textContent).toBe('Next effigy: 100 faith');
+    expect(page.find('faith-when').textContent).toBe('In 3 min');
+    readout.update(faith(100), 1, 500);
+    expect(page.find('faith-when').textContent).toBe('Can be raised now');
+    page.tap('faith-button');
+    expect(page.isShown('faith-details')).toBe(false);
+  });
+});
+
+describe('the hand (M5-54)', () => {
+  const setup = (amount = 40) => {
+    const hand = new HandFlow({
+      offers: () =>
+        powerOffers({ units: amount * FAITH_UNITS, perHour: 15, effigyCost: 100 }, 1, 1),
+      onPower: () => undefined,
+    });
+    const control = createHandControl(
+      {
+        onPress: () => hand.press(),
+        onChoose: (id) => hand.choose(id, 0),
+        onPutAway: () => hand.putAway(),
+        onClose: () => hand.close(),
+      },
+      createBottomCorner('right'),
+    );
+    const frame = () => control.update(true, hand.offers, hand.power);
+    frame();
+    const tap = (id: string) => {
+      page.tap(id);
+      frame();
+    };
+    return { hand, frame, tap };
+  };
+
+  it('fans out, becomes the power, and shows how to put it away', () => {
+    const { hand, tap } = setup();
+    expect(label('hand')).toBe('Powers');
+    expect(page.isShown('power-away')).toBe(false);
+    tap('hand');
+    expect(page.isShown('power-fan')).toBe(true);
+    expect(label('power-raiseLand')).toBe('Raise, 5 faith');
+    expect(label('power-placeEffigy')).toBe('Effigy, 100 faith, not enough faith');
+    tap('power-raiseLand');
+    expect(page.isShown('power-fan')).toBe(false);
+    expect(label('hand')).toBe('Powers: Raise is on');
+    expect(label('power-away')).toBe('Put Raise away');
+    expect(page.isShown('power-away')).toBe(true);
+    tap('hand');
+    expect(page.isShown('power-away')).toBe(false);
+    expect(page.find('power-raiseLand').getAttribute('aria-pressed')).toBe('true');
+    tap('hand');
+    tap('power-away');
+    expect(hand.power).toBeNull();
+    expect(page.isShown('power-away')).toBe(false);
+  });
+
+  it.each(['before', 'after'])(
+    'a touch beside the fan closes it and stays off the world: lifted %s the next frame',
+    (when) => {
+      const { hand, frame, tap } = setup();
+      expect(shields()).toHaveLength(0);
+      tap('hand');
+      const [shield] = shields();
+      if (!shield) throw new Error('The world is not shielded');
+      page.send('pointerdown', shield, { pointerId: 7 });
+      expect(hand.isOpen).toBe(false);
+      if (when === 'after') frame();
+      // The finger may still drag.
+      expect(shields()).toEqual([shield]);
+      page.send('pointerup', shield, { pointerId: 7 });
+      frame();
+      expect(shields()).toHaveLength(0);
+    },
+  );
+
+  it('put away by keyboard, the focus stays on the hand', () => {
+    const { hand, frame, tap } = setup();
+    tap('hand');
+    tap('power-raiseLand');
+    page.find('power-away').focus();
+    page.send('click', page.find('power-away'));
+    frame();
+    expect(hand.power).toBeNull();
+    expect(page.focused).toBe(page.find('hand'));
+  });
+
+  it('Escape with the menu open and a power on closes only the menu', () => {
+    const { hand, frame, tap } = setup();
+    createMenu();
+    tap('hand');
+    tap('power-raiseLand');
+    page.tap('menu');
+    page.send('keydown', page.body, { key: 'Escape' });
+    frame();
+    expect(page.isShown('menu-items')).toBe(false);
+    expect(hand.power).toBe('raiseLand');
+  });
+
+  it('Escape closes the fan first, then puts the power away', () => {
+    const { hand, frame, tap } = setup();
+    tap('hand');
+    tap('power-lowerLand');
+    tap('hand');
+    page.send('keydown', page.body, { key: 'Escape' });
+    frame();
+    expect([hand.isOpen, hand.power]).toEqual([false, 'lowerLand']);
+    page.send('keydown', page.body, { key: 'Escape' });
+    expect(hand.power).toBeNull();
+  });
+});
+
+describe('touches that are not meant for the world (M5-54)', () => {
+  const at = (pointerId: number, timeStamp: number, clientX = 100, clientY = 100) => ({
+    pointerId,
+    timeStamp,
+    clientX,
+    clientY,
+  });
+  const setup = () => {
+    const [world, button] = [new FakeElement(), new FakeElement()];
+    page.body.append(world, button);
+    guardWorld(world as unknown as HTMLElement);
+    page.send('pointerdown', button, at(1, 1000));
+    page.send('pointerup', button, at(1, 1050));
+    return { world, button };
+  };
+
+  it('the second tap of a double tap on a control that is gone', () => {
+    const { world } = setup();
+    expect(page.send('pointerdown', world, at(2, 1050 + TAP.doubleMs))).toBe(false);
+    page.send('pointerup', world, at(2, 1400));
+    // The next one is meant.
+    expect(page.send('pointerdown', world, at(3, 1500))).toBe(true);
+    expect(world.dispatched).toEqual([]);
+  });
+
+  it('but not a press elsewhere, or a moment later, or after another on the world', () => {
+    const far = setup();
+    expect(page.send('pointerdown', far.world, at(2, 1060, 100 + TAP.doublePx + 1))).toBe(true);
+    const late = setup();
+    expect(page.send('pointerdown', late.world, at(2, 1051 + TAP.doubleMs))).toBe(true);
+    const quick = setup();
+    page.send('pointerdown', quick.world, at(2, 1060, 300));
+    page.send('pointerup', quick.world, at(2, 1100, 300));
+    expect(page.send('pointerdown', quick.world, at(3, 1150))).toBe(true);
+  });
+
+  it("two fingers right after are both the world's", () => {
+    const { world } = setup();
+    expect(page.send('pointerdown', world, at(2, 1200))).toBe(false);
+    page.send('pointermove', world, at(2, 1230, 95));
+    expect(page.send('pointerdown', world, at(3, 1250, 220))).toBe(true);
+    expect(world.dispatched).toMatchObject([
+      { type: 'pointerdown', pointerId: 2, clientX: 95, clientY: 100 },
+    ]);
+  });
+
+  it('a tap beside the open menu only closes it', () => {
+    createMenu();
+    page.tap('menu');
+    const [shield] = shields();
+    if (!shield) throw new Error('The world is not shielded');
+    page.tap(shield);
+    expect(page.isShown('menu-items')).toBe(false);
+    expect(shields()).toHaveLength(0);
+  });
+});

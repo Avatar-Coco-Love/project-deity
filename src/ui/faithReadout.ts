@@ -1,11 +1,22 @@
 /**
- * Faith readout (M4-03), top left: the faith held, what it grows by, and what the next effigy costs
- * and when it can be paid (M4-08). Thin DOM; written only when the text changes. Takes no taps.
+ * Faith (M4-03, M5-54), top left: the amount held, in a ring that fills until the next effigy can be
+ * paid. A tap tells what comes in, and what the next effigy costs and when it can be raised (M4-08).
+ * Thin DOM; written only when something changes.
  */
 
 import type { TimeSpeed } from '../shared/commands';
 import type { FaithView } from '../sim/sim';
-import { effigyOffer, formatFaith, formatFaithRate } from './faithFormat';
+import { effigyOffer, effigyPercent, formatFaith, formatFaithRate } from './faithFormat';
+import {
+  BUTTON_STYLE,
+  FROM_EDGE,
+  GLASS_STYLE,
+  GOLD,
+  HUD_FONT,
+  POPOVER_STYLE,
+  createShield,
+} from './hud';
+import { icon } from './icons';
 
 /** The amount is rewritten at most this often (ms), as it changes every frame at 100x. */
 const FAITH_TEXT_REFRESH_MS = 200;
@@ -19,63 +30,101 @@ export interface FaithReadout {
   dispose(): void;
 }
 
+/** The ring, whole at a dash of 100, with the flame in the middle. */
+const RING =
+  '<svg viewBox="-18 -18 36 36" width="36" height="36" aria-hidden="true" style="display:block">' +
+  '<circle r="15.5" fill="none" stroke="currentColor" stroke-opacity=".2" stroke-width="3"/>' +
+  `<circle r="15.5" fill="none" stroke="${GOLD}" stroke-width="3" pathLength="100" ` +
+  'stroke-dasharray="0 100" transform="rotate(-90)"/></svg>';
+
 export function createFaithReadout(parent: HTMLElement = document.body): FaithReadout {
   const root = document.createElement('div');
-  root.setAttribute('role', 'group');
-  root.setAttribute('aria-label', 'Faith');
   root.dataset['testid'] = 'faith';
   Object.assign(root.style, {
     position: 'fixed',
-    left: 'calc(env(safe-area-inset-left, 0px) + 10px)',
-    top: 'calc(env(safe-area-inset-top, 0px) + 10px)',
+    left: FROM_EDGE.left,
+    top: FROM_EDGE.top,
+    // What it opens lies over the perf panel and the save notice.
+    zIndex: '32',
+    display: 'none',
+    pointerEvents: 'none',
+  } satisfies Partial<CSSStyleDeclaration>);
+
+  const button = document.createElement('button');
+  button.type = 'button';
+  button.dataset['testid'] = 'faith-button';
+  button.setAttribute('aria-expanded', 'false');
+  Object.assign(button.style, BUTTON_STYLE, GLASS_STYLE, {
+    display: 'flex',
+    alignItems: 'center',
+    gap: '7px',
     // The row of the 44 px menu button.
     height: '44px',
-    boxSizing: 'border-box',
-    padding: '4px 10px',
-    borderRadius: '10px',
-    background: 'rgba(11, 13, 23, 0.82)',
-    color: '#e8eaf6',
-    font: '400 12px/1.25 system-ui, -apple-system, sans-serif',
+    padding: '0 14px 0 4px',
+    borderRadius: '22px',
+    font: `600 17px/1 ${HUD_FONT}`,
+    fontVariantNumeric: 'tabular-nums',
+    pointerEvents: 'auto',
+  } satisfies Partial<CSSStyleDeclaration>);
+  const ring = document.createElement('span');
+  Object.assign(ring.style, { position: 'relative', display: 'grid', placeItems: 'center' });
+  ring.innerHTML = RING;
+  const share = ring.querySelectorAll('circle')[1] as SVGCircleElement;
+  share.dataset['testid'] = 'faith-ring';
+  const flame = document.createElement('span');
+  Object.assign(flame.style, { position: 'absolute', color: GOLD });
+  flame.innerHTML = icon('faith', 18);
+  ring.append(flame);
+  const amount = document.createElement('span');
+  amount.dataset['testid'] = 'faith-amount';
+  button.append(ring, amount);
+
+  const details = document.createElement('div');
+  details.setAttribute('role', 'status');
+  details.dataset['testid'] = 'faith-details';
+  Object.assign(details.style, POPOVER_STYLE, {
+    left: '0',
+    top: '52px',
+    padding: '10px 14px',
+    font: `400 14px/1.5 ${HUD_FONT}`,
     fontVariantNumeric: 'tabular-nums',
     whiteSpace: 'nowrap',
-    boxShadow: '0 4px 16px rgba(0, 0, 0, 0.3)',
-    pointerEvents: 'none',
-    userSelect: 'none',
-    zIndex: '20',
-    display: 'none',
   } satisfies Partial<CSSStyleDeclaration>);
-  const line1 = document.createElement('div');
-  Object.assign(line1.style, { fontWeight: '600', fontSize: '15px' });
-  const amount = document.createElement('span');
-  amount.style.color = '#ffc35a';
-  amount.dataset['testid'] = 'faith-amount';
-  line1.append('Faith ', amount);
-  const rate = document.createElement('div');
-  Object.assign(rate.style, {
-    display: 'inline',
-    marginLeft: '8px',
-    opacity: '0.75',
-    fontWeight: '400',
-    fontSize: '12px',
-  });
-  rate.dataset['testid'] = 'faith-rate';
-  line1.append(rate);
-  const next = document.createElement('div');
-  next.dataset['testid'] = 'faith-next';
-  const cost = document.createElement('span');
-  cost.style.opacity = '0.75';
-  const when = document.createElement('span');
-  when.dataset['testid'] = 'faith-when';
-  Object.assign(when.style, { marginLeft: '5px', fontWeight: '600' });
-  next.append(cost, when);
-  root.append(line1, next);
+  const line = (id: string): HTMLElement => {
+    const element = document.createElement('div');
+    element.dataset['testid'] = id;
+    details.append(element);
+    return element;
+  };
+  const rate = line('faith-rate');
+  const cost = line('faith-next');
+  const when = line('faith-when');
+  when.style.fontWeight = '600';
+  root.append(button, details);
   parent.append(root);
+
+  let open = false;
+  const set = (next: boolean): void => {
+    open = next;
+    details.style.display = next ? 'block' : 'none';
+    button.setAttribute('aria-expanded', String(next));
+    shield.set(next);
+  };
+  const shield = createShield({
+    inside: [root],
+    onClose: (byKey) => {
+      set(false);
+      if (byKey) button.focus();
+    },
+  });
+  button.addEventListener('click', () => set(!open));
 
   let visible = false;
   let shownAmount = '';
   let shownRate = -1;
   let shownUnits = 0;
   let shownSpeed: TimeSpeed | null = null;
+  let shownPercent = -1;
   let shownCost = '';
   let shownWhen = '';
   let lastText = -Infinity;
@@ -84,6 +133,7 @@ export function createFaithReadout(parent: HTMLElement = document.body): FaithRe
       if ((faith !== null) !== visible) {
         visible = faith !== null;
         root.style.display = visible ? 'block' : 'none';
+        if (!visible) set(false);
       }
       if (!faith) return;
       const { perHour, units } = faith;
@@ -91,20 +141,32 @@ export function createFaithReadout(parent: HTMLElement = document.body): FaithRe
       const acted = units < shownUnits || perHour !== shownRate || speed !== shownSpeed;
       if (!acted && nowMs - lastText < FAITH_TEXT_REFRESH_MS) return;
       lastText = nowMs;
-      if (perHour !== shownRate) rate.textContent = formatFaithRate(faith);
+      if (perHour !== shownRate) rate.textContent = `${formatFaithRate(faith)} from your effigies`;
       shownRate = perHour;
       shownUnits = units;
       shownSpeed = speed;
       const text = formatFaith(faith.amount);
-      if (text !== shownAmount) amount.textContent = shownAmount = text;
+      if (text !== shownAmount) {
+        amount.textContent = shownAmount = text;
+        button.setAttribute('aria-label', `${text} faith: what comes in, and the next effigy`);
+      }
+      const percent = effigyPercent(faith);
+      if (percent !== shownPercent) {
+        shownPercent = percent;
+        share.setAttribute('stroke-dasharray', `${percent} 100`);
+        // Lit once an effigy can be raised.
+        flame.style.opacity = percent === 100 ? '1' : '0.45';
+      }
       const offer = effigyOffer(faith, speed);
       if (offer.cost !== shownCost) cost.textContent = shownCost = offer.cost;
       if (offer.when !== shownWhen) {
-        when.textContent = shownWhen = offer.when;
-        when.style.color = offer.ready ? '#ffc35a' : 'inherit';
+        shownWhen = offer.when;
+        when.textContent = `${offer.when.charAt(0).toUpperCase()}${offer.when.slice(1)}`;
+        when.style.color = offer.ready ? GOLD : 'inherit';
       }
     },
     dispose() {
+      shield.dispose();
       root.remove();
     },
   };

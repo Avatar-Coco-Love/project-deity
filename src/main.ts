@@ -2,6 +2,7 @@ import { clearedWeather } from './render/openingSky';
 import { stopsWithin } from './render/cameraFeel';
 import { START_DISTANCE_FACTOR, parseViewParam } from './render/orbitCamera';
 import { PLANET_RADIUS, createPlanetScene } from './render/planetScene';
+import type { HoldPlace } from './render/pointing';
 import { parseWorldSeed } from './shared/seed';
 import { beliefList } from './ui/beliefList';
 import { createCameraControl } from './ui/cameraControl';
@@ -11,6 +12,9 @@ import { createCreatingWorldOverlay } from './ui/creatingWorldOverlay';
 import { EffigyFlow } from './ui/effigyFlow';
 import { createEffigyPrompt } from './ui/effigyPrompt';
 import { createFaithReadout } from './ui/faithReadout';
+import { createHandControl } from './ui/handControl';
+import { HandFlow } from './ui/handFlow';
+import { createBottomCorner, guardWorld } from './ui/hud';
 import { inspectionRows, resourceRows } from './ui/inspectorFormat';
 import { createInspectorPanel } from './ui/inspectorPanel';
 import { createMenu } from './ui/menu';
@@ -22,7 +26,7 @@ import { type CardView, villageBeliefRows } from './ui/personCard';
 import { PersonFlow } from './ui/personFlow';
 import { createPersonPanel } from './ui/personPanel';
 import { placeCard, placeKind, unexploredCard } from './ui/placeCard';
-import { createPowerControl } from './ui/powerControl';
+import { powerOffers } from './ui/powers';
 import { createQualityControl } from './ui/qualityControl';
 import { createQualitySetting } from './ui/qualitySetting';
 import { createSaveControl } from './ui/saveControl';
@@ -99,6 +103,7 @@ const seed = saved?.seed ?? parseWorldSeed(window.location.search);
 
 /** `?perf`: the raw planet data on the place card, the HUD from the start, the debug hooks. */
 const perfFlag = parsePerfFlag(window.location.search);
+guardWorld(canvas);
 const menu = createMenu();
 
 // World inspector (M2-04): tap a point to read about it; tap empty space (or close) to dismiss.
@@ -301,22 +306,31 @@ for (const type of [
 }
 const driver = createSimDriver(sim);
 const simStats = new FrameStats(600);
-const timeControl = createTimeControl({
-  onSpeed: (speed) => sim.enqueue({ type: 'SetTimeSpeed', speed }),
-});
+const timeControl = createTimeControl(
+  {
+    onSpeed: (speed) => sim.enqueue({ type: 'SetTimeSpeed', speed }),
+  },
+  createBottomCorner('left'),
+);
 
 const faithReadout = createFaithReadout();
 
-// The compass (M5-53). Heights beyond the player's rank (M5-39) will be left out here.
-const compass = createCompass({
-  stops: () => stopsWithin(),
-  onStop: ({ rangeM }) => scene.flyTo({ rangeM }),
-  onNorth: () => scene.flyTo({ heading: 0 }),
-});
+// Under the right thumb: the compass, and the hand in the corner.
+const rightCorner = createBottomCorner('right');
 
-// Raising effigies (M4-02): hold on a place, confirm. The sim says at once whether it would refuse
-// the place, and decides when the command is applied (also while paused: a paused tick applies
-// commands without moving the clock).
+// The compass (M5-53). Heights beyond the player's rank (M5-39) will be left out here.
+const compass = createCompass(
+  {
+    stops: () => stopsWithin(),
+    onStop: ({ rangeM }) => scene.flyTo({ rangeM }),
+    onNorth: () => scene.flyTo({ heading: 0 }),
+  },
+  rightCorner,
+);
+
+// Raising effigies (M4-02): hold on a place, or tap it with the effigy in the hand, confirm. The
+// sim says at once whether it would refuse the place, and decides when the command is applied (also
+// while paused: a paused tick applies commands without moving the clock).
 const effigyFlow = new EffigyFlow<SurfaceHit>(() => sim.getView().faith.effigyCost);
 /** True once the player sees the generated planet: until then nothing can be placed. */
 let playing = false;
@@ -330,11 +344,23 @@ const effigyPrompt = createEffigyPrompt({
     const place = effigyFlow.confirm();
     if (place) sim.enqueue(placeEffigyAt(place));
   },
-  onCancel: () => effigyFlow.cancel(),
+  onCancel: () => {
+    effigyFlow.cancel();
+    hand.putAway();
+  },
 });
-sim.on('EffigyBuilt', () => effigyFlow.answered(null, performance.now()));
+sim.on('EffigyBuilt', () => {
+  effigyFlow.answered(null, performance.now());
+  // The next one costs more: it is asked for anew.
+  if (hand.power === 'placeEffigy') hand.putAway();
+});
+/** Asks whether to raise an effigy at a place of the screen, or tells why not. */
+const askForEffigy = (hit: SurfaceHit | null, y: number, onWater: HoldPlace['onWater']): void => {
+  heldY = y;
+  effigyFlow.hold(hit, hit && (onWater ?? sim.check(placeEffigyAt(hit))), performance.now());
+};
 
-// Shaping land (M4-04): with a power on, hold on land and drag.
+// Shaping land (M4-04): with a power on, one finger draws on the land.
 const shapeDab = (miracle: ShapeLandKind, { dirX: x, dirY: y, dirZ: z }: SurfaceHit) =>
   ({ type: 'CastMiracle', miracle, target: { x, y, z } }) as const;
 const shapeFlow = new ShapeFlow<SurfaceHit>({
@@ -343,14 +369,34 @@ const shapeFlow = new ShapeFlow<SurfaceHit>({
   check: (kind, hit) => sim.check(shapeDab(kind, hit)),
   cast: (kind, hit) => sim.enqueue(shapeDab(kind, hit)),
 });
-const powers = createPowerControl({
-  cost: SHAPE_LAND.cost,
-  onToggle: (power) => {
+
+// The hand (M5-54): one button for all powers (`ui/powers.ts`).
+const hand = new HandFlow({
+  offers: () => {
+    const { faith, effigies, timeSpeed } = sim.getView();
+    return powerOffers(faith, effigies.length, timeSpeed);
+  },
+  onPower: (power) => {
     effigyFlow.tap();
-    shapeFlow.toggle(power);
-    scene.setHoldDrags(shapeFlow.power !== null);
+    shapeFlow.use(isShapeLand(power?.id) ? power.id : null);
+    scene.setPowerUse(power?.use ?? null);
   },
 });
+const handControl = createHandControl(
+  {
+    onPress: () => {
+      hand.press();
+      // The god is about to act: what was asked before is over, and the fan has its place.
+      effigyFlow.tap();
+      closeInspector();
+      closePerson();
+    },
+    onChoose: (power) => hand.choose(power, performance.now()),
+    onPutAway: () => hand.putAway(),
+    onClose: () => hand.close(),
+  },
+  rightCorner,
+);
 sim.on('TerrainEdited', (e) => {
   shapeFlow.answered(e.metres > 0 ? 'raiseLand' : 'lowerLand', null, performance.now());
 });
@@ -361,7 +407,7 @@ sim.on('CommandRejected', ({ command, reason }) => {
 });
 let editsShown: readonly TerrainEdit[] | null = null;
 const updateShaping = (nowMs: number): void => {
-  const { effigies, terrainEdits } = sim.getView();
+  const { terrainEdits } = sim.getView();
   if (terrainEdits !== editsShown) {
     editsShown = terrainEdits;
     scene.setTerrainEdits(terrainEdits);
@@ -382,9 +428,8 @@ const updateShaping = (nowMs: number): void => {
       refused: brush.refused,
     },
   );
-  // Not beside the effigy question, whose card may need the place.
-  const asking = effigyFlow.view(false).kind === 'confirm';
-  powers.update(playing && effigies.length > 0 && !asking, shapeFlow.power);
+  hand.update(nowMs);
+  handControl.update(playing, hand.offers, hand.power);
 };
 
 const isFireOn = (id: EntityId): boolean => {
@@ -409,10 +454,12 @@ const updateEffigies = (nowMs: number): void => {
   const { mark } = effigyFlow;
   scene.setEffigyMark(mark && { ...mark.place, refused: mark.refused });
   const isCardOpen = panel.visible || personPanel.visible;
-  const hint = playing && effigies.length === 0 && !isCardOpen;
-  const shaping = shapeFlow.view(!isCardOpen);
-  if (shaping.kind !== 'none') effigyPrompt.update(shaping, shapeFlow.fingerY);
-  else effigyPrompt.update(effigyFlow.view(hint), mark ? heldY : null);
+  const isFree = playing && !isCardOpen && !hand.isOpen;
+  const ofHand = hand.view(isFree && !mark);
+  const shaping = shapeFlow.view(isFree);
+  if (ofHand.kind !== 'none') effigyPrompt.update(ofHand, null);
+  else if (shaping.kind !== 'none') effigyPrompt.update(shaping, shapeFlow.fingerY);
+  else effigyPrompt.update(effigyFlow.view(isFree && effigies.length === 0), mark ? heldY : null);
   effigyPrompt.setPress(playing ? scene.press : null);
 };
 
@@ -506,7 +553,8 @@ const scene = createPlanetScene(canvas, {
     updatePerson(t0);
     faithReadout.update(playing ? view.faith : null, view.timeSpeed, t0);
     const { lat, lon } = scene.viewCenter;
-    compass.update(playing ? scene.heading : null);
+    // The fan needs its place.
+    compass.update(playing && !hand.isOpen ? scene.heading : null);
     timeControl.update(driver.renderTick, view.timeSpeed, lat, lon, t0);
     simStats.record(t0, performance.now() - t0);
     peopleMeter.frame(t0);
@@ -527,8 +575,7 @@ const scene = createPlanetScene(canvas, {
     // What opens now may cover the place of a second tap.
     panel.yieldTaps();
     personPanel.yieldTaps();
-    // With a power on, a tap asks about the ground, as people are in the way of the work.
-    if (person !== null && !shapeFlow.power) {
+    if (person !== null) {
       closeInspector();
       personFlow.openPerson(person, story);
       return;
@@ -539,22 +586,29 @@ const scene = createPlanetScene(canvas, {
     if (hit) refreshInspector();
     else panel.hide();
   },
+  onPlace: (hit, x, y, onWater) => {
+    if (!playing) return;
+    hand.used();
+    if (shapeFlow.power) shapeFlow.tap(x, y);
+    else if (hand.power === 'placeEffigy') askForEffigy(hit, y, onWater);
+  },
   onSecondTap: () => {
     closeInspector();
     closePerson();
+    effigyFlow.tap();
   },
   onHoldMove: (x, y) => shapeFlow.move(x, y),
   onHoldEnd: () => shapeFlow.end(),
   onHold: (hit, x, y, onWater) => {
     if (!playing) return;
+    hand.used();
     closeInspector();
     closePerson();
     if (shapeFlow.power) {
       shapeFlow.start(x, y, performance.now());
       return;
     }
-    heldY = y;
-    effigyFlow.hold(hit, hit && (onWater ?? sim.check(placeEffigyAt(hit))), performance.now());
+    askForEffigy(hit, y, onWater);
   },
 });
 

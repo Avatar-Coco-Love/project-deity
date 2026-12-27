@@ -1,8 +1,8 @@
 /**
- * Shaping land with a finger (M4-04): with a power on, a hold starts a stroke that casts one dab
- * after another at the finger until it lifts. Pure state (no DOM), tested; `powerControl.ts` draws
- * the buttons and `main.ts` connects it to the scene and the sim. Generic in the kind of place so
- * it needs no render types.
+ * Shaping land with a finger (M4-04): with a power on, a finger that stays down draws a
+ * stroke that casts one dab after another until it lifts; a tap casts one. Pure state (no DOM),
+ * tested; `handFlow.ts` says which power is on and `main.ts` connects it to the scene and the sim.
+ * Generic in the kind of place so it needs no render types.
  *
  * One dab is out at a time: the next waits for the sim's answer, then for {@link DAB_MS}, then (at
  * most {@link SETTLE_MS} longer) until the last one is on screen. So nothing piles up on a slow
@@ -37,6 +37,8 @@ export class ShapeFlow<P> {
   #used = false;
   #finger: { x: number; y: number; moved: boolean } | null = null;
   #place: P | null = null;
+  /** A tapped place that waits for its dab. */
+  #tapped: P | null = null;
   #waiting = false;
   #nextAt = 0;
   #refusal: { readonly text: string; until: number } | null = null;
@@ -51,15 +53,16 @@ export class ShapeFlow<P> {
     return this.#power;
   }
 
-  /** Turns `power` on, or off if it was on. */
-  toggle(power: ShapeLandKind): void {
-    this.#power = this.#power === power ? null : power;
+  /** Turns `power` on instead of the one before, or none. */
+  use(power: ShapeLandKind | null): void {
+    this.#power = power;
+    this.#tapped = null;
     this.#used = false;
     this.#refusal = null;
     this.end();
   }
 
-  /** A hold fired at client (x, y). */
+  /** A finger begins to draw at client (x, y). */
   start(x: number, y: number, nowMs: number): void {
     if (!this.#power) return;
     this.#finger = { x, y, moved: true };
@@ -67,6 +70,11 @@ export class ShapeFlow<P> {
     this.#refused = false;
     this.#refusal = null;
     this.#nextAt = Math.max(this.#nextAt, nowMs);
+  }
+
+  /** A tap at client (x, y): one dab. Of taps faster than dabs can follow the last one counts. */
+  tap(x: number, y: number): void {
+    if (this.#power) this.#tapped = this.#o.pick(x, y);
   }
 
   move(x: number, y: number): void {
@@ -84,22 +92,24 @@ export class ShapeFlow<P> {
     if (this.#refusal && nowMs >= this.#refusal.until) this.#refusal = null;
     const f = this.#finger;
     const power = this.#power;
-    if (!f || !power) return;
+    if (!power) return;
     // A still finger stays on its place, though the ground under it rises toward the eye.
-    if (f.moved) {
+    if (f?.moved) {
       f.moved = false;
       this.#place = this.#o.pick(f.x, f.y);
     }
-    if (this.#waiting || nowMs < this.#nextAt || this.#place === null) return;
+    const place = this.#tapped ?? this.#place;
+    if (this.#waiting || nowMs < this.#nextAt || place === null) return;
     if (!settled && nowMs < this.#nextAt + SETTLE_MS) return;
     this.#nextAt = nowMs + DAB_MS;
-    const reason = this.#o.check(power, this.#place);
+    this.#tapped = null;
+    const reason = this.#o.check(power, place);
     if (reason) {
       this.#refuse(power, reason, nowMs);
       return;
     }
     this.#waiting = true;
-    this.#o.cast(power, this.#place);
+    this.#o.cast(power, place);
   }
 
   /** The sim answered the dab: `TerrainEdited` (null) or `CommandRejected`. */
@@ -134,7 +144,10 @@ export class ShapeFlow<P> {
     if (this.#refusal) return { kind: 'refusal', text: this.#refusal.text };
     if (!hint || !this.#power || this.#used || this.#finger) return { kind: 'none' };
     const verb = this.#power === 'raiseLand' ? 'raise' : 'lower';
-    return { kind: 'hint', text: `Hold on land to ${verb} it, drag to shape.` };
+    return {
+      kind: 'hint',
+      text: `Tap land to ${verb} it, or draw with one finger. Two fingers move the view.`,
+    };
   }
 
   /** The same text while a stroke goes on; it stays a while after the last refusal. */

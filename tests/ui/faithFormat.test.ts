@@ -1,6 +1,14 @@
 import { describe, expect, it } from 'vitest';
 import { FAITH_UNITS } from '../../src/sim/faith';
-import { effigyOffer, formatFaith, formatFaithRate, formatWait } from '../../src/ui/faithFormat';
+import {
+  effigyOffer,
+  effigyPercent,
+  formatFaith,
+  formatFaithRate,
+  formatWait,
+  hasFaithFor,
+  waitSentence,
+} from '../../src/ui/faithFormat';
 
 describe('faith text', () => {
   it.each([
@@ -71,5 +79,29 @@ describe('the next effigy (M4-08)', () => {
     [3601, 'in over an hour'],
   ])('a wait of %d s reads %s: never too short', (s, text) => {
     expect(formatWait(s)).toBe(text);
+  });
+});
+
+describe('what is there, and how long the rest takes (M5-54)', () => {
+  const faith = (amount: number, perHour = 15, effigyCost = 100) => ({
+    units: Math.round(amount * FAITH_UNITS),
+    perHour,
+    effigyCost,
+  });
+
+  it('the ring is full exactly when the effigy can be paid', () => {
+    expect(effigyPercent(faith(0))).toBe(0);
+    expect(effigyPercent(faith(50))).toBe(50);
+    expect(effigyPercent({ ...faith(100), units: 100 * FAITH_UNITS - 1 })).toBe(99);
+    expect(effigyPercent(faith(100))).toBe(100);
+    expect(effigyPercent(faith(950))).toBe(100);
+    expect(hasFaithFor(faith(5), 5)).toBe(true);
+    expect(hasFaithFor({ units: 5 * FAITH_UNITS - 1 }, 5)).toBe(false);
+  });
+
+  it('tells the wait as a sentence', () => {
+    expect(waitSentence(faith(15), 100, 1)).toBe('Enough in 4 min.');
+    expect(waitSentence(faith(15), 100, 0)).toBe('Time stands still.');
+    expect(waitSentence(faith(15, 0), 100, 0)).toBe('No faith comes in.');
   });
 });

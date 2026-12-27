@@ -1,11 +1,11 @@
 /**
- * The effigy prompt (M4-02): one card above the time widget for the hint, the question and the
+ * The effigy prompt (M4-02): one card above the bottom row for the hint, the question and the
  * refusal of `EffigyFlow`, and the ring that fills under a finger held still. Thin DOM; written
  * only when something changed.
  */
 
 import type { EffigyPromptView } from './effigyFlow';
-import { TIME_CONTROL_CLEARANCE_PX } from './timeControl';
+import { CARD_BOTTOM_PX, GLASS_STYLE } from './hud';
 
 /** The card keeps this far (CSS px) from the held place. */
 const CLEAR_OF_MARK_PX = 52;
@@ -45,7 +45,6 @@ export function createEffigyPrompt(
   const root = document.createElement('section');
   root.setAttribute('aria-label', 'Effigy');
   root.dataset['testid'] = 'effigy-prompt';
-  const restBottom = 10 + TIME_CONTROL_CLEARANCE_PX;
   Object.assign(root.style, {
     position: 'fixed',
     left: 'calc(env(safe-area-inset-left, 0px) + 10px)',
@@ -57,7 +56,7 @@ export function createEffigyPrompt(
     color: '#e8eaf6',
     font: '500 15px/1.3 system-ui, -apple-system, sans-serif',
     textAlign: 'center',
-    boxShadow: '0 4px 16px rgba(0, 0, 0, 0.35)',
+    boxShadow: GLASS_STYLE.boxShadow,
     zIndex: '21',
     display: 'none',
     touchAction: 'manipulation',
@@ -118,14 +117,17 @@ export function createEffigyPrompt(
         root.style.display = view.kind === 'none' ? 'none' : 'block';
         // The hint and refusals do not take taps meant for the world.
         root.style.pointerEvents = view.kind === 'confirm' ? 'auto' : 'none';
+        // A no is seen before it is read.
+        root.style.borderLeft = view.kind === 'refusal' ? '5px solid #ff7a6a' : 'none';
         buttons.style.display = view.kind === 'confirm' ? 'flex' : 'none';
         if (view.kind !== 'none') text.textContent = view.text;
       }
       if (view.kind === 'none') return;
       // Above the held place if it would lie under the card.
       const up = heldY === null ? 0 : window.innerHeight - heldY + CLEAR_OF_MARK_PX;
-      const covered = heldY !== null && up < restBottom + root.offsetHeight + 2 * CLEAR_OF_MARK_PX;
-      const bottom = covered ? Math.max(restBottom, up) : restBottom;
+      const covered =
+        heldY !== null && up < CARD_BOTTOM_PX + root.offsetHeight + 2 * CLEAR_OF_MARK_PX;
+      const bottom = covered ? Math.max(CARD_BOTTOM_PX, up) : CARD_BOTTOM_PX;
       const css = cardBottomCss(bottom, root.offsetHeight);
       if (css !== shownBottom) {
         shownBottom = css;

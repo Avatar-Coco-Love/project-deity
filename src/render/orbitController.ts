@@ -185,6 +185,16 @@ export class OrbitController {
     this.#tilt(-dy);
   }
 
+  /** The middle mouse button: moves the ground, also with a power on, when the left one draws. */
+  pan(x: number, y: number, dx: number, dy: number): void {
+    this.inertia.stop();
+    this.#screen = this.#options.screen();
+    this.stopFollowing();
+    this.#flight = null;
+    this.#hold(x - dx, y - dy);
+    this.#carry(x, y);
+  }
+
   /**
    * Flies to another place, range or heading, until the player moves the camera. Whoever is
    * followed stays so if no place is named.

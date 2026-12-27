@@ -117,6 +117,9 @@ import { CHUNK_SEASON_RAIN_FIELD } from '../world/terrainChunk';
 /** Planet radius in world units. Terrain heights are relative to radius 1, so they scale with it. */
 export const PLANET_RADIUS = 1;
 
+/** How a power is used with one finger (M5-54): drawn over the land, or put on a tapped place. */
+export type PowerUse = 'stroke' | 'place';
+
 /** Options for {@link createPlanetScene}. */
 export interface PlanetSceneOptions {
   /** World seed (integer or string). Default {@link DEFAULT_WORLD_SEED}. */
@@ -156,7 +159,17 @@ export interface PlanetSceneOptions {
     clientY: number,
     onWater: HoldPlace['onWater'],
   ) => void;
-  /** While {@link PlanetScene.setHoldDrags} is on: the held pointer moved, and the hold ended. */
+  /**
+   * Instead of `onTap` while a power is on ({@link PlanetScene.setPowerUse}): the place, as for
+   * `onHold`, whoever stands there.
+   */
+  readonly onPlace?: (
+    hit: SurfaceHit | null,
+    clientX: number,
+    clientY: number,
+    onWater: HoldPlace['onWater'],
+  ) => void;
+  /** While a power draws ({@link PlanetScene.setPowerUse}): the held pointer moved, and the hold ended. */
   readonly onHoldMove?: (clientX: number, clientY: number) => void;
   readonly onHoldEnd?: () => void;
   /**
@@ -257,8 +270,11 @@ export interface PlanetScene {
   setTerrainEdits(edits: readonly TerrainEdit[]): void;
   /** No drawn chunk waits to be rebuilt: the last edits are on screen. */
   readonly settled: boolean;
-  /** Whether a hold keeps its pointer for `onHoldMove` / `onHoldEnd` instead of dragging the world. */
-  setHoldDrags(on: boolean): void;
+  /**
+   * What one finger does for the power that is on (null: none is): taps go to `onPlace`; with `stroke`
+   * it also draws (`onHold`, `onHoldMove`, `onHoldEnd`) and no longer moves the camera.
+   */
+  setPowerUse(use: PowerUse | null): void;
   /** Shows the footprint of the brush (M4-04), or none. */
   setBrush(mark: BrushMark | null): void;
   /** Shows the inspected-point marker at `hit`, or hides it (null). */
@@ -566,13 +582,17 @@ export function createPlanetScene(
     return isRevealedIn(fogView, place.x, place.y, place.z) ? place : null;
   };
   let followed: EntityId | null = null;
+  let powerUse: PowerUse | null = null;
   const input = attachOrbitInput(canvas, orbit, {
     placeAt: (x, y) => {
       const hit = pick(x, y);
       return hit && { x: hit.dirX, y: hit.dirY, z: hit.dirZ };
     },
     onIntent: (intent) => {
-      if (intent.type === 'tap' && onTap) tap(intent.x, intent.y);
+      if (intent.type === 'tap' && powerUse) {
+        const { hit, onWater } = pointing.hold(pick(intent.x, intent.y));
+        options.onPlace?.(hit, intent.x, intent.y, onWater);
+      } else if (intent.type === 'tap' && onTap) tap(intent.x, intent.y);
       if (intent.type === 'doubleTap' || intent.type === 'slideZoom') options.onSecondTap?.();
       if (intent.type === 'holdMove') options.onHoldMove?.(intent.x, intent.y);
       if (intent.type === 'holdEnd') options.onHoldEnd?.();
@@ -1093,8 +1113,9 @@ export function createPlanetScene(
     get settled() {
       return planet.staleDrawn === 0;
     },
-    setHoldDrags(on) {
-      input.controller.tracker.holdDrags = on;
+    setPowerUse(use) {
+      powerUse = use;
+      input.controller.tracker.holdDrags = use === 'stroke';
     },
     setBrush: (mark) => brush.set(mark),
     setPlanet(view, detailData) {
