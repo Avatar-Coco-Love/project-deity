@@ -210,12 +210,14 @@ describe('a reading', () => {
     expect(readings({ feelings: { love: 0, fear: 100, awe: 0 } })[Wrath]).toBeGreaterThan(0.5);
   });
 
-  it('mostly keeps the reading of whoever tells of it, and sometimes turns', () => {
-    const alone = readings({ feelings: { love: 0, fear: 0, awe: 60 } });
-    const told = readings({ feelings: { love: 0, fear: 0, awe: 60 } }, {}, Wrath);
-    expect(told[Wrath]).toBeGreaterThan(alone[Wrath] + 0.3);
-    expect(told[Wrath]).toBeLessThan(1);
+  it('leans to that of whoever tells of it, but not against strong feelings', () => {
+    const alone = readings({});
+    const told = readings({}, {}, Wrath);
+    expect(told[Wrath]).toBeGreaterThan(alone[Wrath] + 0.2);
     expect(told[Wonder]).toBeGreaterThan(0);
+    const awed = { feelings: { love: 0, fear: 0, awe: 60 } };
+    expect(readings(awed, {}, Wonder)[Wonder]).toBeGreaterThan(0.95);
+    expect(readings(awed, {}, Wrath)[Wonder]).toBeGreaterThan(0.5);
   });
 
   it('of the same person differs from world to world, by the noise alone', () => {

@@ -65,6 +65,7 @@ const belief = (event: number, over: Partial<Belief> = {}): Belief => ({
   ...over,
 });
 const GROUP = generateGroup({ seed: 3, tick: NOW, size: 36 }).people;
+const CALM = { love: 0, fear: 0, awe: 0 };
 const ADULT = GROUP.persons[0] as Person;
 /** Somebody grown up without kin, friends or leanings. */
 const person = (n: number, over: Partial<Person> = {}): Person => ({
@@ -75,7 +76,7 @@ const person = (n: number, over: Partial<Person> = {}): Person => ({
   spouse: null,
   traits: [],
   bonds: [],
-  feelings: { love: 0, fear: 0, awe: 0 },
+  feelings: CALM,
   beliefs: [],
   ...over,
 });
@@ -100,7 +101,8 @@ const places = (
     thought: null,
     ...over(p.id),
   }));
-const asleep = { doing: { act: Act.Sleep, block: 0, why: null }, indoors: true } as const;
+/** Where they are, by the fire if they have no hut. */
+const asleep = { doing: { act: Act.Sleep, block: 0, why: null } } as const;
 const known =
   (...events: SeenEvent[]) =>
   (n: EventId) =>
@@ -216,6 +218,7 @@ describe('who is told', () => {
 
   it('can be talked out of a shrug, also over what they saw, and never into one', () => {
     let turned = 0;
+    let shrugs = 0;
     for (let seed = 1; seed <= 60; seed++) {
       const shrug = belief(1, { reading: Chance, certainty: 45 });
       const { own, heard } = tell({}, { beliefs: [shrug] }, {}, [], seed);
@@ -223,10 +226,18 @@ describe('who is told', () => {
       else expect(own).toEqual(shrug);
       const doubter = {
         traits: [Trait.Doubting],
-        beliefs: [belief(1, { reading: Wrath, certainty: 30 })],
+        beliefs: [belief(1, { reading: Wrath, certainty: 30, from: pid(9), hops: 1 })],
       };
-      expect(tell({ certainty: 95 }, doubter, {}, [], seed).own?.reading).not.toBe(Chance);
+      const reader = { id: pid(2), traits: doubter.traits, feelings: CALM, touch: null };
+      // Sure enough to turn them, and most would now say it was nothing: then they stay as they are.
+      if (readEvent(EVENT, reader, seed, Wonder)?.reading !== Chance) continue;
+      shrugs++;
+      expect(tell({ certainty: 95 }, doubter, {}, [], seed)).toMatchObject({
+        heard: 'unmoved',
+        own: doubter.beliefs[0],
+      });
     }
+    expect(shrugs).toBeGreaterThan(30);
     expect(turned).toBeGreaterThan(40);
   });
 
@@ -319,8 +330,14 @@ describe('talk', () => {
     expect(listenerOf([teller, person(2)], 14)).toBe(2);
     expect(listenerOf([teller, person(2)], 16)).toBeUndefined();
     expect(listenerOf([teller], 1)).toBeUndefined();
-    expect(listenerOf([teller, person(2)], 2, (n) => (n === 2 ? asleep : {}))).toBeUndefined();
-    expect(listenerOf([teller, person(2)], 0, () => asleep)).toBeUndefined();
+    // One of them sleeps, out in the open or in the hut they share.
+    for (const indoors of [false, true]) {
+      for (const sleeper of [1, 2]) {
+        const state = (n: number) => ({ indoors, ...(n === sleeper && asleep) });
+        expect(listenerOf([teller, person(2)], 0, state)).toBeUndefined();
+      }
+      expect(listenerOf([teller, person(2)], 0, () => ({ indoors }))).toBe(2);
+    }
     const child = person(2, { birth: NOW - 5.5 * 8 * TICKS_PER_DAY });
     expect(listenerOf([teller, child], 2)).toBeUndefined();
     const older = { ...child, birth: NOW - 6.5 * 8 * TICKS_PER_DAY };
@@ -362,36 +379,40 @@ describe('talk', () => {
 });
 
 describe('a story on its way', () => {
-  it('mostly keeps its meaning and sometimes turns; it grows now and then', () => {
-    let [heard, turned, grown] = [0, 0, 0];
-    for (let seed = 1; seed <= 25; seed++) {
-      const { persons, feuds } = generateGroup({ seed, tick: NOW, size: 36 }).people;
-      const event = land(seed);
-      const eyes = persons.map((p) => {
-        const reader = { id: p.id, traits: p.traits, feelings: p.feelings, touch: null };
-        const judged = readEvent(event, reader, seed);
-        return p.id % 2 && judged ? { ...p, beliefs: [belief(seed, judged)] } : p;
-      });
-      const people = village(eyes, feuds);
-      const scene = { seed, tick: NOW, whereabouts: places(people, 0.3), find: known(event) };
-      const after = tellStories(
-        people,
-        persons.map((p) => p.id),
-        scene,
-      );
-      for (const t of after.told) {
-        if (t.heard !== 'new') continue;
-        const own = after.people.persons.find((p) => p.id === t.listener)?.beliefs[0] as Belief;
-        heard++;
-        if (own.reading !== t.reading) turned++;
-        if (own.grown > 0) grown++;
+  it('mostly keeps its meaning, sometimes becomes another miracle or none, and grows', () => {
+    for (const feelings of [null, { love: 4, fear: 4, awe: 4 }]) {
+      let [heard, turned, shrugged, grown] = [0, 0, 0, 0];
+      for (let seed = 1; seed <= 60; seed++) {
+        const { persons, feuds } = generateGroup({ seed, tick: NOW, size: 36 }).people;
+        const event = land(seed);
+        const eyes = persons.map((p) => {
+          const own = { ...p, feelings: feelings ?? p.feelings };
+          const judged = readEvent(event, { ...own, touch: null }, seed);
+          return p.id % 2 && judged ? { ...own, beliefs: [belief(seed, judged)] } : own;
+        });
+        const people = village(eyes, feuds);
+        const scene = { seed, tick: NOW, whereabouts: places(people, 0.3), find: known(event) };
+        const all = persons.map((p) => p.id);
+        const after = tellStories(people, all, scene);
+        for (const t of after.told) {
+          if (t.heard !== 'new') continue;
+          const own = after.people.persons.find((p) => p.id === t.listener)?.beliefs[0] as Belief;
+          heard++;
+          if (own.reading === Chance) shrugged++;
+          else if (own.reading !== t.reading) turned++;
+          if (own.grown > 0) grown++;
+        }
       }
+      expect(heard).toBeGreaterThan(250);
+      // Another miracle: only such a story is told on.
+      expect(turned / heard).toBeGreaterThan(0.06);
+      expect(turned / heard).toBeLessThan(0.25);
+      // Nothing special.
+      expect(shrugged / heard).toBeGreaterThan(0.04);
+      expect(shrugged / heard).toBeLessThan(0.3);
+      expect(grown / heard).toBeGreaterThan(0.08);
+      expect(grown / heard).toBeLessThan(0.4);
     }
-    expect(heard).toBeGreaterThan(100);
-    expect(turned / heard).toBeGreaterThan(0.02);
-    expect(turned / heard).toBeLessThan(0.25);
-    expect(grown / heard).toBeGreaterThan(0.08);
-    expect(grown / heard).toBeLessThan(0.4);
   });
 
   it('grows more often with some tellers, and never beyond its largest', () => {
@@ -449,7 +470,7 @@ describe('a chain', () => {
     const seen = { witness: 0, differs: 0, forgotten: 0, gone: 0 };
     const [forgot, again] = [new Set<string>(), new Set<string>()];
     let people: People = GROUP;
-    for (let day = DAY; day < DAY + 130; day++) {
+    for (let day = DAY; day < DAY + 160; day++) {
       const start = day * TICKS_PER_DAY;
       const find = known(...events);
       const before = people;
@@ -505,7 +526,7 @@ describe('a chain', () => {
     // Each way to end comes up.
     expect(Object.values(seen)).not.toContain(0);
     expect(again.size).toBeGreaterThan(0);
-    // Nor does any story go on for ever: even a kindness is forgotten within a hundred days.
+    // Nor does any story go on for ever: even a kindness is forgotten within 130 days.
     expect(people.persons.flatMap((p) => p.beliefs)).toEqual([]);
   });
 });

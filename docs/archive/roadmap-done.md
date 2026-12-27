@@ -386,8 +386,8 @@ Design: "Fog of war" and "Save system" in ARCHITECTURE.md; followers do not exis
   Cost: the chronicle's line of the people budget (~0.5 ms per game hour for 150, spread).
   Depends on: M5-33.
   Done (2026-12-27): `sim/beliefs/rumour.ts` (who tells whom, trust, hearing, `chainOf`), `RUMOUR`, traits that lean to `trust` and `growth`, signal `StoryTold`. The save format did not change. See "Beliefs" in [chronicle](../systems/chronicle.md).
-  Not as designed: news comes first; a story grows old from the day of the event, and what is old, doubtful or lighter than all they have is not kept; an echo makes nobody surer; the *told* bonus is 24 instead of 30, so that stories turn now and then; walls of huts are in the way. Telling costs 0.3-1.7 ms per game hour for 150 people, not ~0.5.
-  Left over: sentences per growth step (M5-35), standing still to talk (M5-47), the pace of winning a village (M5-40).
+  Not as designed: news comes first; a story grows old from the day of the event, and what is old, doubtful or lighter than all they have is not kept; an echo makes nobody surer; the *told* bonus is 12 instead of 30, so that stories visibly turn; walls of huts are in the way. Telling costs 0.3-2.0 ms per game hour for 150 people, not ~0.5.
+  Left over: sentences per growth step (M5-35), standing still to talk (M5-47), the pace of winning a village (M5-40), whether a village grows sure too fast (M5-41).
 
 ## Design tasks
 

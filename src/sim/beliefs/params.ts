@@ -10,7 +10,7 @@ export const READING = {
   /** ...and whoever they love or hate, at a regard of 100. */
   bond: 22,
   /** For the reading of whoever told them (M5-34). */
-  told: 24,
+  told: 12,
   /** Chance, for each person, event and reading: from 0 to this. */
   noise: 15,
   /** A term smaller than this is no reason to give. */

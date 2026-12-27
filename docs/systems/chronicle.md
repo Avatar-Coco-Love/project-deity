@@ -125,7 +125,7 @@ Systems report in the middle of their step, so the sim looks for witnesses (`loo
 - *traits*: registry entries name the readings they lean to (devout to mercy and wonder, timid to wrath, doubting to chance, ...): an `Effect` with `on: 'reading'`.
 - *touched*: were they helped or harmed (32), or their spouse, parents, children or siblings (22), or someone they love or hate (up to 22 by the bond). Harm is read as wrath, or a little less as neglect, help as mercy; what happens to an enemy the other way round.
 - *feelings*: who loves the god sees mercy, who fears it wrath, who is in awe wonder. This lets villages drift apart, so its share is at most 25 points each. They are the feelings of the moment, without this event.
-- *told*: a listener's bonus for the teller's reading (24). Witnesses have none.
+- *told*: a listener's bonus for the teller's reading (12). Witnesses have none.
 - *noise*: 0-15 from `hashToUnit(seed, event, person, reading)`. No stream, so nothing depends on order.
 
 The highest score wins, certainty is 30 to 95 by its lead over the second. `why` is the largest term of 5 points or more; the base is never the reason, as it is the same for all and would nearly always win ("nothing special"). The event's `by` is **not** a term: nobody can feel the truth.
@@ -144,24 +144,33 @@ How often each comes out (40 generated groups each, five deeds; love, fear and a
 - **Who talks.** Teller and listener are awake, the listener is 6 or older. Walls are in the way: outdoors with outdoors, or both in the same hut. Praying and working people talk too, if somebody is near.
 - **What they tell**: what weighs most (weight x certainty x growth x freshness) *of what the listener has not heard of*, else what weighs most. Without news first, the greatest deed would be repeated for days and a smaller one after it would hardly be told. Never `chance`, never under 20 certainty, never what weighs less than 4 of 100. **Freshness counts from the day of the event**, not from when the teller heard it: otherwise retelling would renew a story for ever.
 - **Trust** 0-1: 0.75, +0.2 for spouses, parents, children and siblings, +-0.3 by the listener's regard for the teller, -0.5 between houses at feud, and the listener's traits (devout and kind +0.1, sociable +0.05, solitary -0.1, doubting -0.25). Below 0.35 nothing is believed or stored: across a feud only kin and good friends are.
-- Otherwise the listener reads the event for themselves with the *told* bonus. In a founding group 4-6 % of the stories about raised land turn when first heard; a story told as the wonder most take it for turns in about 3 % of the cases, as wrath in 31 %.
+- Otherwise the listener reads the event for themselves with the *told* bonus, so most stories keep their reading and some turn. Measured on the first day after a great shaping 700 m away at noon (40 founding / 40 villages without faith, of all tellings that were believed as something new):
+
+  | | Raised land | Lowered land |
+  |---|---|---|
+  | turned to another miracle, and told on as that | 6.5 / 8.4 % | 9.5 / 6.4 % |
+  | turned to *chance*, and told no further | 8.1 / 15.8 % | 9.4 / 17.3 % |
+  | villages with a turn to another miracle | 29 / 31 of 40 | 39 / 27 of 40 |
+
+  With the bonus at 24 only 4 to 11 of the 40 had one. The price of 12: the listener's own character and feelings mostly win over an unusual version. A story of raised land as wrath turns with 61-73 % of its listeners, as wonder with 10-15 %, and somebody in great awe never takes it for wrath.
 - `certainty` = the teller's x trust x 0.85. `grown` goes up by one with a chance of 0.15, 0.1 more with a sociable, timid or restless teller and 0.1 less with a patient one. A grown story moves feelings by 20 % more per step and is worded larger ("the bolt burned the whole hill"): each kind gets its sentences per step with M5-35.
-- What would weigh less than 4 with the listener, or no more than the lightest of 16 beliefs they have, is not kept. (An event they *see* always is.) So it is rare that somebody forgets a story and hears it again (about 1 in 20 of those heard, with a deed a day), and none goes round for ever.
+- What would weigh less than 4 with the listener, or no more than the lightest of 16 beliefs they have, is not kept. (An event they *see* always is.) So it is rare that somebody forgets a story and hears it again (about 1 in 15 of those heard, with a deed a day), and none goes round for ever.
 - **Who already believes something about the event** becomes surer when told the same (a fifth of what is missing to 95, x trust), but not from the one they have it from, nor from one who has it from them. They change their mind only if the new version is surer than their own; own eyes count 1.5 times. That does not protect *chance*: who thought nothing of the rain can be talked into a miracle. Nobody is talked into *chance* by hearing of a miracle. Being surer changes nothing but the certainty; a changed mind is a new belief, with its teller, hops and tick.
-- **Chains never go round.** A chain is followed only while `hops` falls from one person to the next. If the teller's belief has as many hops or more by now (they forgot and heard it again, or changed their mind), it ends there: "Ana tells it differently now". Nothing has to be checked when telling, and who has forgotten can hear the story back. At 63 hops the number stops, so such a chain ends at once; in villages of 40 at most 4 were seen.
+- **A village talks itself into certainty.** Not counting the echo only stops two people from confirming their own story to each other; the rest of the village still does, and by the third day nearly everyone is sure, however doubtful the source: from one witness at 45 % the believers come to 47 % on average after a day and 86 % after three (30 villages; a tenth of them below 73, a tenth above 90). Accepted; M5-41 judges how it feels.
+- **Chains never go round.** A chain is followed only while `hops` falls from one person to the next. If the teller's belief has as many hops or more by now (they forgot and heard it again, or changed their mind), it ends there: "Ana tells it differently now". Nothing has to be checked when telling, and who has forgotten can hear the story back. At 63 hops the number stops, so such a chain ends at once; in villages of 40 at most 5 were seen.
 - **No state of its own**, so nothing of it is saved: who tells whom follows from seed, tick and where people are. If several tell in one tick (ids 400 apart), they do so in the order of their ids.
 
 How far it gets (40 villages of 30-42 people on flat land, seeds 1-40; median of all inhabitants, a tenth to a fifth of whom are too small to believe anything; great = 160 m moved, small = 16 m):
 
 | Deed | Saw it | After 3 h | 12 h | 24 h | Half know within 12 h |
 |---|---|---|---|---|---|
-| great, 400 m away, by day (7:00, noon, 17:00) | 50 % | 74-77 % | 77-86 % | 87 % | 120 of 120 |
-| great, 700 m, by day | 24-25 % | 54-63 % | 66-85 % | 86 % | 114 of 120 |
-| great, 400 / 700 m, 21:00 | 23 / 10 % | the same | 66 / 45 % | 86 / 85 % | 32 / 14 of 40 |
+| great, 400 m away, by day (7:00, noon, 17:00) | 50 % | 74-76 % | 77-86 % | 87 % | 120 of 120 |
+| great, 700 m, by day | 24-25 % | 54-61 % | 66-85 % | 86 % | 114 of 120 |
+| great, 400 / 700 m, 21:00 | 23 / 10 % | the same | 66 / 45 % | 86 / 85 % | 31 / 13 of 40 |
 | great, 400 / 700 m, 2:00 | 8 / 3 % | the same | 71 / 46 % | 83 / 71 % | 28 / 17 of 40 |
-| small, 700 m, by day | 24-25 % | 46-52 % | 56-82 % | 84-85 % | 107 of 120 |
-| small, 400 / 700 m, 21:00 | 23 / 10 % | the same | 49 / 29 % | 84 / 78 % | 19 / 2 of 40 |
-| small, 400 / 700 m, 2:00 | 8 / 3 % | the same | 52 / 21 % | 79 / 35 % | 21 / 7 of 40 |
+| small, 700 m, by day | 24-25 % | 46-52 % | 56-81 % | 85 % | 107 of 120 |
+| small, 400 / 700 m, 21:00 | 23 / 10 % | the same | 46 / 29 % | 84 / 77 % | 18 / 2 of 40 |
+| small, 400 / 700 m, 2:00 | 8 / 3 % | the same | 52 / 21 % | 79 / 35 % | 20 / 6 of 40 |
 
 So a deed by day is the talk of the village within hours; one at night waits for the morning, and if nobody woke (13 of 40 at 700 m, 3 of 40 at 400 m) there is no story. A stroke a day for 20 days ends in silence about 10 days after the last one, with the settled feelings where they are without rumour (+-1).
 
@@ -185,7 +194,7 @@ So a deed by day is the talk of the village within hours; one at night waits for
 | Awe: only bolts, two a day | 26, 41, 52, 57, then falling | never: wonders must vary |
 | One rain, then nothing | 19, 18, 18, 17 | never |
 
-**With rumour it goes faster** than this table, which counts neither listeners nor their growing certainty. One great shaping 500 m from a village without faith (20 seeds, settled feelings of 4): 18 % take it for a wonder and 19 % for chance at once; three days later 70 % and 9 %, at a certainty of 84 instead of 46, and devotion is 17.6 instead of 12. M5-40 has to tune with that.
+**With rumour it goes faster** than this table, which counts neither listeners nor their growing certainty. One great shaping 500 m from a village without faith (20 seeds, settled feelings of 4): 18 % take it for a wonder and 19 % for chance at once; three days later 70 % and 12 %, at a certainty of 82 instead of 46, and devotion is 17.1 instead of 12. M5-40 has to tune with that.
 
 Afterwards, without new deeds: love still 40 after ten more days, fear 38 after three. That is the character the three have in DESIGN.md. Income has to allow it: one believer's day of worship pays for one rain or two bolts (M5-38). A shower adds about 0.2 to `wetness`, so a dry spell takes several. A played village mixes all three; M5-40 tests the numbers with the real rules.
 
@@ -231,7 +240,7 @@ Measured on made-up events and beliefs, node 22, 4-core VM (M5-32, M5-33); an es
 - **Witnesses of an event**, 150 people by day, 120 of whom see it: 0.1-0.4 ms while they believe little, 0.8-1.3 ms (p95 1.4-1.7) if every one of them holds 16 beliefs and has to let one go for it; at night 0.05 and 0.2 ms. The first events after a start take 2-3 ms, before the code is compiled. That is ten times the 10 us guessed in D-01 and more, as whoever sees it needs their feelings first. It comes only with a new event, not with each dab of a stroke or in any other tick.
 - **The start of a day** with 2,400 beliefs: looking for faint ones 0.5-0.8 ms, sweeping and letting go 0.2-0.8 ms by the number of events. **Feelings** of 150 people with 16 beliefs each: 0.4-0.7 ms, only when asked for.
 - **Accepted exception:** a new event that is witnessed and the start of a day are rare single steps and may take more than 1 ms. They stay within the longest frame of the village, 3 (8) ms: estimated 5-7 ms on a CPU four times slower, not yet measured there nor on a phone (M5-41).
-- **Telling**, 150 people who all stand within reach of each other: 0.3-0.6 ms per game hour with one story, 1.1 with 8 beliefs each and 1.6-1.7 with 16, of which most are new to the listener (p95 2.3), spread over the 150 ticks at which somebody tells. That is above the ~0.5 ms guessed in D-01 when much has happened: whoever hears news needs their feelings first. One telling takes 0.005-0.016 ms (p95). In the whole sim, four days with nine deeds in the first three: 1.8 ms per game hour with everything around it (with the profiler on), so ~0.15 ms per frame at 100x and nothing to see at 1x. Changed beliefs make new records of the people up to 130 times an hour, so the movement takes those over without looking at the settlements again.
+- **Telling**, 150 people who all stand within reach of each other: 0.3-0.6 ms per game hour with one story, 0.9-1.1 with 8 beliefs each and 1.4-2.0 with 16, of which most are new to the listener (p95 up to 2.4), spread over the 150 ticks at which somebody tells. That is above the ~0.5 ms guessed in D-01 when much has happened, and accepted, as the average budget holds: whoever hears news needs their feelings first. One telling takes 0.005-0.016 ms (p95). In the whole sim, four days with nine deeds in the first three: 1.8 ms per game hour with everything around it (with the profiler on), so ~0.15 ms per frame at 100x and nothing to see at 1x. Changed beliefs make new records of the people up to 130 times an hour, so the movement takes those over without looking at the settlements again.
 - Budget for all of it: 0.2 ms per frame on average at 100x on the VM, no step over 1 ms but for that exception, within the budget of people in [simulation](simulation.md). Memory under 2 MB.
 
 ## Left out on purpose
