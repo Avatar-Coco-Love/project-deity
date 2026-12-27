@@ -425,8 +425,10 @@ export function createMovementSystem(options: MovementSystemOptions): MovementSy
       (camp.stocks[r] as number) >= mealUnits(r, isAdult(person, tick));
     if (need === Need.Hunger) return least(Resource.Food);
     if (need === Need.Thirst) return least(Resource.Water);
-    // The fire lies in the open. Who is cold has their hut then.
-    if (wetOf(camp.sky) !== null) return need !== Need.Company;
+    // The fire lies in the open. Who is cold has their hut then, if they have one.
+    if (wetOf(camp.sky) !== null && need !== Need.Rest) {
+      return need === Need.Warmth && camp.huts.has(person.house);
+    }
     return need !== Need.Warmth || fireBurns(camp);
   };
 

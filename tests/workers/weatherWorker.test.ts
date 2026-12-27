@@ -227,6 +227,12 @@ describe('the reports of the sky over the settlements (M5-36)', () => {
       expect(reports(out).slice(0, 9)).toEqual(whole);
       const last = out.filter((m) => m.type === 'progress').pop();
       expect(last).toMatchObject({ step: (START + 4000) / 10 });
+      // Never that it is farther than its reports: the sim would take the hour for an ordinary one.
+      let told = 0;
+      for (const m of out) {
+        if (m.type === 'progress') told = m.step;
+        if (m.type === 'update') expect(m.step).toBeLessThanOrEqual(told);
+      }
     }
     // Opened again half an hour after the third: caught up before it is ready, without old events.
     const out: WeatherWorkerResponse[] = [];
@@ -285,6 +291,20 @@ describe('the reports of the sky over the settlements (M5-36)', () => {
     expect(client.reportDue(due + 400)).toBeUndefined();
     client.watch([]);
     expect(sent.at(-1)).toEqual({ type: 'watch', places: [] });
+  });
+
+  it('are waited for as long as the worker says anything', () => {
+    const clock = { t: 0 };
+    const { client, say } = quiet(clock);
+    client.setPlanet(data());
+    for (let i = 0; i < 4; i++) {
+      for (let ms = 0; ms < 0.7 * PATIENCE_MS; ms += 100) {
+        expect(client.reportDue(due)).toBeUndefined();
+        clock.t += 100;
+      }
+      say({ type: 'progress', step: START / 10 + i, reports: [] });
+    }
+    expect(client.reportDue(due)).toBeUndefined();
   });
 
   it('are ordinary ones after a failure, an error or a long silence', () => {

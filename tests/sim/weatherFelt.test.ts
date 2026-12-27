@@ -25,6 +25,7 @@ import {
 } from '../../src/sim';
 import type { HourReport, PlaceHour, WatchedPlace, WeatherSystem } from '../../src/sim/weather';
 import { hourDue } from '../../src/sim/weather';
+import type { GroundMemo } from '../../src/world/planetTerrain';
 
 const land = (airC = 18): SimWorld => ({
   standingWaterAt: () => 'none',
@@ -212,6 +213,18 @@ describe('a storm', () => {
     expect(state(fast)).toEqual(state(slow));
   });
 
+  it('that comes back within half a day is the same one, also when that is long ago', () => {
+    const hour = (end: Tick): Hour =>
+      (end >= at(1, 0) && end < at(1, 3)) || (end >= at(1, 8) && end < at(1, 18))
+        ? { storm: end < at(1, 14) ? 40 : 70, rain: 300, fell: 10 }
+        : {};
+    const sim = start(sky(hour));
+    runTo(sim, at(1, 9));
+    expect(sim.getView().settlements[0]?.sky.storm).toBe(at(1, 8) + 100);
+    runTo(sim, at(2, 0));
+    expect(kinds(sim, EventKind.Storm)).toMatchObject([{ tick: at(1, 0) + 100, numbers: [40] }]);
+  });
+
   it('is seen before the day begins, if it is told with its first tick', () => {
     const midnight = (tick: Tick): Tick | null => (tick % 400 === 0 ? tick : null);
     const sim = start(sky((end) => (end === at(1, 0) ? { storm: 90 } : {}), 0, midnight));
@@ -220,6 +233,39 @@ describe('a storm', () => {
     expect(storm?.tick).toBe(at(1, 0));
     const { persons } = sim.getView().people;
     expect(persons.some((p) => p.beliefs.some((b) => b.event === storm?.id))).toBe(true);
+  });
+});
+
+describe('people without a hut', () => {
+  it('do not wait at a dead fire for warmth: cold rain leaves them their day', () => {
+    // Too rough for any building, though walkers find their way.
+    const rough: SimWorld = {
+      ...land(-5),
+      elevationM: (x, y, z) => 100 + 4.9 * Math.sign(Math.sin(1e9 * x + 2e9 * y + 3e9 * z)),
+      rememberGround: () => ({}) as GroundMemo,
+      dryElevationM: () => 100,
+    };
+    const sim = start(
+      sky(() => ({ rain: 400, fell: 80 })),
+      {},
+      rough,
+    );
+    expect(sim.getView().layouts[0]?.huts).toHaveLength(0);
+    runTo(sim, at(1, 0));
+    const seen = new Map<Act, number>();
+    let all = 0;
+    for (let i = 0; i < 2 * 96; i++) {
+      run(sim, 100);
+      for (const { doing } of sim.getView().whereabouts) {
+        all++;
+        seen.set(doing.act, (seen.get(doing.act) ?? 0) + 1);
+        expect(doing.why).not.toBe(Need.Warmth);
+      }
+    }
+    const share = (act: Act): number => (seen.get(act) ?? 0) / all;
+    expect(share(Act.Sleep)).toBeGreaterThan(0.25);
+    expect(share(Act.Eat) + share(Act.Drink)).toBeGreaterThan(0.03);
+    expect(share(Act.Worship)).toBeGreaterThan(0.02);
   });
 });
 
@@ -289,6 +335,19 @@ describe('waiting for the weather', () => {
     expect(weather.refused).toBe(5);
     expect(seen.at(-1)).toBeLessThan(530);
     expect(seen.at(-1)).toBeGreaterThan(515);
+  });
+
+  it('shows the moment before the tick it waits for, wherever the frames fall', () => {
+    const sim = createSim({ startTick: 498, weather: sky(() => ({}), 6) });
+    const driver = createSimDriver(sim);
+    let shown = driver.renderTick;
+    for (let i = 0; i < 20; i++) {
+      const moved = driver.frame(0.07);
+      expect(driver.renderTick).toBeGreaterThanOrEqual(shown);
+      shown = driver.renderTick;
+      if (moved === 0 && sim.getView().tick === 499) expect(shown).toBeCloseTo(500, 4);
+    }
+    expect(shown).toBeGreaterThan(505);
   });
 
   it('can be paused and unpaused meanwhile', () => {

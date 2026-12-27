@@ -32,7 +32,7 @@ Pure rules without state; the movement system ("Movement") calls them at each pe
 **In rain and storm** (M5-36, `shelter.ts`; when it is one: `Sky` in "Settlements"):
 - The fire is out: it warms nobody, nobody sits by it, and it is not drawn. Whoever is cold goes to their hut.
 - A storm keeps everyone in their hut (`Act.Shelter`: awake, less alone) at all hours, rain only in free time and working hours; they still pray in it. What they have begun they finish, an urgent need still sends them out, and in a free hour of rain they go for a meal.
-- **Not for ever**: 12 h after a storm began, 6 h after the rain did, they live by their day again and only the cold drives them in. In 16 villages over a year nobody was at home for longer than 18 h, the night included.
+- **Not for ever**: 12 h after a storm began, 6 h after the rain did, they live by their day again and only the cold drives them in, if they have a hut: at a dead fire nobody waits for warmth. In 16 villages over a year nobody was at home for longer than 18 h, the night included.
 - Between sleep and shelter nobody walks: only what they do changes.
 - Awake in one hut they tell each other stories ("Rumour").
 

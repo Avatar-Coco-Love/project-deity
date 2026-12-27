@@ -50,7 +50,7 @@ A group of people, the place they live at and what they have in store. Pure, on 
 
 - **Rain is measured by what is normal for the place and season**, so a desert is not always dry nor a rainforest always wet; the 1.5 mm are so that rain can be seen.
 - **Water** brought home: as ever; in a dry spell x wetness, at least 0.2; in rain x 4, so the store fills within a few hours.
-- **Events** at the home, by nature: `Storm` when one begins (while it grows within 12 h it stays one event, with its worst hour), `DrySpell`, and `Rain` only when it was missed, with how much and the dry spell as its cause.
+- **Events** at the home, by nature: `Storm` when one begins (what grows or comes back within 12 h of its start stays one event, with its worst hour; a storm that belongs to an older event is not told anew), `DrySpell`, and `Rain` only when it was missed, with how much and the dry spell as its cause.
 - **For M5-37**: a shower of the god joins as more rain in the hour (`skyAfter`), under the same kinds.
 
 **How often** (8 planets, 4 years, 3,381 places up to 66 degrees; per place and year of 8 days):

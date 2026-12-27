@@ -217,9 +217,19 @@ export function createSettlementSystem(options: SettlementSystemOptions): Settle
   /** Tells of what has begun: how strong a storm is, how much the rain was missed. */
   const tellOfSky = (s: Settlement, before: Sky, now: Sky, storm: number, tick: Tick): void => {
     const report = { tick, by: Author.Nature, at: s.home, who: [s.id] };
-    // While it grows within its first half day it is the same event, which becomes heavier.
+    // While it grows within its first half day it is the same event, which becomes heavier. One that
+    // began as part of the storm before it belongs to that event, and is not news when that is older.
     const { ticks } = eventInfo(EventKind.Storm).mergeWithin ?? { ticks: 0 };
-    if (now.storm !== null && tick - now.storm <= ticks) {
+    const { storm: since } = now;
+    const told =
+      since === null
+        ? undefined
+        : [...chronicle.chronicle.events]
+            .reverse()
+            .find(
+              (e) => e.kind === EventKind.Storm && e.who[0] === s.id && e.tick >= since - ticks,
+            );
+    if (since !== null && tick - (told?.tick ?? since) <= ticks) {
       chronicle.record({ ...report, kind: EventKind.Storm, numbers: [storm] });
     }
     if (now.dry !== null && before.dry === null) {
