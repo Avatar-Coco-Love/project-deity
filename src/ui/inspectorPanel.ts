@@ -6,6 +6,7 @@
 import type { InspectorRow } from './inspectorFormat';
 import type { Card } from './placeCard';
 import { TIME_CONTROL_CLEARANCE_PX } from './timeControl';
+import { yieldTaps } from './yieldTaps';
 
 export interface InspectorPanel {
   /**
@@ -13,6 +14,8 @@ export interface InspectorPanel {
    * the title that calls `onAction`; null: none.
    */
   show(card: Card, raw?: readonly InspectorRow[], action?: string | null): void;
+  /** The next tap goes through the card (see `yieldTaps`). */
+  yieldTaps(): void;
   hide(): void;
   readonly visible: boolean;
   dispose(): void;
@@ -167,6 +170,7 @@ export function createInspectorPanel(
       visible = true;
       root.style.display = 'block';
     },
+    yieldTaps: () => yieldTaps(root),
     hide,
     get visible() {
       return visible;

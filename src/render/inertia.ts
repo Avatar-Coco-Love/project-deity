@@ -6,10 +6,7 @@
  * whatever the frame rate. Motion stops once the speed falls below a threshold.
  */
 
-/** Time constant (s) of the velocity decay: speed falls to ~37% after this long. */
-const INERTIA_TIME_CONSTANT_S = 0.35;
-/** Inertia stops below this speed (px/s). */
-export const INERTIA_STOP_SPEED = 15;
+import { GLIDE } from './cameraFeel';
 
 export class Inertia {
   readonly tau: number;
@@ -17,7 +14,7 @@ export class Inertia {
   #vx = 0;
   #vy = 0;
 
-  constructor(tau = INERTIA_TIME_CONSTANT_S, stopSpeed = INERTIA_STOP_SPEED) {
+  constructor(tau: number = GLIDE.tauS, stopSpeed: number = GLIDE.stopPxPerS) {
     this.tau = tau;
     this.stopSpeed = stopSpeed;
   }

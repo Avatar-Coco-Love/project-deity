@@ -2,46 +2,65 @@
  * Pure pointer-gesture recognizer (no DOM, no three.js).
  *
  * Fed with pointer down/move/up/cancel events (id, CSS-pixel position, millisecond timestamp) and
- * a periodic `update(now)`, it emits {@link GestureIntent}s: drags, pinches, releases with a fling
- * velocity, taps, double-taps and holds (with `holdDrags`, also what the finger does after one). Mouse and touch pointers are handled identically, so a
- * mouse double-click is a double-tap. Game logic never lives here; consumers map intents to camera
- * moves or (later) commands.
+ * a periodic `update(now)`, it emits {@link GestureIntent}s: drags, what two fingers mean (pinch,
+ * twist, tilt, slide), releases with a fling velocity, taps, double-taps, the slide after a double
+ * tap, and holds (with `holdDrags`, also what the finger does after one). Mouse and touch pointers are
+ * handled identically, so a mouse double-click is a double-tap. Game logic never lives here;
+ * consumers map intents to camera moves or commands. Every threshold is in `cameraFeel.ts`.
  */
 
-/** Max movement (CSS px) from the press position for a press to still count as a tap or hold. */
-export const TAP_SLOP_PX = 10;
-/** Max press duration (ms) for a tap. */
-const TAP_MAX_DURATION_MS = 300;
-/** Max time (ms) from the first tap's release to the second tap's press for a double-tap. */
-export const DOUBLE_TAP_INTERVAL_MS = 300;
-/** Max distance (CSS px) between the two taps of a double-tap. */
-const DOUBLE_TAP_SLOP_PX = 40;
-/** Press duration (ms) without moving after which a hold fires. */
-export const HOLD_MS = 500;
-/** Only pointer samples from the last this-many ms before release count toward fling velocity. */
-const VELOCITY_WINDOW_MS = 100;
-/**
- * A pointer that has not moved for this long (ms) before lift-off counts as stopped: no fling.
- * pointermove is frame-aligned, so this also tolerates main-thread frames of up to ~60 ms.
- */
-export const POINTER_STOPPED_MS = 60;
-/** Release speeds (px/s) below this give no fling. */
-const FLING_MIN_SPEED = 60;
-/** Fling speeds are capped to this (px/s) to tame noisy samples. */
-export const FLING_MAX_SPEED = 6000;
-/** Pinches with fingers closer than this (px) are ignored (scale would be unstable). */
-const MIN_PINCH_DISTANCE_PX = 4;
+import { GLIDE, TAP, TWO_FINGERS } from './cameraFeel';
+
+/** Fingers closer than this (px) are not measured against each other (scale and angle would jump). */
+const MIN_APART_PX = 4;
 
 /** What the recognizer reports. Positions and deltas are CSS pixels; velocities are px/s. */
 export type GestureIntent =
   /** First pointer went down: stop any camera animation. */
   | { readonly type: 'grab'; readonly x: number; readonly y: number }
-  /** Single pointer moved, or the midpoint of two pointers moved. */
-  | { readonly type: 'drag'; readonly dx: number; readonly dy: number }
-  /** Two-pointer distance changed by `scale` (new / previous; > 1 = fingers apart = zoom in). */
-  | { readonly type: 'pinch'; readonly scale: number; readonly x: number; readonly y: number }
-  /** Last pointer lifted. Velocity is zero unless the pointer was flung. */
-  | { readonly type: 'release'; readonly vx: number; readonly vy: number }
+  /**
+   * Single pointer moved to (x, y) by (dx, dy). `isClear`: it has left the place it was pressed at,
+   * so this is no trembling tap.
+   */
+  | {
+      readonly type: 'drag';
+      readonly x: number;
+      readonly y: number;
+      readonly dx: number;
+      readonly dy: number;
+      readonly isClear: boolean;
+    }
+  /**
+   * Two pointers moved. (x, y) is the middle between them, which went by (dx, dy). Of what they do
+   * only that is told which they clearly mean; the rest keeps its neutral value.
+   */
+  | {
+      readonly type: 'fingers';
+      readonly x: number;
+      readonly y: number;
+      readonly dx: number;
+      readonly dy: number;
+      /** New / previous distance; > 1 = apart = zoom in. */
+      readonly scale: number;
+      /** Radians, + = clockwise on the screen. */
+      readonly twist: number;
+      /** Px up (+) or down that both went, to tilt. */
+      readonly tilt: number;
+      /** The ground is to move with (dx, dy): anything but a tilt is on. */
+      readonly carries: boolean;
+      /** Both went sideways: moving the ground is what they mean. */
+      readonly slides: boolean;
+    }
+  /** Tapped at (x, y) and pressed again: the pointer went by `dy` since, to zoom with one thumb. */
+  | { readonly type: 'slideZoom'; readonly x: number; readonly y: number; readonly dy: number }
+  /** Last pointer lifted at (x, y). Velocity is zero unless the pointer was flung. */
+  | {
+      readonly type: 'release';
+      readonly x: number;
+      readonly y: number;
+      readonly vx: number;
+      readonly vy: number;
+    }
   | { readonly type: 'tap'; readonly x: number; readonly y: number }
   /** Second tap of a double-tap (fires instead of a second `tap`). */
   | { readonly type: 'doubleTap'; readonly x: number; readonly y: number }
@@ -67,6 +86,26 @@ interface TrackedPointer {
   readonly startY: number;
 }
 
+/** What two fingers can mean; more than one at a time if each is clear. */
+type Meaning = 'pinch' | 'twist' | 'tilt' | 'slide';
+
+/** Two fingers since they came down. */
+interface Pair {
+  /** Where each was then. */
+  readonly ax: number;
+  readonly ay: number;
+  readonly bx: number;
+  readonly by: number;
+  /** Angle of the line between them since then, whole turns included. */
+  turn: number;
+  /** As of the last look at them. */
+  x: number;
+  y: number;
+  apart: number;
+  angle: number;
+  readonly on: Set<Meaning>;
+}
+
 /**
  * Release velocity (px/s) from recent move samples: displacement between the oldest sample within
  * `windowMs` of `now` (or, when only the newest is that recent, the one before it if within
@@ -77,9 +116,9 @@ interface TrackedPointer {
 export function estimateVelocity(
   samples: readonly PointerSample[],
   now: number,
-  windowMs = VELOCITY_WINDOW_MS,
-  stoppedMs = POINTER_STOPPED_MS,
-  maxSpeed = FLING_MAX_SPEED,
+  windowMs: number = GLIDE.windowMs,
+  stoppedMs: number = GLIDE.restMs,
+  maxSpeed: number = GLIDE.maxPxPerS,
 ): { vx: number; vy: number } {
   const last = samples[samples.length - 1];
   if (!last || now - last.t > stoppedMs) return { vx: 0, vy: 0 };
@@ -103,18 +142,25 @@ export function estimateVelocity(
 
 /**
  * Multi-pointer gesture state machine. At most two pointers are tracked; extra pointers are
- * ignored. One pointer drags (with fling velocity on release); two pointers pinch and drag their
- * midpoint. Every change in pointer count re-baselines, so going 2 -> 1 fingers never jumps.
+ * ignored. One pointer drags (with fling velocity on release); two pointers pinch, twist, tilt or
+ * slide. Every change in pointer count re-baselines, so going 2 -> 1 fingers never jumps.
  */
 export class GestureTracker {
   readonly #emit: (intent: GestureIntent) => void;
   readonly #pointers = new Map<number, TrackedPointer>();
   /** Single-pointer samples for velocity; cleared whenever the pointer count changes. */
   #samples: PointerSample[] = [];
-  /** Previous two-pointer distance and midpoint. */
-  #pinchDist = 0;
-  #midX = 0;
-  #midY = 0;
+  #pair: Pair | null = null;
+  /**
+   * Time of the moves of two pointers that were not looked at yet. The browser tells of one finger
+   * after the other: between the two the picture is wrong, and a slide would look like a pinch.
+   */
+  #pairMoved: number | null = null;
+  /** This press may be the second tap of a double-tap, or begin a slide to zoom. */
+  #isSecond = false;
+  #isSliding = false;
+  /** When one of two pointers left. */
+  #wasTwoAt = -Infinity;
   // Per-gesture (first down to last up) bookkeeping for tap / hold.
   #gestureStart = 0;
   /** When the press was received: holds count from here (see {@link pointerDown}). */
@@ -149,6 +195,7 @@ export class GestureTracker {
   pointerDown(id: number, x: number, y: number, t: number, receivedAt = t): void {
     if (this.#pointers.has(id) || this.#pointers.size >= 2) return;
     this.#endHold();
+    this.#isSecond = this.#isSliding = false;
     if (this.#pointers.size === 0) {
       this.#gestureStart = t;
       this.#holdStart = Math.max(t, receivedAt);
@@ -157,9 +204,10 @@ export class GestureTracker {
       this.#holdFired = false;
       if (this.#lastTap) {
         const far =
-          t - this.#lastTap.t > DOUBLE_TAP_INTERVAL_MS ||
-          Math.hypot(x - this.#lastTap.x, y - this.#lastTap.y) > DOUBLE_TAP_SLOP_PX;
+          t - this.#lastTap.t > TAP.doubleMs ||
+          Math.hypot(x - this.#lastTap.x, y - this.#lastTap.y) > TAP.doublePx;
         if (far) this.#lastTap = null;
+        this.#isSecond = !far;
       }
       this.#emit({ type: 'grab', x, y });
     }
@@ -171,69 +219,78 @@ export class GestureTracker {
   pointerMove(id: number, x: number, y: number, t: number): void {
     const p = this.#pointers.get(id);
     if (!p) return;
+    if (this.#pairMoved !== null && this.#pairMoved !== t) this.#lookAtPair();
     const dx = x - p.x;
     const dy = y - p.y;
     p.x = x;
     p.y = y;
-    if (Math.hypot(x - p.startX, y - p.startY) > TAP_SLOP_PX) this.#moved = true;
+    const wasClear = this.#moved;
+    if (Math.hypot(x - p.startX, y - p.startY) > TAP.slopPx) this.#moved = true;
 
+    if (this.#pointers.size === 2) {
+      this.#pairMoved = t;
+      return;
+    }
+    if (dx === 0 && dy === 0) return;
     if (this.#holding) {
-      if (dx !== 0 || dy !== 0) this.#emit({ type: 'holdMove', x, y });
+      this.#emit({ type: 'holdMove', x, y });
       return;
     }
-    if (this.#pointers.size === 1) {
-      this.#samples.push({ t, x, y });
-      // Keep only what the velocity window can use (plus slack for the release sample).
-      const cutoff = t - 2 * VELOCITY_WINDOW_MS;
-      while (this.#samples.length > 2 && (this.#samples[0]?.t ?? t) < cutoff) {
-        this.#samples.shift();
+    if (this.#isSecond) {
+      // Still a tap, or the first move of a slide, which begins here.
+      if (!this.#moved) return;
+      this.#isSliding ||= !wasClear;
+      if (this.#isSliding) {
+        this.#emit({
+          type: 'slideZoom',
+          x: p.startX,
+          y: p.startY,
+          dy: wasClear ? dy : 0,
+        });
+        return;
       }
-      if (dx !== 0 || dy !== 0) this.#emit({ type: 'drag', dx, dy });
-      return;
     }
-
-    const [a, b] = this.#pair();
-    const dist = Math.hypot(b.x - a.x, b.y - a.y);
-    const midX = (a.x + b.x) / 2;
-    const midY = (a.y + b.y) / 2;
-    const mdx = midX - this.#midX;
-    const mdy = midY - this.#midY;
-    if (mdx !== 0 || mdy !== 0) this.#emit({ type: 'drag', dx: mdx, dy: mdy });
-    if (this.#pinchDist >= MIN_PINCH_DISTANCE_PX && dist >= MIN_PINCH_DISTANCE_PX) {
-      const scale = dist / this.#pinchDist;
-      if (scale !== 1) this.#emit({ type: 'pinch', scale, x: midX, y: midY });
+    this.#samples.push({ t, x, y });
+    // Keep only what the velocity window can use (plus slack for the release sample).
+    const cutoff = t - 2 * GLIDE.windowMs;
+    while (this.#samples.length > 2 && (this.#samples[0]?.t ?? t) < cutoff) {
+      this.#samples.shift();
     }
-    this.#pinchDist = dist;
-    this.#midX = midX;
-    this.#midY = midY;
+    this.#emit({ type: 'drag', x, y, dx, dy, isClear: this.#moved });
   }
 
   pointerUp(id: number, x: number, y: number, t: number): void {
     const p = this.#pointers.get(id);
     if (!p) return;
     if (x !== p.x || y !== p.y) this.pointerMove(id, x, y, t);
+    this.#lookAtPair();
     const wasSingle = this.#pointers.size === 1;
     // Velocity must be computed before the samples are cleared by the count change.
     const velocity =
-      wasSingle && this.#moved && !this.#holding
+      wasSingle &&
+      this.#moved &&
+      !this.#holding &&
+      !this.#isSliding &&
+      t - this.#wasTwoAt >= GLIDE.afterTwoMs
         ? estimateVelocity(this.#samples, t)
         : { vx: 0, vy: 0 };
     this.#pointers.delete(id);
     this.#endHold();
     if (!wasSingle) {
+      this.#wasTwoAt = t;
       this.#rebaseline(t);
       return;
     }
 
-    const fling = Math.hypot(velocity.vx, velocity.vy) >= FLING_MIN_SPEED;
-    this.#emit(fling ? { type: 'release', ...velocity } : { type: 'release', vx: 0, vy: 0 });
+    const fling = Math.hypot(velocity.vx, velocity.vy) >= GLIDE.minPxPerS;
+    this.#emit({ type: 'release', x: p.x, y: p.y, ...(fling ? velocity : { vx: 0, vy: 0 }) });
     this.#samples = [];
 
     const isTap =
       this.#maxPointers === 1 &&
       !this.#moved &&
       !this.#holdFired &&
-      t - this.#gestureStart <= TAP_MAX_DURATION_MS;
+      t - this.#gestureStart <= TAP.maxMs;
     if (!isTap) {
       this.#lastTap = null;
     } else if (this.#lastTap) {
@@ -247,24 +304,31 @@ export class GestureTracker {
 
   /** Pointer lost (browser cancel, lost capture): no tap, no fling. */
   pointerCancel(id: number, t: number): void {
-    if (!this.#pointers.delete(id)) return;
+    const p = this.#pointers.get(id);
+    if (!p) return;
+    this.#lookAtPair();
+    this.#pointers.delete(id);
     this.#endHold();
+    this.#isSecond = this.#isSliding = false;
     this.#moved = true; // disqualify tap/hold for the rest of this gesture
     this.#lastTap = null;
     if (this.#pointers.size === 0) {
       this.#samples = [];
-      this.#emit({ type: 'release', vx: 0, vy: 0 });
+      this.#emit({ type: 'release', x: p.x, y: p.y, vx: 0, vy: 0 });
     } else {
+      this.#wasTwoAt = t;
       this.#rebaseline(t);
     }
   }
 
-  /** Call regularly (e.g. every frame) with the current time; fires holds. */
+  /** Call regularly (e.g. every frame) with the current time; fires holds, looks at two fingers. */
   update(now: number): void {
-    if (this.#canHold() && now - this.#holdStart >= HOLD_MS) {
+    this.#lookAtPair();
+    if (this.#canHold() && now - this.#holdStart >= TAP.holdMs) {
       this.#holdFired = true;
       this.#holding = this.holdDrags;
       this.#lastTap = null;
+      this.#isSecond = false;
       const p = this.#pointers.values().next().value as TrackedPointer;
       // Where the finger is now: the ground followed its small moves (up to the slop).
       this.#emit({ type: 'hold', x: p.x, y: p.y });
@@ -279,7 +343,7 @@ export class GestureTracker {
   press(now: number): { readonly x: number; readonly y: number; readonly progress: number } | null {
     if (!this.#canHold()) return null;
     const p = this.#pointers.values().next().value as TrackedPointer;
-    const progress = Math.min(1, Math.max(0, (now - this.#holdStart) / HOLD_MS));
+    const progress = Math.min(1, Math.max(0, (now - this.#holdStart) / TAP.holdMs));
     return { x: p.x, y: p.y, progress };
   }
 
@@ -293,6 +357,9 @@ export class GestureTracker {
     this.#samples = [];
     this.#lastTap = null;
     this.#holding = false;
+    this.#pair = null;
+    this.#pairMoved = null;
+    this.#isSecond = this.#isSliding = false;
   }
 
   #endHold(): void {
@@ -301,22 +368,87 @@ export class GestureTracker {
     this.#emit({ type: 'holdEnd' });
   }
 
-  #pair(): [TrackedPointer, TrackedPointer] {
-    const it = this.#pointers.values();
-    return [it.next().value as TrackedPointer, it.next().value as TrackedPointer];
+  /** Tells what two pointers did since the last look. */
+  #lookAtPair(): void {
+    const pair = this.#pair;
+    if (this.#pairMoved === null || !pair) return;
+    this.#pairMoved = null;
+    const [a, b] = [...this.#pointers.values()] as [TrackedPointer, TrackedPointer];
+    const x = (a.x + b.x) / 2;
+    const y = (a.y + b.y) / 2;
+    const [dx, dy] = [x - pair.x, y - pair.y];
+    const apart = Math.hypot(b.x - a.x, b.y - a.y);
+    const canMeasure = apart >= MIN_APART_PX && pair.apart >= MIN_APART_PX;
+    const angle = Math.atan2(b.y - a.y, b.x - a.x);
+    const twist = canMeasure ? Math.atan2(...sinCos(angle - pair.angle)) : 0;
+    const scale = canMeasure ? apart / pair.apart : 1;
+    pair.turn += twist;
+    [pair.x, pair.y, pair.apart, pair.angle] = [x, y, apart, angle];
+    const { on } = pair;
+    const before = new Set(on);
+    this.#decide(pair, a, b);
+    // What begins now begins from here.
+    const isOn = (m: Meaning): boolean => before.has(m);
+    const tilts = isOn('tilt');
+    const carries = !tilts && before.size > 0;
+    if (before.size === 0) return;
+    this.#emit({
+      type: 'fingers',
+      x,
+      y,
+      dx,
+      dy,
+      scale: isOn('pinch') ? scale : 1,
+      twist: isOn('twist') ? twist : 0,
+      tilt: tilts ? -dy : 0,
+      carries,
+      slides: isOn('slide'),
+    });
+  }
+
+  /** Which gestures the fingers have gone far enough for ({@link TWO_FINGERS}). */
+  #decide(pair: Pair, a: TrackedPointer, b: TrackedPointer): void {
+    const { on } = pair;
+    const start = Math.hypot(pair.bx - pair.ax, pair.by - pair.ay);
+    const spread = Math.abs(pair.apart - start);
+    const turn = Math.abs(pair.turn);
+    // Both the same way: how far the one went that went less.
+    const both = (p: number, q: number): number =>
+      p * q > 0 ? Math.min(Math.abs(p), Math.abs(q)) : 0;
+    const across = both(a.x - pair.ax, b.x - pair.bx);
+    const along = both(a.y - pair.ay, b.y - pair.by);
+    const f = TWO_FINGERS;
+    const reached: [Meaning, number][] = [
+      ['pinch', start >= MIN_APART_PX ? spread / f.pinchPx : 0],
+      ['twist', Math.min((turn * 180) / Math.PI / f.twistDeg, (turn * pair.apart) / 2 / f.twistPx)],
+      // Up and down or sideways, not both; and no slide is meant by fingers that part or turn.
+      ['tilt', !on.has('slide') && along > across ? (along - spread / 2) / f.tiltPx : 0],
+      ['slide', !on.has('tilt') && across >= along ? (across - spread / 2) / f.slidePx : 0],
+    ];
+    reached.sort((p, q) => q[1] - p[1]);
+    for (const [meaning, share] of reached) {
+      if (share > (on.size > 0 ? f.laterFactor : 1)) on.add(meaning);
+    }
   }
 
   /** Resets per-segment baselines after the pointer count changed. */
   #rebaseline(t: number): void {
     this.#samples = [];
-    if (this.#pointers.size === 1) {
-      const p = this.#pointers.values().next().value as TrackedPointer;
-      this.#samples.push({ t, x: p.x, y: p.y });
-    } else if (this.#pointers.size === 2) {
-      const [a, b] = this.#pair();
-      this.#pinchDist = Math.hypot(b.x - a.x, b.y - a.y);
-      this.#midX = (a.x + b.x) / 2;
-      this.#midY = (a.y + b.y) / 2;
-    }
+    this.#pair = null;
+    this.#pairMoved = null;
+    const [a, b] = [...this.#pointers.values()];
+    if (a && b) {
+      this.#pair = {
+        ...{ ax: a.x, ay: a.y, bx: b.x, by: b.y },
+        turn: 0,
+        x: (a.x + b.x) / 2,
+        y: (a.y + b.y) / 2,
+        apart: Math.hypot(b.x - a.x, b.y - a.y),
+        angle: Math.atan2(b.y - a.y, b.x - a.x),
+        on: new Set(),
+      };
+    } else if (a) this.#samples.push({ t, x: a.x, y: a.y });
   }
 }
+
+const sinCos = (angle: number): [number, number] => [Math.sin(angle), Math.cos(angle)];

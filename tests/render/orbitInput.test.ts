@@ -1,17 +1,11 @@
+import * as THREE from 'three';
 import { afterEach, describe, expect, it, vi } from 'vitest';
 import type { GestureIntent } from '../../src/render/gestures';
 import { attachOrbitInput } from '../../src/render/orbitInput';
-import type { OrbitState } from '../../src/render/orbitCamera';
-import type { OrbitTarget } from '../../src/render/orbitController';
+import { OrbitCamera } from '../../src/render/orbitCamera';
 
-const STATE = {} as OrbitState;
-const ORBIT: OrbitTarget = {
-  state: STATE,
-  home: STATE,
-  rotate: () => undefined,
-  zoom: () => undefined,
-  altitudeRatio: () => 1,
-};
+const ORBIT = new OrbitCamera(new THREE.PerspectiveCamera(), 1);
+const RECT = { left: 0, top: 0, width: 400, height: 800 };
 
 afterEach(() => vi.unstubAllGlobals());
 
@@ -23,6 +17,7 @@ describe('attachOrbitInput', () => {
     const element = Object.assign(new EventTarget(), {
       style: { setProperty: () => undefined },
       setPointerCapture: () => undefined,
+      getBoundingClientRect: () => RECT,
     }) as unknown as HTMLElement;
     const intents: GestureIntent['type'][] = [];
     const input = attachOrbitInput(element, ORBIT, {
@@ -53,6 +48,7 @@ describe('attachOrbitInput', () => {
     const element = Object.assign(new EventTarget(), {
       style: { setProperty: () => undefined },
       setPointerCapture: () => undefined,
+      getBoundingClientRect: () => RECT,
     }) as unknown as HTMLElement;
     const intents: GestureIntent['type'][] = [];
     const input = attachOrbitInput(element, ORBIT, { onIntent: (i) => intents.push(i.type) });
@@ -70,5 +66,38 @@ describe('attachOrbitInput', () => {
     expect(intents).toContain('tap');
     input.detach();
     expect(touchEnd().defaultPrevented).toBe(false);
+  });
+
+  it('the right mouse button turns and tilts the view, the left one moves the ground', () => {
+    vi.stubGlobal('document', new EventTarget());
+    vi.stubGlobal('performance', { now: () => 1000 });
+    const element = Object.assign(new EventTarget(), {
+      style: { setProperty: () => undefined },
+      setPointerCapture: () => undefined,
+      getBoundingClientRect: () => RECT,
+    }) as unknown as HTMLElement;
+    const orbit = new OrbitCamera(new THREE.PerspectiveCamera(), 1, { distance: 1.05 });
+    attachOrbitInput(element, orbit);
+    const send = (type: string, button: number, clientX: number, clientY: number): void => {
+      const at = { pointerId: 1, pointerType: 'mouse', button, clientX, clientY };
+      element.dispatchEvent(Object.assign(new Event(type), at));
+    };
+    const { pitch, yaw } = orbit.state;
+    const tilt = orbit.pose.tilt;
+    send('pointerdown', 2, 200, 400);
+    send('pointermove', -1, 200, 360);
+    send('pointerup', 2, 200, 360);
+    expect(orbit.pose.tilt).toBeGreaterThan(tilt);
+    expect([orbit.state.pitch, orbit.state.yaw]).toEqual([pitch, yaw]);
+    send('pointerdown', 2, 200, 400);
+    send('pointermove', -1, 260, 400);
+    send('pointerup', 2, 260, 400);
+    expect(orbit.state.heading).toBeLessThan(-0.1);
+    const { heading } = orbit.state;
+    send('pointerdown', 0, 200, 400);
+    send('pointermove', -1, 200, 460);
+    send('pointerup', 0, 200, 460);
+    expect(orbit.state.heading).toBe(heading);
+    expect(orbit.state.pitch).not.toBe(pitch);
   });
 });

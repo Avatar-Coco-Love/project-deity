@@ -5,6 +5,7 @@
 
 import type { ShapeLandKind } from '../shared/commands';
 import { formatFaith } from './faithFormat';
+import { COMPASS_CLEARANCE_PX } from './compass';
 import { TIME_CONTROL_CLEARANCE_PX } from './timeControl';
 
 export interface PowerControl {
@@ -80,9 +81,9 @@ export function createPowerControl(
 
   const wide = window.matchMedia(WIDE);
   const place = (): void => {
-    // On a phone held upright: above the inspector (at most 36vh) over the time widget.
+    // Above the compass; on a phone held upright: above the inspector (at most 36vh) over the time widget.
     root.style.bottom = `calc(env(safe-area-inset-bottom, 0px) + ${
-      wide.matches ? '10px' : `${20 + TIME_CONTROL_CLEARANCE_PX}px + 36vh`
+      wide.matches ? `${12 + COMPASS_CLEARANCE_PX}px` : `${20 + TIME_CONTROL_CLEARANCE_PX}px + 36vh`
     })`;
   };
   place();

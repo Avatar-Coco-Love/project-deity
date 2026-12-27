@@ -1,11 +1,7 @@
 import { describe, expect, it } from 'vitest';
+import { GLIDE, TAP, TWO_FINGERS } from '../../src/render/cameraFeel';
 import {
-  DOUBLE_TAP_INTERVAL_MS,
-  FLING_MAX_SPEED,
   GestureTracker,
-  HOLD_MS,
-  POINTER_STOPPED_MS,
-  TAP_SLOP_PX,
   estimateVelocity,
   type GestureIntent,
   type GestureIntentType,
@@ -87,7 +83,7 @@ describe('estimateVelocity', () => {
       { t: 40, x: 100, y: 0 },
     ];
     expect(estimateVelocity(samples, 50).vx).toBeCloseTo(2500);
-    expect(estimateVelocity(samples, 40 + POINTER_STOPPED_MS + 1)).toEqual({ vx: 0, vy: 0 });
+    expect(estimateVelocity(samples, 40 + GLIDE.restMs + 1)).toEqual({ vx: 0, vy: 0 });
   });
 
   it('is zero with fewer than two recent samples and capped when huge', () => {
@@ -100,7 +96,7 @@ describe('estimateVelocity', () => {
       ],
       1,
     );
-    expect(Math.hypot(fast.vx, fast.vy)).toBeCloseTo(FLING_MAX_SPEED);
+    expect(Math.hypot(fast.vx, fast.vy)).toBeCloseTo(GLIDE.maxPxPerS);
   });
 });
 
@@ -124,8 +120,8 @@ describe('GestureTracker', () => {
     const { g, out } = setup();
     g.pointerDown(1, 0, 0, 0);
     const t = drag(g, 1, 0, 0, 300, 0, 0, 100);
-    g.pointerUp(1, 300, 0, t + POINTER_STOPPED_MS + 20);
-    expect(ofType(out, 'release')[0]).toEqual({ type: 'release', vx: 0, vy: 0 });
+    g.pointerUp(1, 300, 0, t + GLIDE.restMs + 20);
+    expect(ofType(out, 'release')[0]).toMatchObject({ vx: 0, vy: 0 });
   });
 
   it('detects a tap, not a drag fling', () => {
@@ -134,13 +130,13 @@ describe('GestureTracker', () => {
     g.pointerMove(1, 53, 62, 40);
     g.pointerUp(1, 53, 62, 80);
     expect(ofType(out, 'tap')).toEqual([{ type: 'tap', x: 50, y: 60 }]);
-    expect(ofType(out, 'release')[0]).toEqual({ type: 'release', vx: 0, vy: 0 });
+    expect(ofType(out, 'release')[0]).toMatchObject({ vx: 0, vy: 0 });
   });
 
   it('a press moving more than the slop is not a tap', () => {
     const { g, out } = setup();
     g.pointerDown(1, 0, 0, 0);
-    g.pointerMove(1, TAP_SLOP_PX + 2, 0, 50);
+    g.pointerMove(1, TAP.slopPx + 2, 0, 50);
     g.pointerMove(1, 0, 0, 100);
     g.pointerUp(1, 0, 0, 120);
     expect(ofType(out, 'tap')).toHaveLength(0);
@@ -149,12 +145,12 @@ describe('GestureTracker', () => {
   it('a long press is a hold, not a tap', () => {
     const { g, out } = setup();
     g.pointerDown(1, 10, 10, 0);
-    g.update(HOLD_MS - 1);
+    g.update(TAP.holdMs - 1);
     expect(ofType(out, 'hold')).toHaveLength(0);
-    g.update(HOLD_MS);
-    g.update(HOLD_MS + 100);
+    g.update(TAP.holdMs);
+    g.update(TAP.holdMs + 100);
     expect(ofType(out, 'hold')).toEqual([{ type: 'hold', x: 10, y: 10 }]);
-    g.pointerUp(1, 10, 10, HOLD_MS + 200);
+    g.pointerUp(1, 10, 10, TAP.holdMs + 200);
     expect(ofType(out, 'tap')).toHaveLength(0);
   });
 
@@ -164,9 +160,9 @@ describe('GestureTracker', () => {
     it('does not fire once the press moved, even if the finger comes back', () => {
       const { g, out } = setup();
       g.pointerDown(1, 10, 10, 0);
-      g.pointerMove(1, 10 + TAP_SLOP_PX + 1, 10, 100);
+      g.pointerMove(1, 10 + TAP.slopPx + 1, 10, 100);
       g.pointerMove(1, 10, 10, 200);
-      g.update(HOLD_MS + 500);
+      g.update(TAP.holdMs + 500);
       expect(held(out)).toBe(0);
       expect(g.press(300)).toBeNull();
     });
@@ -175,7 +171,7 @@ describe('GestureTracker', () => {
       const { g, out } = setup();
       g.pointerDown(1, 10, 10, 0);
       g.pointerMove(1, 14, 7, 100);
-      g.update(HOLD_MS);
+      g.update(TAP.holdMs);
       expect(ofType(out, 'hold')).toEqual([{ type: 'hold', x: 14, y: 7 }]);
     });
 
@@ -183,9 +179,9 @@ describe('GestureTracker', () => {
       const { g, out } = setup();
       g.pointerDown(1, 10, 10, 0);
       g.pointerDown(2, 90, 90, 100);
-      g.update(HOLD_MS + 100);
-      g.pointerUp(2, 90, 90, HOLD_MS + 200);
-      g.update(2 * HOLD_MS + 300);
+      g.update(TAP.holdMs + 100);
+      g.pointerUp(2, 90, 90, TAP.holdMs + 200);
+      g.update(2 * TAP.holdMs + 300);
       expect(held(out)).toBe(0);
     });
 
@@ -193,10 +189,10 @@ describe('GestureTracker', () => {
       const { g, out } = setup();
       g.pointerDown(1, 10, 10, 0);
       g.pointerCancel(1, 100);
-      g.update(HOLD_MS + 100);
+      g.update(TAP.holdMs + 100);
       g.pointerDown(1, 10, 10, 2000);
       g.pointerUp(1, 10, 10, 2100);
-      g.update(2000 + 2 * HOLD_MS);
+      g.update(2000 + 2 * TAP.holdMs);
       expect(held(out)).toBe(0);
     });
 
@@ -209,7 +205,7 @@ describe('GestureTracker', () => {
       expect(held(out)).toBe(0);
       expect(ofType(out, 'tap')).toHaveLength(1);
       g.pointerDown(1, 10, 10, 2000, 2700);
-      g.update(2700 + HOLD_MS);
+      g.update(2700 + TAP.holdMs);
       expect(held(out)).toBe(1);
     });
 
@@ -217,9 +213,9 @@ describe('GestureTracker', () => {
       const { g } = setup();
       expect(g.press(0)).toBeNull();
       g.pointerDown(1, 10, 20, 0);
-      expect(g.press(HOLD_MS / 2)).toEqual({ x: 10, y: 20, progress: 0.5 });
-      g.update(HOLD_MS);
-      expect(g.press(HOLD_MS)).toBeNull();
+      expect(g.press(TAP.holdMs / 2)).toEqual({ x: 10, y: 20, progress: 0.5 });
+      g.update(TAP.holdMs);
+      expect(g.press(TAP.holdMs)).toBeNull();
     });
   });
 
@@ -227,16 +223,16 @@ describe('GestureTracker', () => {
     const fast = setup();
     fast.g.pointerDown(1, 100, 100, 0);
     fast.g.pointerUp(1, 100, 100, 60);
-    fast.g.pointerDown(2, 105, 98, 60 + DOUBLE_TAP_INTERVAL_MS - 50);
-    fast.g.pointerUp(2, 105, 98, 60 + DOUBLE_TAP_INTERVAL_MS);
+    fast.g.pointerDown(2, 105, 98, 60 + TAP.doubleMs - 50);
+    fast.g.pointerUp(2, 105, 98, 60 + TAP.doubleMs);
     expect(ofType(fast.out, 'tap')).toHaveLength(1);
     expect(ofType(fast.out, 'doubleTap')).toHaveLength(1);
 
     const slow = setup();
     slow.g.pointerDown(1, 100, 100, 0);
     slow.g.pointerUp(1, 100, 100, 60);
-    slow.g.pointerDown(2, 100, 100, 60 + DOUBLE_TAP_INTERVAL_MS + 50);
-    slow.g.pointerUp(2, 100, 100, 60 + DOUBLE_TAP_INTERVAL_MS + 100);
+    slow.g.pointerDown(2, 100, 100, 60 + TAP.doubleMs + 50);
+    slow.g.pointerUp(2, 100, 100, 60 + TAP.doubleMs + 100);
     expect(ofType(slow.out, 'tap')).toHaveLength(2);
     expect(ofType(slow.out, 'doubleTap')).toHaveLength(0);
 
@@ -258,32 +254,18 @@ describe('GestureTracker', () => {
     expect(ofType(out, 'tap')).toHaveLength(2);
   });
 
-  it('pinch reports the distance ratio', () => {
-    const { g, out } = setup();
-    g.pointerDown(1, 100, 200, 0);
-    g.pointerDown(2, 200, 200, 10);
-    g.pointerMove(1, 50, 200, 30);
-    g.pointerMove(2, 250, 200, 40);
-    const scale = ofType(out, 'pinch').reduce((a, p) => a * p.scale, 1);
-    expect(scale).toBeCloseTo(2); // 100 px -> 200 px apart
-    const sum = sumDrag(out);
-    expect(sum.dx).toBeCloseTo(0); // symmetric pinch: midpoint back where it started
-    g.pointerUp(1, 50, 200, 50);
-    g.pointerUp(2, 250, 200, 60);
-    expect(ofType(out, 'tap')).toHaveLength(0);
-    expect(ofType(out, 'release').at(-1)).toEqual({ type: 'release', vx: 0, vy: 0 });
-  });
-
   it('2 -> 1 finger transition does not jump', () => {
     const { g, out } = setup();
     g.pointerDown(1, 100, 100, 0);
     g.pointerDown(2, 300, 100, 10);
-    g.pointerMove(2, 320, 100, 30);
+    g.pointerMove(2, 340, 100, 30);
     g.pointerUp(1, 100, 100, 40);
     out.length = 0;
-    g.pointerMove(2, 325, 103, 56);
-    expect(ofType(out, 'drag')).toEqual([{ type: 'drag', dx: 5, dy: 3 }]);
-    expect(ofType(out, 'pinch')).toHaveLength(0);
+    g.pointerMove(2, 345, 103, 56);
+    expect(ofType(out, 'drag')).toEqual([
+      { type: 'drag', x: 345, y: 103, dx: 5, dy: 3, isClear: true },
+    ]);
+    expect(ofType(out, 'fingers')).toHaveLength(0);
   });
 
   it('ignores a third pointer and unknown pointers', () => {
@@ -302,7 +284,7 @@ describe('GestureTracker', () => {
     g.pointerDown(1, 0, 0, 0);
     drag(g, 1, 0, 0, 200, 0, 0, 80);
     g.pointerCancel(1, 80);
-    expect(ofType(out, 'release')).toEqual([{ type: 'release', vx: 0, vy: 0 }]);
+    expect(ofType(out, 'release')).toEqual([{ type: 'release', x: 200, y: 0, vx: 0, vy: 0 }]);
     expect(ofType(out, 'tap')).toHaveLength(0);
     expect(g.pointerCount).toBe(0);
   });
@@ -313,14 +295,14 @@ describe('a hold that keeps its pointer (holdDrags, M4-04)', () => {
     const t = setup();
     t.g.holdDrags = true;
     t.g.pointerDown(1, 100, 100, 0);
-    t.g.update(HOLD_MS);
+    t.g.update(TAP.holdMs);
     return t;
   };
 
   it('moves are holdMove, not drag, and the lift is no fling and no tap', () => {
     const { g, out } = held();
-    drag(g, 1, 100, 100, 160, 0, HOLD_MS, 160);
-    g.pointerUp(1, 260, 100, HOLD_MS + 170);
+    drag(g, 1, 100, 100, 160, 0, TAP.holdMs, 160);
+    g.pointerUp(1, 260, 100, TAP.holdMs + 170);
     expect(ofType(out, 'drag')).toEqual([]);
     expect(ofType(out, 'holdMove').at(-1)).toMatchObject({ x: 260, y: 100 });
     expect(ofType(out, 'holdEnd')).toHaveLength(1);
@@ -333,39 +315,233 @@ describe('a hold that keeps its pointer (holdDrags, M4-04)', () => {
     g.holdDrags = true;
     g.pointerDown(1, 100, 100, 0);
     drag(g, 1, 100, 100, 80, 0, 0, 100);
-    g.update(HOLD_MS + 200);
+    g.update(TAP.holdMs + 200);
     expect(ofType(out, 'hold')).toEqual([]);
     expect(sumDrag(out).dx).toBeGreaterThan(50);
   });
 
   it('a second finger ends it and pinches from there', () => {
     const { g, out } = held();
-    g.pointerDown(2, 200, 100, HOLD_MS + 50);
+    g.pointerDown(2, 200, 100, TAP.holdMs + 50);
     expect(ofType(out, 'holdEnd')).toHaveLength(1);
-    g.pointerMove(2, 300, 100, HOLD_MS + 80);
-    expect(ofType(out, 'pinch').length).toBeGreaterThan(0);
+    g.pointerMove(2, 300, 100, TAP.holdMs + 80);
+    g.pointerMove(2, 310, 100, TAP.holdMs + 85);
+    g.update(TAP.holdMs + 86);
+    expect(ofType(out, 'fingers').some((i) => i.scale > 1)).toBe(true);
     expect(ofType(out, 'holdMove')).toEqual([]);
-    g.pointerUp(2, 300, 100, HOLD_MS + 90);
-    g.pointerMove(1, 140, 100, HOLD_MS + 120);
+    g.pointerUp(2, 310, 100, TAP.holdMs + 90);
+    g.pointerMove(1, 140, 100, TAP.holdMs + 120);
     expect(ofType(out, 'holdMove')).toEqual([]);
     expect(ofType(out, 'holdEnd')).toHaveLength(1);
   });
 
   it('a cancelled pointer ends it', () => {
     const { g, out } = held();
-    g.pointerCancel(1, HOLD_MS + 10);
+    g.pointerCancel(1, TAP.holdMs + 10);
     expect(ofType(out, 'holdEnd')).toHaveLength(1);
   });
 
   it('without it a hold leaves the pointer to the drag, as before', () => {
     const { g, out } = setup();
     g.pointerDown(1, 100, 100, 0);
-    g.update(HOLD_MS);
-    drag(g, 1, 100, 100, 80, 0, HOLD_MS, 100);
-    g.pointerUp(1, 180, 100, HOLD_MS + 100);
+    g.update(TAP.holdMs);
+    drag(g, 1, 100, 100, 80, 0, TAP.holdMs, 100);
+    g.pointerUp(1, 180, 100, TAP.holdMs + 100);
     expect(ofType(out, 'hold')).toHaveLength(1);
     expect(sumDrag(out).dx).toBeGreaterThan(50);
     expect(ofType(out, 'holdMove')).toEqual([]);
     expect(ofType(out, 'holdEnd')).toEqual([]);
+  });
+});
+
+describe('two fingers (M5-53)', () => {
+  type Way = (share: number) => [ax: number, ay: number, bx: number, by: number];
+  /** Two fingers along `way` (px from their places, 0..1), as a browser tells of them. */
+  function play(way: Way, steps = 30, from = [150, 500, 260, 380] as const) {
+    const { g, out } = setup();
+    const [ax, ay, bx, by] = from;
+    g.pointerDown(1, ax, ay, 0);
+    g.pointerDown(2, bx, by, 0);
+    for (let i = 1; i <= steps; i++) {
+      const [px, py, qx, qy] = way(i / steps);
+      g.pointerMove(1, ax + px, ay + py, i * 16);
+      g.pointerMove(2, bx + qx, by + qy, i * 16);
+      g.update(i * 16 + 1);
+    }
+    const all = ofType(out, 'fingers');
+    const sum = (key: 'dx' | 'dy' | 'tilt' | 'twist'): number =>
+      all.reduce((a, i) => a + i[key], 0);
+    return {
+      ...{ g, out, all, tilt: sum('tilt'), twist: sum('twist'), dx: sum('dx'), dy: sum('dy') },
+      scale: all.reduce((a, i) => a * i.scale, 1),
+    };
+  }
+  /** Both fingers turned about their middle by `rad`, and that far apart. */
+  const turnedBy =
+    (rad: number, wider = 1): Way =>
+    (s) => {
+      const [hx, hy] = [55, -60];
+      const k = 1 + (wider - 1) * s;
+      const [c, d] = [Math.cos(rad * s) * k, Math.sin(rad * s) * k];
+      const [x, y] = [hx * c - hy * d - hx, hx * d + hy * c - hy];
+      return [-x, -y, x, y];
+    };
+
+  it('a pinch only zooms, by the distance ratio less what was needed to begin', () => {
+    const p = play(turnedBy(0, 2));
+    const apart = Math.hypot(110, 120);
+    expect(p.scale).toBeLessThan(2);
+    expect(p.scale).toBeGreaterThan((2 * apart) / (apart + 2 * TWO_FINGERS.pinchPx));
+    expect([p.tilt, p.twist]).toEqual([0, 0]);
+    expect(p.all.every((i) => i.carries)).toBe(true);
+    expect(play(turnedBy(0, 0.5)).scale).toBeLessThan(0.6);
+  });
+
+  it('a twist only turns, clockwise positive', () => {
+    for (const rad of [0.8, -0.8]) {
+      const p = play(turnedBy(rad));
+      expect(p.twist / rad).toBeGreaterThan(0.7);
+      expect(p.twist / rad).toBeLessThan(1);
+      expect([p.tilt, p.scale]).toEqual([0, 1]);
+    }
+    // Across the seam of the angle, and all the way round.
+    expect(play(turnedBy(4), 90).twist).toBeGreaterThan(3.7);
+  });
+
+  it('a slide of both up or down only tilts, sideways it moves the ground', () => {
+    for (const steps of [1, 3, 30]) {
+      const up = play((s) => [0, -120 * s, 0, -110 * s], steps + 1);
+      expect(up.tilt).toBeGreaterThan(50);
+      expect([up.twist, up.scale]).toEqual([0, 1]);
+      expect(up.all.some((i) => i.carries)).toBe(false);
+    }
+    expect(play((s) => [4 * s, 120 * s, -4 * s, 120 * s]).tilt).toBeLessThan(-90);
+    const side = play((s) => [120 * s, 10 * s, 115 * s, 12 * s]);
+    expect([side.tilt, side.twist, side.scale]).toEqual([0, 0, 1]);
+    expect(side.dx).toBeGreaterThan(90);
+    expect(side.all.every((i) => i.carries && i.slides)).toBe(true);
+  });
+
+  it('nothing begins before its own dead zone', () => {
+    const f = TWO_FINGERS;
+    expect(play((s) => [0, 0, (f.pinchPx - 1) * s, 0]).all).toEqual([]);
+    expect(play(turnedBy(((f.twistDeg - 0.5) * Math.PI) / 180)).all).toEqual([]);
+    expect(play((s) => [0, -(f.tiltPx - 1) * s, 0, -(f.tiltPx - 1) * s]).all).toEqual([]);
+    // One finger that rests is no tilt.
+    expect(play((s) => [0, 0, 0, 90 * s]).tilt).toBe(0);
+  });
+
+  it('several go on at once if each is clear, a trembling one does not join in', () => {
+    const both = play(turnedBy(0.9, 1.8));
+    expect(both.scale).toBeGreaterThan(1.4);
+    expect(both.twist).toBeGreaterThan(0.5);
+    const pinch = play(turnedBy(((TWO_FINGERS.twistDeg + 3) * Math.PI) / 180, 2));
+    expect(pinch.twist).toBe(0);
+    expect(pinch.scale).toBeGreaterThan(1.6);
+  });
+
+  it('a gesture begins with no jump: what is told grows from nothing', () => {
+    for (const way of [turnedBy(0, 2), turnedBy(1), ((s) => [0, -90 * s, 0, -90 * s]) as Way]) {
+      const [first] = play(way, 90).all;
+      expect(Math.abs((first?.scale ?? 1) - 1)).toBeLessThan(0.02);
+      expect(Math.abs(first?.twist ?? 0)).toBeLessThan(0.02);
+      expect(Math.abs(first?.tilt ?? 0)).toBeLessThan(2);
+    }
+  });
+
+  it('nothing jumps when fingers are lifted, put back, swapped or lost', () => {
+    const { g, out } = play(turnedBy(0.5, 1.5));
+    const calm = (): void => {
+      for (const i of out) {
+        if (i.type === 'drag') expect(Math.hypot(i.dx, i.dy)).toBeLessThan(5);
+        if (i.type === 'fingers') expect([i.scale, i.twist, i.tilt]).toEqual([1, 0, 0]);
+        if (i.type === 'release') expect([i.vx, i.vy]).toEqual([0, 0]);
+      }
+      out.length = 0;
+    };
+    const at = (id: number): [number, number] => (id === 1 ? [130, 520] : [300, 330]);
+    g.pointerMove(1, ...at(1), 600);
+    g.pointerMove(2, ...at(2), 600);
+    g.update(600);
+    out.length = 0;
+    // 2 -> 1, the other one stays; then a third finger far away takes its place.
+    g.pointerUp(1, ...at(1), 610);
+    g.pointerMove(2, 302, 331, 620);
+    calm();
+    g.pointerDown(3, 40, 800, 630);
+    g.pointerMove(3, 42, 801, 640);
+    g.update(641);
+    calm();
+    // Swapped: the first of the two goes, another comes.
+    g.pointerUp(2, 302, 331, 650);
+    g.pointerDown(4, 350, 100, 655);
+    g.pointerMove(3, 43, 803, 660);
+    g.pointerMove(4, 351, 102, 660);
+    g.update(661);
+    calm();
+    g.pointerCancel(4, 670);
+    g.pointerMove(3, 45, 804, 680);
+    g.pointerCancel(3, 690);
+    calm();
+    expect(g.pointerCount).toBe(0);
+  });
+
+  it('the last finger of a pinch that leaves a moment later does not fling', () => {
+    const { g, out } = play(turnedBy(0, 2));
+    g.pointerUp(1, 95, 560, 490);
+    g.pointerMove(2, 330, 300, 500);
+    g.pointerMove(2, 350, 260, 510);
+    g.pointerUp(2, 350, 260, 512);
+    expect(ofType(out, 'release')).toMatchObject([{ vx: 0, vy: 0 }]);
+  });
+});
+
+describe('double tap and slide (M5-53)', () => {
+  const secondPress = () => {
+    const t = setup();
+    t.g.pointerDown(1, 100, 100, 0);
+    t.g.pointerUp(1, 100, 100, 60);
+    expect(ofType(t.out, 'tap')).toHaveLength(1);
+    t.g.pointerDown(1, 104, 98, 160);
+    t.out.length = 0;
+    return t;
+  };
+
+  it('zooms by how far it goes up or down, from where it became clear, and flings nothing', () => {
+    const { g, out } = secondPress();
+    for (let i = 1; i <= 20; i++) g.pointerMove(1, 104, 98 + 10 * i, 160 + 16 * i);
+    g.pointerUp(1, 104, 298, 490);
+    g.update(2000);
+    const zoom = ofType(out, 'slideZoom');
+    expect(zoom[0]).toEqual({ type: 'slideZoom', x: 104, y: 98, dy: 0 });
+    expect(zoom.reduce((a, i) => a + i.dy, 0)).toBe(180);
+    expect(out.map((i) => i.type)).not.toEqual(
+      expect.arrayContaining([expect.stringMatching(/^(drag|tap|doubleTap|hold)$/)]),
+    );
+    expect(ofType(out, 'release')).toMatchObject([{ vx: 0, vy: 0 }]);
+    // The next tap is a first one again.
+    g.pointerDown(1, 104, 298, 2100);
+    g.pointerUp(1, 104, 298, 2150);
+    expect(ofType(out, 'tap')).toHaveLength(1);
+  });
+
+  it('held still it is a hold, once, and with a power on shapes from there', () => {
+    const { g, out } = secondPress();
+    g.holdDrags = true;
+    g.pointerMove(1, 106, 98, 200);
+    g.update(160 + TAP.holdMs);
+    g.pointerMove(1, 160, 98, 700);
+    g.pointerUp(1, 160, 98, 800);
+    expect(out.map((i) => i.type)).toEqual(['hold', 'holdMove', 'holdEnd', 'release']);
+  });
+
+  it('a second finger makes two fingers of it', () => {
+    const { g, out } = secondPress();
+    g.pointerMove(1, 104, 150, 200);
+    g.pointerDown(2, 250, 150, 210);
+    g.pointerMove(2, 300, 150, 220);
+    g.pointerMove(2, 320, 150, 236);
+    g.update(240);
+    expect(ofType(out, 'fingers').some((i) => i.scale > 1)).toBe(true);
   });
 });
