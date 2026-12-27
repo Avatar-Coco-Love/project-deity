@@ -1,0 +1,43 @@
+import { it } from 'vitest';
+import * as THREE from 'three';
+import { writeFileSync } from 'node:fs';
+import { OrbitCamera } from '../src/render/orbitCamera';
+import { OrbitController } from '../src/render/orbitController';
+import { sharedPlanet } from './support/sharedPlanet';
+import { createPlanetTerrain, createPlanetDetail, planetDetailFields } from '../src/world/planetTerrain';
+import { createPlanetView } from '../src/world/planet';
+import { createTerrain } from '../src/world/terrain';
+const [W, H] = [412, 860], M = 6371, D = 180 / Math.PI;
+it('jerk', () => {
+  const out: string[] = [];
+  const ter: any = (() => { const data = sharedPlanet('deity', 128), view = createPlanetView(data), base = createTerrain('deity'); return createPlanetTerrain(base, createPlanetDetail(view.grid, planetDetailFields(data.fields as never, data.cellCount)!, base, 'deity')); })();
+  const hf = ter.heightAt ?? ter.height ?? Object.values(ter).find((f: any) => typeof f === 'function'); out.push(Object.keys(ter).join());
+  const surf = (x: number, y: number, z: number) => Math.max(0, ter.heightAt(x, y, z));
+  const places: [number, number, number][] = [];
+  for (let k = 0; k < 4000 && places.length < 8; k++) { const y = 1 - 2 * (k + .5) / 4000, a = k * 2.39996, q = Math.sqrt(1 - y * y), x = q * Math.sin(a), z = q * Math.cos(a);
+    if (Math.abs(y) > .8) continue; const h0 = surf(x, y, z) * M; const e = 50 / M; const hs = [surf(x + e, y, z), surf(x - e, y, z), surf(x, y + e, z), surf(x, y, z + e)].map((h) => h * M); const rise = Math.max(...hs) - Math.min(...hs);
+    if (h0 > 20 && rise > 5 && rise < 25 && k % 7 === 0) { places.push([Math.atan2(x, z), Math.asin(y), rise]); } }
+  out.push('rise in 100 m: ' + places.map((p) => p[2].toFixed(0)).join());
+  const quant = (a: number[], q: number) => a.slice().sort((x, y) => x - y)[Math.floor(q * (a.length - 1))]!;
+  for (const r of [60, 90, 180, 600]) for (const [name, dx, dy] of [['fwd', 0, 1], ['side', 1, 0], ['back', 0, -1]] as const) {
+    const eyeJ: number[] = [], ang: number[] = [], bent: number[] = []; let lifted = 0, n = 0;
+    for (const [yaw, pitch] of places) for (const h of [0, 2.1, 4.2]) {
+      const fov = 2 * Math.atan(Math.tan(25 / D) / (W / H)) * D;
+      const o = new OrbitCamera(new THREE.PerspectiveCamera(fov, W / H, 0.1, 100), 1, { pitch, yaw, heading: h, distance: 1 + r / M });
+      o.setSurface(surf); o.update(0);
+      const c = new OrbitController(o, { screen: () => ({ left: 0, top: 0, width: W, height: H }) });
+      const x0 = 206 - dx * 120, y0 = 480 - dy * 100; let t = 0; c.pointerDown(1, x0, y0, 0);
+      let pr: number | null = null, pv: number | null = null, pq: any = null, pw: number | null = null;
+      for (let i = 1; i <= 48; i++) {
+        t += 1000 / 60; c.pointerMove(1, x0 + dx * i * 5, y0 + dy * i * 5, t); c.update(1 / 60, t); o.update(1 / 60);
+        const p = o.camera.position, rad = p.length() * M; const q = o.camera.quaternion.clone();
+        const vel: number | null = pr === null ? null : rad - pr;
+        if (vel !== null && pv !== null) eyeJ.push(Math.abs(vel - pv));
+        if (pq) { const w = pq.angleTo(q) * D; if (pw !== null) ang.push(Math.abs(w - pw)); pw = w; }
+        pv = vel; pr = rad; pq = q; n++; if (o.clearance * M < 6.01) lifted++;
+      }
+    }
+    out.push(`${r}m ${name}: eye height change of speed per frame, m: p50 ${quant(eyeJ, .5).toFixed(3)} p95 ${quant(eyeJ, .95).toFixed(3)} max ${quant(eyeJ, 1).toFixed(2)} | view turn change per frame, deg: p95 ${quant(ang, .95).toFixed(3)} max ${quant(ang, 1).toFixed(2)} | camera pushed up by ground ${(100 * lifted / n).toFixed(0)}%`);
+  }
+  writeFileSync('/tmp/claude-0/s/061565025671/scratchpad/jerk.txt', out.join('\n'));
+});
