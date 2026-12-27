@@ -115,6 +115,29 @@ Open tasks that are not next, moved out of [ROADMAP.md](../ROADMAP.md) to keep i
   Acceptance: phone test by the owner, measured costs, tuning, tasks for phase B adjusted.
   Depends on: M5-09, M5-10, M5-51.
 
+- [ ] **M5-59 - Lift trees**
+  Goal: pull up a tree and make something of it.
+  Acceptance: a hold on a tree near the camera lifts it; set down at the store of a settlement it becomes wood there, elsewhere it lies or is put back; what was taken stays gone (a saved, capped list beside the generated plants, which never change); witnesses read it by who they are; a need "no wood" joins the registry of M5-40. Tests: picking a tree, wood gained once, caps, saves, determinism.
+  Notes: idea of the owner, 2026-12-27; "Touch what is there, call what is not" in DESIGN.md. Plants are drawn from chunk data and have no ids yet: find a stable one first. Rocks after trees. M5-49 later gives the wood a place, and M5-07 lets it speed up a building site.
+  Depends on: M5-58.
+
+- [ ] **M5-60 - The written guide**
+  Goal: whoever wants to read up can.
+  Acceptance: a page in the menu whose entries appear once discovered (powers, needs, signs, the three feelings), short and plain; never opens by itself; saved. Tests: what unlocks each entry, readable at 412 x 860.
+  Depends on: M5-45.
+
+- [ ] **M5-61 - Mood by reputation**
+  Goal: the player sees what kind of god they have been.
+  Acceptance: light, mist and small things in the village follow its strongest feeling, slowly; the sim knows nothing of it; readable at night and on quality low; budgets met. Tests: which mood follows from which feelings, no flicker between two.
+  Notes: "Mood follows reputation" in DESIGN.md. Shares mist with M3-33.
+  Depends on: M5-41, M3-33.
+
+- [ ] **M5-62 - First sound and voice**
+  Goal: the world can be heard, and the believer speaks.
+  Acceptance: the owner has decided on the kind of voice; wind, rain, thunder and the village fire; a voice with a prayer, its meaning as text; music by reputation if there is any by then; starts only after a touch, as phones demand, with volume and mute; loaded after the world, within the 5 MB of the first load; the game is complete without sound. Tests: what plays when, mute saved.
+  Notes: needs the owner: audio files with a licence that allows publishing. "Sound and voice" in DESIGN.md.
+  Depends on: M5-45.
+
 ### Phase B: bodies, belief and the hand
 
 - [ ] **M5-12 - Wounds, infection and healing**
@@ -133,6 +156,12 @@ Open tasks that are not next, moved out of [ROADMAP.md](../ROADMAP.md) to keep i
   Acceptance: mood from the listed sources with reasons; stress outbreaks by trait; friendships, grudges, births, deaths and grief; all shown in the sheet. Tests: every like and dislike has a measurable effect, no runaway stress spiral in a well-run settlement; a dead person and an event that only name each other both go, and over 100 game years the numbers of the dead and of events level off.
   Notes: keep to what `readPeople` requires (parents 16 or older, marriages mutual among the living, caps). The dead have to be forgotten, or a long game grows without end, by the sweep in "Forgetting" on the chronicle page: marked from the living, never from the dead themselves; a parent is forgotten only together with the other (`parents` is both or none).
   Depends on: M5-11.
+
+- [ ] **M5-63 - The bond passes on**
+  Goal: the story goes on when the believer dies.
+  Acceptance: the bond is saved as one person's id; at their death it passes to a living child, whose feelings stay their own; without one the player is asked to choose among those whose devotion reaches a threshold (in params), may take their time, and the world does not wait; if nobody reaches it, whoever doubts least finds the god after a while; the passing is an event people tell; guidance, favourite and the way back of the camera follow the new one. Tests: child, choice, nobody, a save while the choice is open, determinism.
+  Notes: owner, 2026-12-27; "The one who finds you" in DESIGN.md, with the open questions to settle here.
+  Depends on: M5-13, M5-45.
 
 - [ ] **M5-14 - Notices and event slowdown**
   Goal: nothing important happens unseen.
@@ -159,7 +188,8 @@ Open tasks that are not next, moved out of [ROADMAP.md](../ROADMAP.md) to keep i
 - [ ] **M5-18 - The hand: lift, place and throw**
   Goal: pick people up and decide what happens.
   Acceptance: hold on a person lifts, as described in DESIGN.md, and never conflicts with holding on land, which opens the ring of powers (M5-55; today a person counts as the ground they stand on); gentle set-down, job by workplace, throw with sim-computed flight and landing (damage, drowning, swimming home); children cannot be thrown; commands are plain data. Tests: gesture arbitration, deterministic flight, landing outcomes, child rule enforced in the sim.
-  Depends on: M5-12, M5-15.
+  Notes: lifting and setting down gently are M5-58, trees M5-59.
+  Depends on: M5-12, M5-15, M5-58.
 
 - [ ] **M5-19 - Altar and sacrifice**
   Goal: power at a price.
@@ -244,7 +274,7 @@ Open tasks that are not next, moved out of [ROADMAP.md](../ROADMAP.md) to keep i
 
 ## Later layers (designed for, not scheduled)
 - Trade, recruitable specialists, artifacts
-- More openings (wanderers, forgotten god, blamed god, survivors, empty world)
+- More openings (wanderers, forgotten god, blamed god, survivors), each with one effigy and one believer
 Direction and structural decisions for these are in `docs/DESIGN.md` (societies from nomadic bands to civilizations, a data-driven building catalog, simulation LOD).
 - Rival gods
 - Eras and buildings beyond v1 (e.g. solar panels), from a data-driven catalog

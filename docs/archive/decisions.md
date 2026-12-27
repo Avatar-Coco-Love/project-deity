@@ -356,3 +356,12 @@ Record decisions here as they are made. Format: `YYYY-MM-DD - decision - reason`
 - 2026-12-27 - M5-55 time stands still behind the menu's page, without changing the speed - no time passes that the player does not see.
 - 2026-12-27 - M5-55 the second click of a double tap counts only on the button of the first - a question under the finger was answered, or what lay under a closed page pressed.
 - 2026-12-27 - M5-55 the menu's page shows all values of a setting side by side instead of a button that changes them; picking an overlay closes the page, and its legend has a cross.
+- 2026-12-27 - every new world starts with one effigy and one person at it, who finds the god by being the first to believe (owner); an empty world as an opening is dropped.
+- 2026-12-27 - the believer's need differs by world, is real in the sim, and can always be eased with a power the player has (owner) - a prayer nobody can answer is only frustrating.
+- 2026-12-27 - the believer's prayers are the guidance, helped by marks in the world, rare notices and a written guide; nothing is mandatory (owner).
+- 2026-12-27 - what is there is touched, what is not there is called from the ring; no drawn gestures - they are easy to get wrong on a phone and compete with moving the world.
+- 2026-12-27 - a first form of the hand (M5-58) moves before the phone test, throwing stays in M5-18 - touching the world may be what is missing most.
+- 2026-12-27 - faith is slowed (M5-57) and its income planned as a whole, so new sources share in it (owner) - there is little to spend it on yet.
+- 2026-12-27 - the mood of the world follows how the god is seen: loved, feared or in awe.
+- 2026-12-27 - a developer mode, off by default, holds the tools; it never changes the rules.
+- 2026-12-27 - when the first believer dies the bond passes to their child; without one the player chooses someone of strong enough faith (owner) - a year is too long at player speeds to follow one whole life.
