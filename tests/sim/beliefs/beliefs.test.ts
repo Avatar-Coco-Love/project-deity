@@ -36,6 +36,7 @@ import {
   createFelt,
   createIdSource,
   createSettlementSystem,
+  createSim,
   dayOf,
   devotion,
   eventFinder,
@@ -215,6 +216,16 @@ describe('a reading', () => {
     expect(told[Wrath]).toBeGreaterThan(alone[Wrath] + 0.3);
     expect(told[Wrath]).toBeLessThan(1);
     expect(told[Wonder]).toBeGreaterThan(0);
+  });
+
+  it('of the same person differs from world to world, by the noise alone', () => {
+    const all = (seed: number) =>
+      Array.from({ length: 200 }, (_, n) => readEvent(land(n + 1), reader(), seed));
+    const [here, there] = [all(SEED), all(SEED + 1)];
+    const same = here.filter((x, i) => x?.reading === there[i]?.reading).length;
+    expect(same).toBeGreaterThan(20);
+    expect(same).toBeLessThan(180);
+    expect(all(SEED)).toEqual(here);
   });
 
   it('is surer the greater the lead, within 30 and 95, and the same whenever asked', () => {
@@ -631,6 +642,41 @@ describe('letting go', () => {
       const { awe } = (persons[i] as Person).feelings;
       expect(p.feelings.awe).toBeCloseTo(Math.min(100, awe + share.awe / 2));
     });
+  });
+});
+
+describe('the sweep of the sim', () => {
+  it('leaves half of a belief whose event the limit takes', () => {
+    // More beliefs than people can have, so that one village reaches the limit.
+    const events = Array.from({ length: 9000 }, (_, i) => land(i + 1, { numbers: [160] }));
+    const each = Math.ceil(events.length / LARGE.persons.length);
+    const persons = LARGE.persons.map((p, i) => ({
+      ...p,
+      history: [],
+      feelings: { love: 0, fear: 0, awe: 0 },
+      beliefs: events.slice(i * each, (i + 1) * each).map((e) => belief(e.id)),
+    }));
+    const sim = createSim({
+      seed: SEED,
+      startTick: (DAY + 1) * TICKS_PER_DAY - 1,
+      people: { ...LARGE, persons, dead: [], feuds: [] },
+      chronicle: { nextId: id(events.length + 1), events },
+    });
+    sim.tick();
+    const { chronicle, people } = sim.getView();
+    expect(chronicle.events).toHaveLength(CHRONICLE.keep);
+    const kept = new Set(chronicle.events.map((e) => e.id));
+    let losers = 0;
+    people.persons.forEach((p, i) => {
+      const before = (persons[i] as Person).beliefs;
+      expect(p.beliefs).toEqual(before.filter((b) => kept.has(b.event)));
+      const shares = beliefShares(before, finder(events), DAY + 1);
+      const lost = shares.filter((_, k) => !kept.has((before[k] as Belief).event));
+      const awe = lost.reduce((sum, s) => sum + s.awe, 0);
+      if (awe > 0.1) losers++;
+      expect(p.feelings.awe).toBeCloseTo(Math.min(100, awe * BELIEFS.settles));
+    });
+    expect(losers).toBeGreaterThan(5);
   });
 });
 

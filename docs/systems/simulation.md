@@ -89,8 +89,10 @@ Weather and wildlife fit a worker because nothing answers back to them. People d
 | Tier | Main thread per frame, mean at 1x | at 100x | Longest single frame | Worker | Save |
 |---|---|---|---|---|---|
 | Village with records, up to 150 people: quick rules, beliefs, thinking in process | 0.1 (0.4) ms | 1 (4) ms | 3 (8) ms | none | 350 KB, the whole file |
-| of which the chronicle (events, beliefs, rumour, sweep) | 0.02 ms | 0.2 (0.8) ms | 1 (4) ms | none | 140 KB |
+| of which the chronicle (events, beliefs, rumour, sweep) | 0.02 ms | 0.2 (0.8) ms | 1 (4) ms, rare steps more (below) | none | 140 KB |
 | Thinking, once in a worker | messages, < 0.05 ms | 0.2 (0.8) ms | 1 ms | 100 ms per second | none |
 | Aggregate settlements, all together (M5-27) | 0 | 0.1 (0.4) ms | 1 ms | with the thinking | 1 KB each |
+
+**Accepted exception of the chronicle (M5-33):** the tick of a new event with witnesses and the start of a day may pass its 1 (4) ms: 1.3 ms (p95 1.7) and up to 1.6 ms with 150 people who all hold 16 beliefs, 2-3 ms for the first events after a start. They are rare and stay within the village's 3 (8) ms; the 5-7 ms with the CPU slowed 4x are an estimate, to be measured on a phone in M5-41. The means per frame are unchanged.
 
 Low flight with the CPU slowed 4x is already at 11.9 of 10 ms ("Milestone 4 review"), so the figures at 1x matter most; at 100x nobody watches single steps. Drawing people has its own share in "Triangle budget split" (M5-04).

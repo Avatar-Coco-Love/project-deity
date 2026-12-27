@@ -306,3 +306,4 @@ Record decisions here as they are made. Format: `YYYY-MM-DD - decision - reason`
 - 2026-12-26 - M5-33 what beliefs read is a type without `by`, and tests make reading it throw - that people cannot feel the truth must not depend on care.
 - 2026-12-26 - M5-33 beliefs are packed beside the people in the save, not within their records - the records keep their version, and 2,400 beliefs take 47 KB instead of 220.
 - 2026-12-26 - M5-33 feelings of the moment are worked out when asked for and never saved - they follow from saved beliefs and the day, so closing the game changes nothing.
+- 2026-12-26 - M5-33 a new witnessed event and the start of a day may take longer than the chronicle's 1 (4) ms, within the village's 3 (8) - they are rare single steps, the means hold, and M5-41 checks them on a phone.
