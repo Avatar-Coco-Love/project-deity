@@ -8,7 +8,7 @@ import { packChronicle } from '../chronicle';
 import { type NamedThings, idsAbove } from '../ids';
 
 /** Version of the saves this code writes. */
-export const SAVE_VERSION = 6;
+export const SAVE_VERSION = 7;
 
 /** A save as it comes from storage: nothing about its fields is known. */
 export type RawSave = Readonly<Record<string, unknown>>;
@@ -52,6 +52,16 @@ export const MIGRATIONS: MigrationTable = {
   }),
   // M5-33: nobody believes anything yet; what they feel is what is settled in them.
   5: (save) => ({ ...save, beliefs: new Int32Array(0) }),
+  // M5-36: until now nobody felt the weather, which begins anew as it did whenever a world was
+  // opened.
+  6: (save) => ({
+    ...save,
+    settlements: (save['settlements'] as RawSave[]).map((s) => ({
+      ...s,
+      sky: { since: save['tick'], wetness: 1, dry: null, storm: null, rain: null },
+    })),
+    weather: null,
+  }),
 };
 
 /** Up to version 4 a history held these, and everyone who took part had a copy. */

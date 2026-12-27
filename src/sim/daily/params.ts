@@ -33,12 +33,23 @@ export const COLD = {
   fastest: 4,
   /** Nights are colder and noons warmer than the season's mean by this (C). */
   dayNightC: 4,
+  /** The wet makes it feel so much colder (C), and nobody warms up in it, however mild it is. */
+  chillC: { rain: 8, storm: 14 },
+  wetLeast: 1,
+} as const;
+
+/** How long a storm or much rain keeps people in their huts at a stretch (M5-36). */
+export const SHELTER = {
+  stormTicks: 4800,
+  rainTicks: 2400,
 } as const;
 
 /** What a step (50 ticks) adds to the needs. */
 export const PER_STEP = {
   hunger: 1,
   thirst: 1,
+  /** Awake and outdoors in a dry spell. */
+  thirstDry: 2,
   /** Awake; small children and the old tire twice as fast. */
   awake: 1,
   awakeWeak: 2,

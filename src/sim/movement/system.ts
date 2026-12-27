@@ -25,6 +25,10 @@ import {
   type Needs,
   PLACES,
   type Schedule,
+  appetite,
+  isAtHome,
+  keepsIn,
+  wetOf,
   actForBlock,
   ageGroup,
   chooseGoal,
@@ -45,6 +49,7 @@ import {
   Resource,
   SITE_PARAMS,
   type SettlementView,
+  type Sky,
   type VillageLayout,
   layoutVillage,
   mealUnits,
@@ -110,6 +115,7 @@ interface Camp {
   members: readonly EntityId[];
   /** By `Resource`. */
   stocks: readonly number[];
+  sky: Sky;
   ground: WalkGround | null;
   layout: VillageLayout | null;
   /** Houses the layout was made for. */
@@ -297,11 +303,13 @@ export function createMovementSystem(options: MovementSystemOptions): MovementSy
         return s.id === before?.id && s.home === before.home && s.members === before.members;
       })
     ) {
-      // Only the stores have changed.
+      // Only the stores or the sky have changed.
       seenSettlements = settlements;
-      for (const { id, stocks } of settlements) {
+      for (const { id, stocks, sky } of settlements) {
         const camp = camps.get(id);
-        if (camp) camp.stocks = stocks;
+        if (!camp) continue;
+        camp.stocks = stocks;
+        camp.sky = sky;
       }
       return;
     }
@@ -317,7 +325,7 @@ export function createMovementSystem(options: MovementSystemOptions): MovementSy
     seenSettlements = settlements;
     const next = new Map<EntityId, Camp>();
     campOf = new Map();
-    for (const { id, home, members, stocks } of settlements) {
+    for (const { id, home, members, stocks, sky } of settlements) {
       const before = camps.get(id);
       if (!home) {
         for (const m of members) drop(m);
@@ -327,12 +335,13 @@ export function createMovementSystem(options: MovementSystemOptions): MovementSy
       const same = before && samePlace(before.home, home) ? before : null;
       if (before && !same) for (const m of members) drop(m);
       const camp: Camp = same ?? {
-        ...{ id, home, members, stocks },
+        ...{ id, home, members, stocks, sky },
         ...{ schedule: createSchedule(home), ground: null, layout: null, houses: [] },
         ...{ huts: new Map(), seasonsC: [] },
       };
       camp.members = members;
       camp.stocks = stocks;
+      camp.sky = sky;
       if (!camp.ground) survey(camp);
       const houses = [...new Set(members.flatMap((m) => persons.get(m)?.house ?? []))];
       houses.sort((a, b) => a - b);
@@ -368,7 +377,7 @@ export function createMovementSystem(options: MovementSystemOptions): MovementSy
     listLayouts();
   };
 
-  const fireBurns = (camp: Camp): boolean => (camp.stocks[Resource.Wood] as number) > 0;
+  const fireBurns = ({ stocks, sky }: Camp): boolean => isFireLit(stocks, sky);
 
   /** Temperature outside (C). */
   const airAt = ({ seasonsC, schedule }: Camp, tick: Tick): number => {
@@ -387,6 +396,8 @@ export function createMovementSystem(options: MovementSystemOptions): MovementSy
       byFire: there && act === Act.ByFire && fireBurns(camp),
       weak: isWeak(ageAt(person, tick)),
       airC: airAt(camp, tick),
+      wet: wetOf(camp.sky),
+      dry: camp.sky.dry !== null,
       company: there ? (ACTS[act] as ActInfo).company : 1,
     });
     // At the store: they take what they have gone without, as far as there is some.
@@ -414,6 +425,8 @@ export function createMovementSystem(options: MovementSystemOptions): MovementSy
       (camp.stocks[r] as number) >= mealUnits(r, isAdult(person, tick));
     if (need === Need.Hunger) return least(Resource.Food);
     if (need === Need.Thirst) return least(Resource.Water);
+    // The fire lies in the open. Who is cold has their hut then.
+    if (wetOf(camp.sky) !== null) return need !== Need.Company;
     return need !== Need.Warmth || fireBurns(camp);
   };
 
@@ -429,27 +442,44 @@ export function createMovementSystem(options: MovementSystemOptions): MovementSy
     const { doing, walk } = w;
     const { act, why } = doing;
     const { eases, finishes } = ACTS[act] as ActInfo;
+    const wet = wetOf(camp.sky);
+    // Nobody sits by a fire that is out.
+    const pointless = act === Act.ByFire && wet !== null;
+    const remedy = (need: Need): Act => remedyOf(need, wet);
     const possible = (need: Need): boolean => canEase(camp, person, need, tick);
     const block = blockAt(person, camp, due);
     // At night there is one thing to do, for whoever found no way to it before.
     const fits = block !== Block.Sleep || act === Act.Sleep;
     const done = due >= arrivalTick(walk) + stayTicks(act, w.id, walk.startTick, seed);
+    const shelter = (): Doing | null =>
+      act === Act.Shelter && why === null && doing.block === block
+        ? null
+        : Object.freeze({ act: Act.Shelter, block, why: null });
+    // In a free hour of rain they still go for a meal; what they have begun they finish.
+    const stays =
+      keepsIn(camp.sky, block, due) &&
+      (camp.sky.storm !== null || block !== Block.Free || appetite(needs) === null);
     if (why !== null && possible(why)) {
       // Seen to until it is well, so that two needs do not take turns.
-      if ((needs[why] as number) > (NEEDS[why] as NeedInfo).eased) return null;
+      if ((needs[why] as number) > (NEEDS[why] as NeedInfo).eased) {
+        // The fire has gone out in the rain, or burns again.
+        return remedy(why) === act ? null : Object.freeze({ act: remedy(why), block, why });
+      }
       if (finishes && !done) return null;
     } else {
       const urgent = urgentNeed(needs, act === Act.Sleep, possible);
-      if (urgent !== null && !eases.includes(urgent)) {
-        return Object.freeze({ act: remedyOf(urgent), block, why: urgent });
+      if (urgent !== null && (pointless || !eases.includes(urgent))) {
+        return Object.freeze({ act: remedy(urgent), block, why: urgent });
       }
-      if (why === null && !done && ((block === doing.block && fits) || finishes)) return null;
+      if (finishes && !done && why === null) return null;
+      const goesOn = why === null && !done && block === doing.block && fits;
+      if (goesOn && !stays && !pointless && act !== Act.Shelter) return null;
     }
-    return Object.freeze({
-      act: actForBlock(person, block, needs, act, tick, seed),
-      block,
-      why: null,
-    });
+    if (stays) return shelter();
+    const next = actForBlock(person, block, needs, act, tick, seed);
+    return next === Act.ByFire && wet !== null
+      ? shelter()
+      : Object.freeze({ act: next, block, why: null });
   };
 
   /** Off at once from where they are, or at least to a stop: for what cannot wait for a thought. */
@@ -466,7 +496,7 @@ export function createMovementSystem(options: MovementSystemOptions): MovementSy
     const here = Object.freeze({ x, y, z });
     const place = goalPlace(person, camp, ground, layout);
     const goals: (Goal & { doing: Doing })[] = [];
-    if (w.indoors || doing.act === Act.Sleep) {
+    if (w.indoors || isAtHome(doing.act)) {
       const goal = chooseGoal(id, Act.Sleep, tick, place);
       if (goal) goals.push({ ...goal, doing });
     } else if (moving) goals.push({ to: endOf(w.walk), faces: w.faces, into: null, doing });
@@ -529,8 +559,8 @@ export function createMovementSystem(options: MovementSystemOptions): MovementSy
     const waits = walk.path.length === 1 && tick < walk.startTick + patience;
     const due = tick + leadTicks;
     const doing = w.thought || waits ? null : nextDoing(w, w.needs, person, camp, tick, due);
-    if (doing?.act === Act.Sleep && w.doing.act === Act.Sleep) {
-      // They sleep on, for another reason.
+    if (doing && isAtHome(doing.act) && isAtHome(w.doing.act)) {
+      // They sleep on, for another reason; or they are in their hut as it is.
       set({ ...w, doing });
       return;
     }
@@ -617,6 +647,10 @@ export function createMovementSystem(options: MovementSystemOptions): MovementSy
     },
   };
 }
+
+/** Whether the fire of a settlement burns: there is wood, and no rain or storm puts it out. */
+export const isFireLit = (stocks: readonly number[], sky: Sky): boolean =>
+  (stocks[Resource.Wood] as number) > 0 && wetOf(sky) === null;
 
 /** A point some metres on in a direction: what someone looks at who stops there. */
 function ahead(p: SurfacePoint, hx: number, hy: number, hz: number): SurfacePoint {

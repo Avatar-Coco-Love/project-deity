@@ -6,11 +6,18 @@
 
 import { Author, type ChronicleEvent, type EventId, EventKind } from '../../shared/chronicle';
 import type { EntityId, SurfacePoint, Tick } from '../../shared/types';
-import { type Chronicle, type ChronicleStore, eventFinder, findEvent } from '../chronicle';
+import {
+  type Chronicle,
+  type ChronicleStore,
+  eventFinder,
+  eventInfo,
+  findEvent,
+} from '../chronicle';
 import { dayOf } from '../clock';
 import type { Effigy } from '../effigies';
 import type { FogGrid } from '../fog';
 import type { IdSource } from '../ids';
+import { type HourReport, isWatched } from '../weather/report';
 import {
   type Group,
   NO_PEOPLE,
@@ -25,9 +32,10 @@ import {
   remember,
 } from '../people';
 import { SETTLEMENT_PARAMS } from './params';
-import { type Hands, RESOURCES, type Resource, broughtStocks, flowOf, storeOf } from './resources';
+import { type Hands, RESOURCES, Resource, broughtStocks, flowOf, storeOf } from './resources';
 import { type Settlement, type SettlementView, Stage } from './settlement';
 import { type SettlementWorld, type SiteSearch, findSite, isHomeDry } from './site';
+import { ORDINARY, type Sky, newSky, skyAfter, thirstOf, waterShare } from './sky';
 
 /**
  * What a group without a home is doing: `coming` = on its way, `noSite` = there is no place for it
@@ -48,6 +56,8 @@ export interface SettlementSystem {
   prepare(): void;
   /** Called at every tick the clock reaches. Returns the settlement that found its place now. */
   advance(tick: Tick): SettlementView | null;
+  /** What the sky did over the settlements in an hour, which takes effect at `tick` (M5-36). */
+  weathered(hour: HourReport, tick: Tick): void;
   /** Takes up to so many units out of a store; returns how many there were. */
   take(id: EntityId, resource: Resource, units: number): number;
   /**
@@ -110,11 +120,13 @@ export function createSettlementSystem(options: SettlementSystemOptions): Settle
   };
   /** Ages count from the last step on, so a saved world shows the same as the one it was. */
   const lastStep = (tick: Tick): Tick => tick - (tick % stepTicks);
+  const shareOf = ({ sky }: Settlement, resource: number): number =>
+    resource === Resource.Water ? waterShare(sky) : 1;
   const viewOf = (s: Settlement, tick: Tick): SettlementView => {
     const hands = handsOf(s.members, lastStep(tick));
     const stores = RESOURCES.map((r, i) => {
       const stock = s.stocks[i] as number;
-      return storeOf(stock, flowOf(r, stock, hands));
+      return storeOf(stock, flowOf(r, stock, hands, shareOf(s, i)));
     });
     return Object.freeze({ ...s, controlled: true, stores: Object.freeze(stores) });
   };
@@ -196,10 +208,31 @@ export function createSettlementSystem(options: SettlementSystemOptions): Settle
     const hands = handsOf(s.members, tick - stepTicks);
     const stocks = RESOURCES.map((r, i) => {
       const stock = s.stocks[i] as number;
-      const { gathered, used } = flowOf(r, stock, hands);
+      const { gathered, used } = flowOf(r, stock, hands, shareOf(s, i));
       return stock + gathered - used;
     });
     return viewOf({ ...recordOf(s), stocks: Object.freeze(stocks) }, tick);
+  };
+
+  /** Tells of what has begun: how strong a storm is, how much the rain was missed. */
+  const tellOfSky = (s: Settlement, before: Sky, now: Sky, storm: number, tick: Tick): void => {
+    const report = { tick, by: Author.Nature, at: s.home, who: [s.id] };
+    // While it grows within its first half day it is the same event, which becomes heavier.
+    const { ticks } = eventInfo(EventKind.Storm).mergeWithin ?? { ticks: 0 };
+    if (now.storm !== null && tick - now.storm <= ticks) {
+      chronicle.record({ ...report, kind: EventKind.Storm, numbers: [storm] });
+    }
+    if (now.dry !== null && before.dry === null) {
+      chronicle.record({ ...report, kind: EventKind.DrySpell, numbers: [] });
+    }
+    // Rain is worth a story when it was missed.
+    if (now.rain !== null && before.rain === null && before.dry !== null) {
+      const spell = chronicle.chronicle.events.find(
+        (e) => e.kind === EventKind.DrySpell && e.who[0] === s.id && e.tick === before.dry,
+      );
+      const numbers = [thirstOf(before)];
+      chronicle.record({ ...report, kind: EventKind.Rain, numbers, cause: spell?.id ?? null });
+    }
   };
 
   return {
@@ -241,7 +274,7 @@ export function createSettlementSystem(options: SettlementSystemOptions): Settle
       const home = findHome(world, tick);
       if (!home) return null;
       if (homeless) {
-        const settled = viewOf({ ...recordOf(homeless), home }, tick);
+        const settled = viewOf({ ...recordOf(homeless), home, sky: newSky(tick) }, tick);
         settlements = Object.freeze(settlements.map((s) => (s === homeless ? settled : s)));
         tellOfSettling(settled, home, tick);
         return settled;
@@ -251,12 +284,26 @@ export function createSettlementSystem(options: SettlementSystemOptions): Settle
       const members = Object.freeze(people.persons.map((p) => p.id));
       const stocks = Object.freeze(broughtStocks(handsOf(members, tick)));
       const first = viewOf(
-        { id: ids.take('settlement'), stage: Stage.Band, home, founded: tick, members, stocks },
+        {
+          ...{ id: ids.take('settlement'), stage: Stage.Band, home, founded: tick },
+          ...{ members, stocks, sky: newSky(tick) },
+        },
         tick,
       );
       settlements = Object.freeze([first]);
       tellOfSettling(first, home, tick);
       return first;
+    },
+    weathered(hour, tick) {
+      const next = settlements.map((s) => {
+        if (!s.home || !isWatched(s.sky, hour.tick)) return s;
+        const here = hour.places.find((p) => p.id === s.id) ?? ORDINARY;
+        const sky = skyAfter(s.sky, here, tick);
+        if (sky === s.sky) return s;
+        tellOfSky(s, s.sky, sky, here.storm, tick);
+        return viewOf({ ...recordOf(s), sky }, tick);
+      });
+      if (next.some((s, i) => s !== settlements[i])) settlements = Object.freeze(next);
     },
     take(id, resource, units) {
       const s = settlements.find((x) => x.id === id);
@@ -273,7 +320,8 @@ export function createSettlementSystem(options: SettlementSystemOptions): Settle
       const gone: SettlementView[] = [];
       for (const s of settlements) {
         if (!s.home || isHomeDry(w, s.home)) continue;
-        const moved = viewOf({ ...recordOf(s), home: findSite(search(w, s), s.home) }, now);
+        const home = findSite(search(w, s), s.home);
+        const moved = viewOf({ ...recordOf(s), home, sky: newSky(now) }, now);
         settlements = Object.freeze(settlements.map((x) => (x === s ? moved : x)));
         gone.push(moved);
       }
@@ -299,6 +347,6 @@ export function createSettlementSystem(options: SettlementSystemOptions): Settle
 
 /** What is saved of a settlement. */
 export function recordOf(s: Settlement): Settlement {
-  const { id, stage, home, founded, members, stocks } = s;
-  return { id, stage, home, founded, members, stocks };
+  const { id, stage, home, founded, members, stocks, sky } = s;
+  return { id, stage, home, founded, members, stocks, sky };
 }

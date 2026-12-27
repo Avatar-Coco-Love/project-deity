@@ -3,7 +3,7 @@
  * testable in node. It owns the model: on `init` it builds the weather grid, resamples the
  * climate and cold-starts the model; on `advance` it computes steps toward the target in slices
  * of at most `SLICE_MS` (yielding between slices so new targets arrive), posting events with
- * every slice and snapshots at most every `SNAPSHOT_INTERVAL_MS`. Which steps exist never
+ * every slice, how far it is with the reports of the hours that ended (M5-36), and snapshots at most every `SNAPSHOT_INTERVAL_MS`. Which steps exist never
  * depends on timing: only how often the display gets a snapshot does.
  */
 
@@ -11,6 +11,8 @@ import type { WeatherEvent } from '../shared/events';
 import { resampleClimate } from '../sim/weather/climate';
 import { createWeatherModel, type WeatherModel } from '../sim/weather/model';
 import { DEFAULT_WEATHER_PARAMS } from '../sim/weather/params';
+import type { HourReport } from '../sim/weather/report';
+import { type SkyWatch, createSkyWatch } from '../sim/weather/skyWatch';
 import { buildTextureStencil, type TextureStencil } from '../sim/weather/texture';
 import {
   riverSnapshotOf,
@@ -54,6 +56,8 @@ export function createWeatherWorkerHandler(
   let lastRivers = -Infinity;
   let riverTick = -1;
   let events: WeatherEvent[] = [];
+  let sky: SkyWatch | null = null;
+  let reports: HourReport[] = [];
   let stepMsSum = 0;
   let stepCount = 0;
 
@@ -119,6 +123,18 @@ export function createWeatherWorkerHandler(
     post(msg, transfer);
   };
 
+  const step = (m: WeatherModel): readonly WeatherEvent[] => {
+    const now = m.advance();
+    const report = sky?.look();
+    if (report) reports.push(report);
+    return now;
+  };
+  const tellProgress = (m: WeatherModel): void => {
+    // Copied, not transferred: the model keeps its memory.
+    post({ type: 'progress', step: m.step, reports });
+    reports = [];
+  };
+
   const run = (): void => {
     running = false;
     const m = model;
@@ -127,12 +143,13 @@ export function createWeatherWorkerHandler(
     let t = t0;
     while (m.step < target && t - t0 < SLICE_MS) {
       const s0 = t;
-      for (const e of m.advance()) events.push(e);
+      for (const e of step(m)) events.push(e);
       t = deps.now();
       stepMsSum += t - s0;
       stepCount++;
     }
     const behind = m.step < target;
+    tellProgress(m);
     flush(false);
     if (behind) {
       running = true;
@@ -147,16 +164,23 @@ export function createWeatherWorkerHandler(
         const params = req.params ?? DEFAULT_WEATHER_PARAMS;
         const grid = createPlanetGrid(params.gridN);
         const climate = resampleClimate(req.planet, params.gridN);
-        model = createWeatherModel({
+        const { memory } = req;
+        const m = createWeatherModel({
           seed: req.seed,
           grid,
           climate,
           planet: req.planet,
-          startStep: Math.floor(req.startTick / params.stepTicks),
+          startStep: Math.floor((memory?.tick ?? req.startTick) / params.stepTicks),
+          cells: memory?.cells ?? null,
           params,
         });
+        model = m;
+        sky = createSkyWatch(m);
+        sky.watch(req.places);
+        // At most an hour and a bit; its events were told when it was first lived through.
+        while ((m.step + 1) * params.stepTicks <= req.startTick) step(m);
         stencil = buildTextureStencil(grid);
-        target = Math.max(target, model.step);
+        target = Math.max(target, m.step);
         const b = grid.toBuffers();
         const buffers = {
           n: b.n,
@@ -182,11 +206,14 @@ export function createWeatherWorkerHandler(
             altitudeKm.buffer,
           ],
         );
+        tellProgress(m);
         flush(true);
-        if (model.step < target && !running) {
+        if (m.step < target && !running) {
           running = true;
           deps.schedule(run, 0);
         }
+      } else if (req.type === 'watch') {
+        sky?.watch(req.places);
       } else if (req.type === 'advance') {
         const params = model?.params ?? DEFAULT_WEATHER_PARAMS;
         target = Math.max(target, Math.floor(req.tick / params.stepTicks));

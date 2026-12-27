@@ -10,6 +10,7 @@ import {
   READING_REASON_NAMES,
   Reading,
   ReadingReason,
+  Sex,
   Trait,
   generateGroup,
 } from '../../src/sim';
@@ -125,5 +126,21 @@ describe('the words of a story', () => {
     }
     expect(new Set(texts).size).toBe(1);
     expect(texts[0]).not.toMatch(/help|harm/);
+  });
+
+  it('tells of the weather in whole sentences, and under the fog of nothing (M5-36)', () => {
+    const event = (kind: EventKind, ...numbers: number[]) => ({ kind, who: [null], numbers });
+    expect(factText(event(EventKind.Storm, 80), people)).toBe(
+      'A storm came over the village, a fierce one.',
+    );
+    expect(factText(event(EventKind.Rain, 10), people)).toBe('Rain came to the village.');
+    expect(factText(event(EventKind.Rain, 80), people)).toBe(
+      'Rain came to the village, where it had been very dry.',
+    );
+    expect(factText(event(EventKind.DrySpell), people)).toBe('A dry spell began.');
+    const eased = { certainty: 70, why: ReadingReason.Eased, reading: Reading.Mercy };
+    const she = { sex: Sex.Female, traits: [] };
+    expect(sureText(eased, she, false)).toBe('Quite sure, because it came when she needed it.');
+    expect(sureText(eased, she, true)).toBe('Quite sure, for reasons of her own.');
   });
 });

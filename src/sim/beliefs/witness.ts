@@ -27,7 +27,15 @@ import {
   withBelief,
 } from '../people';
 import { NOTICE } from './params';
-import { isReadable, readEvent, touchOf, touchedBy } from './reading';
+import {
+  type LivesIn,
+  easedOf,
+  isReadable,
+  nowhere,
+  readEvent,
+  touchOf,
+  touchedBy,
+} from './reading';
 
 /** What decides who sees something at a moment. */
 export interface Scene {
@@ -39,6 +47,8 @@ export interface Scene {
   readonly whereabouts: readonly Whereabouts[];
   /** Finds what they believe something about already. */
   readonly find: FindSeen;
+  /** Default: nobody lives in a settlement. */
+  readonly livesIn?: LivesIn;
 }
 
 /** Another use of the same event and person than the noise of a reading, whose last number is >= 0. */
@@ -65,17 +75,20 @@ export function chanceToNotice(event: SeenEvent, w: Whereabouts, tick: Tick): nu
 /** Everyone after `event`: whoever took part or noticed it has a belief about it. */
 export function witness(event: SeenEvent, people: People, scene: Scene): People {
   if (!isReadable(event)) return people;
-  const { seed, tick, whereabouts, find } = scene;
+  const { seed, tick, whereabouts, find, livesIn = nowhere } = scene;
   const parts = eventInfo(event.kind).who;
   const tookPart = (p: Person): boolean =>
     event.who.some((id, i) => {
       const is = parts[i]?.is;
       return (
-        id !== null && ((is === 'person' && id === p.id) || (is === 'house' && id === p.house))
+        id !== null &&
+        ((is === 'person' && id === p.id) ||
+          (is === 'house' && id === p.house) ||
+          (is === 'settlement' && parts[i]?.touched && id === livesIn(p.id)))
       );
     });
   const places = new Map(whereabouts.map((w) => [w.id, w]));
-  const touched = touchedBy(event, people);
+  const touched = touchedBy(event, people, livesIn);
   const day = dayOf(tick);
   let seen = false;
   const persons = people.persons.map((p) => {
@@ -90,6 +103,7 @@ export function witness(event: SeenEvent, people: People, scene: Scene): People 
       traits: p.traits,
       feelings: feelingsOf(p, find, day),
       touch: touchOf(p, touched),
+      eased: easedOf(event, p.id, livesIn),
     };
     const judged = readEvent(event, reader, seed);
     if (!judged) return p;

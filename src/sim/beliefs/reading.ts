@@ -24,6 +24,8 @@ export interface Reader extends Pick<Person, 'id' | 'traits'> {
   readonly feelings: Feelings;
   /** `touchOf`. */
   readonly touch: Touch | null;
+  /** `easedOf`. Default: nothing. */
+  readonly eased?: number;
 }
 
 export interface Judgement {
@@ -104,7 +106,7 @@ export function readEvent(
 ): Judgement | null {
   const choices = CHOICES[event.kind];
   if (!choices) return null;
-  const { id, traits, feelings, touch } = reader;
+  const { id, traits, feelings, touch, eased = 0 } = reader;
   const [pull, touchReason] = touch ? TOUCHED[touch.how][touch.whom] : UNTOUCHED;
   let reading: Reading = Reading.Chance;
   let why: ReadingReason = ReadingReason.Common;
@@ -125,6 +127,7 @@ export function readEvent(
     const felt = FELT.find((f) => f[1] === r);
     if (felt) add((READING.feelings * feelings[felt[0]]) / 100, felt[2]);
     for (const [to, share] of pull) if (to === r) add((touch?.points ?? 0) * share, touchReason);
+    if (r === Reading.Mercy) add(READING.eased * eased, ReadingReason.Eased);
     if (told === r) add(READING.told, ReadingReason.Told);
     if (score > best) {
       second = best;
@@ -144,17 +147,33 @@ export type Neighbour = Pick<Person, 'id' | 'house' | 'parents' | 'spouse' | 'bo
 /** Living persons whom an event helped or harmed, and how. */
 export type Touched = readonly (readonly [Neighbour, Touch['how']])[];
 
+/** The settlement somebody lives in, or null. */
+export type LivesIn = (person: EntityId) => EntityId | null;
+export const nowhere: LivesIn = () => null;
+
+/** How much of a need (0-1) an event has eased for somebody: `EventKindInfo.eases`. */
+export function easedOf(event: SeenEvent, person: EntityId, livesIn: LivesIn): number {
+  if (eventInfo(event.kind).eases === undefined) return 0;
+  const [place] = event.who;
+  return place && livesIn(person) === place ? (event.numbers[0] ?? 0) / 100 : 0;
+}
+
 /** Whom of the living it helped or harmed: `EventPart.touched`. */
-export function touchedBy(event: SeenEvent, { persons }: Pick<People, 'persons'>): Touched {
+export function touchedBy(
+  event: SeenEvent,
+  { persons }: Pick<People, 'persons'>,
+  livesIn: LivesIn = nowhere,
+): Touched {
   const parts = eventInfo(event.kind).who;
   return event.who.flatMap((target, i) => {
     const part = parts[i];
     const how = part?.touched;
     if (target === null || !part || !how) return [];
-    if (part.is !== 'person' && part.is !== 'house') return [];
-    return persons
-      .filter((p) => (part.is === 'person' ? p.id : p.house) === target)
-      .map((p) => [p, how] as const);
+    const { is } = part;
+    if (is === 'effigy') return [];
+    const idOf = (p: Neighbour): EntityId | null =>
+      is === 'person' ? p.id : is === 'house' ? p.house : livesIn(p.id);
+    return persons.filter((p) => idOf(p) === target).map((p) => [p, how] as const);
   });
 }
 
@@ -171,15 +190,14 @@ export function isKin(a: Neighbour, b: Neighbour): boolean {
 
 /** How an event touches `person`: of several ways the one that weighs most. */
 export function touchOf(person: Neighbour, touched: Touched): Touch | null {
+  // Nothing weighs more; and nobody compares a whole village with itself.
+  const own = touched.find(([other]) => other.id === person.id);
+  if (own) return { how: own[1], whom: 'self', points: READING.self };
   let most: Touch | null = null;
   const consider = (touch: Touch): void => {
     if (touch.points > (most?.points ?? 0)) most = touch;
   };
   for (const [other, how] of touched) {
-    if (other.id === person.id) {
-      consider({ how, whom: 'self', points: READING.self });
-      continue;
-    }
     if (isKin(person, other)) consider({ how, whom: 'loved', points: READING.kin });
     const regard = person.bonds.find((b) => b.to === other.id)?.regard ?? 0;
     const points = (READING.bond * Math.abs(regard)) / 100;

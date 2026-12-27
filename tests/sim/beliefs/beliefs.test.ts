@@ -57,6 +57,7 @@ import {
   rememberedEvents,
   standing,
   sweepEvents,
+  easedOf,
   touchOf,
   touchedBy,
   withBelief,
@@ -161,7 +162,55 @@ describe('the registries', () => {
       'raised an effigy',
       'raised the land',
       'lowered the land',
+      'storm',
+      'rain',
+      'dry spell',
     ]);
+  });
+});
+
+describe('the weather over a village (M5-36)', () => {
+  const HOME = 77 as EntityId;
+  const livesIn = () => HOME;
+  const nature = { by: Author.Nature, who: [HOME] };
+  const watch = (event: SeenEvent, where: Whereabouts[], lives = livesIn) =>
+    witness(event, GROUP, {
+      ...{ seed: SEED, tick: NOW, whereabouts: where, find: finder([event]) },
+      livesIn: lives,
+    });
+
+  it('a dry spell is known to all who live there, asleep or not, and to nobody else', () => {
+    const spell = land(1, { ...nature, kind: EventKind.DrySpell, numbers: [] });
+    const asleep = places(GROUP, true, Act.Sleep);
+    const all = GROUP.persons.length;
+    expect(believers(watch(spell, asleep), 1).length).toBeGreaterThan(0.7 * all);
+    expect(
+      believers(
+        watch(spell, asleep, () => 78 as EntityId),
+        1,
+      ),
+    ).toHaveLength(0);
+  });
+
+  it('rain is mercy to those who missed it, the more the drier it was', () => {
+    const rain = (drought: number): SeenEvent =>
+      land(1, { ...nature, kind: EventKind.Rain, numbers: [drought] });
+    expect(easedOf(rain(70), 5 as EntityId, livesIn)).toBe(0.7);
+    expect(easedOf(rain(70), 5 as EntityId, () => null)).toBe(0);
+    expect(easedOf(land(1, { who: [HOME] }), 5 as EntityId, livesIn)).toBe(0);
+    const event = { kind: EventKind.Rain, by: Author.Nature, who: [HOME] };
+    const mercy = [0, 0.3, 0.6, 0.9].map(
+      (eased) => readings({ eased, feelings: { ...calm, love: 40 } }, event)[Mercy],
+    );
+    expect(mercy).toEqual([...mercy].sort((a, b) => a - b));
+    expect(mercy[0]).toBeLessThan(0.05);
+    expect(mercy[3]).toBeGreaterThan(0.3);
+    const why = readEvent(
+      land(3, event),
+      reader({ eased: 1, feelings: { ...calm, love: 90 } }),
+      SEED,
+    );
+    expect(why).toMatchObject({ reading: Mercy, why: ReadingReason.Eased });
   });
 });
 

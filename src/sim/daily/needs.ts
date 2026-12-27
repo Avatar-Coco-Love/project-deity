@@ -1,10 +1,11 @@
 /**
  * The five needs of a person (M5-05): whole numbers from 0 (satisfied) up, in steps of 50 ticks.
  * Hunger and thirst are the food and water a person has gone without: a meal takes exactly that
- * from the stores. See docs/ARCHITECTURE.md, "Needs and the day".
+ * from the stores. In a dry spell they need more water than on other days. See docs/ARCHITECTURE.md, "Needs and the day".
  */
 
 import { APPETITE, COLD, PER_STEP } from './params';
+import type { Wet } from './shelter';
 
 /** Need ids: the index in {@link Needs}. Saved: append new ones at the end. */
 export const Need = { Hunger: 0, Thirst: 1, Rest: 2, Warmth: 3, Company: 4 } as const;
@@ -42,13 +43,18 @@ export interface Surroundings {
   /** Small, or old. */
   readonly weak: boolean;
   readonly airC: number;
+  /** What falls on whoever is outside. */
+  readonly wet: Wet;
+  /** A dry spell is on. */
+  readonly dry: boolean;
   /** What the others around them, or being alone, add. */
   readonly company: number;
 }
 
 /** What a step of being outside in this air adds to the cold. */
-export function coldPerStep(airC: number): number {
-  const { comfortC, perC, fastest } = COLD;
+export function coldPerStep(airC: number, wet: Wet = null): number {
+  const { comfortC, perC, fastest, chillC, wetLeast } = COLD;
+  if (wet !== null) return Math.max(wetLeast, coldPerStep(airC - chillC[wet]));
   if (airC >= comfortC) return PER_STEP.warmWeather;
   return Math.min(fastest, Math.ceil((comfortC - airC) / perC));
 }
@@ -56,10 +62,14 @@ export function coldPerStep(airC: number): number {
 /** The needs a step later. */
 export function needsAfter(needs: Needs, s: Surroundings): Needs {
   const awake = s.weak ? PER_STEP.awakeWeak : PER_STEP.awake;
-  const warmth = s.byFire ? PER_STEP.byFire : s.indoors ? PER_STEP.indoors : coldPerStep(s.airC);
+  const warmth = s.byFire
+    ? PER_STEP.byFire
+    : s.indoors
+      ? PER_STEP.indoors
+      : coldPerStep(s.airC, s.wet);
   const change = [
     PER_STEP.hunger,
-    PER_STEP.thirst,
+    s.dry && !s.indoors && !s.asleep ? PER_STEP.thirstDry : PER_STEP.thirst,
     s.asleep ? PER_STEP.asleep : awake,
     warmth,
     s.company,

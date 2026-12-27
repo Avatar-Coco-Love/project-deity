@@ -11,6 +11,8 @@
 import type { WeatherEvent } from '../../shared/events';
 import type { Tick } from '../../shared/types';
 import type { WeatherModel } from './model';
+import { type HourReport, type WatchedPlace, hourDue, ordinaryHour } from './report';
+import { createSkyWatch } from './skyWatch';
 import { buildTextureStencil, type TextureStencil } from './texture';
 import { riverSnapshotOf, snapshotOf, type WeatherSnapshot, type WeatherView } from './view';
 
@@ -31,6 +33,14 @@ export interface WeatherSystem {
    * now; the worker client only posts the target and returns what has arrived.
    */
   advanceTo(tick: Tick): readonly WeatherEvent[];
+  /** The settlements whose sky is reported from now on (M5-36), instead of those before. */
+  watch(places: readonly WatchedPlace[]): void;
+  /**
+   * The report that takes effect at `tick`, a tick or more after the last `advanceTo`; null: there is
+   * none; undefined: it is still being worked out, and the clock has to wait for it. Never undefined
+   * for ever: a weather that has failed reports ordinary hours.
+   */
+  reportDue(tick: Tick): HourReport | null | undefined;
   /** The latest snapshots, or null before the first (e.g. until the planet data exists). */
   getView(): WeatherView | null;
   readonly stats: WeatherStats;
@@ -47,13 +57,27 @@ export function createInProcessWeather(
   let previous = current;
   let view: WeatherView | null = null;
   let viewStep = model.step;
+  const begun = model.tick;
+  const sky = createSkyWatch(model);
+  let reports: HourReport[] = [];
   return {
     advanceTo(tick) {
       const target = Math.floor(tick / stepTicks);
       if (target <= model.step) return [];
       const out: WeatherEvent[] = [];
-      while (model.step < target) for (const e of model.advance()) out.push(e);
+      while (model.step < target) {
+        for (const e of model.advance()) out.push(e);
+        const report = sky.look();
+        if (report) reports.push(report);
+      }
       return out;
+    },
+    watch: (places) => sky.watch(places),
+    reportDue(tick) {
+      const end = hourDue(tick);
+      if (end === null || end <= begun) return null;
+      reports = reports.filter((r) => r.tick >= end);
+      return reports.find((r) => r.tick === end) ?? ordinaryHour(end);
     },
     getView() {
       if (!view || viewStep !== model.step) {

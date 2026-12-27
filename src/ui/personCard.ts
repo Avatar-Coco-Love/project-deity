@@ -121,6 +121,7 @@ const GOING: Readonly<Record<Act, string>> = {
   [Act.Work]: 'going out to work',
   [Act.Haul]: 'bringing something to the store',
   [Act.Worship]: 'going to pray',
+  [Act.Shelter]: 'going to the hut for shelter',
 };
 
 /**
@@ -131,6 +132,7 @@ function hourText({ act, block }: Doing, age: number): string {
   if (act === Act.Eat || act === Act.Drink) {
     return `of ${NEEDS[act === Act.Eat ? Need.Hunger : Need.Thirst]?.name ?? ''}`;
   }
+  if (act === Act.Shelter) return 'it is no weather to be out in';
   const group = ageGroup(age);
   switch (block) {
     case Block.Sleep:

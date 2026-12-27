@@ -22,7 +22,9 @@ import {
   TICKS_PER_DAY,
   TICKS_PER_HOUR,
   TICKS_PER_YEAR,
+  type Surroundings,
   type VillageLayout,
+  type Wet,
   type Whereabouts,
   blockOfHour,
   arrivalTick,
@@ -43,6 +45,7 @@ import {
   readDoing,
   readNeeds,
   readSave,
+  remedyOf,
   savedSimOptions,
   sunOfDay,
   urgentNeed,
@@ -144,6 +147,8 @@ const CALM = {
   byFire: false,
   weak: false,
   airC: 20,
+  wet: null,
+  dry: false,
   company: 0,
 };
 const NONE = [0, 0, 0, 0, 0];
@@ -164,10 +169,22 @@ describe('needs', () => {
 
   it('cold comes faster the colder it is, and goes by a fire even in frost', () => {
     expect(coldPerStep(12)).toBeLessThan(0);
-    expect([11, 0, -10, -60].map(coldPerStep)).toEqual([1, 2, 3, 4]);
+    expect([11, 0, -10, -60].map((c) => coldPerStep(c))).toEqual([1, 2, 3, 4]);
     const cold = [0, 0, 0, 50, 0];
     expect(needsAfter(cold, { ...CALM, airC: -40, byFire: true })[Need.Warmth]).toBeLessThan(50);
     expect(needsAfter(cold, { ...CALM, airC: -40, indoors: true })[Need.Warmth]).toBeLessThan(50);
+  });
+
+  it('the wet chills whoever is outside, and a dry spell makes them thirstier (M5-36)', () => {
+    expect([null, 'rain', 'storm'].map((wet) => coldPerStep(11, wet as Wet))).toEqual([1, 2, 2]);
+    expect(coldPerStep(35, 'rain')).toBe(1);
+    const after = (s: Partial<Surroundings>, n: Need) => needsAfter(NONE, { ...CALM, ...s })[n];
+    expect(after({ wet: 'rain' }, Need.Warmth)).toBe(1);
+    expect(after({ wet: 'storm', indoors: true }, Need.Warmth)).toBe(0);
+    expect(after({ dry: true }, Need.Thirst)).toBe(2);
+    expect(after({ dry: true, indoors: true }, Need.Thirst)).toBe(1);
+    expect(remedyOf(Need.Warmth)).toBe(Act.ByFire);
+    expect(remedyOf(Need.Warmth, 'rain')).toBe(Act.Shelter);
   });
 
   it('the worst urgent one counts, only if something can be done; the worst alone wakes', () => {
@@ -200,7 +217,7 @@ describe('needs', () => {
     expect(readDoing({ act: 2, block: 1, why: 0 })).toEqual({ act: 2, block: 1, why: 0 });
     for (const bad of [
       null,
-      { act: 8, block: 1, why: null },
+      { act: 9, block: 1, why: null },
       { act: 1, block: 4, why: null },
       { act: 1, block: 1, why: 5 },
     ]) {

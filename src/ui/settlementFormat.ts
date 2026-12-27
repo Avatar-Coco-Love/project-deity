@@ -1,6 +1,8 @@
 /** What the player reads about a settlement (M5-03). Pure, tested. */
 
-import { RESOURCES, type SettlementView, type Settling } from '../sim/settlements';
+import type { Tick } from '../shared/types';
+import { TICKS_PER_DAY } from '../sim/clock';
+import { RESOURCES, type SettlementView, type Settling, type Sky } from '../sim/settlements';
 import type { InspectorRow } from './inspectorFormat';
 import type { SaveNotice } from './saveText';
 
@@ -20,9 +22,20 @@ export function storesText({ stores }: Pick<SettlementView, 'stores'>): string {
   return text.charAt(0).toUpperCase() + text.slice(1);
 }
 
+/** What the sky does to them (M5-36): `Dry for 2 days`; null: nothing out of the ordinary. */
+export function skyText({ dry, storm, rain }: Sky, tick: Tick): string | null {
+  if (storm !== null) return 'A storm';
+  if (rain !== null) return 'Heavy rain';
+  if (dry === null) return null;
+  const days = Math.floor((tick - dry) / TICKS_PER_DAY);
+  return days < 1 ? 'A dry spell' : `A dry spell for ${days === 1 ? '1 day' : `${days} days`}`;
+}
+
 /** Rows of the place card on the ground of a settlement. */
-export function settlementRows(s: SettlementView): readonly InspectorRow[] {
+export function settlementRows(s: SettlementView, tick: Tick): readonly InspectorRow[] {
+  const sky = skyText(s.sky, tick);
   return [
+    ...(sky === null ? [] : [{ label: 'Sky', value: sky }]),
     { label: 'Settlement', value: people(s.members.length) },
     { label: 'Stores', value: storesText(s) },
   ];

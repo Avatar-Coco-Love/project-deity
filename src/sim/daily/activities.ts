@@ -13,6 +13,7 @@ import type { Hut, VillageLayout } from '../settlements/layout';
 import { Need, NEEDS, type Needs, appetite } from './needs';
 import { APPETITE, DAY, ELDER_AGE, PASTIME, PLACES, SMALL_CHILD_AGE } from './params';
 import { BLOCK_COUNT, Block } from './schedule';
+import type { Wet } from './shelter';
 
 /** Activity ids. Saved: append only. */
 export const Act = {
@@ -27,6 +28,8 @@ export const Act = {
   /** Back to the store with what they found. */
   Haul: 6,
   Worship: 7,
+  /** In their hut, awake, until the weather is better or they are warm again (M5-36). */
+  Shelter: 8,
 } as const;
 export type Act = (typeof Act)[keyof typeof Act];
 
@@ -58,6 +61,12 @@ export const ACTS: readonly ActInfo[] = [
   { name: 'at work', stay: [400, 1200], company: 1, eases: [] },
   { name: 'bringing things to the store', stay: [80, 250], company: 0, eases: [] },
   { name: 'praying', stay: [Infinity, Infinity], company: -3, eases: [] },
+  {
+    name: 'sheltering',
+    stay: [Infinity, Infinity],
+    company: -2,
+    eases: [Need.Warmth, Need.Company],
+  },
 ];
 
 /** What somebody is doing, or on the way to do. */
@@ -104,9 +113,17 @@ export function firstNeeds(id: number, seed: number): Needs {
 
 /** What stills a need. */
 const REMEDY: readonly Act[] = [Act.Eat, Act.Drink, Act.Sleep, Act.ByFire, Act.ByFire];
-export const remedyOf = (need: Need): Act => REMEDY[need] as Act;
+/** In the wet no fire burns: whoever is cold goes to their hut. */
+export const remedyOf = (need: Need, wet: Wet = null): Act =>
+  need === Need.Warmth && wet !== null ? Act.Shelter : (REMEDY[need] as Act);
 
-/** What to do in an hour, decided at `tick` by who did `last` so far. */
+/** Whether it is done in one's hut: from one to the other nobody has to go anywhere. */
+export const isAtHome = (act: Act): boolean => act === Act.Sleep || act === Act.Shelter;
+
+/**
+ * What to do in an hour, decided at `tick` by who did `last` so far, if the weather does not keep them
+ * in (`keepsIn`).
+ */
 export function actForBlock(
   person: Person,
   block: Block,
@@ -158,7 +175,7 @@ export interface GoalPlace {
 export function chooseGoal(id: number, act: Act, tick: Tick, place: GoalPlace): Goal | null {
   const { seed, layout, effigy, hut, isFree } = place;
   const { home, fire, store } = layout;
-  if (act === Act.Sleep && hut) return { to: hut.door, faces: null, into: hut.inside };
+  if (isAtHome(act) && hut) return { to: hut.door, faces: null, into: hut.inside };
   let middle: SurfacePoint = fire;
   let faces: SurfacePoint | null = fire;
   let range: readonly [number, number] = PLACES.byFire;

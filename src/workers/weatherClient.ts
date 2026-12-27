@@ -4,12 +4,23 @@
  * events (returned by the next `advanceTo`, so the sim emits them through `on`) and keeps the
  * latest two snapshots as the `WeatherView`. Before `setPlanet` it does nothing (no climate yet).
  * Main-thread cost: a message per weather step and adopting transferred arrays.
+ *
+ * The reports of the settlements' sky (M5-36) wait here until they take effect. The sim waits for one
+ * that is late, but never for a worker that is not there, has failed or says nothing for
+ * {@link PATIENCE_MS}: then the hours are ordinary ones until the world is opened again.
  */
 
 import type { WeatherEvent } from '../shared/events';
 import type { Tick } from '../shared/types';
 import type { WeatherPlanetInputs } from '../sim/weather/climate';
 import type { WeatherParams } from '../sim/weather/params';
+import {
+  type HourReport,
+  type WatchedPlace,
+  type WeatherMemory,
+  hourDue,
+  ordinaryHour,
+} from '../sim/weather/report';
 import type { WeatherStats, WeatherSystem } from '../sim/weather/system';
 import type { RiverSnapshot, WeatherSnapshot, WeatherView } from '../sim/weather/view';
 import type { PlanetData } from '../world/planet';
@@ -29,6 +40,8 @@ export interface WeatherClientOptions {
   readonly seed: number | string;
   /** The sim's start tick (the weather's origin). */
   readonly startTick: Tick;
+  /** What a saved world's weather goes on from (M5-36). Default: it begins at `startTick`. */
+  readonly memory?: WeatherMemory | null | undefined;
   readonly params?: WeatherParams;
   /** Worker factory; default spawns `weatherWorker.ts` as a module worker. */
   readonly createWorker?: () => WeatherWorkerLike;
@@ -36,7 +49,17 @@ export interface WeatherClientOptions {
   readonly onView?: (view: WeatherView) => void;
   /** Called once the worker is set up, with its set-up time (ms, in the worker). */
   readonly onReady?: (initMs: number) => void;
+  /** Real time (ms), for how long to wait for a worker that says nothing. */
+  readonly now?: () => number;
 }
+
+/**
+ * The clock has stood still for so long (ms) without a word from the worker: it is given up. Far more
+ * than its set-up takes on a slow phone.
+ */
+export const PATIENCE_MS = 10_000;
+/** Between two questions at most so much counts: with the page hidden, the worker may sleep too. */
+const PATIENCE_STEP_MS = 250;
 
 export interface WeatherClient extends WeatherSystem {
   /** Starts the weather for the generated planet (copies the inputs it needs to the worker). */
@@ -119,6 +142,29 @@ export function createWeatherClient(options: WeatherClientOptions): WeatherClien
   let lastTarget = -1;
   let doneStep = -1;
   let stepMs = Number.NaN;
+  let places: readonly WatchedPlace[] = [];
+  let reports: HourReport[] = [];
+  let failed = false;
+  /** How long the sim has waited without a word from the worker, and when it last asked. */
+  let waitedMs = 0;
+  let askedAt: number | null = null;
+  const now = options.now ?? (() => performance.now());
+  const begun = options.memory?.tick ?? options.startTick;
+
+  /** From now on there is no worker: what is shown stays, and nobody waits. */
+  const giveUp = (why: string): void => {
+    if (failed) return;
+    failed = true;
+    console.error(`[weather] worker given up: ${why}`);
+    stop();
+  };
+  const stop = (): void => {
+    if (!worker) return;
+    worker.onmessage = null;
+    worker.onerror = null;
+    worker.terminate();
+    worker = null;
+  };
 
   const rebuildView = (): void => {
     if (!grid || !altitudeKm || !current || !previous) return;
@@ -127,6 +173,7 @@ export function createWeatherClient(options: WeatherClientOptions): WeatherClien
   };
 
   const onMessage = (msg: WeatherWorkerResponse): void => {
+    waitedMs = 0;
     if (msg.type === 'ready') {
       grid = PlanetGrid.fromBuffers(msg.grid);
       altitudeKm = msg.altitudeKm;
@@ -147,24 +194,36 @@ export function createWeatherClient(options: WeatherClientOptions): WeatherClien
         changed = true;
       }
       if (changed) rebuildView();
+    } else if (msg.type === 'progress') {
+      doneStep = msg.step;
+      reports.push(...msg.reports);
     } else {
-      console.error(`[weather] worker error: ${msg.message}`);
+      giveUp(msg.message);
     }
   };
 
   return {
     setPlanet(data) {
-      if (worker || (typeof Worker === 'undefined' && !options.createWorker)) return;
-      const w = (options.createWorker ?? defaultWorker)();
+      if (worker || failed || (typeof Worker === 'undefined' && !options.createWorker)) return;
+      let w: WeatherWorkerLike;
+      try {
+        w = (options.createWorker ?? defaultWorker)();
+      } catch (err) {
+        giveUp(err instanceof Error ? err.message : String(err));
+        return;
+      }
       worker = w;
       w.onmessage = (e) => onMessage(e.data);
-      w.onerror = (e) => console.error(`[weather] worker failed: ${e.message}`);
+      // A script that cannot be loaded gives no message.
+      w.onerror = (e) => giveUp(e.message || 'it did not start');
       const planet = weatherPlanetInputs(data);
       w.postMessage(
         {
           type: 'init',
           seed: options.seed,
           startTick: options.startTick,
+          memory: options.memory ?? null,
+          places,
           planet,
           ...(options.params ? { params: options.params } : {}),
         },
@@ -189,6 +248,26 @@ export function createWeatherClient(options: WeatherClientOptions): WeatherClien
       queue = [];
       return out;
     },
+    watch(next) {
+      places = next;
+      worker?.postMessage({ type: 'watch', places });
+    },
+    reportDue(tick) {
+      const end = hourDue(tick);
+      if (end === null || end <= begun) return null;
+      reports = reports.filter((r) => r.tick >= end);
+      const report = reports.find((r) => r.tick === end);
+      if (report || !worker || doneStep * stepTicks >= end) {
+        askedAt = null;
+        return report ?? ordinaryHour(end);
+      }
+      const t = now();
+      if (askedAt !== null) waitedMs += Math.min(PATIENCE_STEP_MS, Math.max(0, t - askedAt));
+      askedAt = t;
+      if (waitedMs < PATIENCE_MS) return undefined;
+      giveUp(`no word for ${PATIENCE_MS / 1000} s`);
+      return ordinaryHour(end);
+    },
     getView: () => view,
     get stats(): WeatherStats {
       return {
@@ -198,12 +277,7 @@ export function createWeatherClient(options: WeatherClientOptions): WeatherClien
       };
     },
     dispose() {
-      if (worker) {
-        worker.onmessage = null;
-        worker.onerror = null;
-        worker.terminate();
-        worker = null;
-      }
+      stop();
     },
   };
 }

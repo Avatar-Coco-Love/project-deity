@@ -13,7 +13,9 @@
  *
  * The state at step k depends only on the seed, the planet, the parameters and the origin step
  * the model was created at (`startStep`): stepping is sequential and never reads a clock, so the
- * same inputs give bit-identical states however steps are batched or timed.
+ * same inputs give bit-identical states however steps are batched or timed. At the end of every
+ * game hour the advected state is rounded to what a save keeps of it (`memory`, M5-36), so a model
+ * that goes on from there takes the same steps.
  * See docs/ARCHITECTURE.md, "Weather".
  */
 
@@ -25,7 +27,7 @@ import type { PlanetGrid } from '../../world/planetGrid';
 import { prevailingWind } from '../../world/planet/climate/wind';
 import { declinationAt } from '../../shared/solar';
 import { DEFAULT_CLIMATE_PARAMS } from '../../world/planet/climate/params';
-import { timeOfDay, yearFraction } from '../clock';
+import { TICKS_PER_HOUR, timeOfDay, yearFraction } from '../clock';
 import { advect2 } from './advection';
 import type { WeatherClimate, WeatherPlanetInputs } from './climate';
 import { activeStorms, createWeatherForcing, type WeatherForcing } from './forcing';
@@ -35,6 +37,7 @@ import {
   stepSeconds,
   type WeatherParams,
 } from './params';
+import type { WeatherMemory } from './report';
 import { createRiverResponse, type RiverResponse } from './rivers';
 import { seasonFieldBlend } from './season';
 import { buildWeatherStencils, type WeatherStencils } from './stencils';
@@ -54,6 +57,10 @@ const DROUGHT_OFF = 0.6;
 const DROUGHT_MIN_RATE = 0.8;
 /** Drought flags are updated every this many steps. */
 const DROUGHT_CHECK_STEPS = 10;
+/** Steps of the two anomalies in a `WeatherMemory`: they stay far within +-8 and +-32 C. */
+const ANOMALY_STEPS = 4096;
+const TEMPERATURE_STEPS = 1000;
+
 /** An area that had snow or drought within this time (s) does not report a new start. */
 const EVENT_COOLDOWN_S = 960;
 
@@ -106,6 +113,8 @@ export interface WeatherModel {
   readonly rivers: RiverResponse | null;
   /** Tick of the last river update (-1 without rivers). */
   readonly riverTick: Tick;
+  /** The state at the end of the last game hour, to go on from; before that, where it began. */
+  readonly memory: WeatherMemory;
   /** Climate precipitation rate (mm/day) of the current season (refreshed each minute). */
   readonly climatePrecip: Float32Array;
   /** Climate temperature (C) of the current season. */
@@ -122,6 +131,8 @@ export interface WeatherModelOptions {
   readonly planet?: WeatherPlanetInputs | null;
   /** Step index of the cold start (state at tick `startStep * stepTicks`). */
   readonly startStep: number;
+  /** `WeatherMemory.cells` of that step: goes on from there instead. */
+  readonly cells?: Int16Array | null;
   readonly params?: WeatherParams;
 }
 
@@ -447,7 +458,8 @@ export function createWeatherModel(options: WeatherModelOptions): WeatherModel {
       const rec = started.get(s.id);
       const pos = { x: s.x, y: s.y, z: s.z };
       if (!rec) {
-        if (e >= STORM_START) {
+        // Going on: one that has weakened since it was told of is not told of again.
+        if (e >= (silent && options.cells ? STORM_END : STORM_START)) {
           started.set(s.id, { ...pos, ended: false });
           if (!silent && nStart < params.maxEventsPerStep) {
             nStart++;
@@ -533,6 +545,28 @@ export function createWeatherModel(options: WeatherModelOptions): WeatherModel {
     }
   };
 
+  /** Rounds the advected state to `memory`. */
+  let memory: WeatherMemory = { tick: tickOf(step), cells: options.cells ?? null };
+  const remember = (tick: number): void => {
+    const cells = new Int16Array(2 * N);
+    // Beyond the range it is cut, for the running model as for one that goes on.
+    const round = (x: number, steps: number): number =>
+      Math.max(-32767, Math.min(32767, Math.round(x * steps)));
+    for (let c = 0; c < N; c++) {
+      cells[c] = round(anomaly[c] as number, ANOMALY_STEPS);
+      cells[N + c] = round(tAnom[c] as number, TEMPERATURE_STEPS);
+    }
+    memory = { tick, cells };
+    recall(cells);
+  };
+  const recall = (cells: Int16Array): void => {
+    if (cells.length !== 2 * N) throw new RangeError('weather of another grid');
+    for (let c = 0; c < N; c++) {
+      anomaly[c] = (cells[c] as number) / ANOMALY_STEPS;
+      tAnom[c] = (cells[N + c] as number) / TEMPERATURE_STEPS;
+    }
+  };
+
   // Cold start at `startStep`: the anomalies sit at their forcing, the recent rain at the
   // climate; flags and started storms are initialised without events.
   {
@@ -541,6 +575,8 @@ export function createWeatherModel(options: WeatherModelOptions): WeatherModel {
     forcing.sample(t, forceA, forceT);
     anomaly.set(forceA);
     tAnom.set(forceT);
+    // Or it goes on: the wind and all that is shown follow from these two.
+    if (options.cells) recall(options.cells);
     computeWind();
     diagnose(tickOf(step));
     updateEma(true);
@@ -577,6 +613,9 @@ export function createWeatherModel(options: WeatherModelOptions): WeatherModel {
     get riverTick() {
       return riverTick;
     },
+    get memory() {
+      return memory;
+    },
     climatePrecip: climP,
     climateTemperature: climT,
     advance() {
@@ -593,6 +632,7 @@ export function createWeatherModel(options: WeatherModelOptions): WeatherModel {
         anomaly[c] = (anomaly[c] as number) + ka * ((forceA[c] as number) - (anomaly[c] as number));
         tAnom[c] = (tAnom[c] as number) + kt * ((forceT[c] as number) - (tAnom[c] as number));
       }
+      if (tick % TICKS_PER_HOUR === 0) remember(tick);
       computeWind();
       diagnose(tick);
       updateEma(false);
