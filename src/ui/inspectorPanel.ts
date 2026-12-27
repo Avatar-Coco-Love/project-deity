@@ -8,8 +8,11 @@ import type { Card } from './placeCard';
 import { TIME_CONTROL_CLEARANCE_PX } from './timeControl';
 
 export interface InspectorPanel {
-  /** Shows the card, and the raw data below it if any is given. */
-  show(card: Card, raw?: readonly InspectorRow[]): void;
+  /**
+   * Shows the card, and the raw data below it if any is given. `action`: the words of a button under
+   * the title that calls `onAction`; null: none.
+   */
+  show(card: Card, raw?: readonly InspectorRow[], action?: string | null): void;
   hide(): void;
   readonly visible: boolean;
   dispose(): void;
@@ -18,7 +21,54 @@ export interface InspectorPanel {
 export interface InspectorPanelOptions {
   /** Called when the player closes the panel with its button. */
   readonly onClose?: () => void;
+  readonly onAction?: () => void;
 }
+
+/** A card at the bottom: thumb-reachable on phones, above the time widget (bottom left, M2-08). */
+export const SHEET_STYLE = {
+  position: 'fixed',
+  left: 'calc(env(safe-area-inset-left, 0px) + 10px)',
+  bottom: `calc(env(safe-area-inset-bottom, 0px) + ${10 + TIME_CONTROL_CLEARANCE_PX}px)`,
+  width: 'min(calc(100vw - 20px), 380px)',
+  boxSizing: 'border-box',
+  // The powers stand above it (`powerControl.ts`).
+  maxHeight: '36vh',
+  borderRadius: '12px',
+  background: 'rgba(11, 13, 23, 0.82)',
+  color: '#e8eaf6',
+  font: '400 14px/1.35 system-ui, -apple-system, sans-serif',
+  boxShadow: '0 4px 16px rgba(0, 0, 0, 0.35)',
+  zIndex: '20',
+  display: 'none',
+  touchAction: 'pan-y',
+} as const satisfies Partial<CSSStyleDeclaration>;
+
+export const CLOSE_BUTTON_STYLE = {
+  minWidth: '44px',
+  minHeight: '44px',
+  margin: '-6px -6px -6px 0',
+  border: 'none',
+  borderRadius: '8px',
+  background: 'transparent',
+  color: 'inherit',
+  font: '400 22px/1 system-ui, sans-serif',
+  cursor: 'pointer',
+} as const satisfies Partial<CSSStyleDeclaration>;
+
+/** A button in a card that leads to somebody. */
+export const LINK_BUTTON_STYLE = {
+  minHeight: '44px',
+  padding: '6px 12px',
+  border: 'none',
+  borderRadius: '9px',
+  background: 'rgba(232, 234, 246, 0.14)',
+  color: 'inherit',
+  font: '600 14px/1.3 system-ui, -apple-system, sans-serif',
+  textAlign: 'left',
+  cursor: 'pointer',
+  // A drag that starts on it scrolls the card.
+  touchAction: 'pan-y',
+} as const satisfies Partial<CSSStyleDeclaration>;
 
 export function createInspectorPanel(
   parent: HTMLElement = document.body,
@@ -27,24 +77,9 @@ export function createInspectorPanel(
   const root = document.createElement('section');
   root.setAttribute('aria-label', 'Place');
   root.dataset['testid'] = 'inspector';
-  Object.assign(root.style, {
-    position: 'fixed',
-    // Bottom sheet: thumb-reachable on phones, above the time widget (bottom left, M2-08).
-    left: 'calc(env(safe-area-inset-left, 0px) + 10px)',
-    bottom: `calc(env(safe-area-inset-bottom, 0px) + ${10 + TIME_CONTROL_CLEARANCE_PX}px)`,
-    width: 'min(calc(100vw - 20px), 380px)',
-    boxSizing: 'border-box',
-    maxHeight: '36vh',
+  Object.assign(root.style, SHEET_STYLE, {
     overflowY: 'auto',
     padding: '8px 10px 10px',
-    borderRadius: '12px',
-    background: 'rgba(11, 13, 23, 0.82)',
-    color: '#e8eaf6',
-    font: '400 14px/1.35 system-ui, -apple-system, sans-serif',
-    boxShadow: '0 4px 16px rgba(0, 0, 0, 0.35)',
-    zIndex: '20',
-    display: 'none',
-    touchAction: 'pan-y',
   } satisfies Partial<CSSStyleDeclaration>);
 
   const header = document.createElement('div');
@@ -61,17 +96,7 @@ export function createInspectorPanel(
   close.type = 'button';
   close.textContent = '\u00d7';
   close.setAttribute('aria-label', 'Close');
-  Object.assign(close.style, {
-    minWidth: '44px',
-    minHeight: '44px',
-    margin: '-6px -6px -6px 0',
-    border: 'none',
-    borderRadius: '8px',
-    background: 'transparent',
-    color: 'inherit',
-    font: '400 22px/1 system-ui, sans-serif',
-    cursor: 'pointer',
-  });
+  Object.assign(close.style, CLOSE_BUTTON_STYLE);
   header.append(title, close);
 
   const table = document.createElement('dl');
@@ -84,7 +109,13 @@ export function createInspectorPanel(
     alignItems: 'baseline',
     margin: '0',
   });
-  root.append(header, table);
+  // It stays while the card is written again, so that a tap on it is not lost.
+  const act = document.createElement('button');
+  act.type = 'button';
+  act.dataset['testid'] = 'inspector-action';
+  Object.assign(act.style, LINK_BUTTON_STYLE, { width: '100%', margin: '2px 0 8px' });
+  act.addEventListener('click', () => options.onAction?.());
+  root.append(header, act, table);
   parent.append(root);
 
   let visible = false;
@@ -98,8 +129,10 @@ export function createInspectorPanel(
   });
 
   return {
-    show(card, raw = []) {
+    show(card, raw = [], action = null) {
       title.textContent = card.title;
+      act.style.display = action === null ? 'none' : 'block';
+      if (action !== null && act.textContent !== action) act.textContent = action;
       table.replaceChildren();
       for (const row of [...card.rows, ...raw]) {
         const dt = document.createElement('dt');
@@ -109,7 +142,7 @@ export function createInspectorPanel(
         Object.assign(dd.style, {
           margin: '0',
           fontVariantNumeric: 'tabular-nums',
-          whiteSpace: row.units ? 'nowrap' : 'normal',
+          whiteSpace: row.units ? 'nowrap' : 'pre-line',
           // Rows without units span both value columns.
           gridColumn: row.units ? 'auto' : 'span 2',
         });

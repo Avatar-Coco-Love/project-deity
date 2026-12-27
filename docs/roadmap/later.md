@@ -101,7 +101,7 @@ Open tasks that are not next, moved out of [ROADMAP.md](../ROADMAP.md) to keep i
 - [ ] **M5-09 - Person sheet and history**
   Goal: tap anyone and read their life.
   Acceptance: the card of M5-35 also shows the job; swipe up for the full sheet described in DESIGN.md, with all beliefs, the history and where each feeling comes from; events turned into sentences only when shown; names are links; favourites. Tests: sentence for every event kind, readable on a phone.
-  Notes: picking, the small card and the chain of who told whom are M5-35.
+  Notes: picking, the small card and the chain of who told whom are done (M5-35, `ui/personCard.ts`; `STORIES` in `ui/storyText.ts` has a sentence for every event kind). Left by M5-35: a mark in the world on whom the open card is about, and a way to bring the camera to them.
   Depends on: M5-35; shows more as later tasks land.
 
 - [ ] **M5-10 - Farming, herding, mining and weather**

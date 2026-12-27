@@ -7,6 +7,7 @@
 import * as THREE from 'three';
 import { PLANET_RADIUS_M } from '../../shared/scale';
 import { PERSON_LOOKS } from '../../shared/models/settlement';
+import type { Vec3 } from '../../shared/math';
 import type { EntityId } from '../../shared/types';
 import { type Whereabouts, createWalkPose, isIndoors, walkPose } from '../../sim/movement';
 import { type People, type Person, ageAt } from '../../sim/people';
@@ -17,6 +18,7 @@ import {
   createSurfaceSample,
 } from '../../world/chunkSurface';
 import { InstancePool, approach } from '../instancing';
+import { type Picked, addPickPoint, createPickPoints, pickNearest } from '../wildlife/pick';
 import type { PlanetUniforms } from '../planetMaterials';
 import { animalGeometry } from '../wildlife/materials';
 import { type PersonStyle, styleOf } from './looks';
@@ -40,6 +42,13 @@ const GONE_PX = 2.6;
 const THERE_PX = 4;
 /** From this height on in the full version, as far as the triangles go. */
 const FULL_PX = 10;
+/**
+ * From this height on (CSS px) they can be tapped: ~200 m off on a phone, from where the sign of
+ * their settlement stands for all of them. Smaller ones would cover the ground of the village.
+ */
+export const TAP_PERSON_PX = 8;
+/** A tap this near to their body (CSS px) means them: a thumb. */
+const PICK_TOLERANCE_PX = 24;
 /** No faster than this, however fast the time runs (cycles of two steps per second). */
 const MAX_CADENCE = 2.2;
 /** A jump longer than this (metres) between two frames is another place, not a walk. */
@@ -106,6 +115,21 @@ export interface PeopleLayer {
   readonly reservedTriangles: number;
   update(frame: PeopleFrame): void;
   shown(): ShownPerson[];
+  /**
+   * The person drawn last frame at or nearest to a CSS pixel of a canvas `width` px wide and
+   * `height` high, or null. `isSeen` has the last word on each: their unit direction and the middle
+   * of their body from the camera (metres). Costs nothing until asked.
+   */
+  pick(
+    x: number,
+    y: number,
+    view: {
+      readonly camera: THREE.PerspectiveCamera;
+      readonly width: number;
+      readonly height: number;
+    },
+    isSeen: (at: Vec3, from: Vec3) => boolean,
+  ): Picked | null;
   dispose(): void;
 }
 
@@ -195,6 +219,7 @@ export function createPeopleLayer(options: PeopleLayerOptions): PeopleLayer {
   let lastTick = Number.NaN;
   let reserved = 0;
   let stats = NO_STATS;
+  const picks = createPickPoints();
 
   const figureOf = (id: EntityId, tick: number): Figure | null => {
     const person = persons.get(id);
@@ -408,6 +433,40 @@ export function createPeopleLayer(options: PeopleLayerOptions): PeopleLayer {
         walking: c.walk,
         distanceM: c.distance,
       })),
+    pick(x, y, { camera, width, height }, isSeen) {
+      if (!object.visible) return null;
+      picks.count = 0;
+      const cam = camera.position;
+      // The nearest are drawn first, as far as the triangles go.
+      const drawn = seen.slice(0, stats.near + stats.far).filter((c) => c.px >= TAP_PERSON_PX);
+      for (const [i, c] of drawn.entries()) {
+        const half = 0.5 * PERSON_M * c.style.size * c.boost;
+        const up = c.r + half / M;
+        const rel = [cam.x, cam.y, cam.z].map((v, k) => {
+          const at = [c.x, c.y, c.z][k] as number;
+          return (at * up - v / radius) * M;
+        }) as [number, number, number];
+        addPickPoint(picks, ...rel, half, i);
+      }
+      const e = camera.projectionMatrix.elements;
+      const view = {
+        view: camera.matrixWorldInverse.elements,
+        scaleX: e[0] as number,
+        scaleY: e[5] as number,
+        width,
+        height,
+      };
+      const picked = pickNearest(picks, view, x, y, PICK_TOLERANCE_PX, Infinity, (i) => {
+        const c = drawn[i] as Figure;
+        const [px, py, pz] = picks.data.subarray(4 * i, 4 * i + 3) as unknown as [
+          number,
+          number,
+          number,
+        ];
+        return isSeen({ x: c.x, y: c.y, z: c.z }, { x: px, y: py, z: pz });
+      });
+      return picked && { id: (drawn[picked.id] as Figure).person.id, px: picked.px };
+    },
     dispose() {
       for (const p of pools) {
         const material = p.mesh.material as THREE.ShaderMaterial;

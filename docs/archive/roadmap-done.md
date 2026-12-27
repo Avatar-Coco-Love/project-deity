@@ -389,6 +389,14 @@ Design: "Fog of war" and "Save system" in ARCHITECTURE.md; followers do not exis
   Not as designed: news comes first; a story grows old from the day of the event, and what is old, doubtful or lighter than all they have is not kept; an echo makes nobody surer; the *told* bonus is 12 instead of 30, so that stories visibly turn; walls of huts are in the way. Telling costs 0.3-2.0 ms per game hour for 150 people, not ~0.5.
   Left over: sentences per growth step (M5-35), standing still to talk (M5-47), the pace of winning a village (M5-40), whether a village grows sure too fast (M5-41).
 
+- [x] **M5-35 - Small person card: what they believe and who told them**
+  Goal: being misunderstood is a story, not a riddle.
+  Acceptance: a tap picks a person before the ground; a card with name, age, what they are doing and why, devotion, and the belief that weighs most (reading, how sure, the reason, from whom); the name of the teller leads to that person, step by step to a witness or to someone who has forgotten or died (card of the dead); what truly happened stands beside it, unless its place is under the fog; the settlement's card says what the village believes, as shares; sentences are made when shown, for every event kind, reading and growth step. Tests: picking, a sentence for every combination, a chain to its end, nothing told from under the fog; readable at 412 x 860.
+  Cost: main thread < 0.2 ms per frame while open, nothing while closed; no draw calls. The full sheet is M5-09.
+  Depends on: M5-34.
+  Done (2026-12-27): `ui/storyText.ts` (words), `personCard.ts`, `personFlow.ts`, `personPanel.ts`, `pick` of the people layer, `meansPerson`; list of a settlement's people for whoever is in a hut. The save format did not change. 0.04-0.07 ms per frame in the mean while open. See "Beliefs" in [chronicle](../systems/chronicle.md).
+  Left over: a mark in the world on whom the card is about and a camera that goes there (M5-09), colours of the readings (M5-47), whether it reads well on a phone (M5-46).
+
 ## Design tasks
 
 - [x] **D-01 - Chronicle, beliefs and where people think**

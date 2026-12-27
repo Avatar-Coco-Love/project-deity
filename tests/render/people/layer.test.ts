@@ -2,6 +2,7 @@ import * as THREE from 'three';
 import { describe, expect, it } from 'vitest';
 import {
   PEOPLE_TRIANGLES,
+  TAP_PERSON_PX,
   createPeopleLayer,
   focalPx,
   personPx,
@@ -276,5 +277,57 @@ describe('sizes on screen', () => {
     const focal = focalPx(camera, 860);
     expect(personPx(60, focal)).toBeGreaterThanOrEqual(15);
     expect(personPx(130, focal)).toBeGreaterThan(10);
+  });
+});
+
+describe('tapping', () => {
+  const [a, b] = people.persons as readonly [Person, Person];
+  const seen = () => true;
+  const view = (camera: THREE.PerspectiveCamera) => ({ camera, width: 400, height: 800 });
+
+  it('picks whoever is nearest within a thumb, at the place they are drawn', () => {
+    const { layer, frame, camera } = setup();
+    const pick = (x: number, y: number) => layer.pick(x, y, view(camera), seen);
+    // Straight below the camera, and 5 m to the east: to the right, as north is up.
+    frame([stand(a.id, 0, 0), stand(b.id, 5, 0)]);
+    const pxPerM = focalPx(camera, 800) / 60;
+    expect(pick(200, 400)).toMatchObject({ id: a.id });
+    expect(pick(200, 400)?.px).toBeLessThan(0);
+    expect(pick(200 + 5 * pxPerM, 400)?.id).toBe(b.id);
+    expect(pick(200, 400 + 24)?.id).toBe(a.id);
+    expect(pick(200, 400 + 70)).toBeNull();
+    // Between two the nearer one.
+    expect(pick(200 + 2 * pxPerM, 400)?.id).toBe(a.id);
+    expect(pick(200 + 3.2 * pxPerM, 400)?.id).toBe(b.id);
+  });
+
+  it('never picks anyone in a hut, out of sight, too small or not drawn', () => {
+    const { layer, frame, camera } = setup();
+    const pick = (isSeen: Parameters<typeof layer.pick>[3] = seen) =>
+      layer.pick(200, 400, view(camera), isSeen)?.id ?? null;
+    frame([{ ...stand(a.id, 0, 0), indoors: true }]);
+    expect(pick()).toBeNull();
+    // Whoever is refused leaves the tap to the next one.
+    frame([stand(a.id, 0, 0), stand(b.id, 1, 0)]);
+    expect(pick()).toBe(a.id);
+    const refused: number[] = [];
+    const other = pick((at, from) => {
+      refused.push(Math.hypot(from.x, from.y, from.z));
+      return Math.atan2(at.x, at.z) * M > 0.5;
+    });
+    expect(other).toBe(b.id);
+    // From the camera 60 m up to the middle of their body.
+    expect(refused[0]).toBeGreaterThan(57);
+    expect(refused[0]).toBeLessThan(60);
+    expect(pick(() => false)).toBeNull();
+    frame([stand(a.id, 0, 0)], { show: false });
+    expect(pick()).toBeNull();
+    frame([stand(a.id, 0, 0)], { budget: 0 });
+    expect(pick()).toBeNull();
+    const up = 450;
+    frame([stand(a.id, 0, 0)], { up });
+    expect(layer.shown()).toHaveLength(1);
+    expect(personPx(up, focalPx(camera, 800))).toBeLessThan(TAP_PERSON_PX);
+    expect(pick()).toBeNull();
   });
 });

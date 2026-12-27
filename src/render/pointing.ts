@@ -4,7 +4,13 @@
  * never a place under the fog. No three.js. See docs/ARCHITECTURE.md, "World inspector and overlays".
  */
 
-import type { SurfaceHit } from '../world/surfaceRaycast';
+import { PLANET_RADIUS_M } from '../shared/scale';
+import type { Vec3 } from '../shared/math';
+import {
+  type SurfaceHit,
+  type SurfaceRaycastOptions,
+  raycastSurface,
+} from '../world/surfaceRaycast';
 import type { PlanetTerrain } from '../world/planetTerrain';
 import type { WaterKind } from '../world/waterFlow';
 import { waterPointedAt } from '../world/waterSeen';
@@ -22,6 +28,33 @@ export function meansSettlement(
 ): boolean {
   if (toSign === null || toSign > fingerPx) return false;
   return toSign <= signPx || toHerd === null || toSign <= toHerd;
+}
+
+/**
+ * Whether a tap near a person means them (M5-35): always before the ground, but not on the sign of
+ * their settlement (`signPx`, its radius), which would else be out of reach behind the people around
+ * it, nor if an animal is nearer. The other arguments are CSS px from the finger, null for none.
+ */
+export function meansPerson(
+  toPerson: number | null,
+  toSign: number | null,
+  toHerd: number | null,
+  signPx: number,
+): boolean {
+  if (toPerson === null || (toSign !== null && toSign <= signPx)) return false;
+  return toHerd === null || toPerson <= toHerd;
+}
+
+/**
+ * Whether the drawn ground leaves what stands `from` (metres) the camera in sight, not behind a
+ * hill. `camera` is in world units.
+ */
+export function isClearOfGround(from: Vec3, camera: Vec3, ground: SurfaceRaycastOptions): boolean {
+  const metres = Math.hypot(from.x, from.y, from.z);
+  const hit = raycastSurface(camera.x, camera.y, camera.z, from.x, from.y, from.z, ground);
+  // The drawn ground is coarser than the true one, the more so the farther away.
+  const slack = 3 + 0.03 * metres;
+  return !hit || (hit.t / ground.radius) * PLANET_RADIUS_M > metres - slack;
 }
 
 export interface PointingOptions {
