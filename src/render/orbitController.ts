@@ -23,7 +23,7 @@ import {
 import { CameraFlight, type FlightGoal, between, lookingAt } from './cameraFlight';
 import { GestureTracker, type GestureIntent } from './gestures';
 import { Inertia } from './inertia';
-import type { OrbitLimits, OrbitState } from './orbitCamera';
+import { type OrbitLimits, type OrbitState, autoTilt, tiltOf } from './orbitCamera';
 
 /**
  * Lowest altitude factor of the drag rate (M3-06; was 0.1): at the ground view (range ~0.01R) a
@@ -101,7 +101,7 @@ export interface OrbitTarget {
   /** Tilts it (radians, + = toward the horizon). */
   lean(dTilt: number): void;
   /** Takes hold of the ground at a place on the screen, and moves that ground to another. */
-  grab(nx: number, ny: number, again?: boolean): void;
+  grab(nx: number, ny: number, isStroke?: boolean, again?: boolean): void;
   readonly isGrabbing: boolean;
   carry(nx: number, ny: number): void;
   groundAngle(ax: number, ay: number, bx: number, by: number): number;
@@ -138,6 +138,8 @@ export class OrbitController {
    * camera since. A new gesture never takes over the hold of the last one.
    */
   #isHeld = false;
+  /** Held for the strokes of one finger, which are even (M5-64); else exactly. */
+  #isStroke = false;
   /** Where the ground is held, or where a glide goes on (CSS px). */
   #heldX = 0;
   #heldY = 0;
@@ -193,13 +195,14 @@ export class OrbitController {
     this.#screen = this.#options.screen();
     this.stopFollowing();
     this.#flight = null;
-    this.#hold(x - dx, y - dy);
+    this.#hold(x - dx, y - dy, true);
     this.#carry(x, y);
   }
 
   /**
-   * Flies to another place, range or heading, until the player moves the camera. Whoever is
-   * followed stays so if no place is named.
+   * Flies to another place, range or heading, until the player moves the camera; to another range
+   * with the automatic tilt there, if none is named (M5-64). Whoever is followed stays so if no
+   * place is named.
    */
   flyTo(goal: FlightGoal): void {
     if (goal.at) this.#followed = null;
@@ -260,7 +263,11 @@ export class OrbitController {
       limits.minDistance - radius,
       limits.maxDistance - radius,
     );
-    this.#flight = new CameraFlight(state, radius, { ...goal, range });
+    const tilt = goal.range === undefined ? goal.tilt : (goal.tilt ?? autoTilt(range / radius));
+    this.#flight = new CameraFlight(state, radius, {
+      ...{ ...goal, range },
+      ...(tilt === undefined ? {} : { tilt }),
+    });
   }
 
   /**
@@ -292,7 +299,7 @@ export class OrbitController {
     }
     // As a finger would that goes on from where it left, always at the same speed there.
     const [x, y] = [this.#heldX, this.#heldY];
-    this.orbit.grab(...this.#onScreen(x, y), true);
+    this.orbit.grab(...this.#onScreen(x, y), true, true);
     this.orbit.carry(...this.#onScreen(x + dx, y + dy));
   }
 
@@ -307,7 +314,7 @@ export class OrbitController {
     this.#heldY = y = top + height / 2 + (y - top - height / 2) * near;
     let share = 1;
     if (this.settings.oneFinger === 'moves') {
-      // Toward the horizon a px is a long way: what counts is the speed over the ground.
+      // What counts is the speed over the ground.
       const step = this.orbit.groundAngle(
         ...this.#onScreen(x, y),
         ...this.#onScreen(x + vx / speed, y + vy / speed),
@@ -324,11 +331,15 @@ export class OrbitController {
   }
 
   /** Holds the ground at a point of the page, if it is not that ground already. */
-  #hold(x: number, y: number): void {
-    const same = Math.abs(x - this.#heldX) < 0.01 && Math.abs(y - this.#heldY) < 0.01;
+  #hold(x: number, y: number, isStroke = false): void {
+    const same =
+      isStroke === this.#isStroke &&
+      Math.abs(x - this.#heldX) < 0.01 &&
+      Math.abs(y - this.#heldY) < 0.01;
     if (this.#isHeld && this.orbit.isGrabbing && same) return;
-    this.orbit.grab(...this.#onScreen(x, y));
+    this.orbit.grab(...this.#onScreen(x, y), isStroke);
     this.#isHeld = true;
+    this.#isStroke = isStroke;
   }
 
   #carry(x: number, y: number): void {
@@ -396,7 +407,7 @@ export class OrbitController {
         this.stopFollowing();
         if (this.settings.oneFinger === 'turns') this.#turnByPixels(intent.dx, intent.dy);
         else {
-          this.#hold(intent.x - intent.dx, intent.y - intent.dy);
+          this.#hold(intent.x - intent.dx, intent.y - intent.dy, true);
           this.#carry(intent.x, intent.y);
         }
         break;
@@ -419,7 +430,10 @@ export class OrbitController {
       case 'doubleTap': {
         const at = this.#options.placeAt?.(intent.x, intent.y);
         const { state, radius } = this.orbit;
-        if (at) this.flyTo({ at, range: (state.distance - radius) * FLIGHT.tapCloser });
+        const range = (state.distance - radius) * FLIGHT.tapCloser;
+        // As tilted as the height has it, but a view tilted farther is not flattened.
+        const tilt = Math.max(tiltOf(state, radius), autoTilt(range / radius));
+        if (at) this.flyTo({ at, range, tilt });
         break;
       }
       case 'tap':

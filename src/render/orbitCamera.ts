@@ -20,10 +20,12 @@ import {
   type GrabWay,
   aimFor,
   cameraRadius,
+  groundOfStroke,
   groundUnder,
   wayOf,
   toWorld,
 } from './grabGround';
+import { softFloor, softLevel, unsoftLevel } from './softEdge';
 
 /**
  * Camera state (M1-05, M3-06). `yaw` / `pitch` are the longitude / latitude of the view target on
@@ -50,7 +52,8 @@ export interface OrbitState {
   readonly tilt?: number;
   /**
    * The player's own tilt (M5-53), radians added to the automatic one; it counts less the higher the
-   * camera is ({@link ownTiltShare}). Absent = 0. An override goes before it.
+   * camera is ({@link ownTiltShare}). Absent = 0. An override goes before it. Zooming works it out
+   * anew, so that the view keeps its tilt (M5-64, {@link keepTilt}).
    */
   readonly lean?: number;
 }
@@ -110,6 +113,16 @@ export const TILT_FULL_RANGE = 0.012;
 export const MAX_TILT = degToRad(76);
 /** Least height of the camera above the ground or water under it and around it (metres). */
 export const GROUND_CLEARANCE_M = 6;
+/**
+ * Over a hill the camera begins to rise (M5-64) where the ground comes within the height it has over
+ * its target, at most this many metres, and reaches {@link SOFT_CLEARANCE_M} softly.
+ */
+const RISE_FROM_M = 30;
+/**
+ * The soft rise ends this high (metres), over a mean of the ground around that leans to the highest:
+ * so much higher than {@link GROUND_CLEARANCE_M} that the hard limit is never met on the way.
+ */
+const SOFT_CLEARANCE_M = GROUND_CLEARANCE_M + 1.7;
 /** Near plane = this fraction of the camera's height above the local ground (ground view). */
 const GROUND_NEAR_FRACTION = 0.4;
 /** Smallest near plane, metres (depth precision near the ground; plants closer are clipped). */
@@ -164,6 +177,32 @@ export function tiltOf(state: OrbitState, radius: number): number {
   const range = Math.max(0, state.distance - radius) / radius;
   const own = state.lean ? state.lean * ownTiltShare(range) : 0;
   return clamp(autoTilt(range) + own, 0, MAX_TILT);
+}
+
+/**
+ * `state` tilted by `tilt` (radians from straight down): by the player's own tilt, in place of an
+ * override, as far as that counts at this range.
+ */
+export function withTilt(state: OrbitState, radius: number, tilt: number): OrbitState {
+  const range = Math.max(0, state.distance - radius) / radius;
+  const share = ownTiltShare(range);
+  const { yaw, pitch, distance, heading } = state;
+  const rest = { yaw, pitch, distance, ...(heading === undefined ? {} : { heading }) };
+  const lean = share > 0 ? clamp((tilt - autoTilt(range)) / share, -MAX_TILT, MAX_TILT) : 0;
+  // Not for the rounding of the range.
+  return Math.abs(lean) < 1e-9 ? rest : { ...rest, lean };
+}
+
+/**
+ * `next`, the same view as `before` from another range, tilted as that was (M5-64): zooming does not
+ * tilt. Above {@link OWN_TILT} `fullRange` the view straightens on the way up, in step with
+ * {@link ownTiltShare}, and tilts again on the way down unless it went beyond `goneRange`.
+ */
+export function keepTilt(before: OrbitState, next: OrbitState, radius: number): OrbitState {
+  if (next.tilt !== undefined) return next;
+  const share = (s: OrbitState): number => ownTiltShare((s.distance - radius) / radius);
+  const from = share(before);
+  return withTilt(next, radius, from > 0 ? (tiltOf(before, radius) / from) * share(next) : 0);
 }
 
 /** Default limits for a planet of `radius`: distance in [R + 60 m, 6R], pitch within +-85 degrees. */
@@ -578,11 +617,15 @@ export class OrbitCamera {
     this.apply();
   }
 
-  /** Scales the distance by `factor` (< 1 zooms in; see {@link zoomOrbit}). */
+  /** Scales the distance by `factor` (< 1 zooms in; see {@link zoomOrbit}); the tilt stays. */
   zoom(factor: number): void {
     const before = this.altitudeRatio();
     const ground = this.groundBlend();
-    const s = zoomOrbit(this.#state, factor, limitsFrom(this.#state, this.limits));
+    const s = keepTilt(
+      this.#state,
+      zoomOrbit(this.#state, factor, limitsFrom(this.#state, this.limits)),
+      this.radius,
+    );
     // A target past the pitch limit (after a turn) is back at it when the view is an orbit again.
     const excess = Math.abs(s.pitch) - this.limits.maxPitch;
     const keep = ground > 0 ? groundBlend((s.distance - this.radius) / this.radius) / ground : 0;
@@ -615,32 +658,28 @@ export class OrbitCamera {
   lean(dTilt: number): void {
     const s = this.#state;
     const range = this.altitudeRatio();
-    const share = ownTiltShare(range);
-    if (dTilt === 0 || share === 0) return;
+    if (dTilt === 0 || ownTiltShare(range) === 0) return;
     const tilt = clamp(tiltOf(s, this.radius) + dTilt, 0, MAX_TILT);
-    this.#state = clampOrbitState(
-      {
-        ...{ yaw: s.yaw, pitch: s.pitch, distance: s.distance, heading: s.heading ?? 0 },
-        lean: (tilt - autoTilt(range)) / share,
-      },
-      limitsFrom(s, this.limits),
-    );
+    this.#state = clampOrbitState(withTilt(s, this.radius, tilt), limitsFrom(s, this.limits));
     this.#moveOn();
   }
 
   /**
    * Takes hold of the ground at a place on the screen (M5-53; `nx` right, `ny` up, -1..1), for
-   * {@link carry}. `again`: the ground is taken as high as the last time, which saves looking.
+   * {@link carry}. `isStroke`: with even strokes ({@link groundOfStroke}), else that ground stays
+   * exactly there. `again`: the ground is taken as high as the last time, which saves looking.
    * Zooming, twisting and leaning keep the hold; anything else that moves the camera lets go.
    */
-  grab(nx: number, ny: number, again = false): void {
+  grab(nx: number, ny: number, isStroke = false, again = false): void {
     this.apply();
     const { view, followed } = this.#seen();
     const at = again && this.#grab ? this.#grab.at : this.#heightAt(view, nx, ny);
-    const seen = groundUnder(view, nx, ny, belowCamera(view, at));
+    const under = isStroke ? groundOfStroke : groundUnder;
+    const seen = under(view, nx, ny, belowCamera(view, at));
     const aim = aimOf(this.#state);
     const point = toWorld(aim, seen);
-    this.#grab = { view, followed, at, aim, point, way: wayOf(aim, seen, point), isMoved: false };
+    const way = wayOf(aim, seen, point);
+    this.#grab = { view, followed, at, aim, point, way, under, isMoved: false };
   }
 
   /** Whether the ground is held. */
@@ -661,7 +700,7 @@ export class OrbitCamera {
       grab.isMoved = false;
     }
     const before = this.#state;
-    const seen = groundUnder(grab.view, nx, ny, belowCamera(grab.view, grab.at));
+    const seen = grab.under(grab.view, nx, ny, belowCamera(grab.view, grab.at));
     const aim = aimFor(grab.aim, seen, grab.point, grab.way);
     const limits = limitsFrom(before, this.limits);
     this.#state = clampOrbitState(
@@ -680,16 +719,16 @@ export class OrbitCamera {
     }
     // The camera keeps its height over small ups and downs.
     const most = GRAB.levelShare * (this.#state.distance - this.radius);
-    this.#heldHeight = clamp(grab.followed - this.#groundUnderTarget(), -most, most);
+    this.#heldHeight = softLevel(grab.followed - this.#groundUnderTarget(), most);
     this.apply();
   }
 
-  /** The angle (radians) between the ground at two places on the screen. */
+  /** The angle (radians) between the ground at two places on the screen, as a stroke has it. */
   groundAngle(ax: number, ay: number, bx: number, by: number): number {
     const { view } = this.#seen();
     const at = belowCamera(view, this.#grab?.at ?? this.radius);
-    const a = groundUnder(view, ax, ay, at);
-    const b = groundUnder(view, bx, by, at);
+    const a = groundOfStroke(view, ax, ay, at);
+    const b = groundOfStroke(view, bx, by, at);
     return Math.hypot(a.x - b.x, a.y - b.y, a.z - b.z);
   }
 
@@ -715,7 +754,9 @@ export class OrbitCamera {
       tanX: 1 / (e[0] as number),
       tanY: 1 / (e[5] as number),
     };
-    return { view, followed: this.#groundUnderTarget() + this.#heldHeight };
+    // What `carry` makes this height of again.
+    const held = unsoftLevel(this.#heldHeight, GRAB.levelShare * view.range);
+    return { view, followed: this.#groundUnderTarget() + held };
   }
 
   /** How far from the centre of the planet the ground is that is seen at a place on the screen. */
@@ -800,10 +841,17 @@ export class OrbitCamera {
     let r = Math.hypot(p.x, p.y, p.z);
     let clearance = Infinity;
     const surface = this.#surface;
-    if (surface && r < this.radius + this.maxSurfaceHeight + this.#clearanceWorld() * 4) {
+    const metre = this.radius / PLANET_RADIUS_M;
+    if (surface && r < this.radius + this.maxSurfaceHeight + 2 * RISE_FROM_M * metre) {
       // Keep the camera above the ground (or water) under and around it.
-      const ground = this.#groundAround(p.x / r, p.y / r, p.z / r, surface);
-      const minR = this.radius + ground + this.#clearanceWorld();
+      const { most: ground, mean } = this.#groundAround(p.x / r, p.y / r, p.z / r, surface);
+      const height = (s.distance - this.radius) * Math.cos(pose.tilt);
+      const soft = SOFT_CLEARANCE_M * metre;
+      const band = Math.min(height, RISE_FROM_M * metre) - soft;
+      const minR = Math.max(
+        this.radius + mean + softFloor(r - this.radius - mean, soft, Math.max(band, metre)),
+        this.radius + ground + GROUND_CLEARANCE_M * metre,
+      );
       if (r < minR) {
         const k = minR / r;
         this.#raise = k;
@@ -837,13 +885,17 @@ export class OrbitCamera {
     return Math.max(0, this.#surface(d.x, d.y, d.z));
   }
 
-  #clearanceWorld(): number {
-    return (this.radius * GROUND_CLEARANCE_M) / PLANET_RADIUS_M;
-  }
-
-  /** Highest surface (>= 0, world units) under a unit direction and at 4 points around it. */
-  #groundAround(x: number, y: number, z: number, surface: SurfaceHeightFn): number {
-    let best = Math.max(0, surface(x, y, z));
+  /**
+   * The surface (>= 0, world units) under a unit direction and at 4 points around it: the highest,
+   * and a mean that leans to it (at most a metre's worth of ln 5 lower) and has no corners.
+   */
+  #groundAround(
+    x: number,
+    y: number,
+    z: number,
+    surface: SurfaceHeightFn,
+  ): { most: number; mean: number } {
+    const heights = [Math.max(0, surface(x, y, z))];
     localEastNorth(x, y, z, EN);
     const a = (GROUND_CLEARANCE_M * 1.5) / PLANET_RADIUS_M;
     for (let i = 0; i < 4; i++) {
@@ -853,9 +905,12 @@ export class OrbitCamera {
       const qy = y + (EN[1] as number) * e + (EN[4] as number) * n;
       const qz = z + (EN[2] as number) * e + (EN[5] as number) * n;
       const l = Math.hypot(qx, qy, qz);
-      best = Math.max(best, surface(qx / l, qy / l, qz / l));
+      heights.push(Math.max(0, surface(qx / l, qy / l, qz / l)));
     }
-    return best;
+    const most = Math.max(...heights);
+    const metre = this.radius / PLANET_RADIUS_M;
+    const sum = heights.reduce((all, h) => all + Math.exp((h - most) / metre), 0);
+    return { most, mean: most + metre * Math.log(sum / heights.length) };
   }
 
   #setClip({ near, far }: { near: number; far: number }): void {
@@ -879,6 +934,8 @@ interface Grab {
   /** The place held (unit direction). */
   point: Vec3;
   way: GrabWay;
+  /** Which ground a place on the screen means. */
+  readonly under: typeof groundUnder;
   /** The view was zoomed, turned or tilted since. */
   isMoved: boolean;
 }

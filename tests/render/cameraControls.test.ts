@@ -115,10 +115,12 @@ const at = (rangeM: number, rest: Partial<OrbitState> = {}): Partial<OrbitState>
 });
 
 describe('one finger moves the ground (M5-53)', () => {
-  it('the point under the finger stays under it, at every height and heading', () => {
+  it('the point under the finger stays under it from above, at every height and heading', () => {
     for (const rangeM of [60, 180, 600, 2000, 6000, 12_742, 18_000]) {
       for (const heading of [0, 2]) {
         const p = phone(at(rangeM, { heading }));
+        // Near the ground: looking straight down. Tilted, the strokes are even (M5-64, below).
+        if (rangeM < 2000) p.orbit.lean(-MAX_TILT);
         const [x, y] = [180, 470];
         const held = p.under(x, y) as Vec3;
         p.down(1, x, y);
@@ -133,11 +135,89 @@ describe('one finger moves the ground (M5-53)', () => {
 
   it('keeps to the finger over uneven ground too', () => {
     const p = phone(at(120, { heading: 1 }), hills);
+    p.orbit.lean(-MAX_TILT);
+    p.wait(0.5);
     const held = p.under(200, 560) as Vec3;
     p.down(1, 200, 560);
     p.move({ 1: line(200, 560, 260, 640) }, 30);
     const [sx, sy] = p.seenAt(held);
     expect(Math.hypot(sx - 260, sy - 640)).toBeLessThan(12);
+  });
+
+  /** Metres over the ground for a stroke of (dx, dy) px from (x, y): dragged, and glided after. */
+  const stroke = (
+    p: ReturnType<typeof phone>,
+    [x, y]: readonly [number, number],
+    [dx, dy]: readonly [number, number],
+  ): { drag: number; glide: number; heldM: number } => {
+    const from = targetOf(p.orbit);
+    p.down(1, x, y);
+    p.move({ 1: line(x, y, x + dx, y + dy) }, 12);
+    const then = targetOf(p.orbit);
+    p.up(1, x + dx, y + dy);
+    p.wait(3);
+    const glide = metres(then, targetOf(p.orbit));
+    return { drag: metres(from, then), glide, heldM: p.orbit.altitudeRatio() * M };
+  };
+
+  it('equal strokes go equally far, forward and back, wherever they start, and glide so (M5-64)', () => {
+    for (const rangeM of [60, 90, 180, 600, 1800]) {
+      for (const heading of [0, 2.3]) {
+        const all = [250, 430, 600].flatMap((y) =>
+          [200, -200].map((dy) => {
+            const p = phone(at(rangeM, { heading }));
+            // The full tilt, where the same px on the exact ground is up to 9 times as far.
+            p.orbit.lean(MAX_TILT);
+            return stroke(p, [206, y], [0, dy]);
+          }),
+        );
+        for (const { drag, glide } of all) {
+          expect(drag / (all[0]?.drag ?? 0)).toBeCloseTo(1, 1);
+          expect(glide / (all[0]?.glide ?? 0)).toBeCloseTo(1, 1);
+          // ~55 m for 200 px at 60 m of range, growing with it.
+          expect(drag / rangeM).toBeGreaterThan(0.8);
+          expect(drag / rangeM).toBeLessThan(1);
+        }
+      }
+    }
+  });
+
+  it('the glide begins at the speed of the finger, also toward the horizon (M5-64)', () => {
+    for (const dy of [100, -100]) {
+      const p = phone(at(60));
+      p.down(1, 206, 430);
+      let last = targetOf(p.orbit);
+      let step = 0;
+      p.move({ 1: line(206, 430, 206, 430 + dy) }, 10, () => {
+        step = metres(last, targetOf(p.orbit));
+        last = targetOf(p.orbit);
+      });
+      p.up(1, 206, 430 + dy);
+      p.frame();
+      const first = metres(last, targetOf(p.orbit));
+      expect(first / step).toBeGreaterThan(0.95);
+      expect(first / step).toBeLessThan(1.05);
+    }
+  });
+
+  it('even strokes go over into the exact ground with no jump, by tilt and by range (M5-64)', () => {
+    const way = (rangeM: number, tilt: number): number => {
+      const p = phone(at(rangeM));
+      p.orbit.lean(tilt - p.orbit.pose.tilt);
+      return stroke(p, [206, 430], [0, 200]).drag / rangeM;
+    };
+    let last = way(300, 0);
+    for (let deg = 2; deg <= 76; deg += 2) {
+      const next = way(300, degToRad(deg));
+      expect(Math.abs(next - last)).toBeLessThan(0.06);
+      last = next;
+    }
+    last = way(1000, 0.6);
+    for (let rangeM = 1050; rangeM < 5000; rangeM *= 1.05) {
+      const next = way(rangeM, 0.6);
+      expect(Math.abs(next - last)).toBeLessThan(0.06);
+      last = next;
+    }
   });
 
   it('there and back returns to the start, however fast, over hills and near the date line', () => {
@@ -256,6 +336,7 @@ describe('two fingers (M5-53)', () => {
   it('a pinch keeps the ground between the fingers, and zooms only', () => {
     for (const rangeM of [200, 2000, 9000]) {
       const p = phone(at(rangeM, { heading: 0.4 }));
+      const { tilt } = p.orbit.pose;
       both(p);
       p.move({ 1: line(...a, a[0] - 20, a[1] + 20), 2: line(...b, b[0] + 20, b[1] - 20) }, 10);
       const held = p.under(210, 460) as Vec3;
@@ -270,7 +351,38 @@ describe('two fingers (M5-53)', () => {
       const [x, y] = p.seenAt(held);
       expect(Math.hypot(x - 210, y - 460)).toBeLessThan(2);
       expect(p.orbit.state.heading).toBeCloseTo(0.4, 9);
-      expect(p.orbit.state.lean).toBeUndefined();
+      // The angle too (M5-64); at 2 km it is already on the way to straightening.
+      expect(p.orbit.pose.tilt).toBeCloseTo(tilt, 3);
+    }
+  });
+
+  it('no tilt zooms, turns or moves the ground, whatever the hand trembles (M5-64)', () => {
+    let seed = 5;
+    const random = (): number => (seed = (seed * 48271) % 2147483647) / 2147483647;
+    for (let k = 0; k < 60; k++) {
+      const p = phone(at([60, 180, 600][k % 3] as number, { heading: k }), hills);
+      p.orbit.lean(-0.3);
+      const { yaw, pitch, distance, heading } = p.orbit.state;
+      const tilt = p.orbit.pose.tilt;
+      const [apart, phase, speed] = [30 * random(), 6.28 * random(), 4 + 4 * random()];
+      // Down and up again, the fingers drifting apart and together, the second a little later.
+      const late = 0.02 * random();
+      const down = (s: number): number => 75 * (1 - Math.cos(4 * Math.PI * Math.max(0, s)));
+      const drift = (s: number): number =>
+        (apart / 2) * (Math.sin(phase + speed * s) - Math.sin(phase)) + random() - 0.5;
+      p.down(1, 140, 380);
+      p.down(2, 270, 340);
+      let most = 0;
+      p.move(
+        {
+          1: (s) => [140 - drift(s), 380 + down(s)],
+          2: (s) => [270 + drift(s), 340 + down(s - late)],
+        },
+        120,
+        () => (most = Math.max(most, Math.abs(p.orbit.pose.tilt - tilt))),
+      );
+      expect(most).toBeGreaterThan(0.3);
+      expect(p.orbit.state).toMatchObject({ yaw, pitch, distance, heading });
     }
   });
 
@@ -322,23 +434,55 @@ describe('two fingers (M5-53)', () => {
     }
   });
 
-  it('the own tilt fades into the automatic one on the way out, and is forgotten there', () => {
-    const p = phone(at(400));
-    p.orbit.lean(-0.5);
-    let off = p.orbit.pose.tilt - autoTilt(p.orbit.altitudeRatio());
-    expect(off).toBeCloseTo(-0.5, 9);
-    let tilt = p.orbit.pose.tilt;
-    while (p.orbit.altitudeRatio() < 1.5) {
-      p.orbit.zoom(1.02);
-      const next = p.orbit.pose.tilt - autoTilt(p.orbit.altitudeRatio());
-      expect(next).toBeGreaterThanOrEqual(off - 1e-9);
-      expect(Math.abs(p.orbit.pose.tilt - tilt)).toBeLessThan(0.05);
-      [off, tilt] = [next, p.orbit.pose.tilt];
+  it('zooming keeps the tilt; far out the view straightens, and comes back down so (M5-64)', () => {
+    for (const lean of [-0.5, 0, 0.3]) {
+      const p = phone(at(400));
+      p.orbit.lean(lean);
+      const { tilt } = p.orbit.pose;
+      const full = 1 + OWN_TILT.fullRange;
+      for (const factor of [0.9, 1.02]) {
+        while (p.orbit.state.distance < full / 1.03 && p.orbit.altitudeRatio() * M > 61) {
+          p.orbit.zoom(factor);
+          expect(p.orbit.pose.tilt).toBeCloseTo(tilt, 9);
+        }
+        p.orbit.zoom(1.5);
+      }
+      // Up to `fullRange` and beyond, as far as half way to where it is gone, and back.
+      while (p.orbit.altitudeRatio() < 0.6) p.orbit.zoom(1.02);
+      expect(p.orbit.pose.tilt).toBeLessThan(0.7 * tilt);
+      while (p.orbit.altitudeRatio() * M > 300) p.orbit.zoom(0.97);
+      expect(p.orbit.pose.tilt).toBeCloseTo(tilt, 9);
+      let last = p.orbit.pose.tilt;
+      while (p.orbit.altitudeRatio() < 1.5) {
+        p.orbit.zoom(1.02);
+        expect(p.orbit.pose.tilt).toBeLessThanOrEqual(last + 1e-9);
+        expect(last - p.orbit.pose.tilt).toBeLessThan(0.05);
+        last = p.orbit.pose.tilt;
+      }
+      expect(p.orbit.altitudeRatio()).toBeGreaterThan(OWN_TILT.goneRange);
+      expect(p.orbit.state.lean).toBeUndefined();
+      p.orbit.zoom(0.1);
+      p.orbit.zoom(0.1);
+      expect(p.orbit.altitudeRatio() * M).toBeLessThan(500);
+      expect(p.orbit.pose.tilt).toBeCloseTo(0, 9);
     }
-    expect(p.orbit.altitudeRatio()).toBeGreaterThan(OWN_TILT.goneRange);
-    expect(p.orbit.state.lean).toBeUndefined();
-    p.orbit.zoom(0.1);
-    expect(p.orbit.pose.tilt).toBeCloseTo(autoTilt(p.orbit.altitudeRatio()), 9);
+  });
+
+  it('wheel and slide zoom keep the tilt too, and an override stays one (M5-64)', () => {
+    const p = phone(at(900));
+    p.orbit.lean(0.2);
+    const { tilt } = p.orbit.pose;
+    p.ctl.wheel(-400);
+    p.tap(250, 480);
+    p.down(1, 250, 480);
+    p.move({ 1: line(250, 480, 250, 560) }, 20);
+    p.up(1, 250, 560);
+    expect(p.orbit.altitudeRatio() * M).toBeLessThan(500);
+    expect(p.orbit.pose.tilt).toBeCloseTo(tilt, 9);
+    const fixed = phone(at(900, { tilt: 0.7 }));
+    fixed.ctl.wheel(-400);
+    expect(fixed.orbit.state.tilt).toBe(0.7);
+    expect(fixed.orbit.state.lean).toBeUndefined();
   });
 
   it('the view never jumps when fingers come, go, swap or are lost', () => {
@@ -396,6 +540,24 @@ describe('double tap (M5-53)', () => {
     const { distance } = p.orbit.state;
     p.wait(0.3);
     expect(p.orbit.state.distance).toBe(distance);
+  });
+
+  it('tilts as the height has it, but never flattens a view tilted farther (M5-64)', () => {
+    for (const lean of [-0.6, 0.35]) {
+      const p = phone(at(1500));
+      p.orbit.lean(lean);
+      const { tilt } = p.orbit.pose;
+      p.tap(206, 430);
+      p.tap(206, 430);
+      p.wait(FLIGHT.maxS);
+      const auto = autoTilt(p.orbit.altitudeRatio());
+      expect(p.orbit.altitudeRatio() * M).toBeCloseTo(600, 6);
+      expect(p.orbit.pose.tilt).toBeCloseTo(Math.max(auto, tilt), 9);
+      p.tap(206, 430);
+      p.tap(206, 430);
+      p.wait(FLIGHT.maxS);
+      expect(p.orbit.pose.tilt).toBeGreaterThanOrEqual(tilt);
+    }
   });
 
   it('does nothing in the sky', () => {
@@ -458,6 +620,72 @@ describe('the compass (M5-53)', () => {
     }
     expect(least).toBe(0);
     expect(p.orbit.altitudeRatio() * M).toBeCloseTo(60, 6);
+  });
+});
+
+describe('flights to a height tilt as that height has it (M5-64)', () => {
+  it('compass stops and Follow, after zooming straight down; north leaves the tilt', () => {
+    for (const { rangeM } of CAMERA_STOPS) {
+      const p = phone(at(400));
+      p.orbit.lean(-MAX_TILT);
+      p.orbit.zoom(0.5);
+      expect(p.orbit.pose.tilt).toBeCloseTo(0, 9);
+      p.ctl.flyTo({ heading: 1 });
+      p.wait(FLIGHT.maxS);
+      expect(p.orbit.pose.tilt).toBeCloseTo(0, 9);
+      p.ctl.flyTo({ range: rangeM / M });
+      p.wait(FLIGHT.maxS);
+      expect(p.orbit.pose.tilt).toBeCloseTo(autoTilt(rangeM / M), 9);
+      expect(p.orbit.state.lean).toBeUndefined();
+    }
+    const p = phone(at(3000));
+    p.ctl.follow(() => latLonToVec3(0.5, 0.41));
+    p.wait(FLIGHT.maxS + 0.1);
+    expect(p.orbit.pose.tilt).toBeCloseTo(autoTilt(FOLLOW.toM / M), 9);
+    // Then the player zooms about them, and the angle stays.
+    p.ctl.wheel(300);
+    p.wait(0.5);
+    expect(p.orbit.pose.tilt).toBeCloseTo(autoTilt(FOLLOW.toM / M), 9);
+  });
+});
+
+describe('over hills (M5-64)', () => {
+  it('the camera rises early and softly, and never into the ground', () => {
+    // 40 m in 250 m of way, about as steep as the land gets, and a hollow after it.
+    const ridges: SurfaceHeightFn = (x, y, z) => {
+      const lat = Math.asin(y / Math.hypot(x, y, z));
+      return (30 + 20 * Math.sin((lat * M) / 80)) / M;
+    };
+    for (const rangeM of [60, 90, 180]) {
+      for (const dy of [5, -5]) {
+        const p = phone(at(rangeM), ridges);
+        const eye = (): number => p.camera.position.length() * M;
+        p.wait(1);
+        let [last, speed] = [eye(), 0];
+        let most = 0;
+        let highest = 0;
+        for (let k = 0; k < 4; k++) {
+          const y0 = 430 - dy * 40;
+          p.down(1, 206, y0);
+          p.move({ 1: line(206, y0, 206, y0 + dy * 80) }, 80, () => {
+            const { x, y, z } = p.camera.position;
+            const r = p.camera.position.length();
+            const ground = 1 + ridges(x / r, y / r, z / r);
+            expect((r - ground) * M).toBeGreaterThan(GROUND_CLEARANCE_M - 0.01);
+            most = Math.max(most, Math.abs(eye() - last - speed));
+            [speed, last] = [eye() - last, eye()];
+            highest = Math.max(highest, Math.abs(speed));
+          });
+          p.wait(0.2);
+          p.up(1, 206, y0 + dy * 80);
+          p.wait(0.5);
+          [last, speed] = [eye(), 0];
+        }
+        // It rises and falls (m per frame), but gains that speed little by little.
+        if (rangeM === 60) expect(highest).toBeGreaterThan(0.2);
+        expect(most).toBeLessThan(0.0025 * rangeM);
+      }
+    }
   });
 });
 

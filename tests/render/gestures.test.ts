@@ -514,6 +514,53 @@ describe('two fingers (M5-53)', () => {
     expect(side.all.every((i) => i.carries && i.slides)).toBe(true);
   });
 
+  it('a tilt is alone until a finger lifts; pinch, twist and slide join each other (M5-64)', () => {
+    // First up, then far apart, then sideways and round.
+    const later = (s: number, from: number): number => Math.max(0, s - from) / (1 - from);
+    const tilt = play((s) => {
+      const w = later(s, 0.3) * 120;
+      return [-w, -100 * s, w, -100 * s - w];
+    }, 60);
+    expect(tilt.tilt).toBeGreaterThan(100);
+    expect([tilt.scale, tilt.twist]).toEqual([1, 0]);
+    expect(tilt.all.some((i) => i.carries || i.slides)).toBe(false);
+    // Lifted and put down again they may mean something else.
+    tilt.out.length = 0;
+    tilt.g.pointerUp(1, 30, 400, 1000);
+    tilt.g.pointerDown(1, 150, 500, 1010);
+    for (let i = 1; i <= 10; i++) {
+      tilt.g.pointerMove(1, 150 - 6 * i, 500 + 6 * i, 1010 + 16 * i);
+      tilt.g.update(1011 + 16 * i);
+    }
+    expect(ofType(tilt.out, 'fingers').some((i) => i.scale > 1)).toBe(true);
+    // A pinch that then goes up and down with the hand never tilts.
+    const pinch = play((s) => {
+      const w = Math.min(1, 3 * s) * 50;
+      const y = -later(s, 0.3) * 200;
+      return [-w, y + w, w, y - w];
+    }, 60);
+    expect(pinch.scale).toBeGreaterThan(1.3);
+    expect(pinch.tilt).toBe(0);
+    const slide = play((s) => {
+      const w = later(s, 0.4) * 60;
+      return [100 * s - w, w, 100 * s + w, -w];
+    }, 60);
+    expect(slide.dx).toBeGreaterThan(60);
+    expect(slide.scale).toBeGreaterThan(1.2);
+    expect(slide.all.some((i) => i.slides && i.scale !== 1)).toBe(true);
+  });
+
+  it('waits while none is clear: one finger may begin a tilt before the other (M5-64)', () => {
+    const tilt = play((s) => [0, -140 * Math.max(0, s - 0.15), 0, -140 * s]);
+    expect(tilt.tilt).toBeGreaterThan(50);
+    expect(tilt.all.every((i) => i.scale === 1 && i.twist === 0 && !i.carries)).toBe(true);
+    // A pinch with one finger at rest, or a hand that goes up meanwhile, still is one.
+    expect(play((s) => [0, 0, 90 * s, -90 * s]).scale).toBeGreaterThan(1.3);
+    const moving = play((s) => [-60 * s, 20 * s, 60 * s, -100 * s]);
+    expect(moving.scale).toBeGreaterThan(1.3);
+    expect(moving.tilt).toBe(0);
+  });
+
   it('nothing begins before its own dead zone', () => {
     const f = TWO_FINGERS;
     expect(play((s) => [0, 0, (f.pinchPx - 1) * s, 0]).all).toEqual([]);

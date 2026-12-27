@@ -262,6 +262,8 @@ describe('ground view (M3-06)', () => {
       check();
     }
     expect(orbit.state.distance).toBe(lim.minDistance);
+    // Zooming keeps looking straight down (M5-64): lean, so that the hills come near.
+    orbit.lean(MAX_TILT);
     for (let k = 0; k < 300; k++) {
       orbit.rotate(0.0004, 0.0003);
       orbit.turn(0.01);
@@ -291,9 +293,12 @@ describe('ground view (M3-06)', () => {
       prevDir.copy(dir);
       prevPos = cam.position.clone();
     }
-    // At the bottom: looking toward the horizon (just below it), not at the centre.
+    // At the bottom: still looking straight down (M5-64), and leaning goes to the horizon.
     const up = cam.position.clone().normalize();
-    expect(-dir.dot(up)).toBeLessThan(Math.cos(MAX_TILT) + 0.05);
+    expect(-dir.dot(up)).toBeCloseTo(1, 6);
+    orbit.lean(MAX_TILT);
+    cam.getWorldDirection(dir);
+    expect(-dir.dot(cam.position.clone().normalize())).toBeLessThan(Math.cos(MAX_TILT) + 0.05);
   });
 
   it('turns about the camera and zooms continuously across the knee', () => {

@@ -10,7 +10,7 @@
 
 import { latLonToVec3, localEastNorth } from '../shared/cubeSphere';
 import { clamp, degToRad, type Vec3 } from '../shared/math';
-import { GRAB } from './cameraFeel';
+import { EVEN_STROKES, GRAB } from './cameraFeel';
 
 /** The camera in the frame of its target. Lengths in world units. */
 export interface GrabView {
@@ -104,6 +104,43 @@ export function groundUnder(v: GrabView, nx: number, ny: number, at: number): Ve
   const c = Math.cos(phi);
   const s = Math.sin(phi);
   return { x: s * mx, y: c * uy + s * my, z: c * uz + s * mz };
+}
+
+const smooth = (t: number): number => {
+  const c = clamp(t, 0, 1);
+  return c * c * (3 - 2 * c);
+};
+
+/** How even the strokes of a finger are in a view ({@link EVEN_STROKES}): 0 = the exact ground, 1. */
+export function evenShare({ tilt, range, radius }: GrabView): number {
+  const f = EVEN_STROKES;
+  const exact = degToRad(f.exactTiltDeg);
+  const flat = smooth((tilt - exact) / (degToRad(f.evenTiltDeg) - exact));
+  const near =
+    1 - smooth(Math.log(range / radius / f.evenRange) / Math.log(f.exactRange / f.evenRange));
+  return flat * near;
+}
+
+/**
+ * As {@link groundUnder}, for a stroke of one finger: in a tilted view every px is the same way over
+ * the ground ({@link EVEN_STROKES}).
+ */
+export function groundOfStroke(v: GrabView, nx: number, ny: number, at: number): Vec3 {
+  const share = evenShare(v);
+  if (share === 0) return groundUnder(v, nx, ny, at);
+  const scale = v.range / v.radius;
+  const x = nx * v.tanX * scale;
+  const y = (ny * v.tanY * scale) / Math.cos(v.tilt) ** EVEN_STROKES.ahead;
+  // So far from the target, on the ground.
+  const way = Math.hypot(x, y);
+  const k = way > 0 ? Math.sin(way) / way : 1;
+  const even = { x: x * k, y: y * k, z: Math.cos(way) };
+  if (share === 1) return even;
+  const seen = groundUnder(v, nx, ny, at);
+  const mix = (a: number, b: number): number => a + (b - a) * share;
+  const p = { x: mix(seen.x, even.x), y: mix(seen.y, even.y), z: mix(seen.z, even.z) };
+  const l = Math.hypot(p.x, p.y, p.z);
+  return { x: p.x / l, y: p.y / l, z: p.z / l };
 }
 
 /** The frame of a target in the world: right, ahead, up. */

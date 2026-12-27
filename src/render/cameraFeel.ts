@@ -51,7 +51,8 @@ export const TAP = {
 /**
  * Two fingers. Each gesture begins only when the fingers have gone this far for it, counted from
  * where they came down, and then from there: what was needed to begin is not made up for. Larger =
- * calmer, but it answers later.
+ * calmer, but it answers later. The first clear one settles until a finger lifts whether the view
+ * tilts or the ground is pinched, twisted and moved: never both (M5-64).
  */
 export const TWO_FINGERS = {
   /** Pinch: change of the distance between the fingers (px). */
@@ -59,11 +60,21 @@ export const TWO_FINGERS = {
   /** Twist: turn of the line between them (degrees), and how far a finger went for it (px). */
   twistDeg: 7,
   twistPx: 10,
-  /** Tilt: both fingers up or both down, the one that went less far (px). */
+  /** Tilt: both fingers up or both down, the one that went less far (px), less what they parted. */
   tiltPx: 14,
+  /**
+   * While the fingers go up or down, a pinch or twist begins only when the one went farther than the
+   * other by its px and this share of the way of their middle, at most so many px: one finger always
+   * starts a little before the other. Larger = a tilt is less often taken for a zoom, but a pinch
+   * with one finger at rest, or with a hand that moves, begins later.
+   */
+  tiltFirst: 1.25,
+  tiltFirstPx: 70,
+  /** A slide has to go this many times as far sideways as up or down; else it may be a tilt. */
+  slideClear: 1.25,
   /** The same sideways: moves the ground. */
   slidePx: 14,
-  /** While one of them is on, another needs this many times as much to join in. */
+  /** While a pinch, twist or slide is on, another of them needs this many times as much to join. */
   laterFactor: 2,
   /** How far the view turns for a twist of the fingers (1 = the ground turns with them). */
   twistRate: 1,
@@ -82,8 +93,8 @@ export const GRAB = {
   exactNearDeg: 83,
   exactFarDeg: 60,
   /**
-   * While the ground is dragged the camera keeps its height over uneven ground by up to this share
-   * of its range, so that the ground does not slip from the finger; steeper ground lifts it.
+   * While the ground is dragged the camera keeps its height over uneven ground by nearly up to this
+   * share of its range, so that the ground does not slip from the finger; steeper ground lifts it.
    */
   levelShare: 0.25,
   /**
@@ -91,6 +102,27 @@ export const GRAB = {
    * turns away; elsewhere north stays where it is on the screen.
    */
   polarDeg: 72,
+} as const;
+
+/**
+ * Even strokes (M5-64): in a tilted view one finger moves the ground by the same way forward and
+ * back, wherever the stroke starts, and the glide after it does too. Sideways a px is as far as in
+ * the middle of the screen; ahead it is that divided by the cosine of the tilt to the power
+ * `ahead`: 0 = as sideways, 1 = as the middle of the screen has it. 0.5 = 55 m for 200 px at 60 m of
+ * range with the full tilt. It grows with the range. Looking straight down it is as good as the
+ * ground under the finger.
+ */
+export const EVEN_STROKES = {
+  ahead: 0.5,
+  /**
+   * The ground keeps to the finger exactly up to the first tilt (degrees from straight down), and
+   * strokes are even from the second on; between them it goes over from one to the other.
+   */
+  exactTiltDeg: 5,
+  evenTiltDeg: 30,
+  /** The same by range (planet radii): even up to the first, exact from the second on. */
+  evenRange: 0.3,
+  exactRange: 0.6,
 } as const;
 
 /** The setting "One finger: turns". */
@@ -151,7 +183,8 @@ export const FOLLOW = {
 
 /**
  * The player's own tilt adds to the automatic one. Up to the first range (planet radii) it counts in
- * full, from the second on not at all; there it is forgotten.
+ * full, and zooming keeps the tilt of the view (M5-64); from there on the view straightens, and from
+ * the second on it looks straight down: the tilt is forgotten.
  */
 export const OWN_TILT = { fullRange: 0.3, goneRange: 1.2 } as const;
 
