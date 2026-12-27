@@ -157,6 +157,12 @@ Open tasks that are not next, moved out of [ROADMAP.md](../ROADMAP.md) to keep i
   Notes: keep to what `readPeople` requires (parents 16 or older, marriages mutual among the living, caps). The dead have to be forgotten, or a long game grows without end, by the sweep in "Forgetting" on the chronicle page: marked from the living, never from the dead themselves; a parent is forgotten only together with the other (`parents` is both or none).
   Depends on: M5-11.
 
+- [ ] **M5-63 - The bond passes on**
+  Goal: the story goes on when the believer dies.
+  Acceptance: the bond is saved as one person's id; at their death it passes to a living child, whose feelings stay their own; without one the player is asked to choose among those whose devotion reaches a threshold (in params), may take their time, and the world does not wait; if nobody reaches it, whoever doubts least finds the god after a while; the passing is an event people tell; guidance, favourite and the way back of the camera follow the new one. Tests: child, choice, nobody, a save while the choice is open, determinism.
+  Notes: owner, 2026-12-27; "The one who finds you" in DESIGN.md, with the open questions to settle here.
+  Depends on: M5-13, M5-45.
+
 - [ ] **M5-14 - Notices and event slowdown**
   Goal: nothing important happens unseen.
   Acceptance: notices that jump to the place; serious events lower the time speed through the sim, with a setting to turn it off; favourites raise more notices; no flood of notices at 100x. Tests: which events trigger, rate limit, setting saved.

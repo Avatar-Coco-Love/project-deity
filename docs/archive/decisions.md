@@ -364,3 +364,4 @@ Record decisions here as they are made. Format: `YYYY-MM-DD - decision - reason`
 - 2026-12-27 - faith is slowed (M5-57) and its income planned as a whole, so new sources share in it (owner) - there is little to spend it on yet.
 - 2026-12-27 - the mood of the world follows how the god is seen: loved, feared or in awe.
 - 2026-12-27 - a developer mode, off by default, holds the tools; it never changes the rules.
+- 2026-12-27 - when the first believer dies the bond passes to their child; without one the player chooses someone of strong enough faith (owner) - a year is too long at player speeds to follow one whole life.

@@ -241,8 +241,9 @@ Design only; nothing here is built. It sharpens "Openings", "The hand" and "Rank
 ### The one who finds you
 - **Every new world starts with one effigy and one person at it** (owner). They find the god by being the first to believe; the player does not pick them. They belong to a small village that does not believe yet. What the bond becomes, loving, fearful or awed, is up to the player.
 - They are the thread through the game: a face to care about, a place to return to (one tap brings the camera back to them), and the first voice the player hears. They are a favourite from the start.
-- If they die or stop believing, the next one finds the god too (no dead end, "Openings").
-- Open: at player speeds a year takes 32 minutes to 2 hours, so nobody is followed from childhood to old age in a normal game. Whether that story is wanted, and how (faster ageing, skipping ahead, a child who inherits the bond), is asked in M5-41.
+- **When they die, the bond passes to their child** (owner). The child knows the god from the parent's stories, but their own feelings are their own: the bond can begin in love, in fear or in doubt.
+- **With no child to inherit it, the player chooses** someone whose faith is strong enough (owner). If nobody's is, someone finds the god again after a while, as the first one did (no dead end, "Openings").
+- So the long story is a family rather than one whole life: at player speeds a year takes 32 minutes to 2 hours, and nobody ages faster for it. Other turns can come later (owner). Open: which child, a child who is still small, what happens when the believer loses faith but lives, and how strong is enough (M5-63).
 
 ### Why they need you
 - **The need differs from world to world** (owner). It follows from what is true there: place, season, weather, the village, the believer's kin and character. The seed decides between those that fit, so the same seed tells the same story.
