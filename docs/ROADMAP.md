@@ -9,7 +9,7 @@ Task format: `ID - Title` / Goal / Acceptance criteria / Notes.
 ## Next up
 The order for "Continue, go ahead with N PRs" (see CLAUDE.md). Remove a task here when it merges and keep at least six listed.
 1. M5-46 - First phone look (**the owner's, 10 minutes**; nothing waits for it)
-2. M5-64 - Movement without jank (**talk with the owner first**, see its notes)
+2. M5-64 - Movement without jank (planned, see its notes)
 3. M5-65 - Close to a person
 4. M5-56 - Developer mode
 5. M5-48 - Time speeds for players
@@ -86,13 +86,13 @@ M5-01 to M5-05 (deposits and fish, person records, first settlement, walking, ne
   Goal: moving over the world feels smooth and does what the fingers mean.
   Acceptance: the owner's complaints written down one by one, each with its cause (dropped frames or feel), then fixed or tuned; frame times before and after, scripted, for turning low, pinching in and out and following, with people in view and the CPU slowed 4x, against the 10 ms budget; the controls of M5-53 still work. Tests: for each cause that is found. The owner judges it on the phone.
   Notes: owner, 2026-12-27: movement is "janky" and annoys more than the screen does. What exactly is not known yet: ask when it happens (dragging, pinching, turning, tilting, following, after letting go), whether the picture stutters or goes the wrong way, near the ground or far up, on which phone. A lead, not a finding: turning low took 11.9 ms on average and 23.7 at most with the CPU slowed 4x ("Milestone 4 review"), before there were people; nobody has measured since. Numbers of the feel: `render/cameraFeel.ts`; "Camera controls" in rendering.md.
-  Measured on 2026-12-27, before any change: [findings](roadmap/m5-64/findings.md). Read them first.
+  Measured, asked and planned on 2026-12-27: build from the [plan](roadmap/m5-64/plan.md), numbers in the [findings](roadmap/m5-64/findings.md).
   Depends on: no other task.
 
 - [ ] **M5-65 - Close to a person**
   Goal: a person can fill a good part of the screen.
   Acceptance: the camera comes near enough to see who someone is and what they do (trial: 8 m, a person ~90 px high on a screen 412 px wide, against ~16 px today, of which ~12 are real); people do not seem to change size while zooming; Follow goes there by itself; the look is at the body, not at the feet; no tree, hut or slope between camera and person hides them, nor does the camera end up inside one; ground, plants and people hold up at that distance; budgets met. Tests: limits, clearance over slopes, Follow, no jump at the change from far to near.
-  Notes: owner, 2026-12-27: "I can't zoom close enough to the person". And: people change size a little while zooming. That is `MIN_PERSON_PX` and `MAX_BOOST` in `render/people/layer.ts`: they are drawn up to 2.2 times larger to be at least 16 px high, so between ~100 and ~45 m they stay the same on the screen while huts and trees grow. Coming nearer must not end in that; find a way to keep them visible from afar without it (a sign, or a fixed factor). Three limits today: `MIN_RANGE_M` 60 m (`orbitCamera.ts`), `FOLLOW.toM` 90 m and the compass stop Ground at 60 m (`cameraFeel.ts`), `GROUND_CLEARANCE_M` 6 m, which lifts a camera that comes nearer at a low angle. Decide whether so near is for a chosen person only (as when following) or anywhere; M3-28 (plants next to the camera) may be needed in part.
+  Notes: owner, 2026-12-27: "I can't zoom close enough to the person". And: people change size a little while zooming. That is `MIN_PERSON_PX` and `MAX_BOOST` in `render/people/layer.ts`: they are drawn up to 2.2 times larger to be at least 16 px high, so between ~100 and ~45 m they stay the same on the screen while huts and trees grow. Coming nearer must not end in that; find a way to keep them visible from afar without it (a sign, or a fixed factor). Three limits today: `MIN_RANGE_M` 60 m (`orbitCamera.ts`), `FOLLOW.toM` 90 m and the compass stop Ground at 60 m (`cameraFeel.ts`), `GROUND_CLEARANCE_M` 6 m, which lifts a camera that comes nearer at a low angle. So near is possible anywhere, at any time, not only when following (owner, 2026-12-27); M3-28 (plants next to the camera) may be needed in part.
   Depends on: M5-64.
 
 - [ ] **M5-56 - Developer mode**

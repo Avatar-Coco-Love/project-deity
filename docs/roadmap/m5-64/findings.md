@@ -1,5 +1,5 @@
 # M5-64: findings before any change (2026-12-27)
-Nothing in the game was changed yet. The owner still has to be asked (list below), then shown the plan, before building. They want one PR for M5-64 and one for M5-65, and to be asked before each merge.
+Nothing in the game was changed yet. The owner was asked, the plan is in [plan](plan.md). They want one PR for M5-64 and one for M5-65, and to be asked before each merge.
 
 ## What the owner noticed on the phone
 1. Zooming and changing the angle happen at the same time; the zoom is sensitive and glitchy while the angle changes.
