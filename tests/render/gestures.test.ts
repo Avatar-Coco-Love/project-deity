@@ -554,6 +554,12 @@ describe('two fingers (M5-53)', () => {
     const tilt = play((s) => [0, -140 * Math.max(0, s - 0.15), 0, -140 * s]);
     expect(tilt.tilt).toBeGreaterThan(50);
     expect(tilt.all.every((i) => i.scale === 1 && i.twist === 0 && !i.carries)).toBe(true);
+    // A quick one: 460 px/s, the second finger 100 ms later, also if they part a little meanwhile.
+    for (const part of [0, 6]) {
+      const late = play((s) => [-part * s, -220 * Math.max(0, s - 0.21), part * s, -220 * s]);
+      expect(late.tilt).toBeGreaterThan(80);
+      expect(late.all.every((i) => i.scale === 1 && i.twist === 0 && !i.carries)).toBe(true);
+    }
     // A pinch with one finger at rest, or a hand that goes up meanwhile, still is one.
     expect(play((s) => [0, 0, 90 * s, -90 * s]).scale).toBeGreaterThan(1.3);
     const moving = play((s) => [-60 * s, 20 * s, 60 * s, -100 * s]);

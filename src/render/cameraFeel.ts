@@ -68,8 +68,8 @@ export const TWO_FINGERS = {
    * starts a little before the other. Larger = a tilt is less often taken for a zoom, but a pinch
    * with one finger at rest, or with a hand that moves, begins later.
    */
-  tiltFirst: 1.25,
-  tiltFirstPx: 70,
+  tiltFirst: 1.5,
+  tiltFirstPx: 85,
   /** A slide has to go this many times as far sideways as up or down; else it may be a tilt. */
   slideClear: 1.25,
   /** The same sideways: moves the ground. */
@@ -149,7 +149,7 @@ export const GLIDE = {
   /** Nor does the last finger of two this soon after the other one left (ms). */
   afterTwoMs: 120,
   /** Never faster than this many camera ranges (at most planet radii) per second over the ground. */
-  maxRangesPerS: 6,
+  maxRangesPerS: 10,
 } as const;
 
 export const ZOOM = {

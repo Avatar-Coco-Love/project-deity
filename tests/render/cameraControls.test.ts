@@ -183,7 +183,8 @@ describe('one finger moves the ground (M5-53)', () => {
   });
 
   it('the glide begins at the speed of the finger, also toward the horizon (M5-64)', () => {
-    for (const dy of [100, -100]) {
+    // At 600 px/s, and with a quick flick of ~2,000.
+    for (const dy of [100, -100, 330, -330]) {
       const p = phone(at(60));
       p.down(1, 206, 430);
       let last = targetOf(p.orbit);
