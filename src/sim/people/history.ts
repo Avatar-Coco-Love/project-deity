@@ -47,17 +47,21 @@ function livingFeuds({ persons, feuds }: People): readonly Feud[] {
   return feuds.filter((f) => f.houses.every((h) => houses.has(h)));
 }
 
-/** What the people keep from being forgotten: the living what they remember, the dead nothing. */
+/**
+ * What the people keep from being forgotten: the living what they remember and what they believe
+ * something about, the dead nothing.
+ */
 export function rememberedEvents(people: People): EventRoots {
   return {
-    remembered: people.persons.flatMap((p) => p.history),
+    remembered: people.persons.flatMap((p) => [...p.history, ...p.beliefs.map((b) => b.event)]),
     held: livingFeuds(people).map((f) => f.began),
   };
 }
 
 /**
  * The people after a sweep: without what `isKept` denies in any history, and without the feuds that
- * have ended. The same object if nothing changes.
+ * have ended. Beliefs come before (`letBeliefsGo`), as they leave something behind. The same object if
+ * nothing changes.
  */
 export function forgetEvents(people: People, isKept: (id: EventId) => boolean): People {
   let changed = false;
@@ -112,6 +116,12 @@ export function moveGroup(group: Group, shift: GroupShift): Group {
       persons: people.persons.map((p) => ({
         ...kin(p),
         bonds: p.bonds.map((b) => ({ ...b, to: person(b.to) })),
+        beliefs: p.beliefs.map((b) => ({
+          ...b,
+          event: event(b.event),
+          from: b.from && person(b.from),
+          tick: b.tick + ticks,
+        })),
       })),
       dead: people.dead.map((p) => ({ ...kin(p), death: p.death + ticks })),
       houses: people.houses.map((h) => ({ ...h, id: house(h.id) })),

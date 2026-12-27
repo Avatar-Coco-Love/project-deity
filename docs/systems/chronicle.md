@@ -1,11 +1,14 @@
 # Chronicle: deeds, beliefs and what is remembered
 Part of the [architecture index](../ARCHITECTURE.md). Designed in D-01 (2026-12-26).
 
-**Built (M5-32):** the record, its registry, reports of the sim, merging, the daily sweep, the packed save ("The event record", "Forgetting", "Size and cost"; what is not yet there is marked with its task). **Only designed:** everything under "Beliefs" (M5-33, M5-34), "Memories, inner life and dreams" but for the histories (M5-43), "Legends, prayers and notices" (M5-38, M5-44, M5-14) and the reports of the weather (M5-36). The task that builds a part corrects its text here. All numbers are starting values.
+**Built:** the record, its registry, reports of the sim, merging, the daily sweep, the packed save (M5-32: "The event record", "Forgetting", "Size and cost"); witnesses, beliefs, how they are read, feelings and devotion (M5-33: "Beliefs" but for "Rumour" and "What the player sees"). What is not yet there is marked with its task. **Only designed:** rumour (M5-34), the card (M5-35), "Memories, inner life and dreams" but for the histories (M5-43), "Legends, prayers and notices" (M5-38, M5-44, M5-14) and the reports of the weather (M5-36). The task that builds a part corrects its text here. All numbers are starting values.
 
 **Interfaces** (stable: a change updates this list in the same PR):
 - The record (M5-32, `src/shared/chronicle.ts`): `EventId`, `Author`, `EventKind`, `ChronicleEvent`; signal `EventRecorded { event }`
-- The store (`src/sim/chronicle/`): `createChronicle(saved?, onRecorded?) -> ChronicleStore { chronicle, record(report) -> event, adopt(past), isSweepDue(tick), sweep(roots) }`, `Chronicle { nextId, events }`, read as `SimView.chronicle`; `findEvent(chronicle, id)`, `EVENTS`, `eventInfo(kind)`, `eventWeight(event)`, `EventRoots { remembered, held }`, `packChronicle` / `readChronicle(raw, now)` (throws on any fault), limits in `CHRONICLE`
+- The store (`src/sim/chronicle/`): `createChronicle(saved?, onRecorded?) -> ChronicleStore { chronicle, record(report) -> event, adopt(past), isSweepDue(tick), sweep(roots) }`, `Chronicle { nextId, events }`, read as `SimView.chronicle`; `findEvent(chronicle, id)`, `eventFinder(chronicle) -> (id) => event` (remembers what it found; for many questions), `EVENTS`, `eventInfo(kind)`, `eventWeight(event)`, `EventRoots { remembered, held }`, `packChronicle` / `readChronicle(raw, now)` (throws on any fault), limits in `CHRONICLE`
+- Beliefs of a person (M5-33, `src/sim/people/beliefs.ts`): `Belief`, `READINGS`, `ReadingReason` with `READING_REASON_NAMES`, `withBelief(mind, belief, find, day)` (the way in: replaces the one about the same event, makes room at the cap), `letGo(mind, goes, find, day)`, `fadeBeliefs` / `letBeliefsGo` (all people), `feelingsOf(mind, find, day)`, `beliefShares` (what each adds), `beliefWeight`; `Mind { feelings, beliefs }` is a `Person` or part of one; numbers in `BELIEFS`. In a save: `packBeliefs`, `readBeliefs`, `withBeliefs`, `withoutBeliefs`
+- How beliefs arise (M5-33, `src/sim/beliefs/`): `readEvent(event, reader, seed, told?) -> { reading, certainty, why } | null`, `touchedBy(event, people)`, `touchOf(person, touched)`, `isReadable(event)`; `witness(event, people, { seed, tick, whereabouts, find }) -> People`, `chanceToNotice`; numbers in `READING` and `NOTICE`. They take a `SeenEvent`, an event without `by`
+- Feelings now: `SimView.feelings: Felt { id, love, fear, awe, devotion }[]`, in the order of `people.persons`, worked out when asked for. `Person.feelings` are only the settled ones. Debug (`?perf`): `__deityDebug.beliefs()`
 - People's side (`src/sim/people/history.ts`): `remember(history, item, eventOf)`, `rememberedEvents(people) -> EventRoots`, `forgetEvents(people, isKept) -> People`, `Group { people, events }`, `moveGroup(group, { ticks?, persons?, houses?, events? })`
 - Names (`src/sim/ids.ts`): `IdCounters { effigy, settlement, house, person }` = `SimView.nextIds`, `createIdSource(counters) -> { counters, take(sort, count?) }`, `idsAbove(things)`, `readIds(raw, things)`
 
@@ -50,18 +53,17 @@ interface EventKindInfo {
     readonly role: string;
     readonly is: 'person' | 'house' | 'settlement' | 'effigy'; // these have separate id ranges
     readonly optional?: true;             // null when there is none, e.g. the house a bolt struck
+    readonly touched?: 'helped' | 'harmed'; // of a house: everyone who belongs to it
   }[];
   readonly numbers: readonly { readonly what: string; readonly max: number }[];
   readonly weight: number                 // 1-100: feelings, telling, forgetting and notices all use it
     | { least: number; most: number; fullAt: number }; // or it grows with numbers[0]: `eventWeight`
   readonly mergeWithin?: { readonly ticks: Tick; readonly metres: number };
   readonly startsFeud?: true;
-  // With their first reader, M5-33:
-  //   seenFromM: number                  0 = only those in `who`
-  //   loud?: true                        may wake sleepers
-  //   eases?: Need                       rain eases thirst
-  //   readings?: Partial<Record<Reading, number>>  absent = nobody asks whether the god did it
-  //   who[].touched?: 'helped' | 'harmed'  of a house: everyone who belongs to it
+  readonly seenFromM: number;             // 0 = only those in `who`
+  readonly loud?: true;                   // may wake sleepers
+  readonly readings?: Partial<Record<Reading, number>>; // absent = nobody asks whether the god did it
+  // With their first reader, M5-36: `eases?: Need`, rain eases thirst
 }
 const EVENTS: Readonly<Record<EventKind, EventKindInfo>>;
 ```
@@ -70,11 +72,11 @@ const EVENTS: Readonly<Record<EventKind, EventKindInfo>>;
 
 **Ids are never used again**, for anything an event can name: effigies, settlements, houses and persons each have a saved counter (`src/sim/ids.ts`, `SimView.nextIds`), and events have `Chronicle.nextId`. The migration started each above the highest id in the save. A save in which a counter is not above every id in use, or in which an event names something that is still to come, is refused.
 
-**What is recorded**: only what somebody could still tell tomorrow. Eating, walking and going to work are state, not events. Births and ordinary deaths stay in the person records, as now; a death with a cause worth telling gets an event as well, and the record keeps the date. An event lasts as long as somebody living refers to it: until people see and believe (M5-33) only histories and feuds do, so effigies and shaped land are recorded and forgotten at the next day's start. Settling goes into the history of everyone who came.
+**What is recorded**: only what somebody could still tell tomorrow. Eating, walking and going to work are state, not events. Births and ordinary deaths stay in the person records, as now; a death with a cause worth telling gets an event as well, and the record keeps the date. An event lasts as long as somebody living refers to it, by history, feud or belief: an effigy or shaped land that nobody saw is forgotten at the next day's start. Settling goes into the history of everyone who came.
 
 **How a system reports**
 - Sim systems get `record(report)` (all fields but `id`; `at` as a `SurfacePoint`, `cause` optional) from `createSim` and call it once, where the thing takes effect. A report that no save could be read with throws; a number above its limit is cut. Systems run in a fixed order within a tick, so ids are deterministic. `cause` is given by the system that knows it.
-- `mergeWithin`: a stroke of 40 dabs is one event "raised the land" whose number (the metres moved at the targets) grows, not 40. A report joins the newest event of the same kind and `who` that *began* at most so many ticks before, so near to its *first* place (land: 2,000 ticks, 600 m). Measured from the beginning, nothing but the event itself has to be saved and a chain of reports cannot go on for ever. Numbers add up, the first known cause stays, and there is no second signal. A merged report adds no second belief. Reports merge whoever caused them: if only those with the same `by` did, the number of beliefs would tell the author. If they differ, `by` becomes `Mixed`, and the line of the truth says so: "Part of this rain was yours, part was weather."
+- `mergeWithin`: a stroke of 40 dabs is one event "raised the land" whose number (the metres moved at the targets) grows, not 40. A report joins the newest event of the same kind and `who` that *began* at most so many ticks before, so near to its *first* place (land: 2,000 ticks, 600 m). Measured from the beginning, nothing but the event itself has to be saved and a chain of reports cannot go on for ever. Numbers add up, the first known cause stays, and there is no second signal. A merged report adds no second belief, and nobody new sees it; what it adds to the weight raises the feelings of those who did. **Over midnight:** a stroke that somebody saw begin stays one event. If nobody did, the sweep forgets its first half, and what follows is a new event with witnesses of its own. Reports merge whoever caused them: if only those with the same `by` did, the number of beliefs would tell the author. If they differ, `by` becomes `Mixed`, and the line of the truth says so: "Part of this rain was yours, part was weather."
 - `shared/events.ts` stays what it is: signals for render and UI, gone after the tick, among them many that nobody in the world would tell (`FogRevealed`, `CommandRejected`, `TimeSpeedChanged`). The chronicle never listens to them. In the other direction there is one signal, `EventRecorded { event }`, for notices and effects: once per new event, not for merged reports nor for the past a group arrives with.
 - **Worker systems** (M5-36) cannot call `record`: their results arrive when the worker is done, which differs from run to run. Such a report enters at a fixed tick, its own plus `REPORT_DELAY_TICKS` (100: 10 s at 1x, 0.1 s at 100x), ordered by (tick, settlement). If the worker has not got that far, the sim does not advance until it has (see "Where people think" in [simulation](simulation.md)).
 - **The worker must then say how far it is.** Today it posts nothing between events until a snapshot is due (`SNAPSHOT_INTERVAL_MS`, 200 ms = 200 ticks at 100x), so the sim would stop several times a second. New message `progress { step, reports }` at the end of every slice (at most 12 ms) and whenever it has caught up; snapshots stay at 200 ms. At 100x and 30 FPS a frame asks for 33 ticks, 3-4 weather steps, 2-3 ms in the worker (~10 ms on a phone, estimated); the answer is there one or two frames later, 33-67 ticks old, within the 100. Only a frame longer than ~50 ms makes time run slower for a moment.
@@ -83,7 +85,7 @@ const EVENTS: Readonly<Record<EventKind, EventKindInfo>>;
 
 **First kinds**: the ten of M5-02; effigy raised, land raised or lowered, people settled (M5-32): built; storm, rain and dry spell at a settlement (M5-36); lightning (M5-37); prayed, prayer unanswered (M5-38).
 
-**A kind is what people see, never who did it.** Rain is one kind, whether it came with the weather or by miracle, and so is lightning: storms over a settlement strike now and then too, at a time and place hashed from seed, settlement and hour. Weight, range, base readings, `mergeWithin`, prayers and the rank of repeats depend on the kind alone, and `by` is read by one place only: the line of the truth on the player's card. A test holds this: the same event with another `by` gives the same beliefs, rumours and feelings.
+**A kind is what people see, never who did it.** Rain is one kind, whether it came with the weather or by miracle, and so is lightning: storms over a settlement strike now and then too, at a time and place hashed from seed, settlement and hour. Weight, range, base readings, `mergeWithin`, prayers and the rank of repeats depend on the kind alone, and `by` is read by one place only: the line of the truth on the player's card. Tests hold this: the same event with another `by` gives the same beliefs and feelings, and reading `by` throws. The type `SeenEvent` has no `by`, so code of beliefs that asks for it does not compile.
 
 **Deeds of people** that could be the god's doing have readings too: `SavedLife` (mercy) and `BurnedStore` (wrath), both there since M5-02, and later a healing, an accident, a death by violence. "Oda pulled him out, but who sent her?"
 
@@ -97,9 +99,9 @@ interface Belief {                        // at most one per person and event
   readonly hops: number;                  // 0 = saw it, else the teller's when told + 1; at most 63
   readonly tick: Tick;                    // since when
   readonly grown: 0 | 1 | 2 | 3;          // how much the story has grown on the way
-  readonly why: ReadingReason;            // what weighed most: a trait, was thirsty, lost kin, was told, ...
+  readonly why: ReadingReason;            // what weighed most: their character, harm to kin, was told, ...
 }
-// Person.beliefs: readonly Belief[]      at most MAX_BELIEFS = 16, from the age of 6
+// Person.beliefs: readonly Belief[]      at most 16 (`BELIEFS.most`), from the age of 6
 ```
 
 | Reading | What they say | Love | Fear | Awe |
@@ -110,21 +112,32 @@ interface Belief {                        // at most one per person and event
 | neglect | the god could have helped and did not | -30 | -5 | -15 |
 | chance | it was not the god's doing | | | |
 
-**Who saw it.** Decided once, in the tick in which the event is recorded: whoever is in `who`, and of those within `seenFromM` of the place the ones who notice: all who are awake and outdoors, 40 % of those indoors, 15 % of sleepers if it is `loud`, else none (by hash of event and person). So a bolt by day has about half of the village as witnesses, by night a few, and rumour has work to do (whoever slept through the rain still had their thirst eased by it, which counts when they are told). Hills do not block the view: a line of sight costs terrain heights, and nobody would notice the difference. One distance per person and event, ~10 us for 150 people (estimated), a few events per minute at most. Witnesses are not listed anywhere: a belief with `from: null` says it. Because it happens in the same tick, people react at once when the player acts.
+**Who saw it** (`witness.ts`). Decided once, in the tick in which the event is recorded: whoever is in `who`, wherever they are, and those who notice it, by hash of event and person. The chance is that of their state, falling evenly to 0 at `seenFromM`: 1 outdoors, 0.4 awake in a hut, 0.15 asleep if it is `loud`, else 0. The distance is needed because by day nearly everybody is outdoors: if all of them noticed, nobody would be left to tell. Land is seen from 1,000 m, about as far as an effigy reveals. In the app, of 41 people by day 14 saw land rise 600 m from the village, and 7-8 at 740 m; 300 m off it is more than half by day and fewer than half as many by night. Hills do not block the view: a line of sight costs terrain heights, and nobody would notice the difference. Witnesses are not listed anywhere: a belief with `from: null` says it.
+
+Systems report in the middle of their step, so the sim looks for witnesses (`lookAround`) after the commands, also when paused, and after everyone has moved, always in the same tick. People react at once when the player acts. (Whoever slept through the rain still had their thirst eased by it, which counts when they are told: M5-36.)
 
 **How a reading is chosen.** One pure function, used by witnesses and by listeners:
 
-`score(reading) = base + traits + values + touched + feelings + prayer + told + noise`
+`score(reading) = base + traits + touched + feelings + told + noise`, later also values (M5-43), a need that was eased (M5-36) and prayer (M5-38)
 
-- *base*: `EVENTS[kind].readings`; `chance` starts high, so one lucky rain converts nobody.
-- *traits, values*: registry entries name the readings they lean to (devout and grateful to mercy, timid and guilty to wrath, doubting to chance). An `Effect` of a new sort, `on: 'reading'`. Values come with M5-43; until then the sum has no such term.
-- *touched*: were they helped or harmed, or someone they love or hate (kin, bonds), or did it ease a need they had, by how urgent the need was.
-- *feelings*: who loves the god sees mercy, who fears it sees wrath. This lets villages drift apart, so its share is capped at 25 points.
-- *prayer*: the event's cause is a prayer from their house or a friend.
-- *told*: a listener's bonus for the teller's reading.
+- *base*: `EVENTS[kind].readings`; `chance` starts high, so one deed converts nobody. A reading that is not listed there is impossible for the kind.
+- *traits*: registry entries name the readings they lean to (devout to mercy and wonder, timid to wrath, doubting to chance, ...): an `Effect` with `on: 'reading'`.
+- *touched*: were they helped or harmed (32), or their spouse, parents, children or siblings (22), or someone they love or hate (up to 22 by the bond). Harm is read as wrath, or a little less as neglect, help as mercy; what happens to an enemy the other way round.
+- *feelings*: who loves the god sees mercy, who fears it wrath, who is in awe wonder. This lets villages drift apart, so its share is at most 25 points each. They are the feelings of the moment, without this event.
+- *told*: a listener's bonus for the teller's reading (30). Witnesses have none.
 - *noise*: 0-15 from `hashToUnit(seed, event, person, reading)`. No stream, so nothing depends on order.
 
-The highest score wins, certainty is 30 to 95 by its lead over the second, `why` is the largest term. The event's `by` is **not** a term: nobody can feel the truth.
+The highest score wins, certainty is 30 to 95 by its lead over the second. `why` is the largest term of 5 points or more; the base is never the reason, as it is the same for all and would nearly always win ("nothing special"). The event's `by` is **not** a term: nobody can feel the truth.
+
+How often each comes out (40 generated groups each, five deeds; love, fear and awe settled at 0-8 in the second):
+
+| | Founding group | Village without faith |
+|---|---|---|
+| raised an effigy | wonder 68 %, mercy 24 %, chance 8 % | wonder 68 %, mercy 18 %, chance 13 % |
+| raised the land | wonder 67 %, chance 18 %, mercy 10 %, wrath 5 % | chance 45 %, wonder 40 %, wrath 10 %, mercy 4 % |
+| lowered the land | wonder 43 %, wrath 28 %, chance 28 % | chance 49 %, wrath 34 %, wonder 17 % |
+| saved a life | mercy 76 %, chance 24 % | chance 57 %, mercy 43 % |
+| burned the winter store | chance 45 %, wrath 41 %, neglect 11 %, mercy 4 % | chance 49 %, wrath 36 %, neglect 14 % |
 
 **Rumour.** Once per game hour (400 ticks, each person at their own tick) everyone awake and in company tells one belief to one person within 15 m, picked by hash. They tell what weighs most: weight x certainty x freshness, never `chance`, never under 20 certainty.
 - *Trust* 0-1 from the bond, kinship, a feud between the houses, and the listener's traits. Too little: not believed, nothing stored.
@@ -139,9 +152,10 @@ Aim for tuning: half of a village of 36 has heard of a great deed within half a 
 
 **Feelings follow beliefs, not the truth.**
 - `now(feeling) = settled + sum over beliefs of points(reading) x weight/100 x certainty/100 x (1 + 0.2 x grown) x fade ^ days x 0.7 ^ (n - 1)`, cut to 0-100. `fade` per day: love 0.96, awe 0.88, fear 0.80. `n` is the belief's rank among those of the same kind and reading, strongest first: the third rain in a row counts half.
-- `days` is the difference of the two day numbers (`dayIndex` now and of the belief), a whole number. So feelings are a function of the saved beliefs and today's date: closing and opening the game changes nothing, whenever they are worked out.
-- *Settled* is today's `Person.feelings`, so saved people keep what they feel. A belief that is let go, for any reason, leaves half of its share there. (That settled feelings fade in a neglected village comes with M5-15.)
-- Worked out again when a belief changes and at the start of a day, not per tick. Devotion is `devotion(now)`.
+- `days` is the difference of the two day numbers (`dayOf` now and of the belief), a whole number. So feelings are a function of the saved beliefs and today's date: closing and opening the game changes nothing, whenever they are worked out.
+- The order of repeats uses the weight faded like the feeling a reading mostly gives (`lastsAs`: mercy and neglect as love, wrath as fear, wonder as awe, chance as fear), so it never changes with the days and nothing jumps.
+- *Settled* is `Person.feelings`, so people saved before M5-33 keep what they feel. A belief that is let go leaves half of its share there. One that is replaced, because they changed their mind about the event, leaves nothing. (That settled feelings fade in a neglected village comes with M5-15.)
+- Worked out when somebody asks (`SimView.feelings`), once per change of people, chronicle or day. Devotion is `devotion(now)`.
 - The sum *is* the explanation: "Love 41: the rain after the dry spell +18, from her childhood 23".
 
 **Can a village be won?** Weights: rain that eases a need, and lightning, 60; land raised or lowered 15-50 by how much moved. Worked out for 4,000 made-up adults with settled feelings of 4, certainties of 45-90, and 45 % who read the first deed the god's way, 10 points more with each further one, up to 92 %:
@@ -172,9 +186,9 @@ All are readers; what they store is an id and little else.
 - **Notice**: the UI listens to `EventRecorded` and decides by weight, by favourites and by whether the place is under the fog. Nothing is saved (M5-14).
 
 ## Forgetting
-- A person keeps the 16 beliefs with the most weight x certainty x fade, and drops any below a small floor.
+- A person keeps at most 16 beliefs. A new one pushes out the one that weighs least (weight x certainty x growth x fade), never itself: a stroke that has just begun is light and grows. At the start of a day, before the sweep, those below 2 of 100 are let go: a weak belief about a small shaping after about a week, or four if it was read as mercy; a strong one about a rescue after two to three months.
 - **Once per game day a sweep keeps what the living still refer to.** It marks from these roots only: the living (their histories and beliefs), feuds while both houses have living members, legends and open prayers. Marked events stay, and so does the direct cause of each (one step, no further). Every other event goes, and a `cause` that pointed at it becomes null.
-- **When and how.** At the first tick of a day (`isSweepDue`), after everything else in it; also earlier once there are 12,288 events, so that no save grows past what `readSave` accepts. Each system gives its roots as `EventRoots`: `remembered` may go at the limit, `held` never. Today that is `rememberedEvents(people)`; beliefs join it there, legends and open prayers will come from the settlements. Afterwards each lets go of what is gone (`forgetEvents`). A feud ends with the last living member of either house.
+- **When and how.** At the first tick of a day (`isSweepDue`), after everything else in it; also earlier once there are 12,288 events, so that no save grows past what `readSave` accepts. Each system gives its roots as `EventRoots`: `remembered` may go at the limit, `held` never. Today that is `rememberedEvents(people)`, histories and beliefs together; legends and open prayers will come from the settlements. Afterwards each lets go of what is gone (`letBeliefsGo` with the chronicle as it was, for the share that stays, then `forgetEvents`). A feud ends with the last living member of either house.
 - **The dead protect nothing.** After the events, a dead person stays only if they are a parent, grandparent, spouse or child of someone living, or are named by a living person's bond, by the `from` of a belief or in the `who` of an event that stays. Their history keeps only events that stay for another reason: what the living remember of them. If a parent or spouse of a kept dead person is gone, that link is cleared (`parents` both or none, as `readPeople` demands). One pass, no circles: nobody stays because an event names them that stays only because of them. Forgetting the dead is M5-13; until then they all stay, but their histories already follow this rule.
 - A history holds at most 32 major events, the lightest go first, and 12 others, the oldest go first (`remember`).
 - **At most 8,192 events after a sweep.** Above that the lightest, then the oldest, go before the dead are looked at, major or not, together with every reference to them. Never taken: feuds, legends, open prayers and the turning points of the living, in five settlements of 150 at most ~1,700, all bounded by how many live. So the limit holds however long the game runs. One village is expected to need ~2,000 after 50 game years; five would reach the limit in such a game and lose their lightest memories.
@@ -182,20 +196,23 @@ All are readers; what they store is an id and little else.
 - **Links.** `readSave` refuses above 16,384 events (a day's events come on top of the 8,192) and refuses an *event* id that points at nothing (in a history, a feud or a cause); kin links are checked as before. `who` may name an effigy or settlement that is lost ("an effigy that no longer stands"). A person missing from `who`, or from the `from` of a belief, cannot come from the sweep, but is shown as "someone" rather than costing the player the world. Only an id that its counter has not reached yet is refused: a newborn would get it.
 
 ## Size and cost
-Measured on made-up events, node 22, 4-core VM (M5-32); beliefs are still an estimate from D-01, and so is how many events a long game has (50 game years, 150 people, ~30 events a day, of which ~2,000 are still referred to).
+Measured on made-up events and beliefs, node 22, 4-core VM (M5-32, M5-33); an estimate from D-01 is how many events a long game has (50 game years, 150 people, ~30 events a day, of which ~2,000 are still referred to).
 
 | | Plain, cloned for storage | Packed as `Int32Array`: size, packing, cloning | Checking on load |
 |---|---|---|---|
 | 300 events (young village) | 28 KB, 0.2 ms | 14 KB, 0.01 + 0.01 ms | 0.3 ms |
 | 2,000 events (long game) | 201 KB, 1.8 ms | 94 KB, 0.06 + 0.04 ms | 1.9 ms |
 | 8,192 events (the limit) | 832 KB, 7.5 ms | 384 KB, 0.23 + 0.04 ms | 9 ms |
-| 2,400 beliefs (150 people, all full; estimate) | 202 KB, 1.3 ms | 47 KB, < 0.1 ms | |
+| 2,400 beliefs (150 people, all full) | 220 KB, 1.3 ms | 47 KB, 0.09 + 0.02 ms | 0.7 ms |
 
-- **The save packs events** (`packed.ts`), and will pack beliefs, as it does the terrain edits: 12 integers per event (id; tick; kind, `by` and the upper bits of the tick in one; cause; 3 for the place; 3 for `who`; 2 numbers), 5 per belief (person, event, tick, from, and the small fields in one: 23 bits). In the sim they stay plain objects.
+- **The save packs events** (`packed.ts`) and beliefs (`people/packedBeliefs.ts`, `SaveData.beliefs`, beside the people), as it does the terrain edits: 12 integers per event (id; tick; kind, `by` and the upper bits of the tick in one; cause; 3 for the place; 3 for `who`; 2 numbers), 5 per belief (person; event; tick; from; the small fields, 23 bits, and the upper bits of the tick in one). In the sim they stay plain objects.
 - A founding group of 41 with 39 dead brings 73 events (3.4 KB), 60 after the first sweep. A long game with 150 people saves ~140 KB more than its people, fog and edits, ~350 KB in all.
 - **The sweep**, once per game day (9.6 s at 100x), marking and trimming everyone's history: 0.09 ms with 300 events, 0.65 ms (p95 0.9) with 2,000 events and 6,600 references (150 people with full histories), 1.2 ms at 8,192. Five settlements with 750 people together, whose histories are all full, on the day the limit bites (24,000 events): 11 ms, once per day.
 - **A report**: 0.007 ms with 300 events, 0.03 with 2,000, 0.12 at the limit (the list is copied); merged 0.003-0.006 ms. Nothing happens in a tick without one but one comparison.
-- **Still estimates**: a rumour round for 150 people ~0.5 ms, spread over 400 ticks; witnessing ~10 us per event. Budget for all of it: 0.2 ms per frame on average at 100x on the VM, no step over 1 ms, within the budget of people in [simulation](simulation.md). Memory under 2 MB.
+- **Witnesses of an event**, 150 people by day, 120 of whom see it: 0.1-0.4 ms while they believe little, 0.8-1.3 ms (p95 1.4-1.7) if every one of them holds 16 beliefs and has to let one go for it; at night 0.05 and 0.2 ms. The first events after a start take 2-3 ms, before the code is compiled. That is ten times the 10 us guessed in D-01 and more, as whoever sees it needs their feelings first. It comes only with a new event, not with each dab of a stroke or in any other tick.
+- **The start of a day** with 2,400 beliefs: looking for faint ones 0.5-0.8 ms, sweeping and letting go 0.2-0.8 ms by the number of events. **Feelings** of 150 people with 16 beliefs each: 0.4-0.7 ms, only when asked for.
+- **Accepted exception:** a new event that is witnessed and the start of a day are rare single steps and may take more than 1 ms. They stay within the longest frame of the village, 3 (8) ms: estimated 5-7 ms on a CPU four times slower, not yet measured there nor on a phone (M5-41).
+- **Still an estimate**: a rumour round for 150 people ~0.5 ms, spread over 400 ticks. Budget for all of it: 0.2 ms per frame on average at 100x on the VM, no step over 1 ms but for that exception, within the budget of people in [simulation](simulation.md). Memory under 2 MB.
 
 ## Left out on purpose
 - Beliefs about other people (gossip, reputation among villagers): only events that may be the god's get beliefs. The record would allow it.

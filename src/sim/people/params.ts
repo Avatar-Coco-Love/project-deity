@@ -84,3 +84,24 @@ export const LINEAGE = {
   feud: [12, 55] as Range,
   secondFeudSize: 60,
 } as const;
+
+/** What people believe about events, and what it does to their feelings (M5-33). */
+export const BELIEFS = {
+  /** Most a person has. Lowering it needs a migration: saves above it are refused. */
+  most: 16,
+  /** Smaller children make nothing of events. */
+  fromAge: 6,
+  /** Below this weight (`beliefWeight`, of 100) a belief is let go at the start of a day. */
+  faint: 2,
+  /** Part of what a belief added that stays in the settled feelings when it is let go. */
+  settles: 0.5,
+  /** What is left of each feeling after a day. */
+  fade: { love: 0.96, fear: 0.8, awe: 0.88 },
+  /** Of several of one kind and reading each counts so much of the one before. */
+  repeat: 0.7,
+  /** A story counts so much more per step it has grown. */
+  grownBy: 0.2,
+  /** Highest values: the packed form has room for no more. */
+  maxGrown: 3,
+  maxHops: 63,
+} as const;

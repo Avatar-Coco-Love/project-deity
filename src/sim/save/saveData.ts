@@ -27,7 +27,15 @@ import { FOG_GRID_N, FOG_HIDDEN, FOG_REVEALED, createFogGrid, fogCellCount } fro
 import { type IdCounters, readIds } from '../ids';
 import { SHAPE_LAND } from '../miracles';
 import { type Whereabouts, readWhereabouts } from '../movement';
-import { type People, readPeople } from '../people';
+import {
+  type People,
+  type SavedPeople,
+  packBeliefs,
+  readBeliefs,
+  readPeople,
+  withBeliefs,
+  withoutBeliefs,
+} from '../people';
 import { type Settlement, readSettlements, recordOf } from '../settlements';
 import { type SimOptions, type SimView, createSim } from '../sim';
 import { type RawSave, SAVE_VERSION, migrateSave } from './migrations';
@@ -59,13 +67,15 @@ export interface SaveData {
   /** `packTerrainEdits(SimView.terrainEdits)`. */
   readonly terrainEdits: Float64Array;
   /** Since version 2 (M5-03). */
-  readonly people: People;
+  readonly people: SavedPeople;
   readonly settlements: readonly Settlement[];
   /** Since version 3 (M5-04): the walks under way and the thoughts still open. */
   readonly whereabouts: readonly Whereabouts[];
   /** Since version 5 (M5-32): `packChronicle(SimView.chronicle)`, and `SimView.nextIds`. */
   readonly chronicle: PackedChronicle;
   readonly nextIds: IdCounters;
+  /** Since version 6 (M5-33): `packBeliefs(SimView.people)`, which `people` here are without. */
+  readonly beliefs: Int32Array;
   readonly camera?: SavedCamera;
 }
 
@@ -112,11 +122,12 @@ export function captureSave({ view, camera }: SaveSource): SaveData {
     effigies: view.effigies,
     fog: { n: view.fog.n, cells: view.fog.cells },
     terrainEdits: packTerrainEdits(view.terrainEdits),
-    people: view.people,
+    people: withoutBeliefs(view.people),
     settlements: view.settlements.map(recordOf),
     whereabouts: view.whereabouts,
     chronicle: packChronicle(view.chronicle),
     nextIds: view.nextIds,
+    beliefs: packBeliefs(view.people),
     ...(camera ? { camera } : {}),
   };
 }
@@ -141,6 +152,8 @@ export function isGroundRemade(planetGenVersion: number): boolean {
 
 /** The options that make a sim go on from `save`. */
 export function savedSimOptions(save: SaveData): SimOptions {
+  const chronicle = readChronicle(save.chronicle, save.tick);
+  const beliefs = readBeliefs(save.beliefs, save.people, chronicle, save.tick);
   // Without an effigy there is no income, so there is always enough for the first one.
   const least = save.effigies.length > 0 ? 0 : effigyCost(0) * FAITH_UNITS;
   return {
@@ -151,10 +164,10 @@ export function savedSimOptions(save: SaveData): SimOptions {
     faithUnits: Math.max(least, save.faithUnits),
     effigies: save.effigies,
     terrainEdits: unpackTerrainEdits(save.terrainEdits),
-    people: save.people,
+    people: withBeliefs(save.people, beliefs),
     settlements: save.settlements,
     whereabouts: save.whereabouts,
-    chronicle: readChronicle(save.chronicle, save.tick),
+    chronicle,
     nextIds: save.nextIds,
   };
 }
@@ -228,12 +241,15 @@ function readEdits(x: unknown): Float64Array {
 }
 
 /** Events may speak of what is gone, but not of what is still to come: it would be mistaken for it. */
-function checkNames({ events }: Chronicle, nextIds: IdCounters): void {
+function checkNames({ events }: Chronicle, { persons }: People, nextIds: IdCounters): void {
   for (const { kind, who } of events) {
     const parts = eventInfo(kind).who;
     if (who.some((id, i) => id !== null && id >= nextIds[(parts[i] as EventPart).is])) {
       fail('event about someone to come');
     }
+  }
+  if (persons.some((p) => p.beliefs.some((b) => b.from !== null && b.from >= nextIds.person))) {
+    fail('told by someone to come');
   }
 }
 
@@ -273,11 +289,12 @@ export function readSave(raw: unknown): SaveReading {
     const timeSpeed = s['timeSpeed'];
     const camera = readCamera(s['camera']);
     const chronicle = readChronicle(s['chronicle'], tick);
-    const people = readPeople(s['people'], tick, chronicle);
+    // Missing is a fault, not the default of `readPeople`.
+    const people = readPeople(s['people'], tick, chronicle, s['beliefs'] ?? null);
     const effigies = readEffigies(s['effigies'], tick);
     const settlements = readSettlements(s['settlements'], people, tick);
     const nextIds = readIds(s['nextIds'], { effigies, settlements, people });
-    checkNames(chronicle, nextIds);
+    checkNames(chronicle, people, nextIds);
     return {
       kind: 'ok',
       save: {
@@ -290,11 +307,12 @@ export function readSave(raw: unknown): SaveReading {
         effigies,
         fog: readFog(s['fog']),
         terrainEdits: readEdits(s['terrainEdits']),
-        people,
+        people: withoutBeliefs(people),
         settlements,
         whereabouts: readWhereabouts(s['whereabouts'], people, tick),
         chronicle: packChronicle(chronicle),
         nextIds,
+        beliefs: packBeliefs(people),
         ...(camera ? { camera } : {}),
       },
     };

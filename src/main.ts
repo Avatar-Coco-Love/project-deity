@@ -2,6 +2,7 @@ import { clearedWeather } from './render/openingSky';
 import { START_DISTANCE_FACTOR, parseViewParam } from './render/orbitCamera';
 import { PLANET_RADIUS, createPlanetScene } from './render/planetScene';
 import { parseWorldSeed } from './shared/seed';
+import { beliefList } from './ui/beliefList';
 import { createCreatingWorldOverlay } from './ui/creatingWorldOverlay';
 import { EffigyFlow } from './ui/effigyFlow';
 import { createEffigyPrompt } from './ui/effigyPrompt';
@@ -559,6 +560,8 @@ if (perfFlag) {
     effigies: () => ({ ...scene.debug.effigies(), all: sim.getView().effigies }),
     // M5-04: who is drawn, and where.
     people: () => scene.debug.people(),
+    // M5-33: who believes what about which event, and what they feel for the god now.
+    beliefs: () => beliefList(sim.getView()),
     // M5-05: the huts, stores and fires.
     buildings: () => scene.debug.buildings(),
     // M4-05: the save slot; and the sim's whole view.

@@ -11,6 +11,7 @@ import { TICKS_PER_YEAR } from '../clock';
 import { MAX_ID } from '../ids';
 import { MAX_MAJOR_EVENTS, MAX_MINOR_EVENTS } from './history';
 import { LIKES, type Like } from './likes';
+import { type SavedPeople, readBeliefs, withBeliefs } from './packedBeliefs';
 import { ADULT_AGE, MAX_BONDS, MAX_LIKES, MAX_TRAITS } from './params';
 import {
   BODY_PART_COUNT,
@@ -23,7 +24,6 @@ import {
   type Kin,
   PEOPLE_VERSION,
   type People,
-  type Person,
   type Sex,
 } from './person';
 import { SKILL_COUNT } from './skills';
@@ -112,7 +112,7 @@ function readBond(x: unknown): Bond {
   return Object.freeze({ to: readId(to), regard: level(regard, -100, 'regard') });
 }
 
-function readPerson(x: unknown, now: Tick, find: FindEvent): Person {
+function readPerson(x: unknown, now: Tick, find: FindEvent): SavedPeople['persons'][number] {
   const raw = object(x, 'person');
   const kin = readKin(raw, now, find);
   const body = list(raw['body'], BODY_PART_COUNT, 'body', (v) => level(v, 0, 'body'));
@@ -174,7 +174,7 @@ function index<T extends { readonly id: EntityId }>(items: readonly T[], what: s
 }
 
 /** Every link leads to somebody, and the family is possible. */
-function checkLinks({ persons, dead, houses, feuds }: People): void {
+function checkLinks({ persons, dead, houses, feuds }: SavedPeople): void {
   const everyone = index<Kin & { readonly death?: Tick }>([...persons, ...dead], 'person');
   const houseIds = index(houses, 'house');
   const known = (ids: readonly EntityId[]): void => {
@@ -212,15 +212,20 @@ function checkLinks({ persons, dead, houses, feuds }: People): void {
 
 /**
  * Checked, frozen copy of what a save holds as people at tick `now`, with known fields only; their
- * histories and feuds speak of events of `chronicle`. Throws on the first fault, for `readSave` to
- * catch.
+ * histories, feuds and beliefs (`beliefs`: packed, `packBeliefs`) speak of events of `chronicle`.
+ * Throws on the first fault, for `readSave` to catch.
  */
-export function readPeople(raw: unknown, now: Tick, chronicle: Chronicle): People {
+export function readPeople(
+  raw: unknown,
+  now: Tick,
+  chronicle: Chronicle,
+  beliefs: unknown = new Int32Array(0),
+): People {
   const find: FindEvent = (id) =>
     findEvent(chronicle, whole(id, 1, MAX_ID, 'event') as EventId) ?? fail('link to no event');
   const x = object(raw, 'people');
   if (x['version'] !== PEOPLE_VERSION) fail('version of the people');
-  const people: People = Object.freeze({
+  const people: SavedPeople = Object.freeze({
     version: PEOPLE_VERSION,
     persons: list(x['persons'], MAX_PEOPLE, 'persons', (p) => readPerson(p, now, find)),
     dead: list(x['dead'], MAX_PEOPLE, 'dead', (p) => readDead(p, now, find)),
@@ -228,5 +233,5 @@ export function readPeople(raw: unknown, now: Tick, chronicle: Chronicle): Peopl
     feuds: list(x['feuds'], MAX_PEOPLE, 'feuds', (f) => readFeud(f, find)),
   });
   checkLinks(people);
-  return people;
+  return withBeliefs(people, readBeliefs(beliefs, people, chronicle, now));
 }

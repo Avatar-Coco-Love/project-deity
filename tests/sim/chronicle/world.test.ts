@@ -188,7 +188,8 @@ describe('the record of a world', () => {
   const whole = live(start(FROM), END);
 
   it('is the same across a save at any moment, also within a stroke', () => {
-    // The stroke went on over midnight, when its first half was forgotten.
+    // The stroke went on over midnight. Either somebody saw it begin, and it stayed one event, or its
+    // first half was forgotten and it began anew (M5-33, tests/sim/beliefs).
     expect(kinds(whole, LandRaised, LandLowered, EffigyRaised).map((e) => e.kind)).toEqual([
       LandRaised,
       LandLowered,

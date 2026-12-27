@@ -296,3 +296,14 @@ Record decisions here as they are made. Format: `YYYY-MM-DD - decision - reason`
 - 2026-12-26 - M5-32 one set of saved counters for effigies, settlements, houses and persons - an old event must never speak of a new thing, and a save whose counters could give an id again is refused.
 - 2026-12-26 - M5-32 that people settled goes into the history of each of them - it happened to them, and otherwise nobody would remember it the next day.
 - 2026-12-26 - M5-32 the plain types of events are in `src/shared` - the signal `EventRecorded` carries one, and `shared` does not import the sim.
+- 2026-12-26 - M5-33 outdoors the chance to notice falls evenly with the distance, to 0 at the range of the kind - by day nearly everybody is outdoors, and if all saw everything rumour would have nothing to do.
+- 2026-12-26 - M5-33 shaped land is seen from 1,000 m - about as far as an effigy reveals, so most of what a new player can shape has witnesses.
+- 2026-12-26 - M5-33 the points a kind gives everyone are never the reason of a reading - they would nearly always weigh most and explain nobody.
+- 2026-12-26 - M5-33 a new belief is never the one that gives way at the cap - a stroke that has just begun is light and would never be believed by whoever has seen much.
+- 2026-12-26 - M5-33 a changed mind about an event leaves nothing of the old belief in the settled feelings - else changing it back and forth would add up.
+- 2026-12-26 - M5-33 what an event adds later raises the feelings of its witnesses, and brings no new ones - the weight is read from the event, so nothing is saved for it.
+- 2026-12-26 - M5-33 a stroke over midnight that nobody saw begin starts anew as a second event - its first half meant nothing to anybody, and keeping it would need state of its own.
+- 2026-12-26 - M5-33 what beliefs read is a type without `by`, and tests make reading it throw - that people cannot feel the truth must not depend on care.
+- 2026-12-26 - M5-33 beliefs are packed beside the people in the save, not within their records - the records keep their version, and 2,400 beliefs take 47 KB instead of 220.
+- 2026-12-26 - M5-33 feelings of the moment are worked out when asked for and never saved - they follow from saved beliefs and the day, so closing the game changes nothing.
+- 2026-12-26 - M5-33 a new witnessed event and the start of a day may take longer than the chronicle's 1 (4) ms, within the village's 3 (8) - they are rare single steps, the means hold, and M5-41 checks them on a phone.

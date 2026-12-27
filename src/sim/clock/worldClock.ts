@@ -122,9 +122,14 @@ export function seasonAt(tick: Tick, latRad: number): Season {
   return latRad >= 0 ? s : (((s + 2) % 4) as Season);
 }
 
+/** The day a tick lies in: whole days since tick 0 (`WorldClock.dayIndex`), below 0 before it. */
+export function dayOf(tick: Tick): number {
+  return Math.floor(tick / TICKS_PER_DAY);
+}
+
 /** Full calendar view of `tick`. */
 export function worldClock(tick: Tick): WorldClock {
-  const dayIndex = Math.floor(tick / TICKS_PER_DAY);
+  const dayIndex = dayOf(tick);
   const fraction = yearFraction(tick);
   const { season: s, progress } = seasonOf(fraction);
   return {

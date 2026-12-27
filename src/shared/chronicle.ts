@@ -43,6 +43,24 @@ export const EventKind = {
 } as const;
 export type EventKind = (typeof EventKind)[keyof typeof EventKind];
 
+/**
+ * What somebody can make of an event, as the god's doing or not (M5-33; `READINGS` in
+ * `sim/people/beliefs.ts`). Saved: append only, at most 8.
+ */
+export const Reading = {
+  /** The god helped us. */
+  Mercy: 0,
+  /** The god struck us. */
+  Wrath: 1,
+  /** The god showed its might. */
+  Wonder: 2,
+  /** The god could have helped and did not. */
+  Neglect: 3,
+  /** It was not the god's doing. */
+  Chance: 4,
+} as const;
+export type Reading = (typeof Reading)[keyof typeof Reading];
+
 /** One thing that happened. Plain JSON, frozen. */
 export interface ChronicleEvent {
   readonly id: EventId;
@@ -59,3 +77,9 @@ export interface ChronicleEvent {
   /** What brought it about, if a system knows. */
   readonly cause: EventId | null;
 }
+
+/**
+ * An event as people can know it. Whatever works out beliefs and feelings takes this, so the
+ * compiler keeps the true author out of it.
+ */
+export type SeenEvent = Omit<ChronicleEvent, 'by'>;

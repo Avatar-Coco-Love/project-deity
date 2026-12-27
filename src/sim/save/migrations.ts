@@ -8,7 +8,7 @@ import { packChronicle } from '../chronicle';
 import { type NamedThings, idsAbove } from '../ids';
 
 /** Version of the saves this code writes. */
-export const SAVE_VERSION = 5;
+export const SAVE_VERSION = 6;
 
 /** A save as it comes from storage: nothing about its fields is known. */
 export type RawSave = Readonly<Record<string, unknown>>;
@@ -50,6 +50,8 @@ export const MIGRATIONS: MigrationTable = {
     ...factsToEvents(save),
     nextIds: idsAbove(save as unknown as NamedThings),
   }),
+  // M5-33: nobody believes anything yet; what they feel is what is settled in them.
+  5: (save) => ({ ...save, beliefs: new Int32Array(0) }),
 };
 
 /** Up to version 4 a history held these, and everyone who took part had a copy. */
