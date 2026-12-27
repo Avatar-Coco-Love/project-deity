@@ -54,6 +54,10 @@ export function createMenu(parent: HTMLElement = document.body): Menu {
     background: 'rgba(11, 13, 23, 0.92)',
     // Over the legend, the save notice and the perf panel.
     zIndex: '32',
+    // Sideways it is higher than the screen.
+    maxHeight: 'calc(100dvh - 72px - env(safe-area-inset-top, 0px))',
+    overflowY: 'auto',
+    overscrollBehavior: 'contain',
     display: 'none',
   } satisfies Partial<CSSStyleDeclaration>);
   parent.append(button, items);

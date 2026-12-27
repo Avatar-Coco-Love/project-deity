@@ -5,13 +5,9 @@
  * `gestures.ts` / `orbitController.ts`; this file only translates events.
  */
 
-import type { GestureIntent } from './gestures';
-import { OrbitController, type OrbitTarget } from './orbitController';
+import { OrbitController, type OrbitControllerOptions, type OrbitTarget } from './orbitController';
 
-export interface OrbitInputOptions {
-  /** Receives every gesture intent (tap, hold, ...) after the camera handled it. */
-  readonly onIntent?: (intent: GestureIntent) => void;
-}
+export type OrbitInputOptions = Omit<OrbitControllerOptions, 'screen'>;
 
 export interface OrbitInput {
   readonly controller: OrbitController;
@@ -27,10 +23,10 @@ export function attachOrbitInput(
   orbit: OrbitTarget,
   options: OrbitInputOptions = {},
 ): OrbitInput {
-  const controller = new OrbitController(
-    orbit,
-    options.onIntent ? { onIntent: options.onIntent } : {},
-  );
+  const controller = new OrbitController(orbit, {
+    ...options,
+    screen: () => element.getBoundingClientRect(),
+  });
 
   // Belt and braces with the page CSS: the element owns every touch gesture.
   const style = element.style;
@@ -40,8 +36,16 @@ export function attachOrbitInput(
   style.setProperty('-webkit-touch-callout', 'none');
   style.setProperty('-webkit-tap-highlight-color', 'transparent');
 
+  /** The right mouse button is down, and where it was last: it turns and tilts the view. */
+  let looking: { x: number; y: number } | null = null;
   const onPointerDown = (e: PointerEvent): void => {
-    if (e.pointerType === 'mouse' && e.button !== 0) return;
+    if (e.pointerType === 'mouse' && e.button !== 0) {
+      if (e.button !== 2) return;
+      e.preventDefault();
+      looking = { x: e.clientX, y: e.clientY };
+      element.setPointerCapture(e.pointerId);
+      return;
+    }
     e.preventDefault();
     controller.pointerDown(e.pointerId, e.clientX, e.clientY, e.timeStamp, performance.now());
     if (controller.tracker.pointerCount > 0) {
@@ -53,12 +57,19 @@ export function attachOrbitInput(
     }
   };
   const onPointerMove = (e: PointerEvent): void => {
+    if (looking && e.pointerType === 'mouse') {
+      controller.look(e.clientX - looking.x, e.clientY - looking.y);
+      looking = { x: e.clientX, y: e.clientY };
+      return;
+    }
     controller.pointerMove(e.pointerId, e.clientX, e.clientY, e.timeStamp);
   };
   const onPointerUp = (e: PointerEvent): void => {
+    looking = null;
     controller.pointerUp(e.pointerId, e.clientX, e.clientY, e.timeStamp);
   };
   const onPointerCancel = (e: PointerEvent): void => {
+    looking = null;
     controller.pointerCancel(e.pointerId, e.timeStamp);
   };
   const onWheel = (e: WheelEvent): void => {

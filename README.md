@@ -21,11 +21,15 @@ Requires Node.js 22+.
 
 ## Controls
 
-| Action        | Touch                           | Mouse                |
-| ------------- | ------------------------------- | -------------------- |
-| Rotate        | Drag one finger (flick to spin) | Drag (flick to spin) |
-| Zoom          | Pinch                           | Wheel                |
-| Recenter view | Double-tap                      | Double-click         |
+| Action            | Touch                            | Mouse                  |
+| ----------------- | -------------------------------- | ---------------------- |
+| Move the ground   | Drag one finger (flick to glide) | Drag                   |
+| Zoom              | Pinch, or double tap and slide   | Wheel                  |
+| Turn              | Twist two fingers                | Drag with right button |
+| Tilt              | Slide two fingers up or down     | Drag with right button |
+| Fly to a place    | Double tap                       | Double click           |
+| Heights and north | Compass, bottom right            | Compass                |
+| Follow a person   | Tap them, then Follow            | The same               |
 
 ## World seed
 

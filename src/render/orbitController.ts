@@ -1,26 +1,35 @@
 /**
- * Maps gesture intents to orbit-camera motion (no DOM): drag rotates (M3-06: near the ground a
- * horizontal drag turns the view and a vertical one moves forward / back along the heading),
- * release coasts with inertia, pinch and wheel zoom, double-tap animates back to the home view.
- * Time-based motion (inertia, recenter, hold detection) advances in `update(dt, now)`, called
- * from the frame loop.
+ * Maps gesture intents to camera motion (no DOM). One finger moves the ground, or turns the view
+ * near the ground (a setting); two pinch, twist and tilt; a double tap flies to the place and
+ * closer; the compass flies to a height or to north; the camera can follow somebody. Time-based
+ * motion (glide, flights, following, hold detection) advances in `update(dt, now)`, called from the
+ * frame loop. The numbers are in `cameraFeel.ts`.
  */
 
-import { clamp } from '../shared/math';
+import { clamp, type Vec3 } from '../shared/math';
 import { assertNever } from '../shared/types';
+import { PLANET_RADIUS_M } from '../shared/scale';
+import { latLonToVec3 } from '../shared/cubeSphere';
+import {
+  type CameraSettings,
+  DEFAULT_CAMERA_SETTINGS,
+  FLIGHT,
+  FOLLOW,
+  GLIDE,
+  TURN_VIEW,
+  TWO_FINGERS,
+  ZOOM,
+} from './cameraFeel';
+import { CameraFlight, type FlightGoal, between, lookingAt } from './cameraFlight';
 import { GestureTracker, type GestureIntent } from './gestures';
 import { Inertia } from './inertia';
-import { approachOrbit, type OrbitState } from './orbitCamera';
+import type { OrbitLimits, OrbitState } from './orbitCamera';
 
-/** Radians of rotation per dragged pixel at altitude = 1 radius. */
-const ROTATE_PER_PIXEL = 0.005;
 /**
  * Lowest altitude factor of the drag rate (M3-06; was 0.1): at the ground view (range ~0.01R) a
  * pixel moves the target ~0.4 m.
  */
 const MIN_DRAG_ALTITUDE = 0.012;
-/** Heading change per horizontally dragged pixel at the ground view (radians, M3-06). */
-export const TURN_PER_PIXEL = 0.004;
 /**
  * Largest turn (radians) applied in one step while a drag also moves the target (M3-06): larger
  * drags are split, so the path does not depend on how many pointer events delivered them.
@@ -28,10 +37,6 @@ export const TURN_PER_PIXEL = 0.004;
 const MAX_TURN_STEP = 0.02;
 /** Largest move of the target (radians) in one step of a drag in the ground blend (M3-23), same reason. */
 const MAX_PAN_STEP = 0.02;
-/** Wheel zoom sensitivity: factor = exp(deltaY * WHEEL_ZOOM). */
-const WHEEL_ZOOM = 0.001;
-/** Time constant (s) of the double-tap recenter animation (~90% of the way in 0.3 s). */
-const RECENTER_TIME_CONSTANT_S = 0.13;
 /** Largest frame step (s) fed to animations, so a stalled tab does not jump. */
 const MAX_FRAME_DT_S = 0.1;
 
@@ -44,12 +49,12 @@ export function dragToRotation(
   dy: number,
   altitudeRatio: number,
 ): { dYaw: number; dPitch: number } {
-  const k = ROTATE_PER_PIXEL * clamp(altitudeRatio, MIN_DRAG_ALTITUDE, 1);
+  const k = TURN_VIEW.orbitPerPx * clamp(altitudeRatio, MIN_DRAG_ALTITUDE, 1);
   return { dYaw: -dx * k, dPitch: dy * k };
 }
 
 /**
- * Camera motion for a drag of (dx, dy) pixels (M3-06), blending orbit rotation into the ground
+ * Camera motion for a drag of (dx, dy) pixels with "One finger: turns" (M3-06), blending orbit rotation into the ground
  * view by `ground` (0..1, {@link groundBlend}): the vertical part moves the target along the
  * heading (dragging down moves forward, the ground follows the finger), the horizontal part moves
  * it sideways (orbit) or turns the view about the camera (ground: `dHeading`, dragging right turns
@@ -72,51 +77,88 @@ export function dragToMotion(
   const east = side * ch + fwd * sh;
   const north = -side * sh + fwd * ch;
   const lonScale = g > 0 ? 1 + g * (1 / Math.max(Math.cos(pitch + north / 2), 0.2) - 1) : 1;
-  return { dYaw: east * lonScale, dPitch: north, dHeading: -dx * TURN_PER_PIXEL * g };
+  return { dYaw: east * lonScale, dPitch: north, dHeading: -dx * TURN_VIEW.perPx * g };
 }
 
 /** Zoom factor for a wheel event's `deltaY` (positive = zoom out). */
 export function wheelToZoomFactor(deltaY: number): number {
-  return Math.exp(clamp(deltaY, -500, 500) * WHEEL_ZOOM);
+  return Math.exp(clamp(deltaY, -500, 500) * ZOOM.wheelPerPx);
 }
 
-/** What the controller drives; `OrbitCamera` implements it. */
+/** What the controller drives; `OrbitCamera` implements it. Screen places are -1..1, y up. */
 export interface OrbitTarget {
   state: OrbitState;
-  readonly home: OrbitState;
+  readonly radius: number;
+  readonly limits: OrbitLimits;
+  altitudeRatio(): number;
+  /** Ground-view blend in [0, 1] (M3-06). */
+  groundBlend(): number;
   rotate(dYaw: number, dPitch: number): void;
   zoom(factor: number): void;
-  altitudeRatio(): number;
-  /** Ground-view blend in [0, 1] (M3-06); absent = 0 (orbit only). */
-  groundBlend?(): number;
-  /** Turns the view about the camera (M3-06 ground view). */
-  turn?(dHeading: number): void;
+  /** Turns the view about the camera, and about the place it looks at. */
+  turn(dHeading: number): void;
+  twist(dHeading: number): void;
+  /** Tilts it (radians, + = toward the horizon). */
+  lean(dTilt: number): void;
+  /** Takes hold of the ground at a place on the screen, and moves that ground to another. */
+  grab(nx: number, ny: number, again?: boolean): void;
+  readonly isGrabbing: boolean;
+  carry(nx: number, ny: number): void;
+  groundAngle(ax: number, ay: number, bx: number, by: number): number;
+}
+
+/** A rectangle of the page (CSS px). */
+export interface ScreenRect {
+  readonly left: number;
+  readonly top: number;
+  readonly width: number;
+  readonly height: number;
 }
 
 export interface OrbitControllerOptions {
-  /** Receives every gesture intent after the camera has handled it (taps/holds for later use). */
+  /** Receives every gesture intent after the camera has handled it (taps, holds). */
   readonly onIntent?: (intent: GestureIntent) => void;
+  /** Where the world is drawn; asked at every press. */
+  readonly screen: () => ScreenRect;
+  /** The place on the planet under a point of the page (unit direction), or null: the sky. */
+  readonly placeAt?: (x: number, y: number) => Vec3 | null;
 }
 
 export class OrbitController {
   readonly orbit: OrbitTarget;
   readonly tracker: GestureTracker;
   readonly inertia = new Inertia();
-  readonly #onIntent: ((intent: GestureIntent) => void) | undefined;
-  #recenterTarget: OrbitState | null = null;
+  settings: CameraSettings = DEFAULT_CAMERA_SETTINGS;
+  readonly #options: OrbitControllerOptions;
+  #screen: ScreenRect;
+  /**
+   * The fingers of this gesture hold the ground at (#heldX, #heldY), and nothing else has moved the
+   * camera since. A new gesture never takes over the hold of the last one.
+   */
+  #isHeld = false;
+  /** Where the ground is held, or where a glide goes on (CSS px). */
+  #heldX = 0;
+  #heldY = 0;
+  #flight: CameraFlight | null = null;
+  #followed: (() => Vec3 | null) | null = null;
 
-  constructor(orbit: OrbitTarget, options: OrbitControllerOptions = {}) {
+  constructor(orbit: OrbitTarget, options: OrbitControllerOptions) {
     this.orbit = orbit;
-    this.#onIntent = options.onIntent;
+    this.#options = options;
+    this.#screen = options.screen();
     this.tracker = new GestureTracker((intent) => this.#handle(intent));
   }
 
-  /** True while the recenter animation runs. */
-  get recentering(): boolean {
-    return this.#recenterTarget !== null;
+  get flying(): boolean {
+    return this.#flight !== null;
+  }
+
+  get following(): boolean {
+    return this.#followed !== null;
   }
 
   pointerDown(id: number, x: number, y: number, t: number, receivedAt = t): void {
+    this.#screen = this.#options.screen();
     this.tracker.pointerDown(id, x, y, t, receivedAt);
   }
   pointerMove(id: number, x: number, y: number, t: number): void {
@@ -131,44 +173,172 @@ export class OrbitController {
 
   /** Wheel zoom; `deltaY` in pixels (positive = zoom out). */
   wheel(deltaY: number): void {
-    this.#recenterTarget = null;
+    this.#yieldFlight();
+    this.#isHeld = false;
     this.orbit.zoom(wheelToZoomFactor(deltaY));
   }
 
-  /** Starts the animation back to the home pitch and distance, keeping the current yaw. */
-  recenter(): void {
-    this.inertia.stop();
-    this.#recenterTarget = { ...this.orbit.home, yaw: this.orbit.state.yaw };
+  /** The right mouse button: sideways turns the view about the camera, up and down tilts it. */
+  look(dx: number, dy: number): void {
+    this.stop();
+    if (dx !== 0) this.orbit.turn(-dx * TURN_VIEW.perPx);
+    this.#tilt(-dy);
   }
 
-  /** Advances inertia, the recenter animation and hold detection. `dt` in s, `now` in ms. */
+  /**
+   * Flies to another place, range or heading, until the player moves the camera. Whoever is
+   * followed stays so if no place is named.
+   */
+  flyTo(goal: FlightGoal): void {
+    if (goal.at) this.#followed = null;
+    this.#fly(goal);
+  }
+
+  /**
+   * Keeps whoever is at `place` in the middle of the screen, until the player moves the ground or
+   * `place` is null; from afar the camera comes nearer first. Zooming, turning and tilting go on
+   * about them.
+   */
+  follow(place: () => Vec3 | null): void {
+    const at = place();
+    if (!at) return;
+    this.#followed = place;
+    const toM = this.#rangeM() > FOLLOW.fromM ? FOLLOW.toM : this.#rangeM();
+    this.#fly({ at, range: (toM / PLANET_RADIUS_M) * this.orbit.radius });
+  }
+
+  stopFollowing(): void {
+    if (!this.#followed) return;
+    this.#followed = null;
+    this.#flight = null;
+  }
+
+  /** The camera was put elsewhere: nothing goes on that was going on. */
+  stop(): void {
+    this.inertia.stop();
+    this.#isHeld = false;
+    this.#followed = null;
+    this.#flight = null;
+  }
+
+  /** Advances glide, flight, following and hold detection. `dt` in s, `now` in ms. */
   update(dt: number, now: number): void {
     this.tracker.update(now);
     const step = clamp(dt, 0, MAX_FRAME_DT_S);
-    if (this.inertia.active) {
-      const { dx, dy } = this.inertia.step(step);
-      this.#rotateByPixels(dx, dy);
-    }
-    if (this.#recenterTarget) {
-      const r = approachOrbit(
-        this.orbit.state,
-        this.#recenterTarget,
-        step,
-        RECENTER_TIME_CONSTANT_S,
-      );
-      this.orbit.state = r.state;
-      if (r.done) this.#recenterTarget = null;
-    }
+    if (this.inertia.active) this.#glide(step);
+    const at = this.#followed?.() ?? null;
+    if (this.#followed && !at) this.stopFollowing();
+    if (this.#flight) {
+      this.orbit.state = this.#flight.step(step, at ?? undefined, this.orbit.state);
+      if (this.#flight.done) this.#flight = null;
+    } else if (at) this.#goWith(at, step);
   }
 
-  #rotateByPixels(dx: number, dy: number): void {
+  #rangeM(): number {
+    return this.orbit.altitudeRatio() * PLANET_RADIUS_M;
+  }
+
+  #fly(goal: FlightGoal): void {
+    this.inertia.stop();
+    this.#isHeld = false;
+    const { radius, limits, state } = this.orbit;
+    const range = clamp(
+      goal.range ?? state.distance - radius,
+      limits.minDistance - radius,
+      limits.maxDistance - radius,
+    );
+    this.#flight = new CameraFlight(state, radius, { ...goal, range });
+  }
+
+  /**
+   * The player changes the height, heading or tilt: a flight ends. One that brings the camera to
+   * whom it follows goes on over the ground alone, and leaves the rest to the player.
+   */
+  #yieldFlight(): void {
+    if (!this.#flight || this.#flight.isPlaceOnly) return;
+    const at = this.#followed?.();
+    const { state, radius } = this.orbit;
+    this.#flight = at ? new CameraFlight(state, radius, { at }, true) : null;
+  }
+
+  #goWith(at: Vec3, dt: number): void {
+    const { state } = this.orbit;
+    const from = latLonToVec3(state.pitch, state.yaw);
+    const off = Math.hypot(at.x - from.x, at.y - from.y, at.z - from.z);
+    if (off < 1e-9) return;
+    const leash = FOLLOW.leash * this.orbit.altitudeRatio();
+    const left = Math.min(off * Math.exp(-dt / FOLLOW.tauS), leash);
+    this.orbit.state = lookingAt(state, between(from, at, 1 - left / off));
+  }
+
+  #glide(dt: number): void {
+    const { dx, dy } = this.inertia.step(dt);
+    if (this.settings.oneFinger === 'turns') {
+      this.#turnByPixels(dx, dy);
+      return;
+    }
+    // As a finger would that goes on from where it left, always at the same speed there.
+    const [x, y] = [this.#heldX, this.#heldY];
+    this.orbit.grab(...this.#onScreen(x, y), true);
+    this.orbit.carry(...this.#onScreen(x + dx, y + dy));
+  }
+
+  #startGlide(x: number, y: number, vx: number, vy: number): void {
+    const speed = Math.hypot(vx, vy);
+    if (!this.settings.glide || speed === 0) return;
+    // From orbit a flick mostly ends past the rim of the planet, where the ground hardly moves: it
+    // counts as one in the middle.
+    const { left, top, width, height } = this.#screen;
+    const near = this.orbit.groundBlend();
+    this.#heldX = x = left + width / 2 + (x - left - width / 2) * near;
+    this.#heldY = y = top + height / 2 + (y - top - height / 2) * near;
+    let share = 1;
+    if (this.settings.oneFinger === 'moves') {
+      // Toward the horizon a px is a long way: what counts is the speed over the ground.
+      const step = this.orbit.groundAngle(
+        ...this.#onScreen(x, y),
+        ...this.#onScreen(x + vx / speed, y + vy / speed),
+      );
+      const most = GLIDE.maxRangesPerS * Math.min(1, this.orbit.altitudeRatio());
+      share = Math.min(1, most / (step * speed || 1));
+    }
+    this.inertia.start(vx * share, vy * share);
+  }
+
+  #onScreen(x: number, y: number): [nx: number, ny: number] {
+    const { left, top, width, height } = this.#screen;
+    return [(2 * (x - left)) / Math.max(1, width) - 1, 1 - (2 * (y - top)) / Math.max(1, height)];
+  }
+
+  /** Holds the ground at a point of the page, if it is not that ground already. */
+  #hold(x: number, y: number): void {
+    const same = Math.abs(x - this.#heldX) < 0.01 && Math.abs(y - this.#heldY) < 0.01;
+    if (this.#isHeld && this.orbit.isGrabbing && same) return;
+    this.orbit.grab(...this.#onScreen(x, y));
+    this.#isHeld = true;
+  }
+
+  #carry(x: number, y: number): void {
+    this.orbit.carry(...this.#onScreen(x, y));
+    this.#heldX = x;
+    this.#heldY = y;
+  }
+
+  #tilt(px: number): void {
+    if (px === 0) return;
+    const sign = this.settings.tiltUp === 'horizon' ? 1 : -1;
+    this.orbit.lean(sign * px * TWO_FINGERS.tiltPerPx);
+  }
+
+  /** A drag with "One finger: turns", as before M5-53. */
+  #turnByPixels(dx: number, dy: number): void {
     const o = this.orbit;
-    const ground = o.groundBlend?.() ?? 0;
+    const ground = o.groundBlend();
     const altitude = o.altitudeRatio();
     const motion = (sx: number, sy: number): ReturnType<typeof dragToMotion> =>
       dragToMotion(sx, sy, altitude, ground, o.state.heading ?? 0, o.state.pitch);
     const whole = motion(dx, dy);
-    const total = o.turn ? whole.dHeading : 0;
+    const total = whole.dHeading;
     // A turn alone needs no splitting (it is exact in one step), nor does an orbit drag.
     const pan = Math.hypot(whole.dYaw * Math.cos(o.state.pitch), whole.dPitch);
     const n =
@@ -177,31 +347,68 @@ export class OrbitController {
         : 1;
     for (let i = 0; i < n; i++) {
       // Half the turn on each side of the move: dragging back retraces the path.
-      if (total !== 0) o.turn?.(total / n / 2);
+      if (total !== 0) o.turn(total / n / 2);
       const { dYaw, dPitch } = motion(dx / n, dy / n);
       o.rotate(dYaw, dPitch);
-      if (total !== 0) o.turn?.(total / n / 2);
+      if (total !== 0) o.turn(total / n / 2);
     }
+  }
+
+  /** Two fingers: the ground between them stays there, or the middle of the view if they tilt. */
+  #twoFingers(i: Extract<GestureIntent, { type: 'fingers' }>): void {
+    if (i.slides) this.stopFollowing();
+    if (i.scale !== 1 || i.twist !== 0 || i.tilt !== 0) this.#yieldFlight();
+    // Whoever is followed stays in the middle.
+    const carries = i.carries && !this.#followed;
+    if (carries) this.#hold(i.x - i.dx, i.y - i.dy);
+    else this.#isHeld = false;
+    if (i.scale !== 1) this.orbit.zoom(1 / i.scale);
+    // The ground turns with the fingers, so the view turns the other way.
+    if (i.twist !== 0) this.orbit.twist(-i.twist * TWO_FINGERS.twistRate);
+    this.#tilt(i.tilt);
+    if (carries) this.#carry(i.x, i.y);
   }
 
   #handle(intent: GestureIntent): void {
     switch (intent.type) {
       case 'grab':
         this.inertia.stop();
-        this.#recenterTarget = null;
+        this.#isHeld = false;
+        // The way to whom the camera follows goes on: this may be a tap.
+        if (!this.#followed) this.#flight = null;
         break;
       case 'drag':
-        this.#rotateByPixels(intent.dx, intent.dy);
+        // The trembling of a tap does not let go of whom the camera follows.
+        if (this.#followed && !intent.isClear) break;
+        this.stopFollowing();
+        if (this.settings.oneFinger === 'turns') this.#turnByPixels(intent.dx, intent.dy);
+        else {
+          this.#hold(intent.x - intent.dx, intent.y - intent.dy);
+          this.#carry(intent.x, intent.y);
+        }
         break;
-      case 'pinch':
-        this.orbit.zoom(1 / intent.scale);
+      case 'fingers':
+        this.#twoFingers(intent);
         break;
+      case 'slideZoom': {
+        // About the place that was tapped.
+        const carries = !this.#followed;
+        if (intent.dy !== 0) this.#yieldFlight();
+        if (carries) this.#hold(intent.x, intent.y);
+        this.orbit.zoom(Math.exp(-intent.dy * ZOOM.slidePerPx));
+        if (carries) this.#carry(intent.x, intent.y);
+        break;
+      }
       case 'release':
-        this.inertia.start(intent.vx, intent.vy);
+        this.#isHeld = false;
+        this.#startGlide(intent.x, intent.y, intent.vx, intent.vy);
         break;
-      case 'doubleTap':
-        this.recenter();
+      case 'doubleTap': {
+        const at = this.#options.placeAt?.(intent.x, intent.y);
+        const { state, radius } = this.orbit;
+        if (at) this.flyTo({ at, range: (state.distance - radius) * FLIGHT.tapCloser });
         break;
+      }
       case 'tap':
       case 'hold':
       case 'holdMove':
@@ -210,6 +417,6 @@ export class OrbitController {
       default:
         assertNever(intent);
     }
-    this.#onIntent?.(intent);
+    this.#options.onIntent?.(intent);
   }
 }

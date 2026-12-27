@@ -30,6 +30,12 @@ export class PersonFlow {
     return this.#steps.length > 0;
   }
 
+  /** Whose card is open, if it is the card of a person. */
+  get person(): EntityId | null {
+    const step = this.#steps.at(-1);
+    return step?.at === 'person' ? step.id : null;
+  }
+
   /** The player tapped somebody. `story`: the one they were seen telling, else what weighs most. */
   openPerson(id: EntityId, story: EventId | null = null): void {
     this.#go([{ at: 'person', id, event: story, via: null }]);

@@ -1,5 +1,6 @@
 import * as THREE from 'three';
 import { OrbitCamera, parseViewParam, type OrbitState } from './orbitCamera';
+import type { CameraSettings } from './cameraFeel';
 import { attachOrbitInput } from './orbitInput';
 import { LOD_CHUNK_RESOLUTION, createPlanetLod, terrainLeafCap } from './planetLod';
 import { DEFAULT_WORLD_SEED } from '../shared/seed';
@@ -42,7 +43,7 @@ import type { EventId } from '../shared/chronicle';
 import type { StoryToldEvent } from '../shared/events';
 import { SITE_PARAMS } from '../sim/settlements/params';
 import { type EntityId, entityId } from '../shared/types';
-import type { Whereabouts } from '../sim/movement';
+import { type Whereabouts, createWalkPose, walkPose } from '../sim/movement';
 import { NO_PEOPLE, type People } from '../sim/people';
 import {
   PEOPLE_TRIANGLES,
@@ -140,7 +141,12 @@ export interface PlanetSceneOptions {
     story: EventId | null,
   ) => void;
   /**
-   * Called when the player holds still on a point for `HOLD_MS` (M4-02), with the terrain point
+   * The press after a tap made a double tap of it, or slides to zoom (M5-53): what the tap opened was
+   * not meant. May be called several times for one gesture.
+   */
+  readonly onSecondTap?: () => void;
+  /**
+   * Called when the player holds still on a point for `TAP.holdMs` (M4-02), with the terrain point
    * under the finger (as for `onTap`; null = off the planet) and its client coordinates. `onWater`: see `HoldPlace`. No tap
    * follows a hold.
    */
@@ -211,6 +217,21 @@ export interface PlanetScene {
   setCamera(state: Partial<OrbitState>): void;
   /** Where the camera is now, for `setCamera` (saved with the world, M4-05). */
   readonly cameraState: OrbitState;
+  /** What the player chose for the camera (M5-53). */
+  setCameraSettings(settings: CameraSettings): void;
+  /** Flies to a height (metres from the place looked at) or a heading (0 = north), or both. */
+  flyTo(goal: { readonly rangeM?: number; readonly heading?: number }): void;
+  /** View heading (radians, 0 = north is up, + = toward the east). */
+  readonly heading: number;
+  /**
+   * Keeps a person in the middle of the screen (M5-53), at the door of their hut while they are in,
+   * until the player moves the ground, they are gone or go under the fog. Null: no one.
+   */
+  follow(person: EntityId | null): void;
+  /** Whom the camera follows. */
+  readonly followed: EntityId | null;
+  /** Whether it is known where they are. */
+  canFollow(person: EntityId): boolean;
   /** The press that is becoming a hold (`GestureTracker.press`), for feedback; null = none. */
   readonly press: { readonly x: number; readonly y: number; readonly progress: number } | null;
   /**
@@ -536,9 +557,23 @@ export function createPlanetScene(
     if (at) hit = hitAt(at);
     onTap?.(hit, animals.id, person, story);
   };
+  const place = createWalkPose();
+  /** Where a person is at the moment drawn, or null: gone, or under the fog. */
+  const placeOf = (person: EntityId): Vec3 | null => {
+    const w = whereabouts.find((x) => x.id === person);
+    if (!w) return null;
+    walkPose(w.walk, renderTick, place);
+    return isRevealedIn(fogView, place.x, place.y, place.z) ? place : null;
+  };
+  let followed: EntityId | null = null;
   const input = attachOrbitInput(canvas, orbit, {
+    placeAt: (x, y) => {
+      const hit = pick(x, y);
+      return hit && { x: hit.dirX, y: hit.dirY, z: hit.dirZ };
+    },
     onIntent: (intent) => {
       if (intent.type === 'tap' && onTap) tap(intent.x, intent.y);
+      if (intent.type === 'doubleTap' || intent.type === 'slideZoom') options.onSecondTap?.();
       if (intent.type === 'holdMove') options.onHoldMove?.(intent.x, intent.y);
       if (intent.type === 'holdEnd') options.onHoldEnd?.();
       if (intent.type === 'hold') {
@@ -991,7 +1026,29 @@ export function createPlanetScene(
     pick,
     snapToSurface,
     setMarker: (hit) => marker.set(hit),
+    setCameraSettings(settings) {
+      input.controller.settings = settings;
+      if (!settings.glide) input.controller.inertia.stop();
+    },
+    flyTo: ({ rangeM, heading }) =>
+      input.controller.flyTo({
+        ...(rangeM !== undefined ? { range: (rangeM / PLANET_RADIUS_M) * PLANET_RADIUS } : {}),
+        ...(heading !== undefined ? { heading } : {}),
+      }),
+    get heading() {
+      return orbit.state.heading ?? 0;
+    },
+    follow(person) {
+      input.controller.stopFollowing();
+      followed = person;
+      if (person !== null) input.controller.follow(() => placeOf(person));
+    },
+    get followed() {
+      return input.controller.following ? followed : null;
+    },
+    canFollow: (person) => placeOf(person) !== null,
     setCamera(state) {
+      input.controller.stop();
       orbit.state = { ...orbit.state, ...state };
     },
     get cameraState() {
@@ -1123,6 +1180,7 @@ export function createPlanetScene(
         return orbit.state;
       },
       set orbitState(next: OrbitState) {
+        input.controller.stop();
         orbit.state = next;
       },
       drawnChunkKeys: () => [...planet.drawnKeys],

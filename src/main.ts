@@ -1,8 +1,12 @@
 import { clearedWeather } from './render/openingSky';
+import { stopsWithin } from './render/cameraFeel';
 import { START_DISTANCE_FACTOR, parseViewParam } from './render/orbitCamera';
 import { PLANET_RADIUS, createPlanetScene } from './render/planetScene';
 import { parseWorldSeed } from './shared/seed';
 import { beliefList } from './ui/beliefList';
+import { createCameraControl } from './ui/cameraControl';
+import { createCameraSetting } from './ui/cameraSetting';
+import { createCompass } from './ui/compass';
 import { createCreatingWorldOverlay } from './ui/creatingWorldOverlay';
 import { EffigyFlow } from './ui/effigyFlow';
 import { createEffigyPrompt } from './ui/effigyPrompt';
@@ -132,6 +136,10 @@ const closePerson = (): void => {
 };
 const personPanel = createPersonPanel({
   onFollow: (step) => personFlow.follow(step),
+  onFollowCamera: () => {
+    const { person } = personFlow;
+    scene.follow(person === scene.followed ? null : person);
+  },
   onBack: () => {
     if (personFlow.back()) return;
     const place = cameFrom && scene.snapToSurface(cameFrom);
@@ -150,6 +158,9 @@ const updatePerson = (nowMs: number): void => {
   const shown = personFlow.update(sim.getView(), nowMs);
   if (shown === 'closed') closePerson();
   else if (shown) personPanel.show(shown);
+  const { person } = personFlow;
+  const canFollow = person !== null && scene.canFollow(person);
+  personPanel.setFollowed(canFollow ? scene.followed === person : null);
   cardStats.record(nowMs, performance.now() - t0);
 };
 /** What a village believes, worked out again only when something of it has changed. */
@@ -295,6 +306,13 @@ const timeControl = createTimeControl({
 });
 
 const faithReadout = createFaithReadout();
+
+// The compass (M5-53). Heights beyond the player's rank (M5-39) will be left out here.
+const compass = createCompass({
+  stops: () => stopsWithin(),
+  onStop: ({ rangeM }) => scene.flyTo({ rangeM }),
+  onNorth: () => scene.flyTo({ heading: 0 }),
+});
 
 // Raising effigies (M4-02): hold on a place, confirm. The sim says at once whether it would refuse
 // the place, and decides when the command is applied (also while paused: a paused tick applies
@@ -488,6 +506,7 @@ const scene = createPlanetScene(canvas, {
     updatePerson(t0);
     faithReadout.update(playing ? view.faith : null, view.timeSpeed, t0);
     const { lat, lon } = scene.viewCenter;
+    compass.update(playing ? scene.heading : null);
     timeControl.update(driver.renderTick, view.timeSpeed, lat, lon, t0);
     simStats.record(t0, performance.now() - t0);
     peopleMeter.frame(t0);
@@ -505,6 +524,9 @@ const scene = createPlanetScene(canvas, {
     // Nothing to inspect on the bare ocean globe shown while the world is created (M3-01a).
     if (!planetView || effigyFlow.tap()) return;
     closePerson();
+    // What opens now may cover the place of a second tap.
+    panel.yieldTaps();
+    personPanel.yieldTaps();
     // With a power on, a tap asks about the ground, as people are in the way of the work.
     if (person !== null && !shapeFlow.power) {
       closeInspector();
@@ -516,6 +538,10 @@ const scene = createPlanetScene(canvas, {
     scene.setMarker(hit);
     if (hit) refreshInspector();
     else panel.hide();
+  },
+  onSecondTap: () => {
+    closeInspector();
+    closePerson();
   },
   onHoldMove: (x, y) => shapeFlow.move(x, y),
   onHoldEnd: () => shapeFlow.end(),
@@ -576,6 +602,13 @@ const openGame = (view: PlanetView): void => {
   fog?.reveal(site ?? latLonToVec3(lat, lon), START_GLIMPSE_RAD);
 };
 
+const cameraSetting = createCameraSetting(() => window.localStorage);
+scene.setCameraSettings(cameraSetting.value);
+createCameraControl({
+  setting: cameraSetting,
+  onChange: (value) => scene.setCameraSettings(value),
+  menu: menu.items,
+});
 createQualityControl({
   setting: quality,
   onChange: (value) => scene.setQuality(value),

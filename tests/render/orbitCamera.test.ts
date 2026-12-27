@@ -19,7 +19,6 @@ import {
   TILT_FULL_RANGE,
   TILT_START_RANGE,
   ZOOM_KNEE_FACTOR,
-  approachOrbit,
   autoTilt,
   clipPlanesForView,
   groundBlend,
@@ -322,10 +321,6 @@ describe('ground view (M3-06)', () => {
     // Below the knee the range scales by a power of the factor.
     const r1 = zoomOrbit({ yaw: 0, pitch: 0, distance: 1.1 }, 0.5, lim).distance - 1;
     expect(r1).toBeCloseTo(0.1 * 0.5 ** (knee / (knee - 1)), 9);
-    // Recentering takes the heading back to north.
-    const r = approachOrbit({ yaw: 0, pitch: 0, distance: 2, heading: 2 }, orbit.home, 10, 0.1);
-    expect(r.done).toBe(true);
-    expect(r.state.heading).toBeUndefined();
   });
 
   it('parses heading and tilt from ?view and clamps them', () => {

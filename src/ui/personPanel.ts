@@ -5,12 +5,17 @@
  */
 
 import { CLOSE_BUTTON_STYLE, LINK_BUTTON_STYLE, SHEET_STYLE } from './inspectorPanel';
+import { yieldTaps } from './yieldTaps';
 import { READING_MARKS, markPath } from '../shared/readingMarks';
 import type { CardLine, PeopleCard, PersonCard, Step } from './personCard';
 import type { ShownCard } from './personFlow';
 
 export interface PersonPanel {
   show(shown: ShownCard): void;
+  /** Whether the camera goes with them; null: it cannot, or this is no card of a person. */
+  setFollowed(followed: boolean | null): void;
+  /** The next tap goes through the card (see `yieldTaps`). */
+  yieldTaps(): void;
   hide(): void;
   readonly visible: boolean;
   dispose(): void;
@@ -19,6 +24,8 @@ export interface PersonPanel {
 export interface PersonPanelOptions {
   /** The player taps the name of somebody. */
   readonly onFollow: (step: Step) => void;
+  /** The player wants the camera to go with the person of the card, or no longer. */
+  readonly onFollowCamera: () => void;
   readonly onBack: () => void;
   readonly onClose: () => void;
 }
@@ -92,7 +99,12 @@ export function createPersonPanel(
   close.dataset['testid'] = 'person-close';
   Object.assign(close.style, CLOSE_BUTTON_STYLE, { margin: '0 -6px 0 0' });
   close.addEventListener('click', options.onClose);
-  header.append(back, title, close);
+  const camera = document.createElement('button');
+  camera.type = 'button';
+  camera.dataset['testid'] = 'person-follow';
+  Object.assign(camera.style, LINK_BUTTON_STYLE, { flex: 'none', display: 'none' });
+  camera.addEventListener('click', options.onFollowCamera);
+  header.append(back, title, camera, close);
 
   const body = (): HTMLElement => {
     const element = document.createElement('div');
@@ -224,6 +236,7 @@ export function createPersonPanel(
   };
 
   let visible = false;
+  let shownFollowed: boolean | null = null;
   let listScroll = 0;
   list.addEventListener('scroll', () => {
     if (list.style.display !== 'none') listScroll = list.scrollTop;
@@ -247,6 +260,16 @@ export function createPersonPanel(
       story.scrollTop = 0;
       list.scrollTop = listScroll;
     },
+    setFollowed(followed) {
+      if (followed === shownFollowed) return;
+      shownFollowed = followed;
+      camera.style.display = followed === null ? 'none' : 'block';
+      camera.textContent = followed ? 'Following' : 'Follow';
+      camera.setAttribute('aria-pressed', String(followed === true));
+      camera.style.background = followed ? '#f0b54a' : LINK_BUTTON_STYLE.background;
+      camera.style.color = followed ? '#1b1405' : 'inherit';
+    },
+    yieldTaps: () => yieldTaps(root),
     hide() {
       if (!visible) return;
       visible = false;
