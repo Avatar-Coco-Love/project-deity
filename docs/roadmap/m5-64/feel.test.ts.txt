@@ -1,0 +1,57 @@
+import { it } from 'vitest';
+import * as THREE from 'three';
+import { OrbitCamera, tiltOf, type OrbitState } from '../src/render/orbitCamera';
+import { OrbitController } from '../src/render/orbitController';
+import { latLonToVec3 } from '../src/shared/cubeSphere';
+import type { GestureIntent } from '../src/render/gestures';
+const [W,H]=[412,860]; const M=6371; const D=180/Math.PI;
+function phone(rangeM:number, extra:Partial<OrbitState>={}){
+  const fov=(2*Math.atan(Math.tan(25/D)/(W/H)))*D;
+  const orbit=new OrbitCamera(new THREE.PerspectiveCamera(fov,W/H,.1,100),1,{pitch:.3,yaw:.2,heading:0,distance:1+rangeM/M,...extra});
+  orbit.setSurface(()=>0); orbit.update(0);
+  const intents:GestureIntent[]=[];
+  const c=new OrbitController(orbit,{screen:()=>({left:0,top:0,width:W,height:H}),onIntent:i=>intents.push(i)});
+  return {orbit,c,intents};
+}
+const tilt=(o:OrbitCamera)=>tiltOf(o.state,1)*D; const range=(o:OrbitCamera)=>o.altitudeRatio()*M;
+const pos=(o:OrbitCamera)=>latLonToVec3(o.state.pitch,o.state.yaw);
+const moved=(a:any,b:any)=>Math.hypot(a.x-b.x,a.y-b.y,a.z-b.z)*M;
+let seed=1; const rnd=()=>{seed=(seed*1664525+1013904223)>>>0;return seed/2**32}; const g=()=>Math.sqrt(-2*Math.log(rnd()+1e-9))*Math.cos(6.2832*rnd());
+it('m',async()=>{
+  const out:string[]=[];
+  out.push('A auto tilt by range: '+[6000,3000,1200,600,300,180,100,60].map(r=>`${r}m ${tilt(phone(r).orbit).toFixed(0)}°`).join('  '));
+  for(const r of [3000,1200,600,300,150]){ // perfectly straight pinch x2
+    const {orbit,c}=phone(r); const t0=tilt(orbit); let t=0;
+    c.pointerDown(1,206,380,t);c.pointerDown(2,206,480,t);
+    for(let i=1;i<=30;i++){t+=16;c.pointerMove(1,206,380-2*i,t);c.pointerMove(2,206,480+2*i,t);c.update(.016,t)}
+    out.push(`A clean pinch from ${r}m -> ${range(orbit).toFixed(0)}m: tilt ${t0.toFixed(1)} -> ${tilt(orbit).toFixed(1)}`);
+  }
+  // B: human-like. Two-finger tilt meant: fingers slide 160px with spread & angle drift
+  for(const [name,dir] of [['tilt meant (slide up 160px)',0],['pinch meant (spread +120px), hand drifts',1]] as const){
+    let pinch=0,tw=0,ti=0,zoomSum=0,zMax=0,tiltSum=0,N=500, flips=0;
+    for(let n=0;n<N;n++){
+      const {orbit,c,intents}=phone(300,{lean:-20/D}); const r0=range(orbit),t0=tilt(orbit);
+      const ds=g()*22, da=g()*18, drift=g()*25; let t=0; const x1=150,y1=520,x2=270,y2=440;
+      c.pointerDown(1,x1,y1,t);c.pointerDown(2,x2,y2,t);
+      for(let i=1;i<=30;i++){t+=16;const k=i/30,e=k*k*(3-2*k);
+        const j=()=>g()*.5;
+        if(dir===0){c.pointerMove(1,x1-ds*e/2+j(),y1-160*e+da*e/2+j(),t);c.pointerMove(2,x2+ds*e/2+j(),y2-160*e-da*e/2+j(),t);}
+        else {c.pointerMove(1,x1-50*e+j(),y1+33*e+drift*2*e+j(),t);c.pointerMove(2,x2+50*e+j(),y2-33*e+drift*2*e+j(),t);}
+        c.update(.016,t);}
+      const f=intents.filter(i=>i.type==='fingers') as any[];
+      if(f.some(i=>i.scale!==1))pinch++; if(f.some(i=>i.twist!==0))tw++; if(f.some(i=>i.tilt!==0))ti++;
+      const z=Math.abs(Math.log(range(orbit)/r0)); zoomSum+=z; zMax=Math.max(zMax,z); tiltSum+=Math.abs(tilt(orbit)-t0);
+    }
+    out.push(`B ${name}: zoomed in ${(100*pinch/N).toFixed(0)}%, turned ${(100*tw/N).toFixed(0)}%, tilted ${(100*ti/N).toFixed(0)}% ; mean zoom x${Math.exp(zoomSum/N).toFixed(2)} max x${Math.exp(zMax).toFixed(2)}; mean tilt change ${(tiltSum/N).toFixed(1)}°`);
+  }
+  // C
+  for(const r of [60,90,180,300,600,1200]) for(const [name,y0] of [['from middle',480],['from lower third',600]] as const){
+    const res:string[]=[]; 
+    for(const s of [1,-1]) { const {orbit,c}=phone(r); const p0=pos(orbit); let t=0; c.pointerDown(1,206,y0,t);
+      for(let i=1;i<=12;i++){t+=16;c.pointerMove(1,206,y0+s*200*i/12,t);c.update(.016,t)}
+      const p1=pos(orbit); c.pointerUp(1,206,y0+s*200,t+2); for(let i=0;i<200;i++){t+=16;c.update(.016,t)}
+      const p2=pos(orbit); res.push(`${s>0?'forward':'back'} drag ${moved(p0,p1).toFixed(0)}m glide ${moved(p1,p2).toFixed(0)}m`);}
+    out.push(`C ${r}m ${name} 200px: ${res.join(' | ')}`);
+  }
+  (await import('node:fs')).writeFileSync('/tmp/claude-0/s/927640817625/scratchpad/m.txt',out.join('\n'));
+});

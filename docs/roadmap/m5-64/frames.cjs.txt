@@ -1,0 +1,36 @@
+const {chromium}=require('playwright');const S=process.env.S;
+(async()=>{const b=await chromium.launch({args:['--use-gl=angle','--use-angle=swiftshader','--enable-unsafe-swiftshader']});
+const c=await b.newContext({viewport:{width:412,height:860},hasTouch:true,isMobile:true});const p=await c.newPage();
+p.on('pageerror',e=>console.log('ERR',e.message));
+await p.goto('http://localhost:4179/project-deity/?perf=1&seed=deity');
+await p.waitForFunction(()=>window.__deityDebug&&document.querySelector('[aria-label=Powers]')?.offsetParent,{timeout:60000});await p.waitForTimeout(8000);
+const cdp=await c.newCDPSession(p);const T=(type,pts)=>cdp.send('Input.dispatchTouchEvent',{type,touchPoints:pts.map(([x,y],id)=>({x,y,id}))});
+const btns=()=>p.evaluate(()=>[...document.querySelectorAll('button')].filter(b=>b.offsetParent).map(b=>b.textContent+'|'+(b.getAttribute('aria-label')||'')));
+await T('touchStart',[[206,430]]);await p.waitForTimeout(1200);await T('touchEnd',[]);await p.waitForTimeout(600);
+await p.locator('[aria-label^="Effigy, 50"]').tap();await p.waitForTimeout(1200);
+console.log(await btns());
+for(const t of ['Build','Raise','Yes','Place']){const l=p.locator('button',{hasText:t});if(await l.count()&&await l.first().isVisible()){await l.first().tap();console.log('tapped',t);break}}
+await p.waitForTimeout(3000);
+let s;for(let i=0;i<40;i++){s=await p.evaluate(()=>__deityDebug.view().settlements.map(x=>({id:x.id,home:x.home,n:x.members.length})));if(s.length&&s[0].home)break;await p.waitForTimeout(2000)}
+console.log(JSON.stringify(s).slice(0,400));
+await p.waitForTimeout(3000);
+const h=s[0].home.at??s[0].home.dir??s[0].home; const v=[h.x,h.y,h.z];const yaw=Math.atan2(v[0],v[2]),pitch=Math.atan2(v[1],Math.hypot(v[0],v[2]));
+const set=(m,hd=0)=>p.evaluate(([y,q,m,hd])=>{__deityDebug.orbit={yaw:y,pitch:q,distance:1+m/6371,heading:hd}},[yaw,pitch,m,hd]);
+// frame spans measured by wrapping rAF
+await p.evaluate(()=>{const r=requestAnimationFrame.bind(window);window.__w=[];window.requestAnimationFrame=f=>r(t=>{const a=performance.now();f(t);window.__w.push(performance.now()-a)})});
+await p.waitForTimeout(500);
+const run=async(name,m,fn)=>{await set(m);await p.waitForTimeout(6000);await p.evaluate(()=>{__w.length=0});await fn();const r=await p.evaluate(()=>{const a=__w.slice().sort((x,y)=>x-y);const q=k=>a[Math.min(a.length-1,Math.floor(k*a.length))]?.toFixed(1);return{n:a.length,mean:(a.reduce((x,y)=>x+y,0)/a.length).toFixed(1),p50:q(.5),p95:q(.95),max:q(1),over10:a.filter(x=>x>10).length}});
+const e=await p.evaluate(()=>({r:(__deityDebug.orbit.distance-1)*6371,ppl:__deityDebug.people().length??Object.keys(__deityDebug.people()).length}));console.log(name,JSON.stringify(r),'range',e.r.toFixed(0),'people',e.ppl)};
+const path=async(f,n=60)=>{await T('touchStart',f(0));for(let i=1;i<=n;i++){await T('touchMove',f(i/n));await p.waitForTimeout(16)}await T('touchEnd',[])};
+for(const rate of [1,4]){await cdp.send('Emulation.setCPUThrottlingRate',{rate});console.log('--- CPU',rate+'x');
+await run('still 180m',180,()=>p.waitForTimeout(5000));
+await run('drag 180m',180,()=>path(k=>[[206,300+350*Math.sin(k*6.28)*.5+100]]));
+await run('drag 90m',90,()=>path(k=>[[206,300+350*Math.sin(k*6.28)*.5+100]]));
+await run('twist 180m',180,()=>path(k=>{const a=k*2.5;return[[206-90*Math.cos(a),430-90*Math.sin(a)],[206+90*Math.cos(a),430+90*Math.sin(a)]]}));
+await run('pinch in 1200m',1200,()=>path(k=>[[206,390-140*k],[206,470+140*k]]));
+await run('pinch out 180m',180,()=>path(k=>[[206,250+140*k],[206,610-140*k]]));
+await run('tilt 180m',180,()=>path(k=>[[140,560-250*k*(k<.5?1:0)-250*(k>=.5?1-k:0)],[270,560-250*(k<.5?k:1-k)]]));
+}
+await cdp.send('Emulation.setCPUThrottlingRate',{rate:1});await set(100);await p.waitForTimeout(6000);await p.screenshot({path:S+'/v100.png'});
+await set(60);await p.waitForTimeout(6000);await p.screenshot({path:S+'/v60.png'});
+await b.close()})().catch(e=>{console.log(e);process.exit(1)})

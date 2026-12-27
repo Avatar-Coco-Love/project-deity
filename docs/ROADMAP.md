@@ -86,6 +86,7 @@ M5-01 to M5-05 (deposits and fish, person records, first settlement, walking, ne
   Goal: moving over the world feels smooth and does what the fingers mean.
   Acceptance: the owner's complaints written down one by one, each with its cause (dropped frames or feel), then fixed or tuned; frame times before and after, scripted, for turning low, pinching in and out and following, with people in view and the CPU slowed 4x, against the 10 ms budget; the controls of M5-53 still work. Tests: for each cause that is found. The owner judges it on the phone.
   Notes: owner, 2026-12-27: movement is "janky" and annoys more than the screen does. What exactly is not known yet: ask when it happens (dragging, pinching, turning, tilting, following, after letting go), whether the picture stutters or goes the wrong way, near the ground or far up, on which phone. A lead, not a finding: turning low took 11.9 ms on average and 23.7 at most with the CPU slowed 4x ("Milestone 4 review"), before there were people; nobody has measured since. Numbers of the feel: `render/cameraFeel.ts`; "Camera controls" in rendering.md.
+  Measured on 2026-12-27, before any change: [findings](roadmap/m5-64/findings.md). Read them first.
   Depends on: no other task.
 
 - [ ] **M5-65 - Close to a person**
