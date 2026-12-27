@@ -241,6 +241,7 @@ describe('many talks', () => {
   const all = ids.map((id, i) => stand(id, 0, 1.5 * (ids.length - 1 - i)));
 
   it('show at most 12 signs, the nearest, and keep them as others come', () => {
+    expect(MAX_SIGNS).toBe(12);
     const { layer, frame, run, signs, mesh } = setup();
     for (const id of ids) layer.talked(talk(id, a === id ? b : a));
     frame(all);
@@ -357,6 +358,20 @@ describe('two who talk', () => {
       walkPose(next, tick(), pose);
       expect(metresBetween(of(a).at, pose)).toBeLessThan(0.01);
     }
+  });
+
+  it('are where the sim has them when shown again after a stop', () => {
+    const { layer, frame, run, of, tick } = setup();
+    const far = { path: [at(0), at(10)], startTick: 0, speed: 1 };
+    run([onWay(a, far), stand(b, 4)], 1);
+    layer.talked(talk(a, b));
+    run([onWay(a, far), stand(b, 4)], 1);
+    frame([onWay(a, far), stand(b, 4)], { show: false });
+    const next: Walk = { path: [at(20), at(30)], startTick: tick(), speed: 1 };
+    run([onWay(a, next), stand(b, 4)], 0.3);
+    const pose = createWalkPose();
+    walkPose(next, tick(), pose);
+    expect(metresBetween(of(a).at, pose)).toBeLessThan(0.1);
   });
 
   it('do not stop where time runs fast', () => {

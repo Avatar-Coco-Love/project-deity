@@ -541,6 +541,12 @@ export function createPeopleLayer(options: PeopleLayerOptions): PeopleLayer {
         stats = NO_STATS;
         talks.length = 0;
         signs.clear();
+        // A way that was stopped before is long over when they are shown again.
+        for (const c of figures.values()) {
+          c.lag = 0;
+          c.drawn = null;
+          c.talk = Infinity;
+        }
         return;
       }
       time.value = (time.value + dt * Math.min(1, rate)) % 3600;
