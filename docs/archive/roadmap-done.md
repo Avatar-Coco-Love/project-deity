@@ -466,6 +466,14 @@ Design: "Fog of war" and "Save system" in ARCHITECTURE.md; followers do not exis
 
 ## Design tasks
 
+- [x] **M5-57 - Slower faith**
+  Goal: faith is worth something before there is more to spend it on.
+  Acceptance: `effigyPerHour` lowered from 15 to a trial value between 5 and 8 (whole numbers only); minutes at 1x for a dab, a second and a third effigy before and after in the PR; the first effigy always affordable; saves go on with the faith they have; docs that quote the old numbers follow.
+  Notes: owner, 2026-12-27; "Pace of faith" in DESIGN.md. At 5 the second effigy takes about three times as long, so look at whether it only adds waiting. M5-38 tunes it again.
+  Depends on: no other task.
+  Done (2026-12-28): 6 per game hour. At 1x a dab takes 33 s (13 before), the second effigy 5.6 min (2.2), the third 8.3 more (3.3). Prices and the 100 of the start are as they were. The rates compared are in "Faith" in [god-powers](../systems/god-powers.md).
+  Left over: whether it feels like saving up or like waiting (M5-46).
+
 - [x] **M5-48 - Time speeds for players**
   Goal: the game is played at the speeds it is tuned for.
   Acceptance: the time buttons show pause, 1x, 2x and 4x (trial values, in one place); 10x and 100x stay for development, shown only in developer mode (M5-56), and `?speed=` still takes them; `SetTimeSpeed` accepts both sets. Tests: which buttons show with and without it, 2x and 4x agree with 1x, a world last played at 100x opens at 1x.

@@ -87,7 +87,7 @@ Played in headless Chromium (SwiftShader, 4-core VM, production build) at 412 x 
 **Open** (M4-08 closed the ones about the first minutes: raw fields, effigy cost, brush, controls, weather over the opening):
 - Nights are very dark, close up almost black, and last half the time (M4-09).
 
-**Pacing:** first to second effigy 131 s at 1x (measured; 133 s by the numbers), then 200 s to the third, falling slowly to 146 s for the twelfth (calculated). At 10x the first wait is 13 s and at 100x 1.3 s, so faith limits nobody who speeds up time. Left as it is: M5-38 replaces the source of faith; how speed and faith go together is asked in M5-41. 20 dabs of land cost as much as the second effigy.
+**Pacing** (since M5-57, 6 faith per effigy and hour; 2.5 times as fast before): first to second effigy 333 s at 1x, then 500 s to the third (both measured in the sim), falling slowly to 364 s for the twelfth (calculated). At 4x, the fastest a player has, 83 s and 125 s. M5-38 replaces the source of faith; how speed and faith go together is asked in M5-41. 20 dabs of land cost as much as the second effigy.
 
 | Measured on the finished loop | |
 |---|---|

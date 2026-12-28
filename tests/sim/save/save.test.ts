@@ -22,6 +22,7 @@ import {
   generateGroup,
   createSim,
   effigyCost,
+  effigyFaithPerHour,
   isGroundRemade,
   metresBetween,
   isUnopened,
@@ -347,13 +348,15 @@ describe('versions', () => {
     const fog = { n: 64, cells: new Uint8Array(24576).fill(255) };
     const sim = resume(stored({ ...saveV1(), fog }));
     const before = sim.getView();
+    expect(before.faith.units).toBe(12345);
     for (let i = 0; i < 100; i++) sim.tick();
     const { settlements, people, effigies, terrainEdits, faith } = sim.getView();
     expect(settlements).toHaveLength(1);
     expect(settlements[0]?.members).toHaveLength(people.persons.length);
     expect(effigies).toBe(before.effigies);
     expect(terrainEdits).toBe(before.terrainEdits);
-    expect(faith.units).toBeGreaterThan(before.faith.units);
+    // What it had, and from then on the income of today (M5-57).
+    expect(faith.units).toBe(12345 + 100 * effigyFaithPerHour(effigies.length));
     expect(faith.perHour).toBe(before.faith.perHour);
     // And it is saved with everyone.
     const again = stored(captureSave({ view: sim.getView(), camera }));

@@ -58,7 +58,16 @@ An effigy lifts the fog around it (M4-02).
 What the god spends to act (M4-03). Effigies are its only source until followers worship (M5-38).
 
 **State** (`src/sim/faith/`, pure): `createFaithStore(units?) -> { units, canAfford(cost), spend(cost), refund(amount), accrue(perHour) }`, made by `createSim`. Everything the god pays for goes through `canAfford` / `spend` (miracles too, M4-04). Costs are whole faith; a negative or fractional cost throws.
-- **Tuning** (`FAITH_PARAMS`): start 100; each effigy yields 15 per game hour (400 ticks, 40 s at 1x); the n-th effigy costs 50 x n. From the second effigy on, the income pays for the next one in 3.3-6.7 game hours (2.2-4.4 minutes at 1x), at any size of the realm.
+- **Tuning** (`FAITH_PARAMS`): start 100; each effigy yields 6 per game hour (400 ticks, 40 s at 1x; 15 before M5-57); the n-th effigy costs 50 x n. From the second effigy on, the income pays for the next one in 8.3-16.7 game hours (5.6-11.1 minutes at 1x), at any size of the realm.
+- **Why 6** (trial, "Pace of faith" in [DESIGN](../DESIGN.md); measured in the sim on the default planet at 1x, half and a quarter of it at 2x and 4x). At 6 the second effigy comes in the middle of a first ten minutes, which also hold 8 dabs before it or 15 after it: less than one would like, so it is a choice. At 5 it is 5 or 10 dabs and two thirds of that time go by before the second effigy: mostly waiting. At 8 it is 14 or 28, too much to have to choose. M5-38 tunes it again.
+
+  | Faith per hour | A dab | Second effigy | Third, after the second | Second, if the first 50 go into land |
+  |---|---|---|---|---|
+  | 15 (before) | 13 s | 2.2 min | 3.3 min | 4.4 min |
+  | 8 | 25 s | 4.2 min | 6.3 min | 8.3 min |
+  | **6** | 33 s | 5.6 min | 8.3 min | 11.1 min |
+  | 5 | 40 s | 6.7 min | 10.0 min | 13.3 min |
+
 - **Exact amount**: an integer count of `FAITH_UNITS`ths (1/400 faith, one per tick of an hour), so N faith per hour is N units per tick: no drift, no dependence on how ticks are batched. `units` is all there is to save (M4-05), restored with `createSim({ faithUnits })`. A change of the tick rate or the day length changes the unit, so it needs a save migration.
 - **Order in a tick**: commands (and their cost), then, if not paused, one tick of income. An effigy raised at tick t yields from the step t -> t+1 on; two raised in one tick are paid one after the other. A paused tick charges but accrues nothing.
 - **Refusal** `faith` is checked last: a place that is no good is reported as such, and nothing under the fog is told. A refused placement costs nothing.

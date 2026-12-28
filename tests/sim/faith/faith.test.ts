@@ -1,9 +1,11 @@
 import { describe, expect, it } from 'vitest';
 import { latLonToVec3 } from '../../../src/shared/cubeSphere';
+import { SIM_TICKS_PER_SECOND } from '../../../src/shared/constants';
 import type { GameEvent } from '../../../src/shared/events';
 import {
   FAITH_PARAMS,
   FAITH_UNITS,
+  SHAPE_LAND,
   TICKS_PER_DAY,
   TICKS_PER_HOUR,
   createFaithStore,
@@ -16,6 +18,8 @@ import {
   type SimOptions,
   type SimWorld,
 } from '../../../src/sim';
+
+const RATE = FAITH_PARAMS.effigyPerHour;
 
 /** Flat land, with sea at longitude 5 (degrees). */
 const world: SimWorld = {
@@ -64,7 +68,7 @@ describe('faith store', () => {
 
   it('the first effigy is affordable; costs and income rise with the count', () => {
     expect([0, 1, 2].map(effigyCost)).toEqual([50, 100, 150]);
-    expect([0, 1, 2].map(effigyFaithPerHour)).toEqual([0, 15, 30]);
+    expect([0, 1, 2].map(effigyFaithPerHour)).toEqual([0, RATE, 2 * RATE]);
     expect(effigyCost(0)).toBeLessThanOrEqual(FAITH_PARAMS.start);
   });
 });
@@ -84,13 +88,13 @@ describe('faith in the sim', () => {
     sim.enqueue(place(0));
     run(1);
     expect(faith()).toEqual({
-      units: 50 * FAITH_UNITS + 15,
-      amount: 50 + 15 / TICKS_PER_HOUR,
-      perHour: 15,
+      units: 50 * FAITH_UNITS + RATE,
+      amount: 50 + RATE / TICKS_PER_HOUR,
+      perHour: RATE,
       effigyCost: 100,
     });
     run(TICKS_PER_HOUR - 1);
-    expect(faith().amount).toBe(65);
+    expect(faith().amount).toBe(50 + RATE);
   });
 
   it('accrues exactly over days, for every effigy', () => {
@@ -98,7 +102,7 @@ describe('faith in the sim', () => {
     sim.enqueue(place(0));
     sim.enqueue(place(3));
     run(3 * TICKS_PER_DAY);
-    expect(faith().amount).toBe(3 * 24 * 30);
+    expect(faith().amount).toBe(3 * 24 * 2 * RATE);
   });
 
   it('does not depend on the frame rate or the time speed', () => {
@@ -110,7 +114,7 @@ describe('faith in the sim', () => {
       expect(sim.getView().tick).toBe(4000);
       return faith().units;
     };
-    const expected = 50 * FAITH_UNITS + 4000 * 15;
+    const expected = 50 * FAITH_UNITS + 4000 * RATE;
     expect(at(1, 1 / 60)).toBe(expected);
     expect(at(10, 1 / 30)).toBe(expected);
     expect(at(100, 0.1)).toBe(expected);
@@ -126,17 +130,21 @@ describe('faith in the sim', () => {
       { type: 'EffigyBuilt' },
       { type: 'CommandRejected', command: place(3), reason: 'faith', tick: 0 },
     ]);
-    expect(faith().units).toBe(50 * FAITH_UNITS + 15);
+    expect(faith().units).toBe(50 * FAITH_UNITS + RATE);
     expect(sim.getView().effigies).toHaveLength(1);
-    // 50 faith more at 15 per hour: 1333.3 ticks, one of which has run.
-    run(1332);
+    // The tick at which 50 faith more have come in; one has run.
+    const enough = Math.ceil((50 * FAITH_UNITS) / RATE);
+    run(enough - 2);
     expect(sim.check(place(3))).toBe('faith');
     run(1);
     expect(sim.check(place(3))).toBeNull();
     sim.enqueue(place(3));
     run(1);
     expect(sim.getView().effigies).toHaveLength(2);
-    expect(faith()).toMatchObject({ units: 1334 * 15 - 50 * FAITH_UNITS + 30, perHour: 30 });
+    expect(faith()).toMatchObject({
+      units: enough * RATE - 50 * FAITH_UNITS + 2 * RATE,
+      perHour: 2 * RATE,
+    });
   });
 
   it('names what is wrong with the place first, and never what the fog hides', () => {
@@ -159,10 +167,10 @@ describe('faith in the sim', () => {
     const { sim, faith, run } = start({ timeSpeed: 0 });
     sim.enqueue(place(0));
     run(500);
-    expect(faith()).toMatchObject({ amount: 50, perHour: 15 });
+    expect(faith()).toMatchObject({ amount: 50, perHour: RATE });
     sim.enqueue({ type: 'SetTimeSpeed', speed: 1 });
     run(2);
-    expect(faith().units).toBe(50 * FAITH_UNITS + 2 * 15);
+    expect(faith().units).toBe(50 * FAITH_UNITS + 2 * RATE);
   });
 
   it('continues exactly from a saved amount', () => {
@@ -171,6 +179,51 @@ describe('faith in the sim', () => {
     expect(JSON.parse(JSON.stringify(sim.getView().faith))).toEqual(faith());
     run(10);
     expect(faith().units).toBe(12_345);
+  });
+});
+
+describe('pace of faith (M5-57)', () => {
+  /** Minutes at 1x until `ready`, tick by tick. */
+  const minutesUntil = (sim: ReturnType<typeof start>['sim'], ready: () => boolean): number => {
+    const from = sim.getView().tick;
+    while (!ready()) {
+      sim.tick();
+      if (sim.getView().tick - from > TICKS_PER_DAY * 3) throw new Error('never');
+    }
+    return (sim.getView().tick - from) / SIM_TICKS_PER_SECOND / 60;
+  };
+
+  it('a new world can raise its first effigy at once, and then has to save', () => {
+    const { sim, run } = start();
+    expect(sim.check(place(0))).toBeNull();
+    sim.enqueue(place(0));
+    run(1);
+    expect(sim.getView().effigies).toHaveLength(1);
+    expect(sim.check(place(3))).toBe('faith');
+  });
+
+  // Wide on purpose: they hold for every whole rate from 5 to 8, and fail for the 15 of before.
+  it('the second effigy takes 4 to 7 minutes at 1x, the third 6 to 10 more', () => {
+    const { sim, run } = start();
+    sim.enqueue(place(0));
+    run(1);
+    const second = minutesUntil(sim, () => sim.check(place(3)) === null);
+    expect(second).toBeGreaterThan(4);
+    expect(second).toBeLessThan(7);
+    sim.enqueue(place(3));
+    run(1);
+    const third = minutesUntil(sim, () => sim.check(place(6)) === null);
+    expect(third).toBeGreaterThan(6);
+    expect(third).toBeLessThanOrEqual(10);
+  });
+
+  it('a dab of land is worth 25 to 40 seconds of one effigy', () => {
+    const { sim, run, faith } = start({ faithUnits: effigyCost(0) * FAITH_UNITS });
+    sim.enqueue(place(0));
+    run(1);
+    const dab = minutesUntil(sim, () => faith().amount >= SHAPE_LAND.cost);
+    expect(dab * 60).toBeGreaterThan(24);
+    expect(dab * 60).toBeLessThanOrEqual(40);
   });
 });
 
