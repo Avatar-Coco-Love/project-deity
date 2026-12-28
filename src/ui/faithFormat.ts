@@ -1,10 +1,11 @@
 /**
- * Faith as the player reads it (M4-03). Pure, tested. The rate is per hour of the clock in the
+ * Faith as the player reads it (M4-03), and where it comes from (M5-38). Pure, tested. The rate is per hour of the clock in the
  * clock, so it means the same at every time speed and while paused.
  */
 
 import type { TimeSpeed } from '../shared/commands';
 import { SIM_TICKS_PER_SECOND } from '../shared/constants';
+import { TICKS_PER_DAY } from '../sim/clock';
 import { FAITH_UNITS, ticksUntilAffordable } from '../sim/faith';
 import type { FaithView } from '../sim/sim';
 
@@ -19,7 +20,7 @@ export function formatFaith(amount: number): string {
   return `${Math.floor(tenths / 10)}${tenths < 1000 ? `.${tenths % 10}` : ''}${unit}`;
 }
 
-/** What the realm brings in. */
+/** What the effigies bring in by themselves. */
 export function formatFaithRate({ perHour }: Pick<FaithView, 'perHour'>): string {
   return `+${formatFaith(perHour)} / hour`;
 }
@@ -32,6 +33,65 @@ export function formatWait(seconds: number): string {
   return 'in over an hour';
 }
 
+/** What comes in. `worship`: from people (M5-38). */
+type Income = Pick<FaithView, 'units' | 'perHour'> & Partial<Pick<FaithView, 'worship'>>;
+
+/** No plan is made further ahead than this. */
+const MAX_DAYS = 100;
+
+/**
+ * How long until `cost` can be paid. `about`: it counts on people who will worship as they did last
+ * time; without them it is exact.
+ */
+export function faithWait(
+  { units, perHour, worship }: Income,
+  cost: number,
+): { readonly ticks: number; readonly about: boolean } {
+  const alone = ticksUntilAffordable(units, perHour, cost);
+  if (alone === 0) return { ticks: 0, about: false };
+  let missing = cost * FAITH_UNITS - units;
+  for (let day = 0; day < MAX_DAYS; day++) {
+    for (const next of [...(worship?.next ?? [])].sort((a, b) => a.ticks - b.ticks)) {
+      const ticks = next.ticks + day * TICKS_PER_DAY;
+      // The effigies alone are there before the prayer is over.
+      if (missing <= perHour * ticks) {
+        return { ticks: Math.ceil(missing / perHour), about: missing < cost * FAITH_UNITS - units };
+      }
+      missing -= day === 0 ? next.units : next.daily;
+      if (missing <= perHour * ticks) return { ticks, about: true };
+    }
+  }
+  return { ticks: alone, about: false };
+}
+
+/** `in 40 s`, or `in about 5 min` when it depends on people. */
+function waitText({ ticks, about }: ReturnType<typeof faithWait>, speed: TimeSpeed): string {
+  const text = formatWait(ticks / (SIM_TICKS_PER_SECOND * speed));
+  return about ? text.replace(/^in (?=\d)/, 'in about ') : text;
+}
+
+/** From the first who begin to pray until the last are done, in ticks: more than the hour of each. */
+const PRAYER_TICKS = 880;
+
+/** What people give, in one line: `Worship: 31 pray now, +42 so far`. */
+export function worshipText({ worship }: Pick<FaithView, 'worship'>): string {
+  const { praying, units } = worship;
+  const amount = `+${formatFaith(units / FAITH_UNITS)}`;
+  if (praying > 0) return `Worship: ${praying} pray now, ${amount} so far`;
+  return units > 0 ? `Worship: ${amount} at the last prayer` : 'Worship: nobody prays to you yet';
+}
+
+/** `Next prayer in about 9 min`; null: they pray now, never did, or time stands still. */
+export function nextPrayerText(
+  { worship }: Pick<FaithView, 'worship'>,
+  speed: TimeSpeed,
+): string | null {
+  const { praying, next } = worship;
+  if (praying > 0 || speed === 0 || next.length === 0) return null;
+  const ticks = Math.min(...next.map((n) => n.ticks)) - PRAYER_TICKS;
+  return ticks > 0 ? `Next prayer ${waitText({ ticks, about: true }, speed)}` : null;
+}
+
 /** What the next effigy costs and when it can be paid, at the time speed that is on. */
 export interface EffigyOffer {
   /** `Next effigy: 100 faith`. */
@@ -42,10 +102,11 @@ export interface EffigyOffer {
 }
 
 export function effigyOffer(
-  { units, perHour, effigyCost }: Pick<FaithView, 'units' | 'perHour' | 'effigyCost'>,
+  { effigyCost, ...income }: Income & Pick<FaithView, 'effigyCost'>,
   speed: TimeSpeed,
 ): EffigyOffer {
-  const ticks = ticksUntilAffordable(units, perHour, effigyCost);
+  const wait = faithWait(income, effigyCost);
+  const { ticks } = wait;
   const when =
     ticks === 0
       ? 'can be raised now'
@@ -53,7 +114,7 @@ export function effigyOffer(
         ? 'no faith comes in'
         : speed === 0
           ? 'waits while paused'
-          : formatWait(ticks / (SIM_TICKS_PER_SECOND * speed));
+          : waitText(wait, speed);
   return { cost: `Next effigy: ${formatFaith(effigyCost)} faith`, when, ready: ticks === 0 };
 }
 
@@ -62,15 +123,11 @@ export function hasFaithFor({ units }: Pick<FaithView, 'units'>, cost: number): 
 }
 
 /** How long until `cost` can be paid, as a sentence after "Not enough faith." */
-export function waitSentence(
-  { units, perHour }: Pick<FaithView, 'units' | 'perHour'>,
-  cost: number,
-  speed: TimeSpeed,
-): string {
-  const ticks = ticksUntilAffordable(units, perHour, cost);
-  if (ticks === Infinity) return 'No faith comes in.';
+export function waitSentence(income: Income, cost: number, speed: TimeSpeed): string {
+  const wait = faithWait(income, cost);
+  if (wait.ticks === Infinity) return 'No faith comes in.';
   if (speed === 0) return 'Time stands still.';
-  return `Enough ${formatWait(ticks / (SIM_TICKS_PER_SECOND * speed))}.`;
+  return `Enough ${waitText(wait, speed)}.`;
 }
 
 /** Share of the next effigy's price that is there, whole percent: 100 only when it can be paid. */

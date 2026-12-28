@@ -433,3 +433,44 @@ describe('cost', () => {
     expect(freed.sort()).toEqual(['geometry', 'material', 'texture']);
   });
 });
+
+describe('prayers (M5-38)', () => {
+  const eid = (n: number) => n as EventId;
+  const spots = [stand(a, 0), stand(b, 6)];
+
+  it('a sign over who prays, until it is over; not the same ones after it', () => {
+    const { layer, run, signs } = setup();
+    const open = [{ person: a, event: eid(3) }];
+    layer.setPrayers(open);
+    run(spots, 4 * SIGN_S);
+    expect(signs()).toEqual([{ id: a, reading: 'prayer', turned: false }]);
+    layer.setPrayers([{ person: b, event: eid(4) }]);
+    run(spots, 2);
+    expect(signs().map((s) => s.id)).toEqual([b]);
+    layer.setPrayers([]);
+    run(spots, 2);
+    expect(signs()).toEqual([]);
+    expect(layer.stats.signs).toBe(0);
+  });
+
+  it('makes room for what they tell, and is there again after it', () => {
+    const { layer, run, signs } = setup();
+    layer.setPrayers([{ person: a, event: eid(3) }]);
+    run(spots, 1);
+    layer.talked(talk(a, b));
+    run(spots, 1);
+    expect(signs()).toEqual([{ id: a, reading: Reading.Wonder, turned: false }]);
+    run(spots, SIGN_S + 1);
+    expect(signs()).toEqual([{ id: a, reading: 'prayer', turned: false }]);
+  });
+
+  it('comes back with who prayed, after they were away', () => {
+    const { layer, run, signs } = setup();
+    layer.setPrayers([{ person: a, event: eid(3) }]);
+    run(spots, 1);
+    run([{ ...stand(a, 0), indoors: true }, stand(b, 6)], 2);
+    expect(signs()).toEqual([]);
+    run(spots, 1);
+    expect(signs().map((s) => s.id)).toEqual([a]);
+  });
+});

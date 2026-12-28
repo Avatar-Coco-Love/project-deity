@@ -1,14 +1,21 @@
 /**
  * The signs over people who talk (M5-47): a speech bubble with the mark of the reading over whoever
- * tells a story, a thought bubble over whoever changed their mind. Which talks earn one, how long
+ * tells a story, a thought bubble over whoever changed their mind, and one with a drop over whoever
+ * prays for rain, for as long as they wait for an answer (M5-38). Which talks earn one, how long
  * it stays and who gets one when many want it is decided here; the layer says where people are. One
  * draw call, none while nobody has a sign. See docs/ARCHITECTURE.md, "Signs of talk".
  */
 
 import * as THREE from 'three';
-import type { EventId, Reading } from '../../shared/chronicle';
+import type { EventId } from '../../shared/chronicle';
 import type { StoryToldEvent } from '../../shared/events';
-import { MARK_GROUND, READING_MARKS, type ReadingMark } from '../../shared/readingMarks';
+import {
+  MARK_GROUND,
+  PRAYER_SIGN,
+  type ReadingMark,
+  SIGN_MARKS,
+  type SignMark,
+} from '../../shared/readingMarks';
 import { PLANET_RADIUS_M } from '../../shared/scale';
 import { hexToLinearRgb } from '../../world/biomes';
 import { glslFloat as f } from '../atmosphere';
@@ -43,7 +50,9 @@ export const isTold = ({ heard }: Pick<StoryToldEvent, 'heard'>): boolean =>
 
 export interface TalkSign {
   readonly id: number;
-  reading: Reading;
+  mark: SignMark;
+  /** They ask the god for something: it stays until that is over. */
+  asks: boolean;
   /** They changed their mind; else they tell. */
   turned: boolean;
   event: EventId;
@@ -77,7 +86,9 @@ export interface TalkSigns {
   /** Shown now, the farthest first. */
   readonly shown: readonly TalkSign[];
   /** `id` tells a story as `reading`, or (`turned`) has come to see it so. */
-  add(id: number, reading: Reading, turned: boolean, event: EventId): void;
+  add(id: number, reading: SignMark, turned: boolean, event: EventId): void;
+  /** Whose prayers are open, and which. */
+  setPrayers(prayers: readonly { readonly person: number; readonly event: EventId }[]): void;
   /** Nobody has a sign any more. */
   clear(): void;
   /** `dt`: real seconds; `lived`: those of them in which the world ran. */
@@ -119,7 +130,10 @@ export function markDistance({ shape }: ReadingMark, x: number, y: number): numb
   return inside ? -least : least;
 }
 
-const MARKS = Object.values(READING_MARKS);
+const KINDS = Object.keys(SIGN_MARKS);
+const MARKS = Object.values(SIGN_MARKS);
+/** Where the mark of a sign lies in the texture. */
+const placeOf = (mark: SignMark): number => KINDS.indexOf(String(mark));
 const CELL = 40;
 
 /** All marks side by side: 0.5 at the edge, more inside. */
@@ -237,10 +251,17 @@ export function createTalkSigns(uniforms: PlanetUniforms): TalkSigns {
   const wanted = new Map<number, TalkSign>();
   const shown: TalkSign[] = [];
   let frame = 0;
+  let prayers: readonly { readonly person: number; readonly event: EventId }[] = [];
 
   const release = (s: TalkSign): void => {
     if (wanted.get(s.id) === s) wanted.delete(s.id);
   };
+
+  const signOf = (id: number, mark: SignMark, event: EventId): TalkSign => ({
+    ...{ id, mark, event, asks: false, turned: false, age: 0, shown: false, stood: 0, frame: -1 },
+    ...{ opacity: 0, strength: 0, left: false, headX: 0, headY: 0, headZ: 0 },
+    ...{ x: 0, y: 0, z: 0, radiusM: 0, px: 0 },
+  });
 
   return {
     mesh: pool.mesh,
@@ -255,26 +276,15 @@ export function createTalkSigns(uniforms: PlanetUniforms): TalkSigns {
       const old = wanted.get(id);
       if (old) {
         // One at a time: only a mind that changed takes the place of what they told.
-        if (old.turned || (old.shown && !turned)) return;
-        Object.assign(old, { reading, turned, event, age: 0 });
+        // A prayer can wait, and is there again when they have told it.
+        if (!old.asks && (old.turned || (old.shown && !turned))) return;
+        Object.assign(old, { mark: reading, turned, event, age: 0, asks: false });
         return;
       }
-      wanted.set(id, {
-        ...{ id, reading, turned, event, age: 0, shown: false, stood: 0, frame: -1 },
-        ...{
-          opacity: 0,
-          strength: 0,
-          left: false,
-          headX: 0,
-          headY: 0,
-          headZ: 0,
-          x: 0,
-          y: 0,
-          z: 0,
-          radiusM: 0,
-          px: 0,
-        },
-      });
+      wanted.set(id, { ...signOf(id, reading, event), turned });
+    },
+    setPrayers(open) {
+      prayers = open;
     },
     clear() {
       wanted.clear();
@@ -283,8 +293,15 @@ export function createTalkSigns(uniforms: PlanetUniforms): TalkSigns {
     },
     begin(dt, lived) {
       frame++;
+      for (const { person, event } of prayers) {
+        if (!wanted.has(person)) {
+          wanted.set(person, { ...signOf(person, PRAYER_SIGN, event), asks: true });
+        }
+      }
       if (wanted.size === 0 && shown.length === 0) return;
       for (const s of wanted.values()) {
+        // It stays for as long as they pray, and goes when that is over.
+        if (s.asks) s.age = prayers.some((p) => p.event === s.event) ? 0 : Infinity;
         if (!s.shown) s.age += lived;
         if (!s.shown && s.age > LATEST_S) wanted.delete(s.id);
       }
@@ -372,7 +389,7 @@ export function createTalkSigns(uniforms: PlanetUniforms): TalkSigns {
         at[4 * i + 1] = s.y;
         at[4 * i + 2] = s.z;
         at[4 * i + 3] = s.px;
-        mark[4 * i] = s.reading;
+        mark[4 * i] = placeOf(s.mark);
         mark[4 * i + 1] = s.turned ? 1 : 0;
         mark[4 * i + 2] = s.opacity * s.strength;
         mark[4 * i + 3] = Math.max(0.5, 1 - LIFT_M / Math.max(1, distance));

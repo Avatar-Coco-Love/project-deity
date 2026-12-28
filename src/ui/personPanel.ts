@@ -6,7 +6,7 @@
 
 import { CLOSE_BUTTON_STYLE, LINK_BUTTON_STYLE, SHEET_STYLE } from './inspectorPanel';
 import { yieldTaps } from './yieldTaps';
-import { READING_MARKS, markPath } from '../shared/readingMarks';
+import { SIGN_MARKS, markPath } from '../shared/readingMarks';
 import type { CardLine, PeopleCard, PersonCard, Step } from './personCard';
 import type { ShownCard } from './personFlow';
 
@@ -51,7 +51,7 @@ function createMark(): { readonly element: SVGElement; show(mark: CardLine['mark
       shown = mark;
       element.style.display = mark === undefined ? 'none' : 'block';
       if (mark === undefined) return;
-      const { color, shape } = READING_MARKS[mark];
+      const { color, shape } = SIGN_MARKS[mark];
       path.setAttribute('fill', `#${color.toString(16).padStart(6, '0')}`);
       path.setAttribute('d', markPath(shape));
       element.dataset['mark'] = String(mark);

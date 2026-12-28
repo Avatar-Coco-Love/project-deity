@@ -5,11 +5,13 @@
  * docs/ARCHITECTURE.md, "Beliefs".
  */
 
-import type { ChronicleEvent, EventId, Reading } from '../shared/chronicle';
+import { type ChronicleEvent, type EventId, EventKind } from '../shared/chronicle';
 import { localPlane } from '../shared/localPlane';
+import { PRAYER_SIGN, type SignMark } from '../shared/readingMarks';
 import { type EntityId, type SurfacePoint, assertNever } from '../shared/types';
+import { isAnswerTo } from '../sim/beliefs';
 import { findEvent } from '../sim/chronicle';
-import { YEAR_LENGTH_DAYS, dayOf } from '../sim/clock';
+import { TICKS_PER_DAY, YEAR_LENGTH_DAYS, dayOf } from '../sim/clock';
 import { ACTS, Act, Block, type Doing, NEEDS, Need, SMALL_CHILD_AGE, ageGroup } from '../sim/daily';
 import { isRevealedIn } from '../sim/fog';
 import {
@@ -35,12 +37,16 @@ import {
 } from '../sim/people';
 import type { Settlement } from '../sim/settlements';
 import type { SimView } from '../sim/sim';
+import { prayedFor } from '../sim/worship';
 import type { InspectorRow } from './inspectorFormat';
+import { POWERS } from './powers';
+import type { SaveNotice } from './saveText';
 import {
-  AUTHORS,
+  ASKS_FOR,
   HIDDEN_STORY,
   HIDDEN_TRUTH,
   SEES,
+  authorText,
   factText,
   findKin,
   isEventHidden,
@@ -53,7 +59,7 @@ import {
 /** What the cards read. */
 export type CardView = Pick<
   SimView,
-  'people' | 'chronicle' | 'whereabouts' | 'settlements' | 'fog' | 'tick'
+  'people' | 'chronicle' | 'whereabouts' | 'settlements' | 'fog' | 'tick' | 'prayers'
 >;
 
 /** What can be open. */
@@ -75,8 +81,8 @@ export interface CardLine {
   readonly label: string;
   /** Lines are parted by `\n`. */
   readonly text: string;
-  /** The mark of this reading stands in place of the label. */
-  readonly mark?: Reading;
+  /** This mark stands in place of the label. */
+  readonly mark?: SignMark;
   /** Leads on to somebody. */
   readonly go?: Step;
 }
@@ -269,7 +275,87 @@ export function truthText(
   const where = at && home ? whereText({ x: at[0], y: at[1], z: at[2] }, home) : null;
   const when = agoText(dayOf(view.tick) - dayOf(event.tick));
   const place = capital([where, when].filter((x) => x !== null).join(', '));
-  return `${factText(event, view.people)} ${AUTHORS[event.by]}\n${place}.`;
+  const cause = event.cause === null ? undefined : findEvent(view.chronicle, event.cause);
+  const asked =
+    cause?.kind === EventKind.Prayed && event.kind !== EventKind.PrayerUnanswered
+      ? `${findKin(view.people, cause.who[0] as EntityId)?.name ?? 'Someone'} had prayed for it.`
+      : null;
+  const facts = [factText(event, view.people), asked, authorText(event)];
+  return `${facts.filter((x) => x !== null).join(' ')}\n${place}.`;
+}
+
+/** The power that would answer a prayer and its price: `Rain over the village (20 faith) would help.` */
+function helpText(need: Need): string {
+  const power = POWERS.find((p) => p.id === prayedFor(need)?.miracle);
+  // No miracle costs what an effigy does.
+  const cost = power?.cost?.({ effigyCost: 0 });
+  return power ? ` ${power.name} over the village (${cost} faith) would help.` : '';
+}
+
+/** How long a prayer is spoken of on the card of whoever said it. */
+const PRAYER_TOLD_TICKS = 3 * TICKS_PER_DAY;
+
+/**
+ * What to tell the player of an event about prayers; null: nothing. Of several who pray at a time the
+ * first is told, and an answer once for all of them.
+ */
+export function prayerNotice(
+  event: ChronicleEvent,
+  { chronicle, people, prayers }: Pick<CardView, 'chronicle' | 'people' | 'prayers'>,
+): SaveNotice | null {
+  const nameOf = ({ who }: ChronicleEvent): string =>
+    findKin(people, who[0] as EntityId)?.name ?? 'Someone';
+  const wordFor = ({ numbers }: ChronicleEvent): string => ASKS_FOR[numbers[0] as Need] ?? 'help';
+  if (event.kind === EventKind.Prayed) {
+    const need = event.numbers[0] as Need;
+    const isFirst = !prayers.some(
+      (p) => p.event < event.id && p.settlement === event.who[1] && p.need === need,
+    );
+    const text = `${nameOf(event)} prays for ${wordFor(event)}.${helpText(need)}`;
+    return isFirst ? { text, reload: false } : null;
+  }
+  const cause = event.cause === null ? undefined : findEvent(chronicle, event.cause);
+  if (cause?.kind !== EventKind.Prayed || event.kind === EventKind.PrayerUnanswered) return null;
+  const text = `${nameOf(cause)} prayed for ${wordFor(cause)}, and it came.`;
+  return { text, reload: false };
+}
+
+/** What somebody prays for, or what came of their last prayer; null: nothing of late (M5-38). */
+function prayerLine(person: Person, { chronicle, prayers, tick }: CardView): CardLine | null {
+  const find = (id: EventId) => findEvent(chronicle, id);
+  const own = [...person.history]
+    .reverse()
+    .map(find)
+    .find((e) => e?.kind === EventKind.Prayed && e.who[0] === person.id);
+  if (!own || tick - own.tick > PRAYER_TOLD_TICKS) return null;
+  const need = own.numbers[0] as Need;
+  const what = ASKS_FOR[need] ?? 'help';
+  const line = (text: string): CardLine => ({ label: '', mark: PRAYER_SIGN, text });
+  if (prayers.some((p) => p.event === own.id)) {
+    return line(`Prays to you for ${what}.${helpText(need)}`);
+  }
+  const when = agoText(dayOf(tick) - dayOf(own.tick));
+  const came = chronicle.events.some(
+    (e) => e.cause !== null && isAnswerTo(e, person, find) && e.id > own.id,
+  );
+  return line(`Prayed to you for ${what} ${when}, and ${came ? 'it came' : 'nothing came'}.`);
+}
+
+/** Who prays for what in a settlement, for its card (M5-38); empty: nobody does. */
+export function prayerRows(
+  { id }: Pick<Settlement, 'id'>,
+  { prayers, people }: Pick<CardView, 'prayers' | 'people'>,
+): readonly InspectorRow[] {
+  const here = prayers.filter((p) => p.settlement === id);
+  return [...new Set(here.map((p) => p.need))].map((need) => {
+    const names = here
+      .filter((p) => p.need === need)
+      .map((p) => findKin(people, p.person)?.name ?? 'someone');
+    const last = names.pop() ?? '';
+    const who = names.length > 0 ? `${names.join(', ')} and ${last} pray` : `${last} prays`;
+    const text = `${capital(who)} for ${ASKS_FOR[need] ?? 'help'}.${helpText(need)}`;
+    return { label: 'Prayers', value: text };
+  });
 }
 
 /** Whom they have the story from, and on to them. */
@@ -307,6 +393,8 @@ function livingCard(person: Person, step: Step & { at: 'person' }, view: CardVie
     },
     { label: 'Devotion', text: devotionText(person, view) },
   ];
+  const prayer = prayerLine(person, view);
+  if (prayer) lines.push(prayer);
   const title = `${fullName(person, people)}, ${age}`;
   const pinned = person.beliefs.find((b) => b.event === step.event);
   if (step.event !== null && step.via !== null && !pinned) {

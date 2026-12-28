@@ -1,12 +1,20 @@
 /**
  * Faith (M4-03, M5-54), top left: the amount held, in a ring that fills until the next effigy can be
- * paid. A tap tells what comes in, and what the next effigy costs and when it can be raised (M4-08).
+ * paid. A tap tells where it comes from (M5-38), and what the next effigy costs and when it can be
+ * raised (M4-08). The amount is gold while people pray and it grows.
  * Thin DOM; written only when something changes.
  */
 
 import type { TimeSpeed } from '../shared/commands';
 import type { FaithView } from '../sim/sim';
-import { effigyOffer, effigyPercent, formatFaith, formatFaithRate } from './faithFormat';
+import {
+  effigyOffer,
+  effigyPercent,
+  formatFaith,
+  formatFaithRate,
+  nextPrayerText,
+  worshipText,
+} from './faithFormat';
 import {
   BUTTON_STYLE,
   FROM_EDGE,
@@ -96,6 +104,8 @@ export function createFaithReadout(parent: HTMLElement = document.body): FaithRe
     details.append(element);
     return element;
   };
+  const worship = line('faith-worship');
+  const prayer = line('faith-prayer');
   const rate = line('faith-rate');
   const cost = line('faith-next');
   const when = line('faith-when');
@@ -122,6 +132,9 @@ export function createFaithReadout(parent: HTMLElement = document.body): FaithRe
   let visible = false;
   let shownAmount = '';
   let shownRate = -1;
+  let shownWorship = '';
+  let shownPrayer: string | null = '';
+  let shownPraying = false;
   let shownUnits = 0;
   let shownSpeed: TimeSpeed | null = null;
   let shownPercent = -1;
@@ -141,14 +154,29 @@ export function createFaithReadout(parent: HTMLElement = document.body): FaithRe
       const acted = units < shownUnits || perHour !== shownRate || speed !== shownSpeed;
       if (!acted && nowMs - lastText < FAITH_TEXT_REFRESH_MS) return;
       lastText = nowMs;
-      if (perHour !== shownRate) rate.textContent = `${formatFaithRate(faith)} from your effigies`;
+      if (perHour !== shownRate) rate.textContent = `Your effigies: ${formatFaithRate(faith)}`;
+      const given = worshipText(faith);
+      if (given !== shownWorship) worship.textContent = shownWorship = given;
+      const next = nextPrayerText(faith, speed);
+      if (next !== shownPrayer) {
+        prayer.textContent = shownPrayer = next;
+        prayer.style.display = next === null ? 'none' : 'block';
+      }
+      const praying = faith.worship.praying > 0;
+      if (praying !== shownPraying) {
+        shownPraying = praying;
+        amount.style.color = praying ? GOLD : 'inherit';
+      }
       shownRate = perHour;
       shownUnits = units;
       shownSpeed = speed;
       const text = formatFaith(faith.amount);
       if (text !== shownAmount) {
         amount.textContent = shownAmount = text;
-        button.setAttribute('aria-label', `${text} faith: what comes in, and the next effigy`);
+        button.setAttribute(
+          'aria-label',
+          `${text} faith: where it comes from, and the next effigy`,
+        );
       }
       const percent = effigyPercent(faith);
       if (percent !== shownPercent) {
