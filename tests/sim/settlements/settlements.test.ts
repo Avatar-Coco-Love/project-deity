@@ -27,6 +27,7 @@ import {
   createFogGrid,
   createSim,
   createSimDriver,
+  effigyFaithPerHour,
   effigyRevealRadius,
   findSite,
   findStartSite,
@@ -129,7 +130,7 @@ describe('the first group', () => {
     ]);
     expect(JSON.parse(JSON.stringify(log))).toEqual(log);
     // Effigies stay the source of faith.
-    expect(sim.getView().faith.perHour).toBe(15);
+    expect(sim.getView().faith.perHour).toBe(effigyFaithPerHour(1));
     sim.enqueue(place(600));
     run(sim, 1000);
     expect(sim.getView().settlements).toHaveLength(1);

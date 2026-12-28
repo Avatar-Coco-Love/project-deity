@@ -283,8 +283,8 @@ The mood on opening the game depends on how the god is seen: *loved*, warm light
 The game has no sound yet. The owner wants the spoken word to be part of the guidance. Proposed, not yet decided: an invented language of murmurs, chants and cries, with the meaning as text, because names and stories are generated and cannot all be recorded. Music by reputation. Files are made outside (a music or voice tool, or an actor) and added to the project, with their licence noted; the game calls no such service while it runs. (M5-62.)
 
 ### Pace of faith
-Faith comes too fast for what there is to spend it on (owner). One effigy gives 15 per game hour, which pays for a dab of land every 13 seconds at 1x.
-- It is slowed now as a trial (M5-57) and tuned again whenever there is more to buy.
+Faith came too fast for what there is to spend it on (owner): one effigy paid for a dab of land every 13 seconds at 1x.
+- As a trial an effigy now gives 6 per game hour instead of 15 (M5-57): a dab every 33 seconds, a second effigy after 5.6 minutes. It is tuned again whenever there is more to buy.
 - **Income is planned as a whole, not per source.** The measure is how many minutes a player saves up for a typical miracle. A new source (worship, legends, festivals, sacrifice) shares in that income or replaces some of it, and does not simply add to it.
 - Slower must not mean only more waiting: until rain and lightning exist, shaping land is most of what one can do.
 

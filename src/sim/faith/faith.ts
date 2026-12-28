@@ -9,8 +9,8 @@ import { TICKS_PER_HOUR } from '../clock';
 export const FAITH_PARAMS = {
   /** Faith of a new world: always enough for the first effigy. */
   start: 100,
-  /** Faith each effigy yields per game hour (40 s at 1x). */
-  effigyPerHour: 15,
+  /** Faith each effigy yields per game hour (40 s at 1x). On trial (M5-57), "Faith" in god-powers.md. */
+  effigyPerHour: 6,
   /** The n-th effigy costs n times this, so that growing income does not speed up expansion. */
   effigyCostStep: 50,
 } as const;
