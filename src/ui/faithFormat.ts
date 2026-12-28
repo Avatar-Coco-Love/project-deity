@@ -70,6 +70,10 @@ function waitText({ ticks, about }: ReturnType<typeof faithWait>, speed: TimeSpe
   return about ? text.replace(/^in (?=\d)/, 'in about ') : text;
 }
 
+/** Without the people, of whom nobody knows yet what they give, it would be far too long. */
+const isUnknown = ({ worship }: Income, { ticks }: ReturnType<typeof faithWait>): boolean =>
+  ticks > 0 && worship?.isNew === true;
+
 /** From the first who begin to pray until the last are done, in ticks: more than the hour of each. */
 const PRAYER_TICKS = 880;
 
@@ -114,7 +118,9 @@ export function effigyOffer(
         ? 'no faith comes in'
         : speed === 0
           ? 'waits while paused'
-          : waitText(wait, speed);
+          : isUnknown(income, wait)
+            ? 'too early to say when'
+            : waitText(wait, speed);
   return { cost: `Next effigy: ${formatFaith(effigyCost)} faith`, when, ready: ticks === 0 };
 }
 
@@ -127,6 +133,7 @@ export function waitSentence(income: Income, cost: number, speed: TimeSpeed): st
   const wait = faithWait(income, cost);
   if (wait.ticks === Infinity) return 'No faith comes in.';
   if (speed === 0) return 'Time stands still.';
+  if (isUnknown(income, wait)) return 'Too early to say when.';
   return `Enough ${waitText(wait, speed)}.`;
 }
 

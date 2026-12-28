@@ -126,7 +126,7 @@ describe('faith (M5-54)', () => {
     amount,
     perHour: 15,
     effigyCost: 100,
-    worship: { praying: 0, units: 0, next: [] },
+    worship: { praying: 0, units: 0, isNew: false, next: [] },
   });
 
   it('is an amount and a ring; a tap tells the rate and the next effigy', () => {

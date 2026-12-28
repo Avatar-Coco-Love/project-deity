@@ -9,7 +9,7 @@ Part of the [architecture index](../ARCHITECTURE.md). A section named in quotes 
 - `SimView.layouts: VillageLayout[]` comes from here (see "Settlements"); `MovementSystemOptions.take(settlement, resource, units)` is how meals reach the stores
 - Flat map: `localPlane(p) -> { at(east, north), locate(p, out) }` (`src/shared/localPlane.ts`)
 - Drawing (`src/render/people/`): `createPeopleLayer({ radius, uniforms, surfaceAt, surfaceHeight, lifeAt? }) -> PeopleLayer { object, stats, reservedTriangles, update(frame), talked(talk), shown(), pick(x, y, view, isSeen) -> { id, px, onSign, story } | null, dispose() }`, `PEOPLE_TRIANGLES`; `PlanetScene.setPeople(people, whereabouts)` every frame, `PlanetScene.showTalk(StoryToldEvent)` for every telling
-- For worship (M5-38): `Movement.whereIs(id)` and `isWorshipping(id, tick)`: they stand there and pray
+- For worship (M5-38): `Movement.whereIs(id)` and `isWorshipping(id, tick)`: it is their hour of worship and they spend it so, on the way too (saying a prayer needs them to be there)
 - Signs of talk (M5-47, `src/render/people/signs.ts`): `createTalkSigns(uniforms) -> TalkSigns { mesh, count, shown, add, setPrayers, clear, begin, isWaiting, offer, end, of, dispose }`, used by the people layer alone; the marks are `READING_MARKS` in `src/shared/readingMarks.ts`
 
 ## Movement (M5-04, `src/sim/movement/`)

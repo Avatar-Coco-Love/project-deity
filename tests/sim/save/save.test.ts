@@ -575,7 +575,7 @@ describe('versions', () => {
     const before = sim.getView();
     expect(before.faith).toMatchObject({
       ...{ units: save.faithUnits, perHour: 1 },
-      worship: { praying: 0, units: 0, next: [] },
+      worship: { praying: 0, units: 0, isNew: true, next: [] },
     });
     // Until the next morning there is what the effigy gives.
     for (let i = 0; i < 1000; i++) sim.tick();

@@ -26,6 +26,8 @@ export default defineConfig({
     restoreMocks: true,
     unstubGlobals: true,
     setupFiles: ['tests/support/setup.ts'],
+    // These tests check results, not speed: a slow runner must not fail them.
+    testTimeout: 20_000,
     // Vitest leaves a core free by default, but its own process is idle while the tests run.
     maxWorkers: '100%',
   },

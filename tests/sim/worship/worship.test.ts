@@ -243,6 +243,27 @@ describe('worship in the sim', () => {
     expect(sim.getView().worships[0]?.to).toBeGreaterThan(over - TICKS_PER_HOUR * 2);
   });
 
+  it('makes no guess before a worship is over, then a good one', () => {
+    // The morning comes right after the thanks, or many hours later.
+    for (const position of [HERE, latLonToVec3(0.35, -1.5)]) {
+      const sim = createSim({ seed: 5, startTick: 0, fog: createFogGrid(), faithUnits: 20_000 });
+      sim.setWorld(land());
+      sim.enqueue({ type: 'PlaceEffigy', position });
+      runTo(sim, 600);
+      const { worship } = sim.getView().faith;
+      expect(worship).toMatchObject({ isNew: true, next: [] });
+      expect(worship.praying).toBeGreaterThan(0);
+      while (sim.getView().faith.worship.isNew) sim.tick();
+      const { tick, faith } = sim.getView();
+      const [next] = faith.worship.next;
+      if (!next) throw new Error('no guess');
+      runTo(sim, tick + next.ticks);
+      const came = sim.getView().faith.units - faith.units - next.ticks;
+      expect(came / next.units).toBeGreaterThan(0.8);
+      expect(came / next.units).toBeLessThan(1.25);
+    }
+  });
+
   it('knows when an hour of worship is over, day after day', () => {
     let at = worshipOver(HERE, 0);
     for (let day = 1; day < 16; day++) {

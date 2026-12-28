@@ -109,7 +109,9 @@ export function createWorshipSystem(options: WorshipSystemOptions): WorshipSyste
   const turnToGod = (id: EntityId, worships: boolean, tick: Tick): void => {
     const where = movement.whereIs(id);
     const s = settlements.settlements.find((x) => x.members.includes(id));
-    if (!where || !s?.home || isAsleep(where, tick) || !options.isInReach(s)) return;
+    if (!where || !s?.home || isAsleep(where, tick)) return;
+    // Cheap questions first: in a dry spell this is asked for everybody.
+    if (!PRAYED_FOR.some((p) => p.isOpen(s)) || !options.isInReach(s)) return;
     const isThere = worships && tick >= arrivalTick(where.walk);
     for (const { need, isOpen, isShort, isDire } of PRAYED_FOR) {
       if (!isOpen(s)) continue;
@@ -118,8 +120,8 @@ export function createWorshipSystem(options: WorshipSystemOptions): WorshipSyste
       if (!(isThere && isShort(s)) && !isDire(s, where.needs, isAdult(person, tick))) continue;
       if (prayers.filter((p) => p.settlement === s.id).length >= PRAYER.most) return;
       const find = eventFinder(chronicle.chronicle);
+      if (isQuiet(s, need, tick) || hasAsked(person, need, tick, find)) continue;
       if (devotion(feelingsOf(person, find, dayOf(tick))) < PRAYER.devotion) return;
-      if (hasAsked(person, need, tick, find) || isQuiet(s, need, tick)) continue;
       pray(person, s, need, tick);
       return;
     }

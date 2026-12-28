@@ -154,6 +154,7 @@ Open tasks that are not next, moved out of [ROADMAP.md](../ROADMAP.md) to keep i
 - [ ] **M5-12 - Wounds, infection and healing**
   Goal: injuries change lives.
   Acceptance: wounds with severity, bleeding, cleanliness and infection; causes from work, animals and weather; healer activity and building; limb loss and prosthetics by era; capacities drive jobs. Tests: care improves survival, a lost limb changes job choice, rates over long runs match the design (common injuries, rare loss).
+  Notes: left by M5-38: if somebody can die here (else in M5-13), their open prayer must be closed with it.
   Depends on: M5-11.
 
 - [ ] **M5-52 - Caught in the wreckage**
@@ -165,7 +166,7 @@ Open tasks that are not next, moved out of [ROADMAP.md](../ROADMAP.md) to keep i
 - [ ] **M5-13 - Mood, stress and relationships**
   Goal: people care about each other.
   Acceptance: mood from the listed sources with reasons; stress outbreaks by trait; friendships, grudges, births, deaths and grief; all shown in the sheet. Tests: every like and dislike has a measurable effect, no runaway stress spiral in a well-run settlement; a dead person and an event that only name each other both go, and over 100 game years the numbers of the dead and of events level off.
-  Notes: keep to what `readPeople` requires (parents 16 or older, marriages mutual among the living, caps). The dead have to be forgotten, or a long game grows without end, by the sweep in "Forgetting" on the chronicle page: marked from the living, never from the dead themselves; a parent is forgotten only together with the other (`parents` is both or none).
+  Notes: keep to what `readPeople` requires (parents 16 or older, marriages mutual among the living, caps). The dead have to be forgotten, or a long game grows without end, by the sweep in "Forgetting" on the chronicle page: marked from the living, never from the dead themselves; a parent is forgotten only together with the other (`parents` is both or none). A death closes the open prayer of the dead (M5-38), if M5-12 has not done it.
   Depends on: M5-11.
 
 - [ ] **M5-63 - The bond passes on**

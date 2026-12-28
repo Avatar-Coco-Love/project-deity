@@ -113,7 +113,7 @@ describe('what is there, and how long the rest takes (M5-54)', () => {
 describe('where faith comes from (M5-38)', () => {
   const worship = (over: Partial<WorshipView> = {}): { readonly worship: WorshipView } => ({
     worship: {
-      ...{ praying: 0, units: 80 * FAITH_UNITS },
+      ...{ praying: 0, units: 80 * FAITH_UNITS, isNew: false },
       next: [{ ticks: 4000, units: 80 * FAITH_UNITS, daily: 80 * FAITH_UNITS }],
       ...over,
     },
@@ -148,5 +148,13 @@ describe('where faith comes from (M5-38)', () => {
     // Between two mornings the effigies bring the rest: 5 are missing at 4000.
     expect(faithWait(income(5), 100)).toEqual({ ticks: 6000, about: true });
     expect(waitSentence(income(20), 100, 1)).toBe('Enough in about 7 min.');
+  });
+
+  it('names no time while nobody knows what the people will give', () => {
+    const fresh = { ...income(60), ...worship({ praying: 24, isNew: true, next: [] }) };
+    expect(waitSentence(fresh, 100, 1)).toBe('Too early to say when.');
+    expect(effigyOffer({ ...fresh, effigyCost: 100 }, 1).when).toBe('too early to say when');
+    expect(effigyOffer({ ...fresh, effigyCost: 60 }, 1).when).toBe('can be raised now');
+    expect(effigyOffer({ ...fresh, effigyCost: 100 }, 0).when).toBe('waits while paused');
   });
 });
