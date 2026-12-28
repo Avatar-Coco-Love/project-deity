@@ -14,6 +14,7 @@ export * from './miracles';
 export * from './movement';
 export * from './opening';
 export * from './people';
+export * from './rank';
 export * from './save';
 export * from './settlements';
 export * from './worship';

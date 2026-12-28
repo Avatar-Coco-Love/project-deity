@@ -36,6 +36,7 @@ import {
   withBeliefs,
   withoutBeliefs,
 } from '../people';
+import { type Rank, type WorldRules, isRank, readRules } from '../rank';
 import { type Settlement, readSettlements, recordOf } from '../settlements';
 import { type SavedPrayer, type Worship, readPrayers, readWorships } from '../worship';
 import { DEFAULT_WEATHER_PARAMS } from '../weather/params';
@@ -91,6 +92,9 @@ export interface SaveData {
   /** Since version 9 (M5-38): `SimView.worships`, and `SimView.prayers` without what their events say. */
   readonly worships: readonly Worship[];
   readonly prayers: readonly SavedPrayer[];
+  /** Since version 10 (M5-39): the highest rank reached, and what the world was made with. */
+  readonly rank: Rank;
+  readonly rules: WorldRules;
   readonly camera?: SavedCamera;
 }
 
@@ -116,6 +120,8 @@ export function sameSave(a: SaveSource, b: SaveSource): boolean {
     v.scorches === w.scorches &&
     v.worships === w.worships &&
     v.prayers === w.prayers &&
+    v.rank === w.rank &&
+    v.rules === w.rules &&
     v.people === w.people &&
     v.settlements === w.settlements &&
     v.weatherMemory === w.weatherMemory &&
@@ -153,6 +159,8 @@ export function captureSave({ view, camera }: SaveSource): SaveData {
     scorches: view.scorches,
     worships: view.worships,
     prayers: view.prayers.map(({ event, until }) => ({ event, until })),
+    rank: view.rank,
+    rules: view.rules,
     ...(camera ? { camera } : {}),
   };
 }
@@ -199,6 +207,8 @@ export function savedSimOptions(save: SaveData): SimOptions {
     scorches: save.scorches,
     worships: save.worships,
     prayers: save.prayers,
+    rank: save.rank,
+    rules: save.rules,
   };
 }
 
@@ -378,6 +388,8 @@ export function readSave(raw: unknown): SaveReading {
           event,
           until,
         })),
+        rank: isRank(s['rank']) ? s['rank'] : fail('rank'),
+        rules: readRules(s['rules']),
         ...(camera ? { camera } : {}),
       },
     };

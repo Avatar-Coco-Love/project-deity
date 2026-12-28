@@ -59,6 +59,15 @@ import {
 import { type IdCounters, createIdSource, idsAbove } from './ids';
 import { NO_PEOPLE, type People, rememberedEvents } from './people';
 import {
+  NEW_WORLD_RULES,
+  RANKS,
+  type Rank,
+  type WorldRules,
+  isTimeToRise,
+  powerOf,
+  rankWith,
+} from './rank';
+import {
   type Settlement,
   type SettlementView,
   type SettlementWorld,
@@ -137,6 +146,10 @@ export interface SimOptions {
   /** What worship has brought, and the prayers still open (M5-38). Default: none. */
   readonly worships?: readonly Worship[];
   readonly prayers?: readonly SavedPrayer[];
+  /** The highest rank reached (M5-39). Default: the lowest. */
+  readonly rank?: Rank;
+  /** What the world was made with (M5-39). Default: {@link NEW_WORLD_RULES}. */
+  readonly rules?: WorldRules;
   /** People and settlements at the start, of a saved world (M5-03). Default: none; a group comes. */
   readonly people?: People;
   readonly settlements?: readonly Settlement[];
@@ -214,7 +227,17 @@ export interface SimView {
   readonly fog: FogView | null;
   /** The god's effigies in the order they were raised (M4-02). */
   readonly effigies: readonly Effigy[];
+  /** Whether the god may raise effigies at all (M5-39); what else they need, `Sim.check` tells. */
+  readonly canRaiseEffigies: boolean;
   readonly faith: FaithView;
+  /**
+   * How deeply people believe (M5-39): the devotion of all adults / 100. It is never spent, and
+   * falls when they turn away. Worked out when somebody asks.
+   */
+  readonly power: number;
+  /** The highest rank that power has led to (M5-39). It never falls. */
+  readonly rank: Rank;
+  readonly rules: WorldRules;
   /** The god's changes to the land (M4-04): a new array whenever they change. */
   readonly terrainEdits: readonly TerrainEdit[];
   /** The god's showers that fall now (M5-37): a new array whenever that changes. */
@@ -323,6 +346,8 @@ export function createSim(options: SimOptions = {}): Sim {
   const wildlife = options.wildlife ?? null;
   const fog = options.fog ?? null;
   const faith = createFaithStore(options.faithUnits);
+  let rank: Rank = options.rank ?? RANKS[0];
+  const rules = options.rules ?? NEW_WORLD_RULES;
   /** Recorded in this tick, and nobody was asked yet whether they saw it. */
   const unseen: EventId[] = [];
   const chronicle = createChronicle(options.chronicle, (event) => {
@@ -343,6 +368,7 @@ export function createSim(options: SimOptions = {}): Sim {
     faith,
     effigies: options.effigies,
     homes: () => settlements.homes,
+    canRaise,
     ids,
     record: chronicle.record,
   });
@@ -478,6 +504,32 @@ export function createSim(options: SimOptions = {}): Sim {
     return end === null ? null : ordinaryHour(end);
   }
 
+  /**
+   * In a world that starts with an effigy the next ones come with the village rank (M5-39). Never
+   * the first, nor where nobody lives who could lead to that rank.
+   */
+  function canRaise(): boolean {
+    return (
+      !rules.startsWithEffigy ||
+      rank !== RANKS[0] ||
+      effigies.effigies.length === 0 ||
+      settlements.people.persons.length === 0
+    );
+  }
+
+  /** The god rises when their power has grown enough (M5-39), and never falls. */
+  function rise(): void {
+    if (rank === RANKS[RANKS.length - 1] || !isTimeToRise(worship.worships, tick)) return;
+    const { people } = settlements;
+    const next = rankWith(
+      powerOf(people, felt(people, chronicle.chronicle, dayOf(tick)), tick),
+      rank,
+    );
+    if (next === rank) return;
+    rank = next;
+    pending.push({ type: 'RankRose', rank, tick });
+  }
+
   const livesIn: LivesIn = (person) =>
     settlements.settlements.find((s) => s.members.includes(person))?.id ?? null;
 
@@ -604,6 +656,7 @@ export function createSim(options: SimOptions = {}): Sim {
     worship.advance(tick);
     lookAround();
     talk();
+    rise();
     if (chronicle.isSweepDue(tick)) {
       settlements.fade(tick);
       const before = chronicle.chronicle;
@@ -735,6 +788,12 @@ export function createSim(options: SimOptions = {}): Sim {
           whereabouts: movement.whereabouts,
           layouts: movement.layouts,
           settling: settlements.settling,
+          canRaiseEffigies: canRaise(),
+          get power() {
+            return powerOf(this.people, this.feelings, this.tick);
+          },
+          rank,
+          rules,
           faith: Object.freeze({
             units: faith.units,
             amount: faith.units / FAITH_UNITS,

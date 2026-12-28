@@ -5,10 +5,11 @@
 
 import { Author, type ChronicleEvent, type EventId } from '../../shared/chronicle';
 import { packChronicle } from '../chronicle';
+import { FOG_HIDDEN } from '../fog';
 import { type NamedThings, idsAbove } from '../ids';
 
 /** Version of the saves this code writes. */
-export const SAVE_VERSION = 9;
+export const SAVE_VERSION = 10;
 
 /** A save as it comes from storage: nothing about its fields is known. */
 export type RawSave = Readonly<Record<string, unknown>>;
@@ -66,6 +67,18 @@ export const MIGRATIONS: MigrationTable = {
   7: (save) => ({ ...save, showers: [], scorches: [] }),
   // M5-38: worship brought nothing yet, and nobody prayed for anything. The faith held stays.
   8: (save) => ({ ...save, worships: [], prayers: [] }),
+  // M5-39: there were no ranks. Who has seen the whole world keeps it; a world nobody has opened yet
+  // begins like any new one.
+  9: (save) => {
+    const { cells } = save['fog'] as { readonly cells: Uint8Array };
+    const isNew =
+      (save['effigies'] as unknown[]).length === 0 && cells.every((c) => c === FOG_HIDDEN);
+    return {
+      ...save,
+      rank: isNew ? 'whisper' : 'village',
+      rules: { isZoomWhole: !isNew, startsWithEffigy: false },
+    };
+  },
 };
 
 /** Up to version 4 a history held these, and everyone who took part had a copy. */

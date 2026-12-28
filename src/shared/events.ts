@@ -8,6 +8,7 @@
 
 import type { ChronicleEvent, EventId, Reading } from './chronicle';
 import type { Command, TimeSpeed } from './commands';
+import type { Rank } from './rank';
 import type { EntityId, SurfacePoint, Tick } from './types';
 
 /** An effigy finished construction. */
@@ -37,6 +38,13 @@ export interface PeopleSettledEvent {
   readonly count: number;
   /** False for a group that had lived elsewhere before. */
   readonly newcomers: boolean;
+  readonly tick: Tick;
+}
+
+/** The god's power led to a higher rank (M5-39). Once per rank and world: a rank is never lost. */
+export interface RankRoseEvent {
+  readonly type: 'RankRose';
+  readonly rank: Rank;
   readonly tick: Tick;
 }
 
@@ -89,6 +97,7 @@ export type CommandRejectionReason =
   | 'steep'
   | 'occupied'
   | 'noEffigy'
+  | 'rank'
   | 'limit'
   | 'full'
   | 'faith';
@@ -209,6 +218,7 @@ export type GameEvent =
   | EffigyBuiltEvent
   | FogRevealedEvent
   | PeopleSettledEvent
+  | RankRoseEvent
   | TerrainEditedEvent
   | LightningStruckEvent
   | EventRecordedEvent
