@@ -212,9 +212,9 @@ Agreed in discussion; of it the record of events (M5-32) and witnesses, beliefs 
 **The arc.** The player starts by knowing one person and ends by holding a world, and can always zoom back to a single life. When goals conflict, attachment to people wins (confirmed by the owner, 2026-12-26, for now). The owner also likes the other three, power and spectacle, building, and exploring: they stay goals, they only give way.
 
 **Rank and zoom.**
-- *Faith* is spent on miracles. *Power* is the god's rank. It rises from depth of devotion: the sum of the adults' devotion (chosen by the owner, 2026-12-26; not from great deeds as such). The numbers are open: set in M5-39, judged in M5-41.
+- *Faith* is spent on miracles. *Power* is the god's rank. It rises from depth of devotion: the sum of the adults' devotion (chosen by the owner, 2026-12-26; not from great deeds as such). The first numbers are set (M5-39, "Power and rank" in [god-powers](systems/god-powers.md)), judged in M5-41.
 - Rank sets how far the camera can rise: whisper (effigy, path, village smoke), village, valley, region (the world's curve), world (the whole planet). Each rank brings a new kind of play, not only a wider view.
-- The first two ranks come with M5-39, the others later. Zoom is never taken back. Lost power costs miracles or control.
+- The first two ranks are built (M5-39), the others come later (M5-67). They begin to count when people live there: before, the player looks for a place and sees the planet. Zoom is never taken back. Lost power costs miracles or control.
 - The faster player speeds (see "Time") may also unlock with rank, or give way to "skip until something happens". Open; asked in M5-41. That faith is almost free at 100x ("Milestone 4 review") no longer matters, since players do not get it.
 
 **Beliefs about the god (strong form, chosen by the owner).** The religion is what people think the god did.
