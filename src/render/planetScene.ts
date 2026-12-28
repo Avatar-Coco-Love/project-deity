@@ -1,6 +1,7 @@
 import * as THREE from 'three';
 import { OrbitCamera, parseViewParam, type OrbitState } from './orbitCamera';
 import type { CameraSettings } from './cameraFeel';
+import type { FlightGoal } from './cameraFlight';
 import { attachOrbitInput } from './orbitInput';
 import { LOD_CHUNK_RESOLUTION, createPlanetLod, terrainLeafCap } from './planetLod';
 import { DEFAULT_WORLD_SEED } from '../shared/seed';
@@ -73,7 +74,7 @@ import {
 import type { Quality } from './quality';
 import type { Vec3 } from '../shared/math';
 import { PLANET_RADIUS_M } from '../shared/scale';
-import type { Tick } from '../shared/types';
+import type { SurfacePoint, Tick } from '../shared/types';
 import { sunDirection, yearFraction } from '../sim/clock';
 import {
   VISIBLE_PRECIP_MM,
@@ -241,7 +242,19 @@ export interface PlanetScene {
   /** What the player chose for the camera (M5-53). */
   setCameraSettings(settings: CameraSettings): void;
   /** Flies to a height (metres from the place looked at) or a heading (0 = north), or both. */
-  flyTo(goal: { readonly rangeM?: number; readonly heading?: number }): void;
+  flyTo(goal: {
+    readonly at?: SurfacePoint;
+    readonly rangeM?: number;
+    readonly heading?: number;
+  }): void;
+  /**
+   * The camera can rise no higher than this range (M5-39; metres, Infinity: no limit). From above it
+   * comes down by itself, if given to a place, a heading and a tilt; `atOnce`: without a flight.
+   */
+  limitZoom(
+    rangeM: number,
+    options?: Omit<FlightGoal, 'range'> & { readonly atOnce?: boolean },
+  ): void;
   /** View heading (radians, 0 = north is up, + = toward the east). */
   readonly heading: number;
   /**
@@ -1117,11 +1130,14 @@ export function createPlanetScene(
       input.controller.settings = settings;
       if (!settings.glide) input.controller.inertia.stop();
     },
-    flyTo: ({ rangeM, heading }) =>
+    flyTo: ({ at, rangeM, heading }) =>
       input.controller.flyTo({
+        ...(at ? { at } : {}),
         ...(rangeM !== undefined ? { range: (rangeM / PLANET_RADIUS_M) * PLANET_RADIUS } : {}),
         ...(heading !== undefined ? { heading } : {}),
       }),
+    limitZoom: (rangeM, { atOnce = false, ...toward } = {}) =>
+      input.controller.limitRange((rangeM / PLANET_RADIUS_M) * PLANET_RADIUS, toward, atOnce),
     get heading() {
       return orbit.state.heading ?? 0;
     },

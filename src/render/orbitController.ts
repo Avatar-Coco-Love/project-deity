@@ -90,6 +90,8 @@ export interface OrbitTarget {
   state: OrbitState;
   readonly radius: number;
   readonly limits: OrbitLimits;
+  /** The highest range by the god's rank (world units). */
+  rangeLimit: number;
   altitudeRatio(): number;
   /** Ground-view blend in [0, 1] (M3-06). */
   groundBlend(): number;
@@ -151,6 +153,8 @@ export class OrbitController {
   #followed: (() => Vec3 | null) | null = null;
   /** The view came to whom it follows; what flies then (a turn, another height) stays with them. */
   #isWithThem = false;
+  /** How to come down to a new limit: where to, besides the height. */
+  #comeDown: Omit<FlightGoal, 'range'> = {};
 
   constructor(orbit: OrbitTarget, options: OrbitControllerOptions) {
     this.orbit = orbit;
@@ -216,6 +220,25 @@ export class OrbitController {
   }
 
   /**
+   * The camera can rise no higher than to `range` (world units; M5-39). If it is above, it flies down
+   * as soon as no finger is on the world, and to `toward`, if that is given; `atOnce`: it is there.
+   */
+  limitRange(range: number, toward: Omit<FlightGoal, 'range'> = {}, atOnce = false): void {
+    const { orbit } = this;
+    orbit.rangeLimit = range;
+    this.#comeDown = toward;
+    if (atOnce && this.#isTooHigh()) {
+      this.stop();
+      orbit.state = { ...orbit.state, distance: orbit.radius + range };
+    }
+  }
+
+  #isTooHigh(): boolean {
+    const { state, radius, rangeLimit } = this.orbit;
+    return state.distance - radius > rangeLimit * (1 + 1e-9);
+  }
+
+  /**
    * Keeps whoever is at `place` in the middle of the screen, until the player moves the ground or
    * `place` is null; from afar the camera comes nearer first. Zooming, turning and tilting go on
    * about them.
@@ -254,6 +277,10 @@ export class OrbitController {
     this.tracker.update(now);
     if (this.isStill) return;
     const step = clamp(dt, 0, MAX_FRAME_DT_S);
+    if (!this.#flight && this.tracker.pointerCount === 0 && this.#isTooHigh()) {
+      this.flyTo({ ...this.#comeDown, range: this.orbit.rangeLimit });
+      this.#comeDown = {};
+    }
     if (this.inertia.active) this.#glide(step);
     const at = this.#followed?.() ?? null;
     if (this.#followed && !at) this.stopFollowing();
@@ -276,7 +303,7 @@ export class OrbitController {
     const range = clamp(
       goal.range ?? state.distance - radius,
       limits.minDistance - radius,
-      limits.maxDistance - radius,
+      Math.min(limits.maxDistance - radius, this.orbit.rangeLimit),
     );
     const tilt = goal.range === undefined ? goal.tilt : (goal.tilt ?? autoTilt(range / radius));
     this.#flight = new CameraFlight(state, radius, {

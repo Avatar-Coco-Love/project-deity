@@ -1,5 +1,6 @@
 import { clearedWeather } from './render/openingSky';
-import { stopsWithin } from './render/cameraFeel';
+import { RANK_ZOOM, stopsWithin } from './render/cameraFeel';
+import { whisperView, zoomLimitM } from './render/zoomLimit';
 import { START_DISTANCE_FACTOR, parseViewParam } from './render/orbitCamera';
 import { PLANET_RADIUS, createPlanetScene } from './render/planetScene';
 import type { HoldPlace } from './render/pointing';
@@ -28,7 +29,7 @@ import { type CardView, prayerNotice, prayerRows, villageBeliefRows } from './ui
 import { PersonFlow } from './ui/personFlow';
 import { createPersonPanel } from './ui/personPanel';
 import { placeCard, placeKind, unexploredCard } from './ui/placeCard';
-import { type PowerId, powerOffers } from './ui/powers';
+import { type PowerId, powerOffers, powersIn } from './ui/powers';
 import {
   placeRejectionText,
   rejectionText,
@@ -88,6 +89,7 @@ import {
   createNoSiteNews,
   settledNotice,
   settlementRows,
+  villageRankNotice,
 } from './ui/settlementFormat';
 import { weatherRows } from './ui/weatherFormat';
 import { animalRows, herdRow, wildlifeRows } from './ui/wildlifeFormat';
@@ -352,10 +354,24 @@ const faithReadout = createFaithReadout();
 // Under the right thumb: the compass, and the hand in the corner.
 const rightCorner = createBottomCorner('right');
 
-// The compass (M5-53). Heights beyond the player's rank (M5-39) will be left out here.
+// How far the camera can rise (M5-39): what the rank of the god allows. `?view=` and developer mode
+// have the whole zoom, for as long as they last.
+const hasView = parseViewParam(window.location.search, PLANET_RADIUS) !== null;
+let zoomLimit = Infinity;
+const updateZoomLimit = (): void => {
+  const view = sim.getView();
+  const next = hasView || developer.on ? Infinity : zoomLimitM(view);
+  if (next === zoomLimit) return;
+  const isFirst = zoomLimit === Infinity;
+  zoomLimit = next;
+  const toward = isFirst && view.rank === 'whisper' ? whisperView(view) : {};
+  scene.limitZoom(next, playing ? toward : { atOnce: true });
+};
+
+// The compass (M5-53) offers the heights that the rank allows.
 const compass = createCompass(
   {
-    stops: () => stopsWithin(),
+    stops: () => stopsWithin(zoomLimit),
     onStop: ({ rangeM }) => scene.flyTo({ rangeM }),
     onNorth: () => scene.flyTo({ heading: 0 }),
   },
@@ -415,8 +431,8 @@ const skyFlow = new SkyFlow<SurfaceHit>({
 // The hand (M5-54): one button for all powers (`ui/powers.ts`).
 const hand = new HandFlow({
   offers: () => {
-    const { faith, effigies, timeSpeed } = sim.getView();
-    return powerOffers(faith, effigies.length, timeSpeed);
+    const view = sim.getView();
+    return powerOffers(view.faith, view.effigies.length, view.timeSpeed, powersIn(view));
   },
   onPower: (power) => {
     effigyFlow.tap();
@@ -454,8 +470,8 @@ const barAt = (power: PowerId, { hit, onWater }: HeldPlace) => {
 };
 const ring = new RingFlow<HeldPlace>({
   offers: () => {
-    const { faith, effigies, timeSpeed } = sim.getView();
-    return powerOffers(faith, effigies.length, timeSpeed);
+    const view = sim.getView();
+    return powerOffers(view.faith, view.effigies.length, view.timeSpeed, powersIn(view));
   },
   barredAt: (power, place) => {
     const reason = barAt(power, place);
@@ -591,8 +607,20 @@ window.addEventListener('pagehide', saveNow);
 // An effigy is too dear to lose with the seconds until the next regular save.
 sim.on('EffigyBuilt', saveNow);
 sim.on('PeopleSettled', ({ count, newcomers }) => {
-  tell(settledNotice(count, newcomers));
+  updateZoomLimit();
+  tell(settledNotice(count, newcomers, zoomLimit < Infinity && sim.getView().rank === 'whisper'));
   refreshInspector();
+  saveNow();
+});
+// The god has grown (M5-39). Saved at once: it is told only once.
+sim.on('RankRose', () => {
+  updateZoomLimit();
+  const rise = (): void => {
+    const { settlements } = sim.getView();
+    const at = settlements.find((s) => s.home)?.home;
+    scene.flyTo({ ...(at ? { at } : {}), rangeM: RANK_ZOOM.riseToM });
+  };
+  tell(villageRankNotice(zoomLimit < Infinity ? rise : null));
   saveNow();
 });
 const playUnsaved = (): void => {
@@ -657,6 +685,7 @@ const scene = createPlanetScene(canvas, {
     // Nor does any behind the page of the menu.
     driver.frame(clockHeld || menu.isOpen ? 0 : dt);
     scene.setTime(driver.renderTick);
+    updateZoomLimit();
     const view = sim.getView();
     scene.setWildlife(view.wildlife);
     scene.setFog(view.fog);
@@ -789,7 +818,8 @@ const resumeGame = ({ planetGenVersion, camera }: SaveData): void => {
     tell(remadeNotice(lost, people));
     if (people === 'homeless') noSiteNews.told = true;
   }
-  if (!camera || parseViewParam(window.location.search, PLANET_RADIUS)) return;
+  updateZoomLimit();
+  if (!camera || hasView) return;
   const { lat: pitch, lon: yaw, distance, heading } = camera;
   scene.setCamera({ pitch, yaw, distance: distance * PLANET_RADIUS, heading });
 };
@@ -809,7 +839,7 @@ const openGame = (view: PlanetView): void => {
     resumeGame(saved);
     return;
   }
-  const site = parseViewParam(window.location.search, PLANET_RADIUS) ? null : findStartSite(world);
+  const site = hasView ? null : findStartSite(world);
   if (site) {
     const { lat, lon } = vec3ToLatLon(site);
     scene.setCamera({ pitch: lat, yaw: lon, distance: START_DISTANCE_FACTOR * PLANET_RADIUS });

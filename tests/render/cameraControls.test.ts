@@ -1077,3 +1077,140 @@ describe('close to a person (M5-65)', () => {
     expect(q.orbit.pose.tilt).toBeCloseTo(MAX_TILT, 6);
   });
 });
+
+describe('the height limit by rank (M5-39)', () => {
+  const LIMIT = 120;
+  const rangeM = (p: ReturnType<typeof phone>): number => p.orbit.altitudeRatio() * M;
+  const limited = (from = 60, rest: Partial<OrbitState> = {}) => {
+    const p = phone(at(from, rest), hills);
+    p.ctl.limitRange(LIMIT / M);
+    return p;
+  };
+  /** Two fingers that close to zoom out; the most the range came to on the way. */
+  const pinchOut = (p: ReturnType<typeof phone>): number => {
+    let most = 0;
+    p.down(1, 206, 230);
+    p.down(2, 206, 630);
+    p.move({ 1: line(206, 230, 206, 415), 2: line(206, 630, 206, 445) }, 20, () => {
+      most = Math.max(most, rangeM(p));
+    });
+    p.up(1, 206, 415);
+    p.up(2, 206, 445);
+    p.wait(1);
+    return Math.max(most, rangeM(p));
+  };
+
+  it('is not passed by pinch, wheel, slide zoom, flights or by setting a view', () => {
+    const p = limited();
+    for (let i = 0; i < 4; i++) expect(pinchOut(p)).toBeLessThanOrEqual(LIMIT + 1e-6);
+    expect(rangeM(p)).toBeGreaterThan(0.98 * LIMIT);
+    for (let i = 0; i < 30; i++) p.ctl.wheel(500);
+    expect(rangeM(p)).toBeLessThanOrEqual(LIMIT + 1e-6);
+    p.tap(200, 400);
+    p.down(1, 200, 400);
+    p.move({ 1: line(200, 400, 200, 80) }, 20);
+    p.up(1, 200, 80);
+    p.wait(1);
+    expect(rangeM(p)).toBeLessThanOrEqual(LIMIT + 1e-6);
+    p.ctl.flyTo({ range: 5000 / M, heading: 1 });
+    p.wait(2);
+    expect(rangeM(p)).toBeCloseTo(LIMIT, 6);
+    expect(p.orbit.state.heading).toBe(1);
+    p.orbit.state = { ...p.orbit.state, distance: 3 };
+    expect(rangeM(p)).toBeCloseTo(LIMIT, 6);
+  });
+
+  it('leaves the way down free at once, without winding back', () => {
+    const p = limited(119);
+    for (let i = 0; i < 30; i++) p.ctl.wheel(500);
+    const top = rangeM(p);
+    p.ctl.wheel(-100);
+    const free = phone(at(top), hills);
+    free.ctl.wheel(-100);
+    expect(rangeM(p)).toBeCloseTo(rangeM(free), 6);
+  });
+
+  it('keeps the ground between the fingers and the tilt, also at the limit', () => {
+    const p = limited(110);
+    p.orbit.lean(-MAX_TILT);
+    p.wait(0.5);
+    const held = p.under(206, 430) as Vec3;
+    pinchOut(p);
+    const [x, y] = p.seenAt(held);
+    expect(Math.hypot(x - 206, y - 430)).toBeLessThan(6);
+    expect(p.orbit.pose.tilt).toBeLessThan(0.05);
+  });
+
+  it('comes down by itself from above, once no finger is on the world', () => {
+    const p = phone(at(3000), hills);
+    p.wait(0.2);
+    p.down(1, 206, 400);
+    const place = latLonToVec3(0.51, 0.41);
+    p.ctl.limitRange(LIMIT / M, { at: place, heading: 0.5, tilt: 1 });
+    p.wait(1);
+    expect(rangeM(p)).toBeCloseTo(3000, 6);
+    p.up(1, 206, 400);
+    let last = rangeM(p);
+    for (let i = 0; i < 120; i++) {
+      p.frame();
+      expect(rangeM(p)).toBeLessThanOrEqual(last + 1e-9);
+      last = rangeM(p);
+    }
+    expect(last).toBeCloseTo(LIMIT, 6);
+    expect(metres(targetOf(p.orbit), place)).toBeLessThan(1e-3);
+    expect(p.orbit.state.heading).toBe(0.5);
+    expect(p.orbit.pose.tilt).toBeCloseTo(1, 6);
+    // It stays with the player from then on.
+    p.wait(1);
+    expect(p.ctl.flying).toBe(false);
+  });
+
+  it('a touch on the way down stops it, and it goes on afterwards', () => {
+    const p = phone(at(3000));
+    p.ctl.limitRange(LIMIT / M);
+    p.wait(0.4);
+    p.down(1, 206, 400);
+    const held = rangeM(p);
+    p.wait(0.4);
+    expect(rangeM(p)).toBe(held);
+    expect(held).toBeGreaterThan(LIMIT);
+    p.up(1, 206, 400);
+    p.wait(2);
+    expect(rangeM(p)).toBeCloseTo(LIMIT, 6);
+  });
+
+  it('a resumed view is under it from the first moment', () => {
+    const p = phone(at(3000));
+    p.ctl.limitRange(LIMIT / M, {}, true);
+    expect(rangeM(p)).toBeCloseTo(LIMIT, 6);
+    p.orbit.state = { yaw: 1, pitch: 0.2, distance: 2.5, heading: 0.3 };
+    expect(rangeM(p)).toBeCloseTo(LIMIT, 6);
+    expect(p.orbit.state).toMatchObject({ yaw: 1, pitch: 0.2, heading: 0.3 });
+    p.frame();
+    expect(p.ctl.flying).toBe(false);
+  });
+
+  it('opens without moving the view, and then lets it rise', () => {
+    const p = limited();
+    for (let i = 0; i < 30; i++) p.ctl.wheel(500);
+    p.wait(0.5);
+    const before = { ...p.orbit.state };
+    p.ctl.limitRange(350 / M);
+    p.wait(1);
+    expect(p.orbit.state).toEqual(before);
+    for (let i = 0; i < 30; i++) p.ctl.wheel(500);
+    expect(rangeM(p)).toBeGreaterThan(340);
+    expect(rangeM(p)).toBeLessThanOrEqual(350 + 1e-6);
+  });
+
+  it('goes on following somebody while it comes down', () => {
+    const p = phone(at(15));
+    const place = latLonToVec3(0.5, 0.4);
+    p.ctl.follow(() => place);
+    p.wait(1);
+    p.ctl.limitRange(10 / M);
+    p.wait(2);
+    expect(p.ctl.following).toBe(true);
+    expect(rangeM(p)).toBeCloseTo(10, 6);
+  });
+});

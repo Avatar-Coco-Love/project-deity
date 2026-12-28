@@ -2,7 +2,7 @@ import { describe, expect, it } from 'vitest';
 import { FAITH_UNITS } from '../../src/sim/faith';
 import { DISC_PX, fanPlaces } from '../../src/ui/fanLayout';
 import { BOTTOM_ROW_PX } from '../../src/ui/hud';
-import { POWERS, type Power, powerOffers } from '../../src/ui/powers';
+import { POWERS, type Power, powerOffers, powersIn } from '../../src/ui/powers';
 
 const faith = (amount: number) => ({
   units: amount * FAITH_UNITS,
@@ -62,5 +62,13 @@ describe('the fan', () => {
       const isBeside = 360 - 40 + x - DISC_PX / 2 > 115;
       expect(isBeside || -y - DISC_PX / 2 > 24).toBe(true);
     }
+  });
+});
+
+describe('powers of a world (M5-39)', () => {
+  it('leave out further effigies until the god may raise them', () => {
+    expect(powersIn({ canRaiseEffigies: true })).toEqual(POWERS);
+    const without = powersIn({ canRaiseEffigies: false }).map((p) => p.id);
+    expect(without).toEqual(POWERS.map((p) => p.id).filter((id) => id !== 'placeEffigy'));
   });
 });

@@ -41,13 +41,23 @@ export function settlementRows(s: SettlementView, tick: Tick): readonly Inspecto
   ];
 }
 
-export function settledNotice(count: number, newcomers: boolean): SaveNotice {
+/** `isWhisper`: from now on the camera is held low by the rank (M5-39). */
+export function settledNotice(count: number, newcomers: boolean, isWhisper = false): SaveNotice {
   const news = newcomers
     ? 'came to your effigy and settled nearby'
     : 'found a new home on dry land';
+  const more = isWhisper
+    ? 'To them you are only a whisper: you see as far as the smoke of their village. The deeper they believe, the higher you rise.'
+    : 'Tap their settlement to see how they live.';
+  return { text: `${people(count)} ${news}. ${more}`, reload: false };
+}
+
+/** The one moment at which the god rises to the village rank (M5-39); `rise`: null: they see it all. */
+export function villageRankNotice(rise: (() => void) | null): SaveNotice {
   return {
-    text: `${people(count)} ${news}. Tap their settlement to see how they live.`,
+    text: 'They have prayed to you, and you have grown. You can now rise above their whole village.',
     reload: false,
+    ...(rise ? { action: { label: 'Rise', run: rise } } : {}),
   };
 }
 
