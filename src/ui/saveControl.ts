@@ -165,12 +165,17 @@ export function createSaveControl(
   /** The notice the player closed: not shown again until there is another. */
   let closed: string | null = null;
   const reload = button('Reload', 'save-reload', options.onReload);
+  let act: SaveNotice['action'];
+  const action = button('', 'notice-action', () => {
+    closed = said.textContent;
+    act?.run();
+  });
   const dismiss = button('\u00d7', 'save-dismiss', () => {
     closed = said.textContent;
   });
   dismiss.setAttribute('aria-label', 'Close');
   Object.assign(dismiss.style, { background: 'transparent', font: `400 22px/1 ${FONT}` });
-  note.append(said, reload, dismiss);
+  note.append(said, action, reload, dismiss);
   options.menu.append(open);
   parent.append(note, shade);
 
@@ -195,6 +200,9 @@ export function createSaveControl(
       note.style.display = visible && told ? 'flex' : 'none';
       if (!told) return;
       said.textContent = told.text;
+      act = told.action;
+      action.textContent = act?.label ?? '';
+      action.style.display = act ? 'block' : 'none';
       reload.style.display = told.reload ? 'block' : 'none';
     },
     dispose() {

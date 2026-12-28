@@ -87,6 +87,7 @@ describe('effigy flow', () => {
       steep: true,
       occupied: true,
       noEffigy: true,
+      rank: true,
       limit: true,
       full: true,
       faith: true,

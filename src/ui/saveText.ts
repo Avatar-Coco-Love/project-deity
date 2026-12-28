@@ -6,6 +6,8 @@ export interface SaveNotice {
   readonly text: string;
   /** Loading the page again may help. */
   readonly reload: boolean;
+  /** A button that does what the text speaks of. */
+  readonly action?: { readonly label: string; readonly run: () => void };
 }
 
 const NOTICES: Partial<Record<SaveSlotState, SaveNotice>> = {

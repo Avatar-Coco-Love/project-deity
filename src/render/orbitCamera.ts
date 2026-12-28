@@ -27,6 +27,7 @@ import {
 } from './grabGround';
 import { SHORT_M, type Sight, type StructureSight } from './sight';
 import { softFloor, softLevel, unsoftLevel } from './softEdge';
+import { rangeWithin } from './zoomLimit';
 
 /**
  * Camera state (M1-05, M3-06). `yaw` / `pitch` are the longitude / latitude of the view target on
@@ -563,6 +564,11 @@ export class OrbitCamera {
   #isLeaving = false;
   /** The camera is on its way to whom it looks at (the controller says so). */
   isUnderway = false;
+  /**
+   * The highest range by the god's rank (M5-39; world units). No way leads above it. A camera that is
+   * there already may stay and come down; the controller brings it.
+   */
+  rangeLimit = Infinity;
 
   constructor(
     camera: PerspectiveCamera,
@@ -588,7 +594,11 @@ export class OrbitCamera {
   }
 
   set state(next: OrbitState) {
-    this.#state = clampOrbitState(next, limitsFrom(this.#state, this.limits));
+    const highest = this.radius + Math.max(this.rangeLimit, this.#state.distance - this.radius);
+    this.#state = clampOrbitState(
+      next.distance > highest ? { ...next, distance: highest } : next,
+      limitsFrom(this.#state, this.limits),
+    );
     this.#heldHeight = 0;
     this.#grab = null;
     this.apply();
@@ -653,15 +663,21 @@ export class OrbitCamera {
     this.apply();
   }
 
-  /** Scales the distance by `factor` (< 1 zooms in; see {@link zoomOrbit}); the tilt stays. */
+  /**
+   * Scales the distance by `factor` (< 1 zooms in; see {@link zoomOrbit}); the tilt stays. Toward
+   * {@link rangeLimit} it stops softly.
+   */
   zoom(factor: number): void {
     const before = this.altitudeRatio();
     const ground = this.groundBlend();
-    const s = keepTilt(
-      this.#state,
-      zoomOrbit(this.#state, factor, limitsFrom(this.#state, this.limits)),
-      this.radius,
+    const free = zoomOrbit(this.#state, factor, limitsFrom(this.#state, this.limits));
+    const { radius } = this;
+    const range = rangeWithin(
+      this.rangeLimit,
+      this.#state.distance - radius,
+      free.distance - radius,
     );
+    const s = keepTilt(this.#state, { ...free, distance: radius + range }, radius);
     // A target past the pitch limit (after a turn) is back at it when the view is an orbit again.
     const excess = Math.abs(s.pitch) - this.limits.maxPitch;
     const keep = ground > 0 ? groundBlend((s.distance - this.radius) / this.radius) / ground : 0;

@@ -131,6 +131,12 @@ Open tasks that are not next, moved out of [ROADMAP.md](../ROADMAP.md) to keep i
   Acceptance: a page in the menu whose entries appear once discovered (powers, needs, signs, the three feelings), short and plain; never opens by itself; saved. Tests: what unlocks each entry, readable at 412 x 860.
   Depends on: M5-45.
 
+- [ ] **M5-67 - Valley, region and world: the higher ranks**
+  Goal: the god who grows further sees further, up to the whole planet again.
+  Acceptance: three more ranks in `RANKS`, `RANK.from` and `RANK_ZOOM.limitM`, each with its moment and something new to do there; thresholds from played worlds (what power several villages have). Until then a new world never shows more than the village's land once people live in it. Tests: as M5-39, a save of each rank.
+  Notes: from M5-39. The rest is ready: the compass, the limit and the save take whatever ranks there are. Worlds from before M5-39 have the whole zoom for good (`rules.isZoomWhole`).
+  Depends on: M5-41 (are the first two right), more than one village.
+
 - [ ] **M5-66 - A reload keeps the angle of the view**
   Goal: the game opens again with the view it was left with.
   Acceptance: the player's tilt is saved with the camera (`saveSource` in `main.ts` keeps only place, distance and heading, so a reload goes back to the automatic tilt); older saves open as before. Tests: there and back, a save without it.

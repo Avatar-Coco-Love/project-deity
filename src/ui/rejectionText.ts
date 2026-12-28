@@ -15,6 +15,7 @@ const TEXT: Readonly<Record<Exclude<CommandRejectionReason, 'faith'>, string>> =
   steep: 'Too steep for an effigy. Find flatter ground.',
   occupied: 'Too close to another effigy or to where people live.',
   noEffigy: 'Raise an effigy first.',
+  rank: 'Too few believe in you yet to build another effigy.',
   limit: 'The land here can change no further.',
   full: 'The world can bear no more changes to its land.',
 };

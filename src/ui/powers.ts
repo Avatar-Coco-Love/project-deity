@@ -7,7 +7,7 @@
 import type { ShapeLandKind, SkyMiracleKind, TimeSpeed } from '../shared/commands';
 import type { PowerUse } from '../render/planetScene';
 import { LIGHTNING, RAIN, SHAPE_LAND } from '../sim/miracles';
-import type { FaithView } from '../sim/sim';
+import type { FaithView, SimView } from '../sim/sim';
 import { hasFaithFor, waitSentence } from './faithFormat';
 import type { IconId } from './icons';
 import { rejectionText, shapeRejectionText, skyRejectionText } from './rejectionText';
@@ -88,6 +88,13 @@ export interface PowerOffer {
   readonly isAffordable: boolean;
   /** What to read when it is not. */
   readonly refusal: string;
+}
+
+/** Those the god has in a world (M5-39): in some, further effigies come with the village rank. */
+export function powersIn({
+  canRaiseEffigies,
+}: Pick<SimView, 'canRaiseEffigies'>): readonly Power[] {
+  return canRaiseEffigies ? POWERS : POWERS.filter((p) => p.id !== 'placeEffigy');
 }
 
 /** What the god can do now, in the order of the table. */

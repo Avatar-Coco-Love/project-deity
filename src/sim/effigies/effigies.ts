@@ -104,18 +104,21 @@ export interface EffigySystemOptions {
   readonly effigies?: readonly Effigy[] | undefined;
   /** The middles of the settlements (M5-03). */
   readonly homes: () => readonly SurfacePoint[];
+  /** Whether the god may raise one at all (M5-39). */
+  readonly canRaise: () => boolean;
   readonly ids: IdSource;
   readonly record: RecordEvent;
 }
 
 export function createEffigySystem(options: EffigySystemOptions): EffigySystem {
-  const { fog, faith, homes, ids, record } = options;
+  const { fog, faith, homes, canRaise, ids, record } = options;
   let world: EffigyWorld | null = null;
   let effigies = effigyList(options.effigies ?? []);
 
   const check = (p: SurfacePoint | null): CommandRejectionReason | null => {
     if (!p) return 'invalid';
     if (!world) return 'notReady';
+    if (!canRaise()) return 'rank';
     // Before anything that would tell what lies under the fog. The first effigy may go anywhere.
     if (effigies.length > 0 && fog && !fog.isRevealed(p.x, p.y, p.z)) return 'fog';
     const ground = groundRefusal(world, p);

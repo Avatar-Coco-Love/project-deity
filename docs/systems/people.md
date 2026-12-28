@@ -82,7 +82,7 @@ A dry spell lasts 43 h (median; 90 % under 5 days, the longest 19 days), a storm
 ## Buildings (M5-05, `src/render/buildings.ts`)
 The layouts of the sim, drawn with the models of M5-31 at 1.4 times their size: in a true-size hut a house of a dozen would not fit, and from 130 m it would be 14 px high.
 
-**2 draw calls**: hut, store and fire in one pool, a table of vertices in a texture with a row per model as for the people; and the glow of the fires. At most 5,000 triangles (15 buildings of 320 and the glows), the nearest first, ahead of people, animals and plants ("Triangle budget split"); nothing beyond ~700 m on a phone.
+**3 draw calls**: hut, store and fire in one pool, a table of vertices in a texture with a row per model as for the people; the glow of the fires; and their smoke (M5-39: a ribbon of 12 triangles that turns to the camera, 60 m high, so that a whisper finds the village over the trees; none without fire, as in rain, nor from straight above). At most 5,000 triangles (15 buildings of 320, the glows and the smoke), the nearest first, ahead of people, animals and plants ("Triangle budget split"); nothing beyond ~700 m on a phone.
 
 **On a slope** a building is level: its floor is as high as the ground before its door, or the mean if that is higher, and everything at its foot is drawn out to half a metre below the lowest ground under it. The drawn ground is looked at again for one building per frame, so they follow the level of detail and the land.
 

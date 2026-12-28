@@ -483,6 +483,14 @@ Design: "Fog of war" and "Save system" in ARCHITECTURE.md; followers do not exis
   Done (2026-12-28): `src/sim/worship/`, see "Faith" in [god-powers](../systems/god-powers.md) and "Legends, prayers and notices" in [chronicle](../systems/chronicle.md). Worship gives faith by points with a falling worth (one full believer 20 a day, founding groups 4.0-4.6 an hour with their effigy, at most 5.5 on the first day), an effigy alone 1. In a dry spell up to two pray for rain; rain of either author answers all of them, else the prayer ends unanswered after a day. Readout, card lines, notices, a drop over who prays. Save version 9.
   Left over: a second need to pray for, and the lone believer's numbers (M5-40); the place marked and the power lit (M5-45); pace and drop on a phone (M5-46). Seen on the way: a drizzle too light to count for a settlement is still drawn, so people can pray for rain in it.
 
+- [x] **M5-39 - Power and the first two zoom ranks**
+  Goal: growing in the world can be felt.
+  Acceptance: `SimView.power` apart from faith and never spent, `rank` whisper or village; the rank sets how far the camera can rise (whisper: effigy, path and the smoke of the village; village: the whole village and its fields), with a soft stop and one clear moment when it opens; zoom reached is never taken back (highest rank saved); placing effigies opens with the village rank in worlds that start with an effigy; worlds saved before this and `?view=` keep the whole zoom. Power rises from depth of devotion (the owner's choice): the sum of the adults' devotion / 100, a first number to tune, in params. Tests: ranks, no way back, old saves; the camera cannot pass the limit by pinch, wheel or a resumed view.
+  Cost: none per frame beyond noise. The higher ranks are not part of this.
+  Depends on: M5-38 (done).
+  Done (2026-12-28): `src/sim/rank/`, `src/render/zoomLimit.ts`; "Power and rank" in [god-powers](../systems/god-powers.md), the limit of the camera in [rendering](../systems/rendering.md). Power as asked; the village rank from 6, taken when a worship is over, so about 2 minutes (1x) after the effigy, not in the second in which 15 to 20 power arrives with the founders. Whisper 120 m, village 350 m of range, a soft stop; a notice with "Rise". No limit before people live there, in worlds from before, with `?view=` and in developer mode. The village fire smokes, which it did not. Save version 10.
+  Left over: today's start opens the village rank almost by itself, the real test of the threshold is the lone believer (M5-40, M5-41); saying why the camera stops, at the moment it does (M5-45); valley, region and world (M5-67); feel on a phone (M5-46).
+
 ## Design tasks
 
 - [x] **M5-57 - Slower faith**

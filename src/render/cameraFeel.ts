@@ -5,6 +5,8 @@
  * follows a finger), `cameraFlight.ts` (flights). See docs/ARCHITECTURE.md, "Rendering and camera".
  */
 
+import type { Rank } from '../shared/rank';
+
 /** A height the compass offers. */
 export interface CameraStop {
   readonly id: 'ground' | 'village' | 'valley' | 'world';
@@ -25,10 +27,35 @@ export const CAMERA_STOPS: readonly CameraStop[] = [
   { id: 'world', label: 'World', rangeM: 12_742 },
 ];
 
-/** The stops not higher than `maxRangeM`: a limit by rank (M5-39) goes in here. */
+/** The stops not higher than `maxRangeM`, the limit by rank ({@link RANK_ZOOM}). */
 export function stopsWithin(maxRangeM = Infinity): readonly CameraStop[] {
   return CAMERA_STOPS.filter((s) => s.rangeM <= maxRangeM);
 }
+
+/**
+ * How far the camera can rise (M5-39; `zoomLimit.ts`).
+ */
+export const RANK_ZOOM = {
+  /**
+   * Range at each rank (metres). Whisper: the effigy, the way to the village and its smoke; village:
+   * all of it and the land that its people use (330 m across, held upright).
+   */
+  limitM: { whisper: 120, village: 350 } satisfies Record<Rank, number>,
+  /** "Rise", when the village rank is reached, goes so high: every hut is still seen. */
+  riseToM: 250,
+  /**
+   * The first look from the whisper: so far on the way from the effigy to the village (share, and at
+   * most in metres, or the effigy of a far village would be behind the camera), turned
+   * by so much (radians), or the village would lie behind the effigy, and with this tilt.
+   */
+  look: { along: 0.35, mostM: 42, aside: 0.4, tilt: 1.05 },
+  /** "To the village" goes so high, or as high as the rank allows. */
+  homeM: 180,
+  /** So far from every village its button stands beside the compass while there is a limit. */
+  lostM: 500,
+  /** From this share of the limit on, zooming out slows down. */
+  softFrom: 0.7,
+} as const;
 
 export const TAP = {
   /** A press that moves no farther than this (px) is still a tap or a hold. */

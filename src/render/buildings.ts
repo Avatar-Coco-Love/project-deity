@@ -1,7 +1,7 @@
 /**
- * The huts, stores and fires of the settlements (M5-05), where the sim's layout has them. Two draw
- * calls: the buildings (one table of vertices, a row per model, as for the people) and the glow of
- * the fires at night. Render only. See docs/ARCHITECTURE.md, "Buildings".
+ * The huts, stores and fires of the settlements (M5-05), where the sim's layout has them. Three draw
+ * calls: the buildings (one table of vertices, a row per model, as for the people), the glow of the
+ * fires at night and the smoke over them. Render only. See docs/ARCHITECTURE.md, "Buildings".
  */
 
 import * as THREE from 'three';
@@ -35,10 +35,16 @@ const THERE_PX = 6.5;
 const GLOW_M = 3.2;
 const GLOW_PX = 7;
 const POOL_M = 14;
+/** The smoke of a fire (M5-39): it is seen over the trees from the effigy. Metres. */
+const SMOKE = { fromM: 2, heightM: 60, leanM: 22, widthM: [2, 12] } as const;
 /** The ground under a fire is looked at so far from its middle (metres). */
 const FIRE_FOOT_M = 1.5;
-/** Of the glows of all fires, kept apart. */
-const GLOW_TRIANGLES = 60;
+/** Of the glows and the smoke of all fires, kept apart. */
+const GLOW_TRIANGLES = 120;
+/** The ribbon of the smoke is so many pieces long. */
+const SMOKE_STEPS = 6;
+/** All waves of the smoke are multiples of 0.01 per metre and rise by 2.2 m/s: 2 pi / 0.022. */
+const SMOKE_PERIOD_S = (2 * Math.PI) / 0.022;
 /** How far firelight reaches onto walls (metres). */
 const FIRELIGHT_M = 13;
 
@@ -301,6 +307,54 @@ void main() {
 }
 `;
 
+const SMOKE_VERTEX = /* glsl */ `
+uniform float uPlanetRadius;
+uniform vec3 uSunDir;
+// Camera-relative place of the fire (m); opacity.
+attribute vec4 iPos;
+varying mediump vec2 vAt;
+varying mediump vec2 vShade;
+varying float vRise;
+${FOG_GLSL}
+${NIGHT_GLSL}
+void main() {
+  float toWorld = uPlanetRadius / ${f(PLANET_RADIUS_M)};
+  vec3 up = normalize(cameraPosition + iPos.xyz * toWorld);
+  // Always the same light wind, along the ground.
+  vec3 wind = normalize(cross(up, vec3(0.36, 0.48, 0.8)));
+  float h = position.y;
+  vec3 at = iPos.xyz + up * (${f(SMOKE.fromM)} + ${f(SMOKE.heightM)} * h) + wind * (${f(SMOKE.leanM)} * h * h);
+  vec3 side = cross(up, normalize(at));
+  // Straight from above there is no side to show.
+  float flat_ = length(side);
+  at += side / max(flat_, 1e-3) * position.x * mix(${f(SMOKE.widthM[0])}, ${f(SMOKE.widthM[1])}, h);
+  vAt = position.xy;
+  vRise = ${f(SMOKE.heightM)} * h;
+  vShade = vec2(iPos.w * fogLife(fogValue(up)) * smoothstep(0.1, 0.4, flat_), nightAt(dot(up, uSunDir)));
+  gl_Position = projectionMatrix * vec4(mat3(viewMatrix) * at * toWorld, 1.0);
+}
+`;
+
+const SMOKE_FRAGMENT = /* glsl */ `
+uniform float uTime;
+varying mediump vec2 vAt;
+varying mediump vec2 vShade;
+varying float vRise;
+void main() {
+  // Puffs that rise by 2.2 m/s and sway more the higher they are.
+  float t = vRise - 2.2 * uTime;
+  mediump float sway = vAt.y * (0.28 * sin(0.23 * t) + 0.14 * sin(0.61 * t + 1.7));
+  mediump float puff = 0.72 + 0.2 * sin(0.9 * t) + 0.08 * sin(2.3 * t + 0.6);
+  mediump float d = 1.0 - abs(vAt.x - sway) / (0.7 * puff);
+  mediump float a = smoothstep(0.0, 1.0, d) * smoothstep(0.0, 0.06, vAt.y);
+  a *= 0.85 * (1.0 - vAt.y * vAt.y) * vShade.x;
+  if (a <= 0.004) discard;
+  gl_FragColor = vec4(mix(vec3(0.6, 0.61, 0.64), vec3(0.025, 0.03, 0.045), vShade.y), a);
+  #include <tonemapping_fragment>
+  #include <colorspace_fragment>
+}
+`;
+
 interface Standing extends InTheWay {
   readonly row: number;
   readonly village: VillageLayout;
@@ -464,10 +518,47 @@ export function createBuildingLayer(options: BuildingLayerOptions): BuildingLaye
     ],
     capacity: 4,
   });
+  const ribbon = new THREE.BufferGeometry();
+  const steps = SMOKE_STEPS;
+  ribbon.setAttribute(
+    'position',
+    new THREE.BufferAttribute(
+      Float32Array.from({ length: 6 * (steps + 1) }, (_, i) =>
+        i % 3 === 0 ? (i % 6 === 0 ? -1 : 1) : i % 3 === 1 ? Math.floor(i / 6) / steps : 0,
+      ),
+      3,
+    ),
+  );
+  ribbon.setIndex(
+    Array.from({ length: steps }, (_, i) =>
+      [0, 1, 3, 0, 3, 2].map((corner) => 2 * i + corner),
+    ).flat(),
+  );
+  const time = { value: 0 };
+  const smoke = new InstancePool({
+    name: 'smoke',
+    geometry: ribbon,
+    material: new THREE.ShaderMaterial({
+      name: 'smoke',
+      uniforms: {
+        uPlanetRadius: shared.uPlanetRadius,
+        uSunDir: shared.uSunDir,
+        uTime: time,
+        ...fog,
+      },
+      vertexShader: SMOKE_VERTEX,
+      fragmentShader: SMOKE_FRAGMENT,
+      transparent: true,
+      side: THREE.DoubleSide,
+      depthWrite: false,
+    }),
+    attributes: [{ name: 'iPos', itemSize: 4, type: 'float32' }],
+    capacity: 4,
+  });
   const object = new THREE.Group();
   object.name = 'buildings';
-  object.add(pool.mesh, glows.mesh);
-  pool.mesh.visible = glows.mesh.visible = false;
+  object.add(pool.mesh, glows.mesh, smoke.mesh);
+  pool.mesh.visible = glows.mesh.visible = smoke.mesh.visible = false;
 
   let layouts: readonly VillageLayout[] = [];
   const known = new Map<VillageLayout, Standing[]>();
@@ -548,6 +639,7 @@ export function createBuildingLayer(options: BuildingLayerOptions): BuildingLaye
       reserved = 0;
       pool.begin();
       glows.begin();
+      smoke.begin();
       const cam = camera.position;
       const near: Standing[] = [];
       if (show) {
@@ -565,6 +657,8 @@ export function createBuildingLayer(options: BuildingLayerOptions): BuildingLaye
       reserved = near.length * pool.trianglesPerInstance;
       turn++;
       flicker.value = 0.1 * Math.sin(nowS * 9) + 0.07 * Math.sin(nowS * 23);
+      // A whole number of its waves, so that nothing jumps when it begins anew.
+      time.value = nowS % SMOKE_PERIOD_S;
       halfViewport.value.set(width / 2, height / 2);
       near.forEach((b) => {
         // One of them a frame: the ground changes with the detail drawn and under the god's hand.
@@ -587,6 +681,7 @@ export function createBuildingLayer(options: BuildingLayerOptions): BuildingLaye
         pool.array('iBuild').set([b.row, deep, lit ? b.fireM : -1, b.shade], 4 * i);
         pool.array('iSoot').set([b.houses.some((h) => struck.has(h)) ? 1 : 0], i);
         if (b.row !== FIRE || !lit) return;
+        smoke.array('iPos').set([...at, fade], 4 * smoke.reserve(1));
         const up = [b.at.x, b.at.y, b.at.z];
         const px = Math.max(GLOW_PX, (GLOW_M * focal) / b.distance);
         const glow = (
@@ -611,11 +706,12 @@ export function createBuildingLayer(options: BuildingLayerOptions): BuildingLaye
       });
       pool.end();
       glows.end();
-      reserved += glows.triangles;
+      smoke.end();
+      reserved += glows.triangles + smoke.triangles;
       stats = {
         buildings: pool.count,
         fires: glows.count / 2,
-        triangles: pool.triangles + glows.triangles,
+        triangles: pool.triangles + glows.triangles + smoke.triangles,
       };
     },
     shown: () =>
@@ -630,7 +726,7 @@ export function createBuildingLayer(options: BuildingLayerOptions): BuildingLaye
         })),
     dispose() {
       texture.dispose();
-      for (const p of [pool, glows]) {
+      for (const p of [pool, glows, smoke]) {
         p.dispose();
         (p.mesh.material as THREE.Material).dispose();
       }

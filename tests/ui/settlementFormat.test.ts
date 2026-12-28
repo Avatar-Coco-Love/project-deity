@@ -5,6 +5,7 @@ import {
   settledNotice,
   skyText,
   storesText,
+  villageRankNotice,
 } from '../../src/ui/settlementFormat';
 
 const hands = { adults: 10, children: 0 };
@@ -42,6 +43,13 @@ describe('texts about a settlement', () => {
     expect(settledNotice(36, true).text).toMatch(/^36 people came to your effigy/);
     expect(settledNotice(1, true).text).toMatch(/^1 person came/);
     expect(settledNotice(36, false).text).toMatch(/^36 people found a new home/);
+  });
+
+  it('tell what a whisper sees, and once that the god has grown (M5-39)', () => {
+    expect(settledNotice(36, true, true).text).toMatch(/only a whisper.*smoke of their village/);
+    const rise = (): void => undefined;
+    expect(villageRankNotice(rise).action).toEqual({ label: 'Rise', run: rise });
+    expect(villageRankNotice(null).action).toBeUndefined();
   });
 
   it('tell once that there is no place, however often the search starts again', () => {

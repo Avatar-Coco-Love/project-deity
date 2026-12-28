@@ -82,12 +82,12 @@ describe('building meshes', () => {
 });
 
 describe('the buildings of a settlement', () => {
-  it('are drawn in two calls within their triangles, however many houses there are', () => {
+  it('are drawn in three calls within their triangles, however many houses there are', () => {
     for (const houses of [1, 5, 40]) {
       const { layer, frame } = setup();
       layer.setVillages([town(houses)]);
       frame();
-      expect(layer.object.children).toHaveLength(2);
+      expect(layer.object.children).toHaveLength(3);
       expect(layer.stats.buildings).toBe(Math.min(13, houses) + 2);
       expect(layer.stats.triangles).toBeLessThanOrEqual(BUILDING_TRIANGLES);
       expect(layer.reservedTriangles).toBe(layer.stats.triangles);
@@ -162,9 +162,14 @@ describe('the buildings of a settlement', () => {
         0,
       );
     }
+    const smoke = layer.object.children[2] as THREE.Mesh;
+    expect(smoke.visible).toBe(true);
+    // It rises from the fire.
+    expect([...array(2, 'iPos').slice(0, 3)]).toEqual([...array(0, 'iPos').slice(0, 3)]);
     layer.setBurning(() => false);
     frame();
     expect(layer.stats.fires).toBe(0);
+    expect(smoke.visible).toBe(false);
     expect(array(0, 'iBuild')[2]).toBeLessThan(0);
   });
 
@@ -188,7 +193,11 @@ describe('the buildings of a settlement', () => {
       (material as THREE.Material).addEventListener('dispose', () => gone.push(`material ${i}`));
     });
     layer.dispose();
-    expect(gone.sort()).toEqual(['geometry 0', 'geometry 1', 'material 0', 'material 1']);
+    const each = ['0', '1', '2'];
+    expect(gone.sort()).toEqual([
+      ...each.map((i) => `geometry ${i}`),
+      ...each.map((i) => `material ${i}`),
+    ]);
   });
 
   it('are readable at village height, where the tent sign gives way to them', () => {

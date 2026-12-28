@@ -388,3 +388,12 @@ Record decisions here as they are made. Format: `YYYY-MM-DD - decision - reason`
 - 2026-12-28 - M5-38 an answer names the oldest prayer as its cause, that it answered others too is derived - one cause per event stays enough and the chain to the dry spell whole.
 - 2026-12-28 - M5-38 rain by nature answers a prayer like that of the god, and who prayed leans to mercy either way - they cannot know.
 - 2026-12-28 - M5-38 an open prayer is a drop over the head, a line on the cards and one notice for the first of several - no new screen.
+- 2026-12-28 - M5-39 the god rises when a worship is over, not when the power is there - founders bring 15 to 20 power at once, so by power alone the first rank would be over in the second it began; so it comes after about 2 minutes and answers a prayer.
+- 2026-12-28 - M5-39 village rank from 6 power (mean devotion 25 with 24 adults) - more than one deed gives, well below a won village (15); to be tuned with the lone believer.
+- 2026-12-28 - M5-39 no height limit while no settlement has a home - in today's start the player looks for the place of the first effigy, and where no group finds a place another effigy must be possible anywhere.
+- 2026-12-28 - M5-39 whisper 120 m, village 350 m of range, soft from 70 % on - looked at on hilly, wooded and coastal planets: effigy, village and smoke; every hut and 160 m around.
+- 2026-12-28 - M5-39 developer mode and `?view=` have the whole zoom while they last, worlds from before for good - looking around is what they are for, and nothing is taken away.
+- 2026-12-28 - M5-39 the fire of a village smokes - the whisper is to see "the smoke of the village", and there was none.
+- 2026-12-28 - M5-39 raising further effigies waits for the village rank only where one stood at the start, and never where no effigy stands or no settlement has a home - no dead end.
+- 2026-12-28 - M5-39 "To the village" in the compass, and far from home under the limit a button of its own - low over the fog there is nothing to find the way by, and a menu has to be known.
+- 2026-12-28 - M5-39 an old world opened before its first effigy counts as an old one - its glimpse of the ground tells it from a new one.

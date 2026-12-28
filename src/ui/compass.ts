@@ -1,6 +1,6 @@
 /**
  * The compass (M5-53), bottom right beside the hand: its needle points north, a tap opens the
- * heights to fly to and the way back to north. Thin DOM; written only when something changed.
+ * heights to fly to, the way back to north and to the village. Far from it that way stands beside it. Thin DOM; written only when something changed.
  */
 
 import type { CameraStop } from '../render/cameraFeel';
@@ -12,16 +12,22 @@ import {
   POPOVER_STYLE,
   createShield,
 } from './hud';
+import { icon } from './icons';
 
 /** The button is this large (CSS px). */
 const COMPASS_PX = 48;
+
+const HOME_LABEL = 'To the village';
 
 /** Smaller turns are not worth a repaint (degrees). */
 const NEEDLE_STEP_DEG = 0.5;
 
 export interface Compass {
-  /** `heading`: of the view (radians, 0 = north is up); null hides it. */
-  update(heading: number | null): void;
+  /**
+   * `heading`: of the view (radians, 0 = north is up); null hides it. `isFar`: the village is out of
+   * sight, so the way back to it has a button of its own.
+   */
+  update(heading: number | null, isFar: boolean): void;
   dispose(): void;
 }
 
@@ -30,6 +36,9 @@ export interface CompassOptions {
   readonly stops: () => readonly CameraStop[];
   readonly onStop: (stop: CameraStop) => void;
   readonly onNorth: () => void;
+  /** Whether there is a village; asked whenever the list opens. */
+  readonly hasHome: () => boolean;
+  readonly onHome: () => void;
 }
 
 /** Turn of the needle (whole CSS degrees, clockwise) for a view heading in radians. */
@@ -75,7 +84,22 @@ export function createCompass(options: CompassOptions, corner: HTMLElement): Com
     'style="font:700 11px system-ui,-apple-system,sans-serif">N</text></svg>';
   const needle = button.firstElementChild as SVGElement;
   root.append(list, button);
-  corner.append(root);
+
+  const home = document.createElement('button');
+  home.type = 'button';
+  home.dataset['testid'] = 'to-village';
+  home.setAttribute('aria-label', HOME_LABEL);
+  Object.assign(home.style, BUTTON_STYLE, GLASS_STYLE, {
+    display: 'none',
+    placeItems: 'center',
+    width: `${COMPASS_PX}px`,
+    height: `${COMPASS_PX}px`,
+    borderRadius: '50%',
+    pointerEvents: 'auto',
+  } satisfies Partial<CSSStyleDeclaration>);
+  home.innerHTML = icon('village', 26);
+  home.addEventListener('click', options.onHome);
+  corner.append(home, root);
 
   let open = false;
   const item = (label: string, id: string, onPick: () => void): HTMLButtonElement => {
@@ -91,6 +115,7 @@ export function createCompass(options: CompassOptions, corner: HTMLElement): Com
       background: 'rgba(232, 234, 246, 0.12)',
       font: `600 15px/1 ${HUD_FONT}`,
       textAlign: 'left',
+      whiteSpace: 'nowrap',
     } satisfies Partial<CSSStyleDeclaration>);
     b.addEventListener('click', () => {
       set(false);
@@ -110,6 +135,7 @@ export function createCompass(options: CompassOptions, corner: HTMLElement): Com
     list.replaceChildren(
       ...stops.map((s) => item(s.label, `stop-${s.id}`, () => options.onStop(s))),
       item('Face north', 'stop-north', options.onNorth),
+      ...(options.hasHome() ? [item(HOME_LABEL, 'stop-home', options.onHome)] : []),
     );
   };
   button.addEventListener('click', () => set(!open));
@@ -123,8 +149,14 @@ export function createCompass(options: CompassOptions, corner: HTMLElement): Com
 
   let visible = false;
   let shown = Number.NaN;
+  let isHomeShown = false;
   return {
-    update(heading) {
+    update(heading, isFar) {
+      const showsHome = heading !== null && isFar;
+      if (showsHome !== isHomeShown) {
+        isHomeShown = showsHome;
+        home.style.display = showsHome ? 'grid' : 'none';
+      }
       if ((heading !== null) !== visible) {
         visible = heading !== null;
         root.style.display = visible ? 'block' : 'none';
@@ -138,6 +170,7 @@ export function createCompass(options: CompassOptions, corner: HTMLElement): Com
     },
     dispose() {
       shield.dispose();
+      home.remove();
       root.remove();
     },
   };

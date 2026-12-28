@@ -21,6 +21,7 @@ import {
   eventInfo,
   findEvent,
   generateGroup,
+  START_GLIMPSE_RAD,
   createSim,
   effigyCost,
   effigyFaithPerHour,
@@ -50,6 +51,7 @@ import { saveV5 } from './v5';
 import { saveV6 } from './v6';
 import { saveV7 } from './v7';
 import { saveV8 } from './v8';
+import { saveV9 } from './v9';
 import { sharedPlanet } from '../../support/sharedPlanet';
 
 const at = (eastM: number, northM = 0) =>
@@ -80,7 +82,9 @@ const noEdits = new Float64Array(0);
 const noBeliefs = new Int32Array(0);
 /** What a save from before version 8 gets (M5-37). */
 /** What a save from before version 9 gets (M5-38). */
-const noWorship = { worships: [], prayers: [] };
+/** What a save from before version 10 gets (M5-39): its zoom stays whole. */
+const noRanks = { rank: 'village', rules: { isZoomWhole: true, startsWithEffigy: false } };
+const noWorship = { worships: [], prayers: [], ...noRanks };
 const noMiracles = { showers: [], scorches: [], ...noWorship };
 /** What a save from before version 7 gets (M5-36). */
 const underSky = (save: Record<string, unknown>) => ({
@@ -587,6 +591,58 @@ describe('versions', () => {
     const again = resume(stored(captureSave({ view: sim.getView(), camera })));
     expect(state(again.getView())).toEqual(state(sim.getView()));
     expect(again.getView()).toMatchObject({ worships, prayers });
+  });
+
+  it('keeps everything in a save of version 9, and the whole zoom (M5-39)', () => {
+    const v9 = saveV9();
+    const save = stored(v9);
+    expect(save).toEqual({ ...v9, ...noRanks, version: SAVE_VERSION });
+    expect([save.worships.length, save.prayers.length]).toEqual([1, 1]);
+    const sim = resume(save);
+    const rises: unknown[] = [];
+    sim.on('RankRose', (e) => rises.push(e));
+    expect(sim.getView().power).toBeGreaterThan(5);
+    for (let i = 0; i < 1500; i++) sim.tick();
+    // Nothing opens that was never closed.
+    expect(rises).toEqual([]);
+    expect(sim.getView()).toMatchObject({ ...noRanks, canRaiseEffigies: true });
+  });
+
+  it('a world of version 9 that nobody has opened yet begins like a new one (M5-39)', () => {
+    const now = newWorldSave(7) as unknown as Record<string, unknown>;
+    const v9 = Object.fromEntries(
+      Object.entries(now).filter(([key]) => key !== 'rank' && key !== 'rules'),
+    );
+    expect(stored({ ...v9, version: 9 })).toEqual(stored(now));
+    expect(stored(now)).toMatchObject({
+      rank: 'whisper',
+      rules: { isZoomWhole: false, startsWithEffigy: false },
+    });
+  });
+
+  it('a world of version 9 without an effigy keeps the whole zoom once it was opened (M5-39)', () => {
+    // As `openGame` in main.ts does: a glimpse of the ground is the first thing in any world.
+    const fog = createFogGrid();
+    fog.reveal(at(0), START_GLIMPSE_RAD);
+    const { rank, rules, ...v9 } = captureSave({
+      view: createSim({ seed: 7, fog }).getView(),
+      camera: null,
+    });
+    expect([rank, rules.isZoomWhole, v9.effigies]).toEqual(['whisper', false, []]);
+    expect(stored({ ...v9, version: 9 })).toMatchObject(noRanks);
+  });
+
+  it('refuses a rank or rules it does not know (M5-39)', () => {
+    const save = newWorldSave(7);
+    for (const broken of [
+      { rank: 'king' },
+      { rank: undefined },
+      { rules: null },
+      { rules: { isZoomWhole: true } },
+      { rules: { isZoomWhole: 1, startsWithEffigy: false } },
+    ]) {
+      expect(readSave({ ...save, ...broken }).kind).toBe('unreadable');
+    }
   });
 
   it('has a migration from every older version', () => {
