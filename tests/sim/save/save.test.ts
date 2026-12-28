@@ -2,7 +2,7 @@ import { describe, expect, it } from 'vitest';
 import { TIME_SPEEDS } from '../../../src/shared/commands';
 import { latLonToVec3 } from '../../../src/shared/cubeSphere';
 import { PLANET_RADIUS_M } from '../../../src/shared/scale';
-import type { EntityId } from '../../../src/shared/types';
+import type { EntityId, SurfacePoint } from '../../../src/shared/types';
 import {
   FAITH_UNITS,
   EMPTY_CHRONICLE,
@@ -47,6 +47,7 @@ import { saveV3 } from './v3';
 import { saveV4 } from './v4';
 import { saveV5 } from './v5';
 import { saveV6 } from './v6';
+import { saveV7 } from './v7';
 import { sharedPlanet } from '../../support/sharedPlanet';
 
 const at = (eastM: number, northM = 0) =>
@@ -75,6 +76,8 @@ type Mutable = Record<string, any>;
 
 const noEdits = new Float64Array(0);
 const noBeliefs = new Int32Array(0);
+/** What a save from before version 8 gets (M5-37). */
+const noMiracles = { showers: [], scorches: [] };
 /** What a save from before version 7 gets (M5-36). */
 const underSky = (save: Record<string, unknown>) => ({
   settlements: (save['settlements'] as object[]).map((s) => ({
@@ -82,6 +85,7 @@ const underSky = (save: Record<string, unknown>) => ({
     sky: { since: save['tick'], wetness: 1, dry: null, storm: null, rain: null },
   })),
   weather: null,
+  ...noMiracles,
 });
 const camera = { lat: 0.3, lon: -2, distance: 1.02, heading: 1 };
 
@@ -103,6 +107,8 @@ function played(): Sim {
     ['raiseLand', 210],
     ['lowerLand', 230],
     ['raiseLand', 600],
+    ['rain', 100],
+    ['lightning', 300],
   ] as const) {
     sim.enqueue({ type: 'CastMiracle', miracle, target: at(east, 150) });
     sim.tick();
@@ -334,6 +340,7 @@ describe('versions', () => {
       nextIds: { effigy: 3, settlement: 1, house: 1, person: 1 },
       beliefs: noBeliefs,
       weather: null,
+      ...noMiracles,
     });
     const view = resume(save).getView();
     expect(view).toMatchObject({ seed: 'atlantis', tick: 34567, timeSpeed: 10 });
@@ -537,6 +544,24 @@ describe('versions', () => {
     expect(state(again.getView())).toEqual(state(sim.getView()));
   });
 
+  it('keeps everything in a save of version 7, a dry spell and the weather included (M5-37)', () => {
+    const v7 = saveV7();
+    const save = stored(v7);
+    expect(save).toEqual({ ...v7, ...noMiracles, version: SAVE_VERSION });
+    expect(save.weather?.cells).toHaveLength(2 * 6 * 32 * 32);
+    const sim = resume(save);
+    const [home] = sim.getView().settlements;
+    expect(home?.sky.dry).toBe(43300);
+    sim.enqueue({ type: 'CastMiracle', miracle: 'rain', target: home?.home as SurfacePoint });
+    sim.tick();
+    const last = sim.getView().chronicle.events.at(-1);
+    expect(last).toMatchObject({ kind: EventKind.Rain });
+    expect(last?.cause).not.toBeNull();
+    for (let i = 0; i < 1000; i++) sim.tick();
+    const again = resume(stored(captureSave({ view: sim.getView(), camera })));
+    expect(state(again.getView())).toEqual(state(sim.getView()));
+  });
+
   it('has a migration from every older version', () => {
     expect(Object.keys(MIGRATIONS)).toEqual(
       Array.from({ length: SAVE_VERSION - 1 }, (_, i) => String(i + 1)),
@@ -735,6 +760,27 @@ describe('data that is not a sound save', () => {
     ) as unknown as Mutable;
     expect(readSave(save).kind).toBe('ok');
     spoil(save['whereabouts'][0]);
+    expect(readSave(save)).toMatchObject({ kind: 'unreadable' });
+  });
+
+  it.each<[string, (s: Mutable) => void]>([
+    ['no showers', (s) => delete s['showers']],
+    ['a shower that is over', (s) => (s['showers'][0].until = s['tick'])],
+    ['a shower without end', (s) => (s['showers'][0].until += 1e6)],
+    ['a shower to come', (s) => (s['showers'][0].from = s['tick'] + 1)],
+    ['a shower over everything', (s) => (s['showers'][0].radius = 7)],
+    ['a shower nowhere', (s) => (s['showers'][0].center = { x: 2, y: 0, z: 0 })],
+    ['too many showers', (s) => (s['showers'] = Array(99).fill(s['showers'][0]))],
+    ['no scorches', (s) => (s['scorches'] = null)],
+    ['a scorch to come', (s) => (s['scorches'][0].tick = 1e9)],
+    ['a scorch nowhere', (s) => (s['scorches'][0].at = null)],
+    ['a scorch at a house to come', (s) => (s['scorches'][0].house = 9999)],
+  ])('is refused: %s (M5-37)', (_, spoil) => {
+    const save = structuredClone(
+      captureSave({ view: played().getView(), camera }),
+    ) as unknown as Mutable;
+    expect(readSave(save).kind).toBe('ok');
+    spoil(save);
     expect(readSave(save)).toMatchObject({ kind: 'unreadable' });
   });
 

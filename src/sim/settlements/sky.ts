@@ -26,10 +26,23 @@ export const newSky = (since: Tick): Sky =>
 /** An hour in which nothing was out of the ordinary. */
 export const ORDINARY: Omit<PlaceHour, 'id'> = Object.freeze({ rain: 100, fell: 0, storm: 0 });
 
+/**
+ * What showers of the god add to an hour (M5-37), of which the weather knows nothing; null: none.
+ * `percent`: of the normal rain. `goesOn`: one still falls after this hour.
+ */
+export type ShowerHour = { readonly percent: number; readonly goesOn: boolean } | null;
+
 /** The sky after one more hour, known at `tick`. The same object if nothing has changed. */
-export function skyAfter(sky: Sky, hour: Omit<PlaceHour, 'id'>, tick: Tick): Sky {
+export function skyAfter(
+  sky: Sky,
+  hour: Omit<PlaceHour, 'id'>,
+  tick: Tick,
+  shower: ShowerHour = null,
+): Sky {
   const { memoryHours, dry, storm, rain } = SKY;
-  const wetness = sky.wetness + (hour.rain / 100 - sky.wetness) / memoryHours;
+  const fallen = hour.rain + (shower?.percent ?? 0);
+  const wetness = sky.wetness + (fallen / 100 - sky.wetness) / memoryHours;
+  const rains = hour.rain >= rain.from && hour.fell >= rain.fell;
   /** It goes on until it ends, and then begins anew. */
   const flag = (since: Tick | null, begins: boolean, ends: boolean): Tick | null =>
     since !== null ? (ends ? null : since) : begins ? tick : null;
@@ -40,8 +53,9 @@ export function skyAfter(sky: Sky, hour: Omit<PlaceHour, 'id'>, tick: Tick): Sky
     storm: flag(sky.storm, hour.storm >= storm.from, hour.storm < storm.until),
     rain: flag(
       sky.rain,
-      hour.rain >= rain.from && hour.fell >= rain.fell,
-      hour.rain < rain.until || hour.fell < rain.fell / 2,
+      rains || shower?.goesOn === true,
+      // When a shower ends, it rains on only if it would have begun to by itself.
+      shower ? !shower.goesOn && !rains : hour.rain < rain.until || hour.fell < rain.fell / 2,
     ),
   };
   const same =
@@ -73,8 +87,8 @@ export function readSky(raw: unknown, now: Tick): Sky {
   const { since, wetness, dry, storm, rain } = raw as Record<string, unknown>;
   const at = (x: unknown): Tick =>
     typeof x === 'number' && Number.isInteger(x) && x >= 0 && x <= now ? x : fail('sky');
-  // An hour counts at most `PlaceHour.rain` = 2,000 percent.
-  if (typeof wetness !== 'number' || !(wetness >= 0 && wetness <= 20)) return fail('sky');
+  // An hour counts at most `PlaceHour.rain` = 2,000 percent, and what showers add.
+  if (typeof wetness !== 'number' || !(wetness >= 0 && wetness <= 100)) return fail('sky');
   return Object.freeze({
     since: at(since),
     wetness,

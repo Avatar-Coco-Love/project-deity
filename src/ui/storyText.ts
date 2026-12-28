@@ -25,6 +25,8 @@ interface StoryWords {
    * for `who`, `{n}` for `amount`. Only the size may grow, never whom it happened to or where.
    */
   readonly told: readonly [string, string, string, string];
+  /** The same where `who[0]`, a settlement, is missing: it happened somewhere near (M5-37). */
+  readonly elsewhere?: readonly [string, string, string, string];
   /** What truly happened, if that takes other words than `told[0]`. */
   readonly truly?: string;
   /** The first of `numbers` in words. */
@@ -195,6 +197,12 @@ export const STORIES = {
       'Rain came when the last jar was empty.',
       'Rain came at the last hour and saved them all.',
     ],
+    elsewhere: [
+      'Rain fell not far from here.',
+      'Rain poured down not far from here.',
+      'So much rain fell near here that the ground became a lake.',
+      'So much rain fell near here as if the sky had broken.',
+    ],
     truly: 'Rain came to the village{n}.',
     amount: (n) =>
       n < 25 ? '' : n < 75 ? ', where it had been dry' : ', where it had been very dry',
@@ -215,6 +223,40 @@ export const STORIES = {
     thinks: {
       [Reading.Wrath]: 'Thinks you kept the rain back in anger.',
       [Reading.Neglect]: 'Thinks you could have sent rain and did not.',
+      [Reading.Chance]: 'Thinks it was only the weather.',
+    },
+  },
+  [EventKind.Lightning]: {
+    told: [
+      'Lightning struck the village{n}.',
+      'Lightning struck and shook every hut in the village.',
+      'Lightning struck and nearly set the whole village on fire.',
+      'Lightning struck until the night was as bright as day.',
+    ],
+    elsewhere: [
+      'Lightning struck not far from here{n}.',
+      'Lightning split the ground not far from here.',
+      'Lightning tore a hole into the land not far from here.',
+      'Lightning struck near here until the ground burned.',
+    ],
+    amount: (n) => (n < 2 ? '' : n === 2 ? ' twice' : ` ${n} times`),
+    thinks: {
+      [Reading.Wrath]: 'Thinks it was your anger.',
+      [Reading.Wonder]: 'Thinks you were showing your might.',
+      [Reading.Mercy]: 'Thinks you struck those who had earned it.',
+      [Reading.Chance]: 'Thinks it was only the weather.',
+    },
+  },
+  [EventKind.DrySpellOver]: {
+    told: [
+      'The dry spell came to an end.',
+      'The dry spell ended, and the jars were full again.',
+      'The dry spell ended just before the last jar was empty.',
+      'The dry spell ended when all hope was gone.',
+    ],
+    thinks: {
+      [Reading.Mercy]: 'Thinks you gave the rain back to them.',
+      [Reading.Wonder]: 'Thinks the rain obeys you.',
       [Reading.Chance]: 'Thinks it was only the weather.',
     },
   },
@@ -282,16 +324,28 @@ function fill(words: string, { kind, who, numbers }: StoryEvent, people: People)
   return text.charAt(0).toUpperCase() + text.slice(1);
 }
 
+const wordsFor = ({ kind, who }: StoryEvent): StoryWords['told'] => {
+  const { told, elsewhere } = storyOf(kind);
+  return who[0] === null && elsewhere ? elsewhere : told;
+};
+
 /** The event as told in a story that has grown `grown` times, 0-3. */
 export function toldText(event: StoryEvent, grown: number, people: People): string {
-  const { told } = storyOf(event.kind);
+  const told = wordsFor(event);
   return fill(told[grown] ?? told[3], event, people);
 }
 
 /** What truly happened. */
 export function factText(event: StoryEvent, people: People): string {
-  const { told, truly } = storyOf(event.kind);
-  return fill(truly ?? told[0], event, people);
+  const told = wordsFor(event);
+  const { truly, elsewhere } = storyOf(event.kind);
+  // `truly` speaks of the village.
+  if (truly === undefined || told === elsewhere) {
+    const house = event.kind === EventKind.Lightning ? event.who[1] : null;
+    const hut = house ? ' It hit a hut of {1}.' : '';
+    return fill(told[0] + hut, event, people);
+  }
+  return fill(truly, event, people);
 }
 
 /** What they think of an event of this kind; null: of one the player may not know. */
