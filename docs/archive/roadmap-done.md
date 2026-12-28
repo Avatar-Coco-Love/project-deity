@@ -456,6 +456,14 @@ Design: "Fog of war" and "Save system" in ARCHITECTURE.md; followers do not exis
   Done (2026-12-27): `MIN_RANGE_M` 8 m, anywhere and at any angle; the clearance shrinks with the range, the look goes over to 1 m above the ground (`CLOSE_UP`); Follow comes to 8 m, tilts up over a slope between and goes with the person as drawn; Ground of the compass 25 m; plants, huts and statues around the camera or between it and what it looks at are seen through (`sight.ts`); people at one size at every height, a dot over each from afar (`people/marks.ts`). See "Close to a person" in [rendering](../systems/rendering.md).
   Left over: how it feels on a phone, and what the pixels thrown away near the ground cost its graphics chip (M5-46); grass at true size and density (M3-28); shadows under people (M3-32); animals still change size with the height (M3-34).
 
+- [x] **M5-56 - Developer mode**
+  Goal: players see a game, the owner also sees the tools.
+  Acceptance: one switch, off by default, that is easy to reach on a phone and remembered on the device; off, the menu and the cards show nothing meant for development (performance figures, raw values, coordinates, overlays that are no help in playing: list each and decide); on, all of it as today; `?perf` and the other flags still work. It changes what is shown, never the sim or a save. Tests: what shows with and without, the setting kept.
+  Notes: "Developer mode" in DESIGN.md.
+  Depends on: no other task.
+  Done (2026-12-28): the last group of the menu's page has the switch, kept on the device; off, no performance figures, raw rows, coordinates or overlays of how the planet was made, and density legends read "Few" to "Many"; `?perf` has it on for a visit. What shows when: "Developer mode" in [world-queries](../systems/world-queries.md).
+  Left over: the 10x and 100x buttons (M5-48); whether the overlays that are left are the right ones for playing (M5-46).
+
 ## Design tasks
 
 - [x] **D-01 - Chronicle, beliefs and where people think**

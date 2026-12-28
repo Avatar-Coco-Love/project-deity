@@ -1,10 +1,13 @@
 /**
  * Map overlay selector, on the menu's page (M4-08, M5-55), and legend (M2-04), top right of the
  * screen. A native `<select>` (the phone's own picker: large touch targets, accessible) plus a legend
- * card with the ramp, min/max (and centre) in display units, and a cross that turns the overlay off. Plain DOM; legend text comes from `legendModel` (pure, tested).
+ * card with the ramp, min/max (and centre) in display units, and a cross that turns the overlay off.
+ * Which overlays and how exact a legend goes by developer mode (`overlaysFor`, M5-56). Plain DOM; legend
+ * text comes from `legendModel` (pure, tested).
  */
 
 import type { OverlayChoice, OverlaySpec } from '../world/overlay';
+import { type DeveloperView, overlaysFor } from './developerMode';
 import { BUTTON_STYLE } from './hud';
 import { icon } from './icons';
 import { legendModel } from './inspectorFormat';
@@ -22,8 +25,11 @@ export interface OverlayControl {
 }
 
 export interface OverlayControlOptions {
-  /** Called with the new overlay (null = off) when the player changes it. */
+  /** Called with the new overlay (null = off), also when the selected one is no longer offered. */
   readonly onChange: (overlay: OverlaySpec | null) => void;
+  /** The player picked one. */
+  readonly onPick?: () => void;
+  readonly developer: DeveloperView;
   /** Where the selector goes. */
   readonly menu: HTMLElement;
 }
@@ -109,6 +115,8 @@ export function createOverlayControl(
   root.append(legend);
   parent.append(root);
 
+  let all: readonly OverlayChoice[] = [];
+  /** Those that are offered. */
   let choices: readonly OverlayChoice[] = [];
   let selected: OverlaySpec | null = null;
 
@@ -117,7 +125,7 @@ export function createOverlayControl(
       legend.style.display = 'none';
       return;
     }
-    const m = legendModel(selected);
+    const m = legendModel(selected, options.developer.on);
     legendTitle.textContent = m.title;
     bar.style.background = m.gradient;
     minEl.textContent = m.minText;
@@ -147,6 +155,7 @@ export function createOverlayControl(
   const pick = (): void => {
     selected = choices.find((c) => c.id === select.value)?.spec() ?? null;
     renderLegend();
+    options.onPick?.();
     options.onChange(selected);
   };
   select.addEventListener('change', pick);
@@ -155,24 +164,25 @@ export function createOverlayControl(
     pick();
   });
 
-  render();
+  const update = (): void => {
+    choices = overlaysFor(options.developer.on, all);
+    const still = selected && (choices.find((c) => c.id === selected?.id)?.spec() ?? null);
+    const changed = still !== selected;
+    selected = still;
+    render();
+    if (changed) options.onChange(selected);
+  };
+  const unwatch = options.developer.watch(update);
   return {
     setOptions(next) {
-      choices = next;
-      if (selected) {
-        const still = next.find((c) => c.id === selected?.id)?.spec() ?? null;
-        const changed = still !== selected;
-        selected = still;
-        render();
-        if (changed) options.onChange(selected);
-      } else {
-        render();
-      }
+      all = next;
+      update();
     },
     get selected() {
       return selected;
     },
     dispose() {
+      unwatch();
       field.remove();
       root.remove();
     },

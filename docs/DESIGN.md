@@ -289,7 +289,7 @@ Faith comes too fast for what there is to spend it on (owner). One effigy gives 
 - Slower must not mean only more waiting: until rain and lightning exist, shaping land is most of what one can do.
 
 ### Developer mode
-One switch, off by default (owner's idea). Off, only the game is seen. On, the tools appear: performance figures, raw values and coordinates, map overlays, 10x and 100x, later "make it rain" or "give faith". It changes what is shown and offered, never the rules. (M5-56.)
+One switch, off by default (owner's idea). Off, only the game is seen. On, the tools appear: performance figures, raw values and coordinates, the map overlays that are no help in playing, 10x and 100x (M5-48), later "make it rain" or "give faith". It changes what is shown and offered, never the rules. (M5-56.)
 
 ## Decisions made for the owner (2026-12-22)
 The owner delegated these; the owner can change any of them, best before the milestone named.

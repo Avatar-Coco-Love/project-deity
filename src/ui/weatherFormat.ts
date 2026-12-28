@@ -1,5 +1,5 @@
 /**
- * Weather in words, and the raw weather rows of the inspector (M2-10, with `?perf`): the weather at
+ * Weather in words, and the raw weather rows of the inspector (M2-10, in developer mode): the weather at
  * the tapped point and its river's flow. Pure (no DOM), so it is unit-tested.
  */
 

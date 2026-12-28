@@ -2,6 +2,7 @@ import { afterEach, beforeEach, describe, expect, it, vi } from 'vitest';
 import { TAP } from '../../src/render/cameraFeel';
 import { createCameraControl } from '../../src/ui/cameraControl';
 import { CAMERA_KEY, createCameraSetting } from '../../src/ui/cameraSetting';
+import type { DeveloperView } from '../../src/ui/developerMode';
 import { guardWorld } from '../../src/ui/hud';
 import { createMenu } from '../../src/ui/menu';
 import { createOverlayControl } from '../../src/ui/overlayControl';
@@ -23,6 +24,14 @@ afterEach(() => {
   for (let i = 0; i < 3; i++) page.send('keydown', page.body, { key: 'Escape' });
   vi.useRealTimers();
 });
+
+const developer: DeveloperView = {
+  on: true,
+  watch(listener) {
+    listener(true);
+    return () => {};
+  },
+};
 
 const pressed = (id: string) => page.find(id).getAttribute('aria-pressed') === 'true';
 
@@ -81,10 +90,9 @@ describe("the menu's page (M5-55)", () => {
     const menu = createMenu();
     const chosen: (string | null)[] = [];
     const control = createOverlayControl({
-      onChange: (o) => {
-        menu.closeAfterPick();
-        chosen.push(o?.id ?? null);
-      },
+      onPick: () => menu.closeAfterPick(),
+      onChange: (o) => chosen.push(o?.id ?? null),
+      developer,
       menu: menu.groups.map,
     });
     const { id, label } = TERRAIN_ELEVATION_OVERLAY;
@@ -151,7 +159,7 @@ describe("the menu's page (M5-55)", () => {
       pool: { workers: 1, inFlight: 0, queued: 0, built: 1, meanBuildMs: 1, usingFallback: false },
     };
     const menu = createMenu();
-    const hud = createPerfHud({ counters: () => counters, menu: menu.groups.display });
+    const hud = createPerfHud({ counters: () => counters, developer, menu: menu.groups.developer });
     page.tap('menu');
     expect([pressed('perf-off'), hud.visible]).toEqual([true, false]);
     page.tap('perf-on');

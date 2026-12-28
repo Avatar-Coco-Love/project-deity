@@ -9,6 +9,8 @@ import { MENU_BUTTON_STYLE } from './menu';
 export interface MenuChoice<V extends string> {
   /** Shows `value` as the one that is on. */
   show(value: V): void;
+  /** Whether it is on the page at all. */
+  offer(offered: boolean): void;
   dispose(): void;
 }
 
@@ -75,5 +77,11 @@ export function createMenuChoice<V extends string>(options: MenuChoiceOptions<V>
     }
   };
   show(options.value);
-  return { show, dispose: () => root.remove() };
+  return {
+    show,
+    offer(offered) {
+      root.style.display = offered ? 'block' : 'none';
+    },
+    dispose: () => root.remove(),
+  };
 }

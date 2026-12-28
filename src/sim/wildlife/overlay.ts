@@ -11,6 +11,7 @@ import { GUILD_NAMES, SPECIES, type SpeciesInfo } from './species';
 import type { WildlifeView } from './view';
 
 const PREFIX = 'wildlife:';
+export const isWildlifeOverlay = (id: string): boolean => id.startsWith(PREFIX);
 /** Densities down to 1 / this of the maximum are shown; sparser regions keep the terrain colour. */
 const RANGE = 300;
 
@@ -87,7 +88,7 @@ export function wildlifeOverlayField(
   planetGrid: PlanetGrid,
   species: readonly SpeciesInfo[] = SPECIES,
 ): Float32Array | null {
-  if (!view || !overlayId.startsWith(PREFIX)) return null;
+  if (!view || !isWildlifeOverlay(overlayId)) return null;
   const guild = Number(overlayId.slice(PREFIX.length));
   const { grid, current } = view;
   const density = new Float32Array(grid.cellCount);

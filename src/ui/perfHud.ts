@@ -1,12 +1,13 @@
 /**
  * Perf HUD (M1-08): a toggleable panel at the left with FPS, frame work, triangles, draw
  * calls, chunk and worker counts, heap and planet generation time, budget violations in red.
- * Toggle: "Performance figures" on the menu's page (M4-08, M5-55), the backquote key, or `?perf=1` to start visible. Thin DOM
- * over `perfStats.ts` (pure, tested). Frames are recorded every frame (O(1), no allocation); the
+ * In developer mode only (M5-56). Toggle: "Performance figures" on the menu's page (M4-08, M5-55),
+ * the backquote key, or `?perf=1` to start visible. Thin DOM over `perfStats.ts` (pure, tested). Frames are recorded every frame (O(1), no allocation); the
  * DOM is rewritten at most {@link PERF_HUD_REFRESH_MS} apart and only while visible.
  * See docs/ARCHITECTURE.md, "Perf HUD".
  */
 
+import type { DeveloperView } from './developerMode';
 import { createMenuChoice } from './menuChoice';
 import {
   FrameStats,
@@ -24,7 +25,9 @@ const PERF_HUD_REFRESH_MS = 250;
 export interface PerfHudOptions {
   /** Renderer and chunk counters, read when the HUD refreshes (and by `snapshot()`). */
   readonly counters: () => PerfCounters;
-  /** Start visible. Default false. */
+  /** Off: neither the panel nor its toggle is there. */
+  readonly developer: DeveloperView;
+  /** Start visible (in developer mode). Default false. */
   readonly visible?: boolean;
   /** Where the toggle goes. */
   readonly menu: HTMLElement;
@@ -135,6 +138,7 @@ export function createPerfHud(options: PerfHudOptions): PerfHud {
   };
 
   const onKey = (e: KeyboardEvent): void => {
+    if (!options.developer.on) return;
     if (e.code !== 'Backquote' || e.repeat || e.ctrlKey || e.metaKey || e.altKey) return;
     const t = e.target;
     if (t instanceof HTMLInputElement || t instanceof HTMLTextAreaElement) return;
@@ -142,7 +146,11 @@ export function createPerfHud(options: PerfHudOptions): PerfHud {
   };
   window.addEventListener('keydown', onKey);
 
-  if (options.visible) toggle(true);
+  const unwatch = options.developer.watch((on) => {
+    choice.offer(on);
+    if (!on) toggle(false);
+  });
+  if (options.visible && options.developer.on) toggle(true);
 
   return {
     frame(startMs, workMs) {
@@ -163,6 +171,7 @@ export function createPerfHud(options: PerfHudOptions): PerfHud {
       return visible;
     },
     dispose() {
+      unwatch();
       window.removeEventListener('keydown', onKey);
       choice.dispose();
       panel.remove();

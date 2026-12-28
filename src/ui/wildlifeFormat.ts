@@ -106,7 +106,7 @@ export function animalRows(
 }
 
 /**
- * The raw figures (with `?perf`). `tapped`: id of the tapped group; {@link herdRow} shows it, so the nearest one is left out. Groups
+ * The raw figures (in developer mode). `tapped`: id of the tapped group; {@link herdRow} shows it, so the nearest one is left out. Groups
  * under the `fog` (M4-01) are not mentioned.
  */
 export function wildlifeRows(

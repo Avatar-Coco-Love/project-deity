@@ -29,7 +29,7 @@ The planet starts hidden; effigies (M4-02) reveal discs of it. **`?fog=0`** leav
 | Plants, animals, group dots, insects / fish / leaves / birds | vertex shader: `fogLife(v)` scales or fades them out by v = 0.45, before the ground under them sinks |
 | Clouds; rain and snow | cloud shader (no noise where hidden); intensity at the view centre |
 | Current and wind arrows | discarded in the line shader (`onBeforeCompile`) |
-| Place card | hidden cell: its place and "Hidden by the fog" only, also with `?perf`; hidden groups are neither picked nor named as the nearest, and a tapped group loses its row when it walks into the fog |
+| Place card | hidden cell: "Hidden by the fog" only, in developer mode also its place; hidden groups are neither picked nor named as the nearest, and a tapped group loses its row when it walks into the fog |
 | Card of a person, stories of a village (M5-35) | neither what happened under the fog nor what somebody does there ("What the player sees" in [chronicle](chronicle.md)); nobody there can be tapped |
 
 Still visible: time of day and season, the overlay legend's range, and the perf HUD and debug hooks.

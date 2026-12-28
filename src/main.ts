@@ -9,6 +9,8 @@ import { createCameraControl } from './ui/cameraControl';
 import { createCameraSetting } from './ui/cameraSetting';
 import { createCompass } from './ui/compass';
 import { createCreatingWorldOverlay } from './ui/creatingWorldOverlay';
+import { createDeveloperControl } from './ui/developerControl';
+import { createDeveloperMode } from './ui/developerMode';
 import { EffigyFlow } from './ui/effigyFlow';
 import { createEffigyPrompt } from './ui/effigyPrompt';
 import { createFaithReadout } from './ui/faithReadout';
@@ -104,8 +106,12 @@ const saved = (await slot?.load()) ?? null;
 if (saved && !isUnopened(saved)) overlay.setProgress('load', 0);
 const seed = saved?.seed ?? parseWorldSeed(window.location.search);
 
-/** `?perf`: the raw planet data on the place card, the HUD from the start, the debug hooks. */
+/** `?perf`: developer mode for this visit, the HUD from the start, the debug hooks. */
 const perfFlag = parsePerfFlag(window.location.search);
+const developer = createDeveloperMode({
+  search: window.location.search,
+  storage: () => window.localStorage,
+});
 guardWorld(canvas, () => ring.isOpen);
 guardClicks();
 const menu = createMenu({
@@ -206,7 +212,8 @@ const refreshInspector = (): void => {
   const { fog: revealed, wildlife: animals } = sim.getView();
   if (!isRevealedIn(revealed, dirX, dirY, dirZ)) {
     const { lat, lon } = vec3ToLatLon({ x: dirX, y: dirY, z: dirZ });
-    panel.show(unexploredCard(radToDeg(lat), radToDeg(lon)));
+    const where = { latDeg: radToDeg(lat), lonDeg: radToDeg(lon) };
+    panel.show(unexploredCard(developer.on ? where : null));
     return;
   }
   const point = inspectPoint(dirX, dirY, dirZ, scene.terrain, planetView);
@@ -236,10 +243,11 @@ const refreshInspector = (): void => {
     flooding: river?.flooding ?? false,
     herd,
     animals: animals ? animalRows(placeKind(point), animals, ...place) : [],
+    developer: developer.on,
   });
   const count = settlement?.members.length ?? 0;
   const action = count > 0 ? `Meet the people (${count}) \u203a` : null;
-  if (!perfFlag) {
+  if (!developer.on) {
     panel.show(card, [], action);
     return;
   }
@@ -253,7 +261,8 @@ const refreshInspector = (): void => {
   panel.show(card, raw, action);
 };
 
-// Perf HUD (M1-08): toggle on the menu's page or with backquote; `?perf=1` starts it visible.
+// Perf HUD (M1-08), in developer mode: toggle on the menu's page or with backquote; `?perf=1` starts
+// it visible.
 let perfHud: PerfHud | null = null;
 
 // The sim (M2-08) runs on the main thread: world time, faith, effigies, fog and terrain edits, all
@@ -762,6 +771,9 @@ createQualityControl({
   onChange: (value) => scene.setQuality(value),
   menu: menu.groups.display,
 });
+createDeveloperControl({ developer, menu: menu.groups.developer });
+// An open card tells more or less at once.
+developer.watch(refreshInspector);
 perfHud = createPerfHud({
   counters: () => {
     const v = sim.getView();
@@ -774,7 +786,8 @@ perfHud = createPerfHud({
     };
   },
   visible: perfFlag,
-  menu: menu.groups.display,
+  developer,
+  menu: menu.groups.developer,
 });
 if (perfFlag) {
   // Debug hook for automated perf reads (headless measurement); read-only, only with `?perf`.
@@ -846,10 +859,9 @@ const showOverlay = (o: OverlaySpec | null): void => {
 };
 let overlays = overlayChoices(null);
 const overlayControl = createOverlayControl({
-  onChange: (o) => {
-    menu.closeAfterPick();
-    showOverlay(o);
-  },
+  onPick: () => menu.closeAfterPick(),
+  onChange: showOverlay,
+  developer,
   menu: menu.groups.map,
 });
 overlayControl.setOptions(overlays);
