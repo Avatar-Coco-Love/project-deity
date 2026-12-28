@@ -9,22 +9,21 @@ Task format: `ID - Title` / Goal / Acceptance criteria / Notes.
 ## Next up
 The order for "Continue, go ahead with N PRs" (see CLAUDE.md). Remove a task here when it merges and keep at least six listed.
 1. M5-46 - First phone look (**the owner's, 10 minutes**; nothing waits for it)
-2. M5-48 - Time speeds for players
-3. M5-57 - Slower faith
-4. M5-37 - Rain and lightning
-5. M5-38 - Worship, faith and first prayers
-6. M5-39 - Power and the first two zoom ranks
-7. M5-40 - The small opening: a world that starts with one believer
-8. M5-45 - The small opening: the first minutes
-9. M5-58 - The hand, first form: lift and set down
-10. M5-41 - Phone test of the opening (**the owner's**; the next four do not wait for it, M5-06 and what follows do)
+2. M5-57 - Slower faith
+3. M5-37 - Rain and lightning
+4. M5-38 - Worship, faith and first prayers
+5. M5-39 - Power and the first two zoom ranks
+6. M5-40 - The small opening: a world that starts with one believer
+7. M5-45 - The small opening: the first minutes
+8. M5-58 - The hand, first form: lift and set down
+9. M5-41 - Phone test of the opening (**the owner's**; the next four do not wait for it, M5-06 and what follows do)
 
 After the opening is built, full text in [later](roadmap/later.md) (bring it here when it is next):
 
-11. M5-59 - Lift trees
-12. M3-32 - Close-up shadows and ambient occlusion
-13. M3-33 - Mist and rim light
-14. M5-42 - Does thinking need a worker?
+10. M5-59 - Lift trees
+11. M3-32 - Close-up shadows and ambient occlusion
+12. M3-33 - Mist and rim light
+13. M5-42 - Does thinking need a worker?
 
 Needs the owner and a real phone, so it does not block the list: M1-10, M2-12, and the phone parts of M3-09 and M4-06 (list in "Milestone 4 review", ARCHITECTURE.md).
 
@@ -117,12 +116,6 @@ M5-01 to M5-05 (deposits and fish, person records, first settlement, walking, ne
   Acceptance: one line of text at a time, each about the believer and gone once done: look closer (tap), what they pray for, help them (rain or whatever their need asks for: the place is marked, also from the edge of the screen, and the powers that would help are lit), see the word spread (follow a name), let time run faster or stop it (the time buttons); the moment the village is won is shown and named; one tap brings the camera back to the believer at any time; hints never come back in a saved world and can be switched off. Tests: order, skipping ahead by doing it early, resume in the middle, readable at 412 x 860.
   Cost: nothing measurable per frame.
   Depends on: M5-40.
-
-- [ ] **M5-48 - Time speeds for players**
-  Goal: the game is played at the speeds it is tuned for.
-  Acceptance: the time buttons show pause, 1x, 2x and 4x (trial values, in one place); 10x and 100x stay for development, shown only in developer mode (M5-56), and `?speed=` still takes them; `SetTimeSpeed` accepts both sets. Tests: which buttons show with and without it, 2x and 4x agree with 1x, a world last played at 100x opens at 1x.
-  Notes: owner, 2026-12-26: 100x is not part of the published game. See "Time" in DESIGN.md. Before M5-41, so that the test judges the real pace.
-  Depends on: M5-56 (done): the buttons take a `DeveloperView` and `watch` it, as `overlayControl.ts` does.
 
 - [ ] **M5-58 - The hand, first form: lift and set down**
   Goal: touch the world, not only command it.

@@ -86,9 +86,9 @@ describe('commands', () => {
 
 describe('time speeds', () => {
   it('validates untyped values', () => {
-    expect(TIME_SPEEDS).toEqual([0, 1, 10, 100]);
+    expect(TIME_SPEEDS).toEqual([0, 1, 2, 4, 10, 100]);
     for (const s of TIME_SPEEDS) expect(isTimeSpeed(s)).toBe(true);
-    for (const s of [2, -1, '1', null, NaN, 1.5]) expect(isTimeSpeed(s)).toBe(false);
+    for (const s of [3, -1, '1', null, NaN, 1.5]) expect(isTimeSpeed(s)).toBe(false);
   });
 });
 

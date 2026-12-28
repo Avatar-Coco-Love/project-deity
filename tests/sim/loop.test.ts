@@ -1,4 +1,5 @@
 import { describe, expect, it } from 'vitest';
+import { TIME_SPEEDS } from '../../src/shared/commands';
 import {
   MAX_FRAME_SECONDS,
   createFixedStep,
@@ -81,8 +82,7 @@ describe('time URL parameters', () => {
     for (const bad of ['', '?tick=', '?tick=-3', '?tick=1.5', '?tick=abc']) {
       expect(parseStartTick(bad)).toBeNull();
     }
-    expect(parseTimeSpeed('?speed=0')).toBe(0);
-    expect(parseTimeSpeed('?speed=100')).toBe(100);
+    for (const speed of TIME_SPEEDS) expect(parseTimeSpeed(`?speed=${speed}`)).toBe(speed);
     for (const bad of ['', '?speed=', '?speed=3', '?speed=x'])
       expect(parseTimeSpeed(bad)).toBeNull();
   });

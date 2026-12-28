@@ -64,7 +64,7 @@ One switch, "Developer mode" at the end of the menu's page, off by default, deci
 | Overlays "Terrain height", "Fishing grounds", "Stone, clay, salt and ores", "Wildlife: ..." (where to build, shape land and find a living) | yes | yes |
 | Overlays "Ocean currents", "Winds (...)" and every planet field without a name for players (plates, uplift, discharge, seasons, ...) | no; one that is on goes off | yes |
 | Legend of a density (log scale) | "Few" to "Many" | figures, units, "(log scale)" |
-| Speeds 10x and 100x | (M5-48) | yes |
+| Speeds 10x and 100x (M5-48) | no; if one is running, the world goes on at 4x. One from `?speed=` runs until another is picked | yes |
 
 - `ui/developerMode.ts` (pure): `createDeveloperMode({ search, storage }) -> { on, watch(listener) -> end, choose(on) }`. Kept in the local storage (`deity-developer`: `on` / `off`); without storage it holds for the visit. `watch` calls the listener at once and after each change. `?perf` has it on for that visit without keeping it; the other flags of the address work with and without it, and the debug hooks need `?perf` as before.
 - **A control that shows more in developer mode** takes a `DeveloperView { on, watch }` and watches it itself, as `overlayControl.ts` and `perfHud.ts` do. A new tool's switch goes into `menu.groups.developer`.

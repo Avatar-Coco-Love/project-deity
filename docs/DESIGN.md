@@ -197,7 +197,7 @@ Owner, 2026-12-27, from [mock-ups](https://claude.ai/artifact/4FiHwoQNsw97qk2pF5
 - Camera first: one finger moves, two fingers zoom, turn and tilt, a double tap flies there, a compass jumps between heights, the camera can follow a person (built in M5-53, "Camera controls" in [rendering](systems/rendering.md)).
 
 ### Time
-**The published game has low speeds only (owner, 2026-12-26).** 100x, and 10x with it, are tools for development and testing. Players get pause, 1x and something much lower than 100x; the trial is 2x and 4x (M5-48), judged in M5-41. A day is 16 minutes at 1x and 4 at 4x; a year of 8 days is 2 h 8 min and 32 min. So whatever has to happen for the fun of it must happen within minutes at 1x to 4x: tune the pace for that, never for 100x.
+**The published game has low speeds only (owner, 2026-12-26).** 100x, and 10x with it, are tools for development and testing. Players get pause, 1x and something much lower than 100x; the trial is 2x and 4x (built in M5-48), judged in M5-41. A day is 16 minutes at 1x and 4 at 4x; a year of 8 days is 2 h 8 min and 32 min. So whatever has to happen for the fun of it must happen within minutes at 1x to 4x: tune the pace for that, never for 100x.
 
 Even so an infection could kill unseen. Serious events (danger to a favourite, a festering wound, famine, revolt) lower the time speed and raise a notice. The player can turn this off.
 

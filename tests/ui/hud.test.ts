@@ -4,6 +4,7 @@ import type { TimeSpeed } from '../../src/shared/commands';
 import { FAITH_UNITS } from '../../src/sim/faith';
 import { createFaithReadout } from '../../src/ui/faithReadout';
 import { createHandControl } from '../../src/ui/handControl';
+import { createDeveloperMode } from '../../src/ui/developerMode';
 import { createEffigyPrompt } from '../../src/ui/effigyPrompt';
 import { HandFlow } from '../../src/ui/handFlow';
 import { createBottomCorner, guardClicks, guardWorld } from '../../src/ui/hud';
@@ -29,12 +30,65 @@ const shields = () =>
 const label = (id: string) => page.find(id).getAttribute('aria-label');
 
 describe('the clock (M5-54)', () => {
-  const setup = () => {
+  const setup = (search = '', speed: TimeSpeed = 1) => {
     const picked: TimeSpeed[] = [];
-    const clock = createTimeControl({ onSpeed: (s) => picked.push(s) }, createBottomCorner('left'));
-    clock.update(0, 1, 0, 0, 0);
-    return { clock, picked };
+    const developer = createDeveloperMode({
+      search,
+      storage: () => ({ getItem: () => null, setItem: () => undefined }),
+    });
+    const clock = createTimeControl(
+      { onSpeed: (s) => picked.push(s), developer },
+      createBottomCorner('left'),
+    );
+    clock.update(0, speed, 0, 0, 0);
+    return { clock, picked, developer };
   };
+  const offered = () => page.find('time-speeds').children.map((b) => b.dataset['testid']);
+  const forPlayers = [0, 1, 2, 4].map((s) => `time-speed-${s}`);
+  const forDevelopers = [...forPlayers, 'time-speed-10', 'time-speed-100'];
+
+  it('offers the fast speeds in developer mode only (M5-48)', () => {
+    const { developer, picked, clock } = setup();
+    expect(offered()).toEqual(forPlayers);
+    page.tap('clock');
+    page.tap('time-speed-4');
+    clock.update(0, 4, 0, 0, 10);
+    expect(page.find('time-speed').textContent).toBe('4\u00d7');
+    developer.choose(true);
+    expect(offered()).toEqual(forDevelopers);
+    developer.choose(false);
+    expect(offered()).toEqual(forPlayers);
+    // A speed that players have too goes on.
+    expect(picked).toEqual([4]);
+  });
+
+  it('goes on at the fastest player speed when developer mode goes off at a faster one', () => {
+    const { developer, picked } = setup('?perf', 100);
+    expect(offered()).toEqual(forDevelopers);
+    expect(picked).toEqual([]);
+    developer.choose(false);
+    expect(picked).toEqual([4]);
+  });
+
+  it('does so too if the sim has not taken the fast speed yet', () => {
+    const { developer, picked } = setup('?perf');
+    page.tap('clock');
+    page.tap('time-speed-10');
+    developer.choose(false);
+    expect(picked).toEqual([10, 4]);
+  });
+
+  it('keeps the speed of the address without developer mode, and offers the way back', () => {
+    const { clock, picked } = setup('?speed=100', 100);
+    expect(page.find('time-speed').textContent).toBe('100\u00d7');
+    expect(offered()).toEqual(forPlayers);
+    expect(picked).toEqual([]);
+    page.tap('clock');
+    page.tap('time-speed-1');
+    clock.update(0, 1, 0, 0, 10);
+    expect(picked).toEqual([1]);
+    expect(page.find('time-speed-1').getAttribute('aria-pressed')).toBe('true');
+  });
 
   it('shows the speeds after a tap, and takes one', () => {
     const { clock, picked } = setup();

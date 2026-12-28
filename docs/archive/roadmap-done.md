@@ -466,6 +466,14 @@ Design: "Fog of war" and "Save system" in ARCHITECTURE.md; followers do not exis
 
 ## Design tasks
 
+- [x] **M5-48 - Time speeds for players**
+  Goal: the game is played at the speeds it is tuned for.
+  Acceptance: the time buttons show pause, 1x, 2x and 4x (trial values, in one place); 10x and 100x stay for development, shown only in developer mode (M5-56), and `?speed=` still takes them; `SetTimeSpeed` accepts both sets. Tests: which buttons show with and without it, 2x and 4x agree with 1x, a world last played at 100x opens at 1x.
+  Notes: owner, 2026-12-26: 100x is not part of the published game. See "Time" in DESIGN.md. Before M5-41, so that the test judges the real pace.
+  Depends on: M5-56.
+  Done (2026-12-28): the clock's panel offers pause, 1x, 2x and 4x (`PLAYER_TIME_SPEEDS`, the one place), and 10x and 100x with developer mode; switched off at one of those, the world goes on at 4x. "Clock" in [simulation](../systems/simulation.md).
+  Left over: whether 2x and 4x are the right ones (M5-41).
+
 - [x] **D-01 - Chronicle, beliefs and where people think**
   Goal: settle the shared record and the thread of the people before the first task that needs them, and reach a playable opening sooner.
   Acceptance: a design for events, witnesses, beliefs, rumour, memories, legends, prayers, notices and forgetting with sizes and budgets; a choice of where people are simulated, with what must hold from the first task on; the roadmap in playable slices.

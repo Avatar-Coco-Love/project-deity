@@ -1,10 +1,12 @@
 /**
  * The clock (M2-08, M5-54), bottom left: local time and season at the view centre (`clockDisplay`,
- * pure) and the speed that is on. A tap opens the date and the speeds (pause, 1x, 10x, 100x), which
- * issue `SetTimeSpeed` through the caller (the sim). Thin DOM; text is rewritten only when it changes.
+ * pure) and the speed that is on. A tap opens the date and the speeds, which issue `SetTimeSpeed`
+ * through the caller (the sim): the players' own, and in developer mode the fast ones too (M5-48).
+ * Thin DOM; text is rewritten only when it changes.
  */
 
-import { TIME_SPEEDS, type TimeSpeed } from '../shared/commands';
+import { PLAYER_TIME_SPEEDS, TIME_SPEEDS, type TimeSpeed } from '../shared/commands';
+import type { DeveloperView } from './developerMode';
 import {
   BOTTOM_ROW_PX,
   BUTTON_STYLE,
@@ -36,22 +38,22 @@ export interface TimeControl {
 }
 
 export interface TimeControlOptions {
-  /** Called with the speed the player picked. */
+  /**
+   * Called with the speed the player picked, and with the fastest player speed when developer mode
+   * goes off while a faster one runs.
+   */
   readonly onSpeed: (speed: TimeSpeed) => void;
+  readonly developer: DeveloperView;
 }
 
-/** `text` null: the pause sign. */
-const SPEED_LABELS: Record<TimeSpeed, { text: string | null; aria: string }> = {
-  0: { text: null, aria: 'Pause' },
-  1: { text: '1\u00d7', aria: 'Normal speed' },
-  10: { text: '10\u00d7', aria: 'Fast forward 10 times' },
-  100: { text: '100\u00d7', aria: 'Fast forward 100 times' },
-};
+const FASTEST_PLAYER_SPEED: TimeSpeed = Math.max(...PLAYER_TIME_SPEEDS) as TimeSpeed;
+
+const speedName = (speed: TimeSpeed): string =>
+  speed === 0 ? 'Pause' : speed === 1 ? 'Normal speed' : `Fast forward ${speed} times`;
 
 const showSpeed = (element: HTMLElement, speed: TimeSpeed, iconPx: number): void => {
-  const { text } = SPEED_LABELS[speed];
-  if (text === null) element.innerHTML = icon('pause', iconPx);
-  else element.textContent = text;
+  if (speed === 0) element.innerHTML = icon('pause', iconPx);
+  else element.textContent = `${speed}\u00d7`;
 };
 
 export function createTimeControl(options: TimeControlOptions, corner: HTMLElement): TimeControl {
@@ -103,6 +105,9 @@ export function createTimeControl(options: TimeControlOptions, corner: HTMLEleme
   Object.assign(panel.style, POPOVER_STYLE, {
     left: '0',
     bottom: `${(HEIGHT_PX + BOTTOM_ROW_PX) / 2 + 8}px`,
+    // As wide as the buttons in a row; they wrap where the screen is narrower than that.
+    width: 'max-content',
+    maxWidth: 'calc(100vw - 20px)',
     padding: '10px 6px 6px',
     font: `400 14px/1.25 ${HUD_FONT}`,
     fontVariantNumeric: 'tabular-nums',
@@ -112,31 +117,36 @@ export function createTimeControl(options: TimeControlOptions, corner: HTMLEleme
   date.dataset['testid'] = 'time-date';
   Object.assign(date.style, { padding: '0 8px 8px' });
   const speeds = document.createElement('div');
-  Object.assign(speeds.style, { display: 'flex', gap: '4px' });
+  speeds.dataset['testid'] = 'time-speeds';
+  Object.assign(speeds.style, { display: 'flex', flexWrap: 'wrap', gap: '4px' });
   panel.append(date, speeds);
 
+  /** The speed on show, and one picked that the sim has yet to take (it waits while a world loads). */
+  let shownSpeed: TimeSpeed | null = null;
+  let picked: TimeSpeed | null = null;
   const buttons = new Map<TimeSpeed, HTMLButtonElement>();
   for (const speed of TIME_SPEEDS) {
     const b = document.createElement('button');
     b.type = 'button';
     showSpeed(b, speed, 18);
-    b.setAttribute('aria-label', SPEED_LABELS[speed].aria);
+    b.setAttribute('aria-label', speedName(speed));
     b.setAttribute('aria-pressed', 'false');
     b.dataset['testid'] = `time-speed-${speed}`;
     Object.assign(b.style, BUTTON_STYLE, {
       display: 'grid',
       placeItems: 'center',
-      minWidth: '52px',
+      // Six in a row at 360 px.
+      minWidth: '48px',
       minHeight: '48px',
       borderRadius: '9px',
       font: `600 15px/1 ${HUD_FONT}`,
     } satisfies Partial<CSSStyleDeclaration>);
     b.addEventListener('click', () => {
       set(false);
+      picked = speed;
       options.onSpeed(speed);
     });
     buttons.set(speed, b);
-    speeds.append(b);
   }
   root.append(button, panel);
   corner.append(root);
@@ -164,10 +174,23 @@ export function createTimeControl(options: TimeControlOptions, corner: HTMLEleme
     written.set(element, words);
     element.textContent = words;
   };
-  let shownSpeed: TimeSpeed | null = null;
   let lastText = -Infinity;
+
+  let developer = false;
+  const unwatch = options.developer.watch((on) => {
+    const offered: readonly TimeSpeed[] = on ? TIME_SPEEDS : PLAYER_TIME_SPEEDS;
+    speeds.replaceChildren(...[...buttons].filter(([s]) => offered.includes(s)).map(([, b]) => b));
+    // Nobody is left at a speed that has no button. `?speed=` without developer mode stays as asked.
+    const speed = picked ?? shownSpeed;
+    if (developer && !on && speed !== null && !offered.includes(speed)) {
+      picked = FASTEST_PLAYER_SPEED;
+      options.onSpeed(FASTEST_PLAYER_SPEED);
+    }
+    developer = on;
+  });
   return {
     update(tick, speed, lat, lon, nowMs) {
+      if (speed === picked) picked = null;
       if (nowMs - lastText >= TIME_TEXT_REFRESH_MS || speed !== shownSpeed) {
         lastText = nowMs;
         const d = clockDisplay(tick, lat, lon);
@@ -181,7 +204,7 @@ export function createTimeControl(options: TimeControlOptions, corner: HTMLEleme
         // A world that stands still must not be taken for a broken one.
         chip.style.background = speed === 0 ? GOLD : 'rgba(232, 234, 246, 0.14)';
         chip.style.color = speed === 0 ? ON_COLOR : 'inherit';
-        button.setAttribute('aria-label', `Time, now: ${SPEED_LABELS[speed].aria}`);
+        button.setAttribute('aria-label', `Time, now: ${speedName(speed)}`);
         for (const [s, b] of buttons) {
           const on = s === speed;
           b.setAttribute('aria-pressed', on ? 'true' : 'false');
@@ -191,6 +214,7 @@ export function createTimeControl(options: TimeControlOptions, corner: HTMLEleme
       }
     },
     dispose() {
+      unwatch();
       shield.dispose();
       root.remove();
     },

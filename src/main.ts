@@ -268,7 +268,7 @@ let perfHud: PerfHud | null = null;
 // The sim (M2-08) runs on the main thread: world time, faith, effigies, fog and terrain edits, all
 // cheap per tick (weather and wildlife have workers of their own). It is stepped at the start of
 // every animation frame and the scene is lit at the interpolated tick. Debug:
-// `?tick=N` start tick, `?speed=0|1|10|100` start speed.
+// `?tick=N` start tick, `?speed=` start speed (any of `TIME_SPEEDS`).
 const startTick = saved?.tick ?? parseStartTick(window.location.search) ?? DEFAULT_START_TICK;
 const startSpeed =
   parseTimeSpeed(window.location.search) ?? (saved ? resumeSpeed(saved.timeSpeed) : null);
@@ -329,6 +329,7 @@ const simStats = new FrameStats(600);
 const timeControl = createTimeControl(
   {
     onSpeed: (speed) => sim.enqueue({ type: 'SetTimeSpeed', speed }),
+    developer,
   },
   createBottomCorner('left'),
 );
