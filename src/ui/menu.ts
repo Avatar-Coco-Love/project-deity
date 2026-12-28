@@ -1,6 +1,7 @@
 /**
  * The menu (M4-08, M5-55): one 44 px button at the top right opens a page over the whole screen with
- * what is needed now and then, in groups: map overlays, camera, graphics, a new world. The controls
+ * what is needed now and then, in groups: map overlays, camera, graphics, a new world,
+ * developer mode. The controls
  * put themselves into {@link Menu.groups}. The world stands still behind it (`main.ts`). Thin DOM.
  */
 
@@ -12,6 +13,7 @@ const GROUPS = {
   camera: 'Camera',
   display: 'Display',
   world: 'World',
+  developer: 'For developers',
 } as const;
 
 export interface Menu {
@@ -153,6 +155,7 @@ export function createMenu(options: MenuOptions = {}, parent: HTMLElement = docu
     camera: createGroup(GROUPS.camera),
     display: createGroup(GROUPS.display),
     world: createGroup(GROUPS.world),
+    developer: createGroup(GROUPS.developer),
   };
   items.append(columns);
 

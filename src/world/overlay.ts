@@ -111,6 +111,9 @@ export interface OverlaySpec {
   };
 }
 
+/** Id of the overlay of a planet field. */
+export const fieldOverlayId = (name: string): string => `field:${name}`;
+
 /** Id of the ocean currents overlay (M3-03). */
 export const CURRENTS_OVERLAY_ID = 'currents';
 
@@ -489,7 +492,7 @@ function categoricalOverlay(
     categoryNames.push(info.categories?.[i] ?? String(i));
   }
   return {
-    id: `field:${name}`,
+    id: fieldOverlayId(name),
     label: info.label ?? name,
     source: 'field',
     field: name,
@@ -560,7 +563,7 @@ export function overlayForPlanetField(
   const hi = sample.length > 0 ? q(1 - OVERLAY_RANGE_PERCENTILE) : max;
   const [rMin, rMax] = hi > lo ? [lo, hi] : [min, max];
   const base = {
-    id: `field:${name}`,
+    id: fieldOverlayId(name),
     label: info.label ?? name,
     source: 'field' as const,
     field: name,
@@ -729,7 +732,7 @@ export function overlayChoices(
     if (!usable) continue;
     let memo: OverlaySpec | null = null;
     out.push({
-      id: `field:${name}`,
+      id: fieldOverlayId(name),
       label: info.label ?? name,
       spec: () => (memo ??= overlayForPlanetField(name, info, field) as OverlaySpec),
     });

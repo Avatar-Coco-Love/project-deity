@@ -69,7 +69,7 @@ What the land and the waters hold at the start of the world, for settlement site
 
 **Fish** (`fish.ts`): `FISH` holds the habitat figures of the four fish species, which `sim/wildlife/species.ts` takes from there, and the habitat rules both use; so the stock of a region is the yearly mean capacity of its fish (M3-07) x body mass (tested per region). `createFishStocks(grid, fields) -> { kgPerKm2(cell), waterOf(cell), stockOf(cell) }`: a water is a whole lake, or the sea or the rivers of one region (`REGION_GRID_N` = 32, ~310 m). Nothing is stored in the planet data. In kg per km2: shelf ~50-110, tuna waters ~400-1,000, lakes 200-560, rivers 25-150; a lake holds 12-730 kg in all.
 
-**Shown:** overlays "Stone, clay, salt and ores" and "Fishing grounds"; card rows "In the ground: Some clay" and "Fish: Good fishing" (one word for a whole water); tonnes and kg with `?perf`. Under the fog nothing. The overlay softens the edges of patches, as for every category overlay, so within a cell of an edge it can differ from the card and `depositAt`, which are exact.
+**Shown:** overlays "Stone, clay, salt and ores" and "Fishing grounds"; card rows "In the ground: Some clay" and "Fish: Good fishing" (one word for a whole water); tonnes and kg in developer mode. Under the fog nothing. The overlay softens the edges of patches, as for every category overlay, so within a cell of an edge it can differ from the card and `depositAt`, which are exact.
 
 **Cost** (node 22, 4-core VM): the stage 65-95 ms of ~800-950; planet cache 20.65 -> 20.84 MiB (2 bytes per cell). `depositAt` 0.3 us, `fishAt` 4-6 us (2 ms the first time in a lake); picking the fish overlay 13-42 ms the first time.
 

@@ -112,7 +112,7 @@ export function formatCurrent(east: number, north: number, sstAnomaly: number | 
 }
 
 /**
- * The raw data of a point, in display order, shown with `?perf` only (the player reads
+ * The raw data of a point, in display order, shown in developer mode only (the player reads
  * `placeCard.ts`). Fields come straight from the registry readings.
  */
 export function inspectionRows(p: PointInspection): InspectorRow[] {
@@ -238,8 +238,11 @@ function categoricalLegend(spec: OverlaySpec): LegendModel {
   };
 }
 
-/** Legend for `spec`: min/max (and mid) in display units, and the ramp gradient. */
-export function legendModel(spec: OverlaySpec): LegendModel {
+/**
+ * Legend for `spec`: min/max (and mid) in display units, and the ramp gradient. Without `exact` (not
+ * in developer mode, M5-56) a log scale, a density of something, reads from few to many.
+ */
+export function legendModel(spec: OverlaySpec, exact = true): LegendModel {
   if (spec.scale === 'categorical') return categoricalLegend(spec);
   const k = spec.displayScale ?? 1;
   const shown = displayUnits(spec.units);
@@ -250,6 +253,10 @@ export function legendModel(spec: OverlaySpec): LegendModel {
     const t = i / (LEGEND_STOPS - 1);
     stops.push(`${rampCss(spec.ramp, t)} ${(t * 100).toFixed(1)}%`);
   }
+  const gradient = `linear-gradient(to right, ${stops.join(', ')})`;
+  if (!exact && spec.scale === 'log') {
+    return { title: spec.label, minText: 'Few', maxText: 'Many', gradient };
+  }
   const mid = overlayValueAt(spec, 0.5);
   const showMid = spec.ramp !== 'viridis' || spec.scale === 'log';
   return {
@@ -258,6 +265,6 @@ export function legendModel(spec: OverlaySpec): LegendModel {
     minText: fmt(spec.min),
     maxText: fmt(spec.max),
     ...(showMid && Number.isFinite(overlayT(spec, mid)) ? { midText: fmt(mid) } : {}),
-    gradient: `linear-gradient(to right, ${stops.join(', ')})`,
+    gradient,
   };
 }

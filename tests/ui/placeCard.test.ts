@@ -47,6 +47,7 @@ const facts = (over: Partial<PlaceFacts> = {}): PlaceFacts => ({
   flooding: false,
   herd: null,
   animals: [{ label: 'Animals', value: 'Deer' }],
+  developer: true,
   ...over,
 });
 const read = (f: PlaceFacts): [string, ...string[]] => {
@@ -147,9 +148,21 @@ describe('placeCard', () => {
   });
 });
 
+describe('developer mode (M5-56)', () => {
+  it('adds the coordinates and nothing else', () => {
+    const without = read(facts({ developer: false }));
+    expect(without.join()).not.toContain('° N');
+    expect(read(facts()).filter((r) => !without.includes(r))).toEqual(['Place: 12° N, 57° W']);
+  });
+});
+
 describe('unexploredCard (M4-01)', () => {
-  it('says where the point is and that it is hidden, nothing else', () => {
-    expect(unexploredCard(12.345, -56.78)).toEqual({
+  it('says that it is hidden, in developer mode also where it is, nothing else', () => {
+    expect(unexploredCard(null)).toEqual({
+      title: 'Unexplored',
+      rows: [{ label: 'Land', value: 'Hidden by the fog' }],
+    });
+    expect(unexploredCard({ latDeg: 12.345, lonDeg: -56.78 })).toEqual({
       title: 'Unexplored',
       rows: [
         { label: 'Place', value: '12° N, 57° W' },

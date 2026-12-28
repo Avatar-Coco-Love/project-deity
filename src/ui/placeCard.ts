@@ -28,6 +28,8 @@ export interface PlaceFacts {
   readonly herd: InspectorRow | null;
   /** Who lives here (`animalRows`). */
   readonly animals: readonly InspectorRow[];
+  /** Developer mode (M5-56) also tells the coordinates. */
+  readonly developer: boolean;
 }
 
 export interface Card {
@@ -97,7 +99,8 @@ export const PLACE_ROWS: readonly ((
 ) => InspectorRow | readonly InspectorRow[] | null)[] = [
   ({ herd }) => herd,
   ({ settlement }) => settlement,
-  ({ point }) => row('Place', placeWhere(point.latDeg, point.lonDeg)),
+  ({ point, developer }) =>
+    developer ? row('Place', placeWhere(point.latDeg, point.lonDeg)) : null,
   ({ point }) => {
     // The sea is level: its depth says more.
     if (placeKind(point) === 'sea') return null;
@@ -133,10 +136,13 @@ export function placeCard(facts: PlaceFacts): Card {
   return { title: placeTitle(facts.point), rows: PLACE_ROWS.flatMap((r) => r(facts) ?? []) };
 }
 
-/** A place under the fog of war (M4-01): where it is, and nothing else. */
-export function unexploredCard(latDeg: number, lonDeg: number): Card {
+/** A place under the fog of war (M4-01): that it is hidden; `where` it is in developer mode only. */
+export function unexploredCard(where: { latDeg: number; lonDeg: number } | null): Card {
   return {
     title: 'Unexplored',
-    rows: [row('Place', placeWhere(latDeg, lonDeg)), row('Land', 'Hidden by the fog')],
+    rows: [
+      ...(where ? [row('Place', placeWhere(where.latDeg, where.lonDeg))] : []),
+      row('Land', 'Hidden by the fog'),
+    ],
   };
 }

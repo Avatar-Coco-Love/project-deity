@@ -1,6 +1,6 @@
 /**
  * World inspector panel (M2-04): a small card listing what is known at the tapped point. Plain
- * DOM; content comes from `placeCard.ts` (pure, tested), with `?perf` the raw data below it.
+ * DOM; content comes from `placeCard.ts` (pure, tested), in developer mode the raw data below it.
  */
 
 import { CARD_BOTTOM_PX, GLASS_STYLE } from './hud';
