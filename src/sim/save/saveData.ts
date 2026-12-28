@@ -25,7 +25,7 @@ import { type Effigy, effigyList } from '../effigies';
 import { FAITH_UNITS, effigyCost } from '../faith';
 import { FOG_GRID_N, FOG_HIDDEN, FOG_REVEALED, createFogGrid, fogCellCount } from '../fog';
 import { type IdCounters, readIds } from '../ids';
-import { SHAPE_LAND } from '../miracles';
+import { SHAPE_LAND, type Scorch, type Shower, readScorches, readShowers } from '../miracles';
 import { type Whereabouts, readWhereabouts } from '../movement';
 import {
   type People,
@@ -84,6 +84,9 @@ export interface SaveData {
    * anew.
    */
   readonly weather: WeatherMemory | null;
+  /** Since version 8 (M5-37): `SimView.showers` and `SimView.scorches`. */
+  readonly showers: readonly Shower[];
+  readonly scorches: readonly Scorch[];
   readonly camera?: SavedCamera;
 }
 
@@ -105,6 +108,8 @@ export function sameSave(a: SaveSource, b: SaveSource): boolean {
     v.effigies === w.effigies &&
     v.fog === w.fog &&
     v.terrainEdits === w.terrainEdits &&
+    v.showers === w.showers &&
+    v.scorches === w.scorches &&
     v.people === w.people &&
     v.settlements === w.settlements &&
     v.weatherMemory === w.weatherMemory &&
@@ -138,6 +143,8 @@ export function captureSave({ view, camera }: SaveSource): SaveData {
     nextIds: view.nextIds,
     beliefs: packBeliefs(view.people),
     weather: view.weatherMemory,
+    showers: view.showers,
+    scorches: view.scorches,
     ...(camera ? { camera } : {}),
   };
 }
@@ -180,6 +187,8 @@ export function savedSimOptions(save: SaveData): SimOptions {
     chronicle,
     nextIds: save.nextIds,
     weatherMemory: save.weather,
+    showers: save.showers,
+    scorches: save.scorches,
   };
 }
 
@@ -329,6 +338,10 @@ export function readSave(raw: unknown): SaveReading {
     const settlements = readSettlements(s['settlements'], people, tick);
     const nextIds = readIds(s['nextIds'], { effigies, settlements, people });
     checkNames(chronicle, people, nextIds);
+    const scorches = readScorches(s['scorches'], tick);
+    if (scorches.some((x) => x.house !== null && x.house >= nextIds.house)) {
+      fail('lightning at a house to come');
+    }
     return {
       kind: 'ok',
       save: {
@@ -348,6 +361,8 @@ export function readSave(raw: unknown): SaveReading {
         nextIds,
         beliefs: packBeliefs(people),
         weather: readWeather(s['weather'], tick),
+        showers: readShowers(s['showers'], tick),
+        scorches,
         ...(camera ? { camera } : {}),
       },
     };

@@ -48,9 +48,9 @@ export function createHandControl(options: HandControlOptions, corner: HTMLEleme
   Object.assign(away.style, BUTTON_STYLE, {
     display: 'none',
     alignItems: 'center',
-    gap: '7px',
+    gap: '6px',
     height: '100%',
-    padding: '0 10px 0 16px',
+    padding: '0 8px 0 12px',
     borderRadius: `${BOTTOM_ROW_PX / 2}px 0 0 ${BOTTOM_ROW_PX / 2}px`,
     font: `600 15px/1 ${HUD_FONT}`,
   } satisfies Partial<CSSStyleDeclaration>);

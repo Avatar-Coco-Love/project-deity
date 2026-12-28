@@ -10,7 +10,13 @@
  * See docs/ARCHITECTURE.md, "Simulation loop" and "Day/night and seasons".
  */
 
-import { type Command, type TimeSpeed, isShapeLand, isTimeSpeed } from '../shared/commands';
+import {
+  type Command,
+  type TimeSpeed,
+  isShapeLand,
+  isSkyMiracle,
+  isTimeSpeed,
+} from '../shared/commands';
 import type {
   CommandRejectionReason,
   EventHandler,
@@ -18,7 +24,7 @@ import type {
   GameEventType,
 } from '../shared/events';
 import { DEFAULT_WORLD_SEED } from '../shared/seed';
-import type { EventId } from '../shared/chronicle';
+import { Author, type EventId, EventKind } from '../shared/chronicle';
 import { hashString } from '../shared/rng';
 import {
   type Felt,
@@ -33,7 +39,13 @@ import { type Chronicle, createChronicle, eventFinder } from './chronicle';
 import { type Effigy, type EffigyWorld, createEffigySystem, effigyRevealRadius } from './effigies';
 import { FAITH_UNITS, createFaithStore, effigyCost, effigyFaithPerHour } from './faith';
 import type { FogGrid, FogView } from './fog';
-import { type ShapeableWorld, createShapeLand } from './miracles';
+import {
+  type Scorch,
+  type ShapeableWorld,
+  type Shower,
+  createShapeLand,
+  createSkyMiracles,
+} from './miracles';
 import type { TerrainEdit } from '../world/terrainEdits';
 import {
   type Thinker,
@@ -108,6 +120,9 @@ export interface SimOptions {
   readonly effigies?: readonly Effigy[];
   /** Terrain edits at the start (`SimView.terrainEdits` of a saved world, M4-04). Default: none. */
   readonly terrainEdits?: readonly TerrainEdit[];
+  /** Showers that fall at the start, and where lightning struck (M5-37). Default: none. */
+  readonly showers?: readonly Shower[];
+  readonly scorches?: readonly Scorch[];
   /** People and settlements at the start, of a saved world (M5-03). Default: none; a group comes. */
   readonly people?: People;
   readonly settlements?: readonly Settlement[];
@@ -166,6 +181,13 @@ export interface SimView {
   readonly faith: FaithView;
   /** The god's changes to the land (M4-04): a new array whenever they change. */
   readonly terrainEdits: readonly TerrainEdit[];
+  /** The god's showers that fall now (M5-37): a new array whenever that changes. */
+  readonly showers: readonly Shower[];
+  /**
+   * Where lightning struck in the last year, whoever sent it, the oldest first (M5-37): the ground is
+   * black there, and the hut of `house`. A new array whenever it changes.
+   */
+  readonly scorches: readonly Scorch[];
   /** Everyone known by name (M5-02): a new object whenever it changes. */
   readonly people: People;
   /**
@@ -302,6 +324,7 @@ export function createSim(options: SimOptions = {}): Sim {
     settlements: options.settlements,
     ids,
     chronicle,
+    rainAt: (home, at) => heaven.rainAt(home, at),
   });
   const meter = options.peopleMeter;
   const metered = <T>(part: 'rules' | 'thinking', work: () => T): T => {
@@ -322,6 +345,20 @@ export function createSim(options: SimOptions = {}): Sim {
   });
 
   const hashSeed = typeof seed === 'string' ? hashString(seed) : Math.trunc(seed);
+  const heaven = createSkyMiracles({
+    seed: hashSeed,
+    fog,
+    faith,
+    effigies: () => effigies.effigies,
+    villages: () => settlements.settlements,
+    layouts: () => movement.layouts,
+    record: chronicle.record,
+    showers: options.showers,
+    scorches: options.scorches,
+  });
+  const tellOfBolt = ({ at, house }: Scorch): void => {
+    pending.push({ type: 'LightningStruck', at, house, tick });
+  };
   /** Tells the weather whose sky to watch, when that has changed. */
   let watched: readonly SettlementView[] = [];
   const isSeen = ({ home }: SettlementView): boolean => home !== null;
@@ -412,7 +449,23 @@ export function createSim(options: SimOptions = {}): Sim {
         return;
       }
       case 'CastMiracle': {
-        // No system makes rain yet; accepted and ignored.
+        if (isSkyMiracle(command.miracle)) {
+          const cast = heaven.cast(command.miracle, command.target, tick);
+          if (typeof cast === 'string') {
+            pending.push({ type: 'CommandRejected', command, reason: cast, tick });
+            return;
+          }
+          view = null;
+          if ('bolt' in cast) tellOfBolt(cast.bolt);
+          else if (!settlements.rainedOn(cast.shower, tick)) {
+            // Nobody lives there, but somebody may see it.
+            const at = cast.shower.center;
+            const [who, numbers] = [[null], [0]];
+            chronicle.record({ tick, kind: EventKind.Rain, by: Author.God, at, who, numbers });
+          }
+          return;
+        }
+        // Commands may arrive as untyped JSON.
         if (!isShapeLand(command.miracle)) return;
         const dab = land.cast(command.miracle, command.target, tick);
         if (typeof dab === 'string') {
@@ -454,6 +507,7 @@ export function createSim(options: SimOptions = {}): Sim {
       weatherMemory = hour.memory;
       settlements.weathered(hour, tick);
     }
+    heaven.advance(tick).forEach(tellOfBolt);
     movement.advance(tick);
     lookAround();
     talk();
@@ -499,11 +553,15 @@ export function createSim(options: SimOptions = {}): Sim {
       if (command.type === 'CastMiracle' && isShapeLand(command.miracle)) {
         return land.refusal(command.miracle, command.target);
       }
+      if (command.type === 'CastMiracle' && isSkyMiracle(command.miracle)) {
+        return heaven.refusal(command.miracle, command.target);
+      }
       return null;
     },
     setWorld(world) {
       effigies.setWorld(world);
       land.setWorld(world);
+      heaven.setWorld(world);
       settlements.setWorld(world);
       movement.setWorld(world, tick);
       view = null;
@@ -567,6 +625,8 @@ export function createSim(options: SimOptions = {}): Sim {
           fog: revealed,
           effigies: effigies.effigies,
           terrainEdits: land.edits,
+          showers: heaven.showers,
+          scorches: heaven.scorches,
           people: settlements.people,
           // Only worked out when somebody asks.
           get feelings() {

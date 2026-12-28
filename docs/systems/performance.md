@@ -35,6 +35,7 @@ So 150 people cost at most 7.2k triangles in the far version, 27k if all were ne
 | Main thread at planet arrival (`setPlanet` / weather start) | from the cache ~11 / 3-5 ms, once; freshly generated 95-195 / 8-11 ms, once, behind the loading box (measured in H-02, cause not looked into: M3-26) |
 
 | People (M5-04, with a day since M5-05) | sim 0.03 ms per tick with 150, 0.08 in the busiest hour, longest 0.8-2.2 ms, 100 ticks 3 ms (longest 8-9.5), after a dab of land 0.9 ms at p90 and 2.4 at most, ground around a home 20-120 ms once, behind the loading box; drawing 0.1-0.2 ms per frame; 12 signs of talk (M5-47) 0.006-0.02 ms in node, ~0.06 in the app, 1 draw call, 24 triangles |
+| Rain and lightning (M5-37) | main thread 0.002 ms with nothing there, 0.013 a shower, 0.04 with bolts, 0.17 all full (node); 1 draw call, 54 triangles a shower, 870 at most seen, 1,000 the limit; no worker |
 
 **The weather over the village** (M5-36, headless Chromium, 4-core VM, 412 x 860, a storm and rain over 33-37 people): time runs at 10.0 ticks/s at 1x, 100 at 10x and 1,000 at 100x, so the wait for the hourly report does not show; worker ~0.01 ms per weather step more. Not measured on a phone.
 

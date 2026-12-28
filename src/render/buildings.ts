@@ -9,6 +9,7 @@ import { SETTLEMENT_MODELS } from '../shared/models/settlement';
 import { localPlane } from '../shared/localPlane';
 import type { Vec3 } from '../shared/math';
 import { PLANET_RADIUS_M } from '../shared/scale';
+import type { EntityId } from '../shared/types';
 import { LAYOUT_PARAMS, type VillageLayout } from '../sim/settlements';
 import { type SeasonWeights, type SurfaceSample, createSurfaceSample } from '../world/chunkSurface';
 import { ATMOSPHERE_GLSL, glslFloat as f } from './atmosphere';
@@ -86,6 +87,7 @@ export interface ShownBuilding {
   /** Height of its floor and of the lowest ground under it, over the radius (metres). */
   readonly floorM: number;
   readonly lowestM: number;
+  readonly struck: boolean;
 }
 
 export interface BuildingLayer {
@@ -97,6 +99,8 @@ export interface BuildingLayer {
   setVillages(layouts: readonly VillageLayout[]): void;
   /** Whether there is wood for the fire of a settlement. */
   setBurning(burns: (settlement: VillageLayout['settlement']) => boolean): void;
+  /** The houses whose hut lightning has struck (M5-37). */
+  setStruck(houses: ReadonlySet<EntityId>): void;
   update(frame: BuildingFrame): void;
   shown(): ShownBuilding[];
   dispose(): void;
@@ -159,6 +163,8 @@ attribute float vertexId;
 attribute vec4 iPos;
 attribute vec4 iFacing;
 attribute vec4 iBuild;
+// 1 = blackened by lightning (M5-37).
+attribute float iSoot;
 varying highp vec3 vOffset;
 varying mediump vec3 vUp;
 varying mediump vec4 vTint;
@@ -186,7 +192,10 @@ void main() {
   vec3 off = iFacing.xyz * p.x + up * p.y + cross(iFacing.xyz, up) * p.z;
   vOffset = off;
   vUp = up;
-  vTint = vec4(tint.rgb * iBuild.w, tint.a);
+  // Charred from the top, where the bolt came down, in streaks.
+  float streak = 0.5 + 0.5 * sin(11.0 * a.x + 7.0 * a.z);
+  float soot = iSoot * (1.0 - tint.a) * smoothstep(-0.4 + 0.9 * streak, 2.2 + 0.4 * streak, a.y);
+  vTint = vec4(mix(tint.rgb * iBuild.w, vec3(0.014, 0.012, 0.012), 0.35 * iSoot + 0.62 * soot), tint.a);
   vToFire = iBuild.z > 0.0 ? iFacing.xyz * iBuild.z + up - off : vec3(0.0);
   // Under the fog of war (M4-01) there is nothing to be seen.
   vFade = iFacing.w * fogLife(fogValue(up));
@@ -300,6 +309,8 @@ interface Standing extends InTheWay {
   readonly ahead: Vec3;
   readonly fireM: number;
   readonly shade: number;
+  /** Who lives there. */
+  readonly houses: readonly EntityId[];
   /** Points under its foot and before its door, looked at in turn. */
   readonly under: readonly Vec3[];
   /** Over the radius (metres); NaN: not known yet. */
@@ -341,6 +352,7 @@ function standingIn(village: VillageLayout): Standing[] {
     slope: [0, 0] as [number, number],
     distance: 0,
     hidden: 0,
+    houses: [] as readonly EntityId[],
   });
   const facing = (at: Vec3) => {
     const { to, metres } = direction(at, fire);
@@ -365,6 +377,7 @@ function standingIn(village: VillageLayout): Standing[] {
       : []),
     ...huts.map((h, i) => ({
       ...{ row: HUT as number, village, at: h.at, shade: 0.88 + 0.06 * (i % 4), ...fresh() },
+      houses: h.houses,
       ...facing(h.at),
       under: foot(h.at, hutM * scale * 0.8, facing(h.at).ahead, h.door),
     })),
@@ -398,6 +411,7 @@ export function createBuildingLayer(options: BuildingLayerOptions): BuildingLaye
         uniforms: {
           uMesh: { value: texture },
           uSunDir: shared.uSunDir,
+          uFlash: shared.uFlash,
           uGround: shared.uGround,
           uPlanetRadius: shared.uPlanetRadius,
           uFlicker: flicker,
@@ -413,6 +427,7 @@ export function createBuildingLayer(options: BuildingLayerOptions): BuildingLaye
       { name: 'iPos', itemSize: 4, type: 'float32' },
       { name: 'iFacing', itemSize: 4, type: 'float32' },
       { name: 'iBuild', itemSize: 4, type: 'float32' },
+      { name: 'iSoot', itemSize: 1, type: 'float32' },
     ],
     capacity: 16,
   });
@@ -458,6 +473,7 @@ export function createBuildingLayer(options: BuildingLayerOptions): BuildingLaye
   const known = new Map<VillageLayout, Standing[]>();
   let all: Standing[] = [];
   let burns: Parameters<BuildingLayer['setBurning']>[0] = () => true;
+  let struck: ReadonlySet<EntityId> = new Set();
   let turn = 0;
   let reserved = 0;
   let stats = NO_STATS;
@@ -525,6 +541,9 @@ export function createBuildingLayer(options: BuildingLayerOptions): BuildingLaye
     setBurning(next) {
       burns = next;
     },
+    setStruck(next) {
+      struck = next;
+    },
     update({ camera, focal, width, height, nowS, budget, show, sight }) {
       reserved = 0;
       pool.begin();
@@ -566,6 +585,7 @@ export function createBuildingLayer(options: BuildingLayerOptions): BuildingLaye
         pool.array('iFacing').set([x, y, z, fade], 4 * i);
         const deep = b.floor - b.lowest + 0.5;
         pool.array('iBuild').set([b.row, deep, lit ? b.fireM : -1, b.shade], 4 * i);
+        pool.array('iSoot').set([b.houses.some((h) => struck.has(h)) ? 1 : 0], i);
         if (b.row !== FIRE || !lit) return;
         const up = [b.at.x, b.at.y, b.at.z];
         const px = Math.max(GLOW_PX, (GLOW_M * focal) / b.distance);
@@ -606,6 +626,7 @@ export function createBuildingLayer(options: BuildingLayerOptions): BuildingLaye
           at: b.at,
           floorM: b.floor,
           lowestM: b.lowest,
+          struck: b.houses.some((h) => struck.has(h)),
         })),
     dispose() {
       texture.dispose();

@@ -45,6 +45,8 @@ function describeEvent(ev: GameEvent): string {
       return `day:${ev.day}@${ev.tick}`;
     case 'SeasonChanged':
       return `season:${ev.season}/${ev.year}@${ev.tick}`;
+    case 'LightningStruck':
+      return `lightning:${ev.house}@${ev.tick}`;
     case 'TimeSpeedChanged':
       return `speed:${ev.previous}->${ev.speed}@${ev.tick}`;
     case 'StormStarted':
@@ -79,7 +81,7 @@ describe('commands', () => {
   it('has the expected type-level shape', () => {
     expectTypeOf<CommandType>().toEqualTypeOf<'PlaceEffigy' | 'CastMiracle' | 'SetTimeSpeed'>();
     expectTypeOf<CommandOf<'SetTimeSpeed'>['speed']>().toEqualTypeOf<TimeSpeed>();
-    expectTypeOf<MiracleKind>().toEqualTypeOf<'rain' | 'raiseLand' | 'lowerLand'>();
+    expectTypeOf<MiracleKind>().toEqualTypeOf<'rain' | 'lightning' | 'raiseLand' | 'lowerLand'>();
     expectTypeOf<CommandOf<'CastMiracle'>['miracle']>().toEqualTypeOf<MiracleKind>();
   });
 });
@@ -140,6 +142,7 @@ describe('events', () => {
       | 'FogRevealed'
       | 'PeopleSettled'
       | 'TerrainEdited'
+      | 'LightningStruck'
       | 'EventRecorded'
       | 'StoryTold'
       | 'CommandRejected'

@@ -16,8 +16,16 @@ export function isShapeLand(kind: unknown): kind is ShapeLandKind {
   return kind === 'raiseLand' || kind === 'lowerLand';
 }
 
-/** Kinds of miracle a god can cast (`rain`: a placeholder, accepted and ignored). */
-export type MiracleKind = 'rain' | ShapeLandKind;
+/** The miracles that come from the sky (M5-37): a shower over the target, a bolt that strikes it. */
+export type SkyMiracleKind = 'rain' | 'lightning';
+
+/** True for the miracles of {@link SkyMiracleKind}. */
+export function isSkyMiracle(kind: unknown): kind is SkyMiracleKind {
+  return kind === 'rain' || kind === 'lightning';
+}
+
+/** Kinds of miracle a god can cast. */
+export type MiracleKind = SkyMiracleKind | ShapeLandKind;
 
 /** Raise an effigy at a surface point (M4-02; any non-zero length). */
 export interface PlaceEffigyCommand {

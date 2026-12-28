@@ -24,7 +24,7 @@ describe('HandFlow', () => {
     expect(hand.offers).toBeNull();
     hand.press();
     expect(hand.isOpen).toBe(true);
-    expect(hand.offers).toHaveLength(3);
+    expect(hand.offers).toHaveLength(5);
     hand.press();
     expect(hand.isOpen).toBe(false);
     hand.press();
@@ -87,7 +87,6 @@ describe('HandFlow', () => {
     expect([hand.isOpen, hand.power]).toEqual([false, 'raiseLand']);
     // Never puts it away, as choosing it again in the fan would.
     hand.take('raiseLand');
-    hand.take('rain');
     expect(s.on).toEqual(['raiseLand']);
   });
 
@@ -103,9 +102,9 @@ describe('HandFlow', () => {
   it('what is not offered cannot be chosen, nor anything while the fan is closed', () => {
     const { s, hand, choose } = setup();
     hand.choose('raiseLand', 0);
-    choose('rain');
     expect(hand.power).toBeNull();
     s.effigies = 0;
+    choose('rain');
     choose('raiseLand');
     expect(hand.power).toBeNull();
     expect(s.on).toEqual([]);

@@ -1,7 +1,8 @@
 /** What the player reads when the sim refuses a command (M4-02). Pure, tested. */
 
-import type { ShapeLandKind } from '../shared/commands';
+import type { ShapeLandKind, SkyMiracleKind } from '../shared/commands';
 import type { CommandRejectionReason } from '../shared/events';
+import { LIGHTNING, RAIN } from '../sim/miracles';
 import { formatFaith } from './faithFormat';
 
 const TEXT: Readonly<Record<Exclude<CommandRejectionReason, 'faith'>, string>> = {
@@ -44,6 +45,18 @@ export function shapeRejectionText(
     return `The land here can go no ${kind === 'raiseLand' ? 'higher' : 'lower'}.`;
   }
   return SHAPE_TEXT[reason] ?? TEXT[reason];
+}
+
+/** The same for rain and lightning (M5-37). */
+export function skyRejectionText(kind: SkyMiracleKind, reason: CommandRejectionReason): string {
+  const isRain = kind === 'rain';
+  if (reason === 'faith') {
+    const [name, cost] = isRain ? ['Rain', RAIN.cost] : ['Lightning', LIGHTNING.cost];
+    return `Not enough faith. ${name} costs ${formatFaith(cost)}.`;
+  }
+  if (reason === 'limit') return 'It is already raining here.';
+  if (reason === 'full') return 'It is raining in too many places at once.';
+  return reason === 'fog' ? placeRejectionText('fog') : TEXT[reason];
 }
 
 /** The same for a held place where no power can do anything (M5-55). */

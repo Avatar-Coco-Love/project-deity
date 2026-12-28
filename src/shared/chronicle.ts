@@ -41,9 +41,13 @@ export const EventKind = {
   LandLowered: 12,
   PeopleSettled: 13,
   Storm: 14,
-  /** Rain that came by whatever means: the weather's (M5-36), later a miracle's (M5-37). */
+  /** Rain that came by whatever means: the weather's (M5-36) or a miracle's (M5-37). */
   Rain: 15,
   DrySpell: 16,
+  /** By whatever means: a storm's or a miracle's (M5-37). */
+  Lightning: 17,
+  /** A dry spell went by, and no rain that ended it was a story of its own (M5-37). */
+  DrySpellOver: 18,
 } as const;
 export type EventKind = (typeof EventKind)[keyof typeof EventKind];
 

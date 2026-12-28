@@ -13,6 +13,7 @@ Leave and come back to the same world (M4-05). One slot, saved by itself.
 - **Version 5 (M5-32)**: histories and feuds hold ids of events, which are in `chronicle` (12 integers each, see "Size and cost"); `nextIds` are the counters of effigies, settlements, houses and persons. A link to an event that is not there refuses the save, and so does a counter that would give an id again; an event may name an effigy, settlement or person that is gone.
 - **Version 6 (M5-33)**: `beliefs` lie beside `people` (5 integers each, `packBeliefs`), whose records have none; older saves get none, and what people feel stays. Feelings of the moment are not saved, they follow from the rest. A belief must be of someone living, about an event that is there, from between that event and now, at most 16 per person and one per event; its teller may be gone, but not still to come. Rumour (M5-34) fills `from`, `hops` and `grown`, which were there before, so the version stayed.
 - **Version 7 (M5-36)**: each settlement has a `sky` (checked like the rest), and `weather` is what the weather goes on from, `WeatherMemory { tick, cells }` or null ("The settlements' sky" in [weather](weather.md)): +24.6 KB. It must be of a whole hour, of this grid and at most 500 ticks old, else it is dropped and the weather begins anew at the saved tick, as in older saves, whose settlements get a sky without a past.
+- **Version 8 (M5-37)**: `showers` and `scorches`, at most 32 of each; a shower must not have ended, and the house of a black hut must be an id once given. Older saves have none.
 - `savedSimOptions(save)` are the `createSim` options to go on from. `newWorldSave(seed)` is a world nobody has seen: `isUnopened(save)`, so it gets the opening.
 - **Not saved:** wildlife. It starts again from the seed and the saved tick, always the same for that tick, but not as it was before closing (a herd may be elsewhere). Nor an open question, a selected power or overlay, or the fraction of a tick.
 
@@ -20,7 +21,7 @@ Leave and come back to the same world (M4-05). One slot, saved by itself.
 1. Add it to `SaveData`, `captureSave`, `sameSave` and `savedSimOptions` (with a `SimOptions` entry that restores it).
 2. Check it in `readSave`, with a cap that no honest world can reach: a refused save is a lost world.
 3. Raise `SAVE_VERSION` by one and add `MIGRATIONS[<old version>]` (`migrations.ts`): it returns the old save with the field set as for a world that never had it. The same goes for a change of meaning (tick rate, `FAITH_UNITS`, `FOG_GRID_N`). Steps run one after the other and the result is checked like any save.
-4. Keep `tests/sim/save/v1.ts` to `v6.ts` and their JSON as they are, add a fixture of the version you leave behind, and extend the round trip in `save.test.ts`.
+4. Keep `tests/sim/save/v1.ts` to `v7.ts` and their JSON as they are, add a fixture of the version you leave behind, and extend the round trip in `save.test.ts`.
 
 **Storing** (`src/storage/`, no DOM): `saveStore.ts` is the thin IndexedDB part (database `deity-save`), `saveSlot.ts` the rules.
 - `SaveSlot.load()` waits at most 5 s and never rejects. `update(now, source)` every frame writes every 10 s of real time if something changed; `flush(source)` writes at once on `visibilitychange` to hidden and on `pagehide`. The write is handed to the browser within that call, so it survives the page.

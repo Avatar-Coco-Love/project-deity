@@ -4,15 +4,15 @@
  * what `main.ts` does with it; until it has a price nobody sees it.
  */
 
-import type { ShapeLandKind, TimeSpeed } from '../shared/commands';
+import type { ShapeLandKind, SkyMiracleKind, TimeSpeed } from '../shared/commands';
 import type { PowerUse } from '../render/planetScene';
-import { SHAPE_LAND } from '../sim/miracles';
+import { LIGHTNING, RAIN, SHAPE_LAND } from '../sim/miracles';
 import type { FaithView } from '../sim/sim';
 import { hasFaithFor, waitSentence } from './faithFormat';
 import type { IconId } from './icons';
-import { rejectionText, shapeRejectionText } from './rejectionText';
+import { rejectionText, shapeRejectionText, skyRejectionText } from './rejectionText';
 
-export type PowerId = ShapeLandKind | 'placeEffigy' | 'rain' | 'lightning';
+export type PowerId = ShapeLandKind | SkyMiracleKind | 'placeEffigy';
 
 export interface Power {
   readonly id: PowerId;
@@ -63,11 +63,10 @@ export const POWERS: readonly Power[] = [
     icon: 'rain',
     color: '#9fd8e8',
     use: 'place',
-    // M5-37.
-    cost: null,
+    cost: () => RAIN.cost,
     needsEffigy: true,
     hint: 'Tap the place where it shall rain.',
-    tooDear: (cost) => `Not enough faith. Rain costs ${cost}.`,
+    tooDear: () => skyRejectionText('rain', 'faith'),
   },
   {
     id: 'lightning',
@@ -75,11 +74,10 @@ export const POWERS: readonly Power[] = [
     icon: 'lightning',
     color: '#d9c2ff',
     use: 'place',
-    // M5-37.
-    cost: null,
+    cost: () => LIGHTNING.cost,
     needsEffigy: true,
     hint: 'Tap the place where lightning shall strike.',
-    tooDear: (cost) => `Not enough faith. Lightning costs ${cost}.`,
+    tooDear: () => skyRejectionText('lightning', 'faith'),
   },
 ];
 

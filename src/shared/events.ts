@@ -53,6 +53,19 @@ export interface TerrainEditedEvent {
 }
 
 /**
+ * Lightning struck (M5-37). It does not say whether it came with a storm or from the god: nobody who
+ * sees it can tell.
+ */
+export interface LightningStruckEvent {
+  readonly type: 'LightningStruck';
+  /** Unit direction. */
+  readonly at: SurfacePoint;
+  /** The house whose hut it hit, or null. */
+  readonly house: EntityId | null;
+  readonly tick: Tick;
+}
+
+/**
  * Why the sim refused a command (M4-02):
  * - `invalid`: malformed (no direction);
  * - `notReady`: the planet is not generated yet;
@@ -61,8 +74,9 @@ export interface TerrainEditedEvent {
  * - `steep`: the ground is too steep;
  * - `occupied`: too close to an effigy or a settlement;
  * - `noEffigy`: no effigy stands yet (M4-04, miracles);
- * - `limit`: the land there cannot be raised or lowered any further (M4-04);
- * - `full`: the world holds as many terrain edits as it can (M4-04);
+ * - `limit`: the land there cannot be raised or lowered any further (M4-04), or a shower is over it
+ *   already (M5-37);
+ * - `full`: the world holds as many terrain edits, or showers, as it can;
  * - `faith`: the place is good, but it costs more faith than there is (M4-03).
  */
 export type CommandRejectionReason =
@@ -196,6 +210,7 @@ export type GameEvent =
   | FogRevealedEvent
   | PeopleSettledEvent
   | TerrainEditedEvent
+  | LightningStruckEvent
   | EventRecordedEvent
   | StoryToldEvent
   | CommandRejectedEvent

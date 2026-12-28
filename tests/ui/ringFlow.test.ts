@@ -41,6 +41,8 @@ describe('RingFlow (M5-55)', () => {
       'raiseLand',
       'lowerLand',
       'placeEffigy',
+      'rain',
+      'lightning',
     ]);
     expect(ring.mark).toEqual({ place: 'hill', refused: false });
     expect(ring.at).toEqual(AT);
@@ -107,7 +109,10 @@ describe('RingFlow (M5-55)', () => {
   it('too dear: says what is missing, for a while, and nothing is cast', () => {
     const { s, ring, open } = setup(50);
     open();
-    expect(ring.items?.map(({ offer }) => offer.isAffordable)).toEqual([true, true, false]);
+    expect(ring.items?.map(({ offer }) => offer.isAffordable)).toEqual([
+      ...[true, true, false],
+      ...[true, true],
+    ]);
     // What came in meanwhile counts.
     s.amount = 100;
     expect(ring.items?.[2]?.offer.isAffordable).toBe(true);
@@ -128,7 +133,7 @@ describe('RingFlow (M5-55)', () => {
     const { s, ring, open } = setup();
     s.bars = { placeEffigy: 'Too steep.' };
     expect(open()).toBe(true);
-    expect(ring.items?.map((i) => i.isBarred)).toEqual([false, false, true]);
+    expect(ring.items?.map((i) => i.isBarred)).toEqual([false, false, true, false, false]);
     ring.choose('placeEffigy', 0);
     expect(ring.view).toEqual({ kind: 'refusal', text: 'Too steep.' });
     expect(ring.mark).toEqual({ place: 'here', refused: true });
@@ -138,7 +143,8 @@ describe('RingFlow (M5-55)', () => {
 
   it('where nothing can be done it says why instead of opening', () => {
     const { s, ring, open } = setup();
-    s.bars = { raiseLand: 'Fog.', lowerLand: 'Fog.', placeEffigy: 'Fog too.' };
+    s.bars = { raiseLand: 'Fog.', lowerLand: 'Fog.', placeEffigy: 'Fog too.', rain: 'Fog.' };
+    s.bars.lightning = 'Fog.';
     expect(open('fog')).toBe(false);
     expect([ring.isOpen, ring.view, ring.mark]).toEqual([
       false,

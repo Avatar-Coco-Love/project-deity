@@ -165,6 +165,8 @@ describe('the registries', () => {
       'storm',
       'rain',
       'dry spell',
+      'lightning',
+      'end of a dry spell',
     ]);
   });
 });

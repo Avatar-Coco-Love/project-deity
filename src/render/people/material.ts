@@ -200,6 +200,7 @@ export function createPeopleMaterial(
         uCloth: { value: colors(CLOTH_DYES) },
         uHair: { value: colors(HAIR_COLORS) },
         uSunDir: shared.uSunDir,
+        uFlash: shared.uFlash,
         uGround: shared.uGround,
         uPlanetRadius: shared.uPlanetRadius,
         uFogMap: shared.uFogMap,

@@ -194,6 +194,7 @@ export function createAnimalMaterial(
           ),
         },
         uSunDir: shared.uSunDir,
+        uFlash: shared.uFlash,
         uGround: shared.uGround,
         uPlanetRadius: shared.uPlanetRadius,
         uFogMap: shared.uFogMap,

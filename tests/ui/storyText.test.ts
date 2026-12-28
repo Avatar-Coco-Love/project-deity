@@ -129,7 +129,7 @@ describe('the words of a story', () => {
   });
 
   it('tells of the weather in whole sentences, and under the fog of nothing (M5-36)', () => {
-    const event = (kind: EventKind, ...numbers: number[]) => ({ kind, who: [null], numbers });
+    const event = (kind: EventKind, ...numbers: number[]) => ({ kind, who: [nobody], numbers });
     expect(factText(event(EventKind.Storm, 80), people)).toBe(
       'A storm came over the village, a fierce one.',
     );
@@ -142,5 +142,31 @@ describe('the words of a story', () => {
     const she = { sex: Sex.Female, traits: [] };
     expect(sureText(eased, she, false)).toBe('Quite sure, because it came when she needed it.');
     expect(sureText(eased, she, true)).toBe('Quite sure, for reasons of her own.');
+  });
+
+  it('tells of lightning, and of what came down beside the village (M5-37)', () => {
+    const [house] = people.houses;
+    const bolt = (village: boolean, hut: boolean, times = 1) => ({
+      kind: EventKind.Lightning,
+      who: [village ? nobody : null, hut ? (house?.id ?? null) : null],
+      numbers: [times],
+    });
+    expect(factText(bolt(true, false), people)).toBe('Lightning struck the village.');
+    expect(factText(bolt(true, true, 2), people)).toBe(
+      `Lightning struck the village twice. It hit a hut of the house of ${house?.name}.`,
+    );
+    expect(factText(bolt(false, false, 4), people)).toBe(
+      'Lightning struck not far from here 4 times.',
+    );
+    const rain = { kind: EventKind.Rain, who: [null], numbers: [0] };
+    expect(factText(rain, people)).toBe('Rain fell not far from here.');
+    for (const event of [rain, bolt(false, false)]) {
+      const told = GROWN.map((grown) => toldText(event, grown, people));
+      expect(new Set(told).size).toBe(GROWN.length);
+      for (const text of told) {
+        expectSentence(text);
+        expect(text).not.toMatch(/village/);
+      }
+    }
   });
 });

@@ -38,6 +38,7 @@ import {
 } from './buildings';
 import { CAMP_TAP_PX, EFFIGY_CLEARING_M, type EffigyMark, createEffigyLayer } from './effigies';
 import type { Effigy } from '../sim/effigies';
+import type { Scorch, Shower } from '../sim/miracles';
 import type { VillageLayout } from '../sim/settlements';
 import type { EventId } from '../shared/chronicle';
 import type { StoryToldEvent } from '../shared/events';
@@ -87,6 +88,7 @@ import {
   precipitationIntensity,
   precipitationVisibility,
 } from './precipitation';
+import { SCORCH_M, type SkyMiracleStats, createSkyMiracleLayer } from './skyMiracles';
 import { DEFAULT_START_TICK } from '../sim/sim';
 import { type FogView, isRevealedIn } from '../sim/fog';
 import type { WildlifeView } from '../sim/wildlife/view';
@@ -259,6 +261,10 @@ export interface PlanetScene {
   setHomes(homes: readonly Vec3[]): void;
   /** Shows the huts, stores and fires (M5-05); `burns`: whether a settlement has wood for its fire. */
   setVillages(layouts: readonly VillageLayout[], burns: (settlement: EntityId) => boolean): void;
+  /** The god's showers, and where lightning has blackened ground and huts (M5-37). */
+  setSkyMiracles(showers: readonly Shower[], scorches: readonly Scorch[]): void;
+  /** A bolt comes down at a unit direction now, whoever sent it. */
+  strikeLightning(at: Vec3): void;
   /** Shows the people where they are at the time of `setTime` (M5-04). */
   setPeople(people: People, whereabouts: readonly Whereabouts[]): void;
   /** Two people talked (`StoryTold`): shows it for a few seconds, if it was news (M5-47). */
@@ -383,6 +389,7 @@ export interface PlanetScene {
     people(): PeopleStats & { readonly shown: ShownPerson[] };
     /** The huts, stores and fires (M5-05). */
     buildings(): BuildingStats & { readonly shown: ShownBuilding[] };
+    skyMiracles(): SkyMiracleStats;
     /**
      * The camera after the last frame (M3-06): position, tilt and ground blend, height above the
      * ground under it (metres), clip planes and the terrain leaf cap.
@@ -436,6 +443,9 @@ const FINGER_PX = 22;
 const WARM_UP_WAIT_MS = 3000;
 /** Around the clearing of a settlement trees stand thinly out to here (metres): the huts are seen. */
 const VILLAGE_THIN_M = 75;
+/** How hard it rains under a shower of the god (M5-37): on the screen (0-1), and for insects (mm/day). */
+const SHOWER_INTENSITY = 0.8;
+const SHOWER_MM = 15;
 
 /** The terrain planet with an orbit camera. */
 export function createPlanetScene(
@@ -788,23 +798,36 @@ export function createPlanetScene(
   scene.add(clouds.mesh);
   const precipitation = createPrecipitationEffect();
   scene.add(precipitation.mesh);
+  // Showers, bolts and the ground they blacken (M5-37), 1 draw call.
+  const skyMiracles = createSkyMiracleLayer({
+    radius: PLANET_RADIUS,
+    uniforms,
+    surfaceAt: (x, y, z, season, rise, out) => planet.surfaceAt(x, y, z, season, rise, out),
+    surfaceHeight: surfaceFn,
+    flash: window.matchMedia('(prefers-reduced-motion: reduce)').matches ? 0.25 : 1,
+  });
+  scene.add(skyMiracles.object);
+  renderer.compile(skyMiracles.object, camera, scene);
   const openingSky = createOpeningSky();
   let weatherView: WeatherView | null = null;
   let renderTick = startTick;
   let precipTime = 0;
+  /** It is cold enough for snow where the camera looks. */
+  let snowHere = false;
   let precipTick = startTick;
   const updateWeather = (dt: number, now: number): void => {
     openingSky.update(now);
     const view = weatherView;
-    if (!view) return;
-    clouds.setClearing(openingSky.clearing);
-    clouds.update(camera, displayBlend(view, renderTick), now / 1000);
+    if (view) {
+      clouds.setClearing(openingSky.clearing);
+      clouds.update(camera, displayBlend(view, renderTick), now / 1000);
+    }
     const dist = camera.position.length() / PLANET_RADIUS;
     const vis = precipitationVisibility(dist);
     let intensity = 0;
     let snow = false;
     let cosSun = 1;
-    if (vis > 0) {
+    if (view && vis > 0) {
       const { pitch, yaw } = orbit.state;
       const d = latLonToVec3(pitch, yaw);
       const w = clearedWeather(
@@ -815,6 +838,7 @@ export function createPlanetScene(
       intensity =
         precipitationIntensity(w.precipitation) * vis * fogLife(fog.valueAt(d.x, d.y, d.z));
       snow = w.snow;
+      snowHere = snow;
       // Wind at the view centre sways the plants (M3-05): east / north to world space.
       const cl = Math.cos(pitch);
       const sl = Math.sin(pitch);
@@ -836,7 +860,19 @@ export function createPlanetScene(
     // Streaks move while the world time moves (frozen when paused).
     if (renderTick !== precipTick) precipTime += Math.min(dt, 0.25);
     precipTick = renderTick;
-    precipitation.update(intensity, snow, cosSun, camera.aspect, precipTime);
+    // A shower of the god falls where it is, not where the camera looks (M5-37).
+    const shower = SHOWER_INTENSITY * skyMiracles.rainAt(camera.position);
+    if (shower > intensity) {
+      intensity = shower;
+      snow = snowHere;
+      const { x, y, z } = camera.position;
+      const sun = uniforms.values.uSunDir.value;
+      cosSun = (x * sun.x + y * sun.y + z * sun.z) / Math.hypot(x, y, z);
+      moment.precipitationMm = Math.max(moment.precipitationMm, SHOWER_MM);
+      moment.snow = snow ? 1 : 0;
+    }
+    const flash = uniforms.values.uFlash.value;
+    precipitation.update(intensity, snow, cosSun, camera.aspect, precipTime, flash);
   };
 
   const marker = createSurfaceMarker();
@@ -852,10 +888,13 @@ export function createPlanetScene(
   renderer.compile(effigies.object, camera, scene);
   let effigiesShown: readonly Effigy[] = [];
   let homesShown: readonly Vec3[] = [];
+  let scorchesShown: readonly Scorch[] = [];
   const clearPlants = (): void =>
     vegetation.setClearings([
       ...effigiesShown.map((e) => ({ at: e.position, radiusM: EFFIGY_CLEARING_M })),
       ...homesShown.map((at) => ({ at, radiusM: SITE_PARAMS.radiusM, thinM: VILLAGE_THIN_M })),
+      // What stood there is burnt; it grows back.
+      ...scorchesShown.map(({ at }) => ({ at, radiusM: SCORCH_M * 0.7 })),
     ]);
   const brush = createBrushRing(PLANET_RADIUS, drawnSurfaceFn, uniforms.values);
   scene.add(brush.object);
@@ -1042,6 +1081,16 @@ export function createPlanetScene(
       show: peopleShown(),
       sight: structureSight,
     });
+    skyMiracles.update({
+      camera,
+      focal: focalPx(camera, canvas.clientHeight),
+      renderTick,
+      nowS: time / 1000,
+      dt: Math.min(dt, 0.25),
+      rainS: precipTime,
+      snow: snowHere,
+      show: peopleShown(),
+    });
     updatePeople(dt, built + buildings.reservedTriangles);
     const used = built + buildings.reservedTriangles + people.reservedTriangles;
     updateWildlife(dt, time, used);
@@ -1111,6 +1160,18 @@ export function createPlanetScene(
     setPeople(all, places) {
       peopleView = all;
       whereabouts = places;
+    },
+    setSkyMiracles(showers, scorches) {
+      skyMiracles.setShowers(showers);
+      if (scorches === scorchesShown) return;
+      scorchesShown = scorches;
+      skyMiracles.setScorches(scorches);
+      buildings.setStruck(new Set(scorches.flatMap((s) => s.house ?? [])));
+      clearPlants();
+    },
+    strikeLightning(at) {
+      // Nobody sees what a storm does under the fog.
+      if (fogLife(fog.valueAt(at.x, at.y, at.z)) > 0.5) skyMiracles.strike(at);
     },
     showTalk: (talk) => people.talked(talk),
     setEffigyMark: (mark) => effigies.setMark(mark),
@@ -1238,6 +1299,7 @@ export function createPlanetScene(
       effigies: () => ({ ...effigies.stats, triangles: effigies.triangles }),
       people: () => ({ ...people.stats, shown: people.shown() }),
       buildings: () => ({ ...buildings.stats, shown: buildings.shown() }),
+      skyMiracles: () => skyMiracles.stats,
       camera: () => ({
         position: [camera.position.x, camera.position.y, camera.position.z],
         tilt: orbit.pose.tilt,
@@ -1280,6 +1342,7 @@ export function createPlanetScene(
       arrows.dispose();
       clouds.dispose();
       precipitation.dispose();
+      skyMiracles.dispose();
       fog.dispose();
       renderer.dispose();
     },

@@ -29,7 +29,13 @@ import { PersonFlow } from './ui/personFlow';
 import { createPersonPanel } from './ui/personPanel';
 import { placeCard, placeKind, unexploredCard } from './ui/placeCard';
 import { type PowerId, powerOffers } from './ui/powers';
-import { placeRejectionText, rejectionText, shapeRejectionText } from './ui/rejectionText';
+import {
+  placeRejectionText,
+  rejectionText,
+  shapeRejectionText,
+  skyRejectionText,
+} from './ui/rejectionText';
+import { SkyFlow } from './ui/skyFlow';
 import { createRingControl } from './ui/ringControl';
 import { RingFlow } from './ui/ringFlow';
 import { createQualityControl } from './ui/qualityControl';
@@ -64,7 +70,13 @@ import {
   resumeSpeed,
   savedSimOptions,
 } from './sim';
-import { type ShapeLandKind, isShapeLand } from './shared/commands';
+import {
+  type Command,
+  type ShapeLandKind,
+  type SkyMiracleKind,
+  isShapeLand,
+  isSkyMiracle,
+} from './shared/commands';
 import { latLonToVec3, vec3ToLatLon } from './shared/cubeSphere';
 import { radToDeg } from './shared/math';
 import { riverFlowAt, sampleWeather } from './sim/weather/view';
@@ -391,6 +403,14 @@ const shapeFlow = new ShapeFlow<SurfaceHit>({
   cast: (kind, hit) => sim.enqueue(shapeDab(kind, hit)),
 });
 
+// Rain and lightning (M5-37): sent at once to a tapped or held place.
+const skyMiracle = (miracle: SkyMiracleKind, { dirX: x, dirY: y, dirZ: z }: SurfaceHit) =>
+  ({ type: 'CastMiracle', miracle, target: { x, y, z } }) as const;
+const skyFlow = new SkyFlow<SurfaceHit>({
+  check: (kind, hit) => sim.check(skyMiracle(kind, hit)),
+  cast: (kind, hit) => sim.enqueue(skyMiracle(kind, hit)),
+});
+
 // The hand (M5-54): one button for all powers (`ui/powers.ts`).
 const hand = new HandFlow({
   offers: () => {
@@ -399,6 +419,7 @@ const hand = new HandFlow({
   },
   onPower: (power) => {
     effigyFlow.tap();
+    skyFlow.used();
     shapeFlow.use(isShapeLand(power?.id) ? power.id : null);
     scene.setPowerUse(power?.use ?? null);
   },
@@ -425,8 +446,9 @@ const handControl = createHandControl(
 type HeldPlace = HoldPlace & { readonly hit: SurfaceHit };
 /** Why a power cannot be used at a place. The price is another matter, and the last the sim looks at. */
 const barAt = (power: PowerId, { hit, onWater }: HeldPlace) => {
-  const reason =
-    onWater ?? sim.check(isShapeLand(power) ? shapeDab(power, hit) : placeEffigyAt(hit));
+  const reason = isSkyMiracle(power)
+    ? sim.check(skyMiracle(power, hit))
+    : (onWater ?? sim.check(isShapeLand(power) ? shapeDab(power, hit) : placeEffigyAt(hit)));
   return reason === 'faith' ? null : reason;
 };
 const ring = new RingFlow<HeldPlace>({
@@ -437,6 +459,7 @@ const ring = new RingFlow<HeldPlace>({
   barredAt: (power, place) => {
     const reason = barAt(power, place);
     if (reason === null) return null;
+    if (isSkyMiracle(power)) return skyRejectionText(power, reason);
     return isShapeLand(power)
       ? shapeRejectionText(power, reason, SHAPE_LAND.cost)
       : rejectionText(reason, 0);
@@ -449,6 +472,8 @@ const ring = new RingFlow<HeldPlace>({
   },
   onChoose: (power, { hit, onWater }) => {
     if (power === 'placeEffigy') askForEffigy(hit, heldY, onWater);
+    // Once, here: not into the hand, where the next tap would send another.
+    if (isSkyMiracle(power)) skyFlow.send(power, hit, performance.now());
     if (!isShapeLand(power)) return;
     hand.take(power);
     shapeFlow.dab(hit);
@@ -478,6 +503,7 @@ sim.on('CommandRejected', ({ command, reason }) => {
   const now = performance.now();
   if (command.type !== 'CastMiracle') effigyFlow.answered(reason, now);
   else if (isShapeLand(command.miracle)) shapeFlow.answered(command.miracle, reason, now);
+  else skyFlow.refused(command.miracle, reason, now);
 });
 let editsShown: readonly TerrainEdit[] | null = null;
 const updateShaping = (nowMs: number): void => {
@@ -527,14 +553,18 @@ const updateEffigies = (nowMs: number): void => {
     refreshInspector();
   }
   effigyFlow.update(nowMs);
+  skyFlow.update(nowMs);
   const mark =
-    effigyFlow.mark ?? (ring.mark && { place: ring.mark.place.hit, refused: ring.mark.refused });
+    effigyFlow.mark ??
+    skyFlow.mark ??
+    (ring.mark && { place: ring.mark.place.hit, refused: ring.mark.refused });
   scene.setEffigyMark(mark && { ...mark.place, refused: mark.refused });
   const isCardOpen = panel.visible || personPanel.visible;
   const isFree = playing && !isCardOpen && !hand.isOpen && !ring.isOpen;
   const ofHand = hand.view(isFree && !mark);
   const shaping = shapeFlow.view(isFree);
-  if (ofHand.kind !== 'none') effigyPrompt.update(ofHand, null);
+  if (skyFlow.view.kind !== 'none') effigyPrompt.update(skyFlow.view, mark ? heldY : null);
+  else if (ofHand.kind !== 'none') effigyPrompt.update(ofHand, null);
   else if (ring.view.kind !== 'none') effigyPrompt.update(ring.view, mark ? heldY : null);
   else if (shaping.kind !== 'none') effigyPrompt.update(shaping, shapeFlow.fingerY);
   else effigyPrompt.update(effigyFlow.view(isFree && effigies.length === 0), mark ? heldY : null);
@@ -597,7 +627,11 @@ const updateSaving = (nowMs: number): void => {
   if (news[0] && nowMs > news[0].until) news.shift();
   if (news[0] && playing) news[0].until = Math.min(news[0].until, nowMs + NEWS_MS);
   // Out of the way of a question or refusal, whose card may need the place.
-  const free = !effigyFlow.mark && !ring.mark && shapeFlow.view(false).kind === 'none';
+  const free =
+    !effigyFlow.mark &&
+    skyFlow.view.kind === 'none' &&
+    !ring.mark &&
+    shapeFlow.view(false).kind === 'none';
   saveControl.update(playing, free, (slot && saveNotice(slot.state)) ?? news[0]?.notice ?? null);
 };
 
@@ -626,6 +660,7 @@ const scene = createPlanetScene(canvas, {
     scene.setWildlife(view.wildlife);
     scene.setFog(view.fog);
     scene.setVillages(view.layouts, isFireOn);
+    scene.setSkyMiracles(view.showers, view.scorches);
     scene.setPeople(view.people, view.whereabouts);
     updateShaping(t0);
     updateEffigies(t0);
@@ -651,6 +686,7 @@ const scene = createPlanetScene(canvas, {
   onTap: (hit, herd, person, story) => {
     // Nothing to inspect on the bare ocean globe shown while the world is created (M3-01a).
     if (!planetView || effigyFlow.tap()) return;
+    skyFlow.used();
     ring.used();
     closePerson();
     // What opens now may cover the place of a second tap.
@@ -673,11 +709,16 @@ const scene = createPlanetScene(canvas, {
     ring.used();
     if (shapeFlow.power) shapeFlow.tap(x, y);
     else if (hand.power === 'placeEffigy') askForEffigy(hit, y, onWater);
+    else if (isSkyMiracle(hand.power)) {
+      heldY = y;
+      skyFlow.send(hand.power, hit, performance.now());
+    }
   },
   onSecondTap: () => {
     closeInspector();
     closePerson();
     effigyFlow.tap();
+    skyFlow.used();
   },
   onHoldMove: (x, y, t) => {
     shapeFlow.move(x, y);
@@ -706,6 +747,12 @@ const scene = createPlanetScene(canvas, {
       askForEffigy(hit, y, onWater);
       return false;
     }
+    if (isSkyMiracle(hand.power)) {
+      heldY = y;
+      skyFlow.send(hand.power, hit, performance.now());
+      return false;
+    }
+    skyFlow.used();
     effigyFlow.tap();
     // The sky has no place for a power.
     if (!hit) return false;
@@ -715,6 +762,9 @@ const scene = createPlanetScene(canvas, {
     return ring.isOpen;
   },
 });
+
+// Lightning, of storms and of the god (M5-37).
+sim.on('LightningStruck', ({ at }) => scene.strikeLightning(at));
 
 // Talk that can be seen (M5-47).
 sim.on('StoryTold', (talk) => scene.showTalk(talk));
@@ -838,6 +888,9 @@ if (perfFlag) {
     personCard: () => cardStats.summary(),
     // M5-05: the huts, stores and fires.
     buildings: () => scene.debug.buildings(),
+    // M5-37: showers, bolts and black places on screen; sends commands past the hand.
+    skyMiracles: () => scene.debug.skyMiracles(),
+    enqueue: (command: Command) => sim.enqueue(command),
     // M4-05: the save slot; and the sim's whole view.
     slot: () => slot && { state: slot.state, ...slot.stats },
     view: () => sim.getView(),

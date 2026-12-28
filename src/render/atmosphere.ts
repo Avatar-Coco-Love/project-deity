@@ -199,6 +199,8 @@ const v3 = (c: Rgb): string => `vec3(${f(c[0])}, ${f(c[1])}, ${f(c[2])})`;
 export const ATMOSPHERE_GLSL = /* glsl */ `
 uniform highp vec3 uSunDir;
 uniform float uGround;
+// Light of a flash of lightning over the whole picture (M5-37); black but for moments.
+uniform mediump vec3 uFlash;
 mediump vec3 sunlightColor(mediump float cosSun) {
   mediump float day = smoothstep(${f(SUN_RISE_START)}, ${f(SUN_RISE_END)}, cosSun);
   mediump float warm = 1.0 - smoothstep(0.0, ${f(SUN_WARM_END)}, cosSun);
@@ -206,13 +208,13 @@ mediump vec3 sunlightColor(mediump float cosSun) {
 }
 mediump vec3 ambientColor(mediump float cosSun) {
   return mix(${v3(AMBIENT_NIGHT)}, ${v3(AMBIENT_DAY)},
-    smoothstep(${f(AMBIENT_NIGHT_END)}, ${f(AMBIENT_DAY_START)}, cosSun));
+    smoothstep(${f(AMBIENT_NIGHT_END)}, ${f(AMBIENT_DAY_START)}, cosSun)) + uFlash;
 }
 mediump vec3 skyColor(mediump float cosSun) {
   mediump vec3 base = mix(${v3(SKY_NIGHT)}, ${v3(SKY_DAY)},
     smoothstep(${f(SKY_NIGHT_END)}, ${f(SKY_DAY_START)}, cosSun));
   mediump float k = cosSun / ${f(SUNSET_WIDTH)};
-  return base + ${v3(SKY_SUNSET)} * (exp(-k * k) * ${f(SUNSET_STRENGTH)});
+  return base + ${v3(SKY_SUNSET)} * (exp(-k * k) * ${f(SUNSET_STRENGTH)}) + 0.35 * uFlash;
 }
 mediump float hazeAmount(mediump float mu) {
   return 1.0 - exp(-${f(HAZE_DENSITY)} / (max(mu, 0.0) + ${f(HAZE_BIAS)}));

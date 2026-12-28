@@ -239,7 +239,8 @@ export const EVENTS = [
   {
     name: 'rain',
     major: false,
-    who: [{ role: 'place', is: 'settlement' }],
+    // None: a shower beside the village, which some may see (M5-37).
+    who: [{ role: 'place', is: 'settlement', optional: true }],
     numbers: [{ what: 'drought', max: 100, joins: 'highest' }],
     // Rain on an ordinary day is hardly worth a word, rain after a dry spell a story.
     weight: { least: 10, most: 60, fullAt: 75 },
@@ -259,6 +260,33 @@ export const EVENTS = [
     weight: 40,
     seenFromM: 0,
     readings: { [Wrath]: 4, [Neglect]: 22, [Chance]: 50 },
+  },
+  {
+    name: 'lightning',
+    major: false,
+    who: [
+      { role: 'place', is: 'settlement', optional: true },
+      // Whose hut it hit.
+      { role: 'house', is: 'house', optional: true, touched: 'harmed' },
+    ],
+    numbers: [{ what: 'bolts', max: 1000 }],
+    // One is 60, as much as rain that ends a thirst. More at once are not many deeds, but a greater one.
+    weight: { least: 55, most: 80, fullAt: 5 },
+    seenFromM: 3000,
+    loud: true,
+    // Mercy: to those who hate whom it struck.
+    readings: { [Wrath]: 38, [Wonder]: 34, [Mercy]: 4, [Chance]: 42 },
+    mergeWithin: { ticks: 2400, metres: 600 },
+  },
+  {
+    name: 'end of a dry spell',
+    major: false,
+    // No moment to see here either.
+    who: [{ role: 'place', is: 'settlement', touched: 'helped' }],
+    numbers: [],
+    weight: 25,
+    seenFromM: 0,
+    readings: { [Mercy]: 12, [Wonder]: 10, [Chance]: 50 },
   },
 ] as const satisfies Readonly<Record<EventKind, EventKindInfo>> & readonly EventKindInfo[];
 

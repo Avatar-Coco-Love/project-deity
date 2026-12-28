@@ -5,6 +5,7 @@
  */
 
 import { Author, type ChronicleEvent, type EventId, EventKind } from '../../shared/chronicle';
+import { PLANET_RADIUS_M } from '../../shared/scale';
 import type { EntityId, SurfacePoint, Tick } from '../../shared/types';
 import {
   type Chronicle,
@@ -34,8 +35,8 @@ import {
 import { SETTLEMENT_PARAMS } from './params';
 import { type Hands, RESOURCES, Resource, broughtStocks, flowOf, storeOf } from './resources';
 import { type Settlement, type SettlementView, Stage } from './settlement';
-import { type SettlementWorld, type SiteSearch, findSite, isHomeDry } from './site';
-import { ORDINARY, type Sky, newSky, skyAfter, thirstOf, waterShare } from './sky';
+import { type SettlementWorld, type SiteSearch, findSite, isHomeDry, isWithin } from './site';
+import { ORDINARY, type ShowerHour, type Sky, newSky, skyAfter, thirstOf, waterShare } from './sky';
 
 /**
  * What a group without a home is doing: `coming` = on its way, `noSite` = there is no place for it
@@ -58,6 +59,11 @@ export interface SettlementSystem {
   advance(tick: Tick): SettlementView | null;
   /** What the sky did over the settlements in an hour, which takes effect at `tick` (M5-36). */
   weathered(hour: HourReport, tick: Tick): void;
+  /**
+   * It begins to rain at once on the settlements within `radius` (radians) of `center`, by a miracle
+   * (M5-37). They tell of it on any day. Returns whether there was one.
+   */
+  rainedOn(shower: { readonly center: SurfacePoint; readonly radius: number }, tick: Tick): boolean;
   /** Takes up to so many units out of a store; returns how many there were. */
   take(id: EntityId, resource: Resource, units: number): number;
   /**
@@ -87,6 +93,8 @@ export interface SettlementSystemOptions {
   readonly people?: People | undefined;
   readonly settlements?: readonly Settlement[] | undefined;
   readonly ids: IdSource;
+  /** What showers add to the hour that takes effect at `tick` (M5-37). Default: there are none. */
+  readonly rainAt?: (home: SurfacePoint, tick: Tick) => ShowerHour;
   /** Gets the past of a group and hears where people settle. */
   readonly chronicle: Pick<ChronicleStore, 'chronicle' | 'adopt' | 'record'>;
 }
@@ -214,6 +222,21 @@ export function createSettlementSystem(options: SettlementSystemOptions): Settle
     return viewOf({ ...recordOf(s), stocks: Object.freeze(stocks) }, tick);
   };
 
+  /** Rain comes to a settlement: how much it was missed, and the dry spell it eases. */
+  const tellOfRain = (s: Settlement, by: Author, tick: Tick): void => {
+    const { sky } = s;
+    const spell =
+      sky.dry === null
+        ? undefined
+        : chronicle.chronicle.events.find(
+            (e) => e.kind === EventKind.DrySpell && e.who[0] === s.id && e.tick === sky.dry,
+          );
+    chronicle.record({
+      ...{ tick, kind: EventKind.Rain, by, at: s.home, who: [s.id] },
+      ...{ numbers: [thirstOf(sky)], cause: spell?.id ?? null },
+    });
+  };
+
   /** Tells of what has begun: how strong a storm is, how much the rain was missed. */
   const tellOfSky = (s: Settlement, before: Sky, now: Sky, storm: number, tick: Tick): void => {
     const report = { tick, by: Author.Nature, at: s.home, who: [s.id] };
@@ -235,14 +258,18 @@ export function createSettlementSystem(options: SettlementSystemOptions): Settle
     if (now.dry !== null && before.dry === null) {
       chronicle.record({ ...report, kind: EventKind.DrySpell, numbers: [] });
     }
+    const { dry } = before;
+    if (dry === null) return;
     // Rain is worth a story when it was missed.
-    if (now.rain !== null && before.rain === null && before.dry !== null) {
-      const spell = chronicle.chronicle.events.find(
-        (e) => e.kind === EventKind.DrySpell && e.who[0] === s.id && e.tick === before.dry,
-      );
-      const numbers = [thirstOf(before)];
-      chronicle.record({ ...report, kind: EventKind.Rain, numbers, cause: spell?.id ?? null });
-    }
+    if (now.rain !== null && before.rain === null) tellOfRain(s, Author.Nature, tick);
+    // Many small rains end a spell too, and whoever blamed the god for it hears that (M5-37).
+    if (now.dry !== null) return;
+    const { events } = chronicle.chronicle;
+    const isOurs = (kind: EventKind) => (e: ChronicleEvent) =>
+      e.kind === kind && e.who[0] === s.id && e.tick >= dry;
+    if (events.some(isOurs(EventKind.Rain))) return;
+    const cause = events.find(isOurs(EventKind.DrySpell))?.id ?? null;
+    chronicle.record({ ...report, kind: EventKind.DrySpellOver, numbers: [], cause });
   };
 
   return {
@@ -306,14 +333,28 @@ export function createSettlementSystem(options: SettlementSystemOptions): Settle
     },
     weathered(hour, tick) {
       const next = settlements.map((s) => {
-        if (!s.home || !isWatched(s.sky, hour.tick)) return s;
-        const here = hour.places.find((p) => p.id === s.id) ?? ORDINARY;
-        const sky = skyAfter(s.sky, here, tick);
+        if (!s.home) return s;
+        // An hour that was not watched as a whole was an ordinary one, but for the showers.
+        const watched = isWatched(s.sky, hour.tick) && hour.places.find((p) => p.id === s.id);
+        const here = watched || ORDINARY;
+        const sky = skyAfter(s.sky, here, tick, options.rainAt?.(s.home, tick));
         if (sky === s.sky) return s;
         tellOfSky(s, s.sky, sky, here.storm, tick);
         return viewOf({ ...recordOf(s), sky }, tick);
       });
       if (next.some((s, i) => s !== settlements[i])) settlements = Object.freeze(next);
+    },
+    rainedOn({ center, radius }, tick) {
+      let any = false;
+      const next = settlements.map((s) => {
+        if (!s.home || !isWithin(s.home, center, radius * PLANET_RADIUS_M)) return s;
+        any = true;
+        tellOfRain(s, Author.God, tick);
+        if (s.sky.rain !== null) return s;
+        return viewOf({ ...recordOf(s), sky: Object.freeze({ ...s.sky, rain: tick }) }, tick);
+      });
+      if (next.some((s, i) => s !== settlements[i])) settlements = Object.freeze(next);
+      return any;
     },
     take(id, resource, units) {
       const s = settlements.find((x) => x.id === id);
