@@ -1,6 +1,6 @@
 import { clearedWeather } from './render/openingSky';
 import { RANK_ZOOM, stopsWithin } from './render/cameraFeel';
-import { whisperView, zoomLimitM } from './render/zoomLimit';
+import { comeDownView, nearestHome, zoomLimitM } from './render/zoomLimit';
 import { START_DISTANCE_FACTOR, parseViewParam } from './render/orbitCamera';
 import { PLANET_RADIUS, createPlanetScene } from './render/planetScene';
 import type { HoldPlace } from './render/pointing';
@@ -362,11 +362,16 @@ const updateZoomLimit = (): void => {
   const view = sim.getView();
   const next = hasView || developer.on ? Infinity : zoomLimitM(view);
   if (next === zoomLimit) return;
-  const isFirst = zoomLimit === Infinity;
   zoomLimit = next;
-  const toward = isFirst && view.rank === 'whisper' ? whisperView(view) : {};
-  scene.limitZoom(next, playing ? toward : { atOnce: true });
+  scene.limitZoom(next, playing ? comeDownView(view) : { atOnce: true });
 };
+/** The village nearest to where the camera looks. */
+const homeNearView = () => {
+  const { lat, lon } = scene.viewCenter;
+  return nearestHome(sim.getView(), latLonToVec3(lat, lon));
+};
+const isFarFromHome = (): boolean =>
+  zoomLimit < Infinity && (homeNearView()?.metres ?? 0) > RANK_ZOOM.lostM;
 
 // The compass (M5-53) offers the heights that the rank allows.
 const compass = createCompass(
@@ -374,6 +379,11 @@ const compass = createCompass(
     stops: () => stopsWithin(zoomLimit),
     onStop: ({ rangeM }) => scene.flyTo({ rangeM }),
     onNorth: () => scene.flyTo({ heading: 0 }),
+    hasHome: () => homeNearView() !== null,
+    onHome: () => {
+      const home = homeNearView()?.home;
+      if (home) scene.flyTo({ at: home, rangeM: RANK_ZOOM.homeM });
+    },
   },
   rightCorner,
 );
@@ -700,7 +710,10 @@ const scene = createPlanetScene(canvas, {
     faithReadout.update(playing ? view.faith : null, view.timeSpeed, t0);
     const { lat, lon } = scene.viewCenter;
     // The fan needs its place.
-    compass.update(playing && !hand.isOpen ? scene.heading : null);
+    compass.update(
+      playing && !hand.isOpen ? scene.heading : null,
+      hand.power === null && isFarFromHome(),
+    );
     timeControl.update(driver.renderTick, view.timeSpeed, lat, lon, t0);
     simStats.record(t0, performance.now() - t0);
     peopleMeter.frame(t0);

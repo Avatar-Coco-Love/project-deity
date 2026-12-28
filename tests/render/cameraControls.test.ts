@@ -1213,4 +1213,74 @@ describe('the height limit by rank (M5-39)', () => {
     expect(p.ctl.following).toBe(true);
     expect(rangeM(p)).toBeCloseTo(10, 6);
   });
+
+  it.each<[string, (p: ReturnType<typeof phone>) => void]>([
+    [
+      'a swipe',
+      (p) => {
+        p.down(1, 330, 400);
+        p.move({ 1: line(330, 400, 80, 400) }, 6);
+        p.up(1, 80, 400);
+      },
+    ],
+    ['a tap', (p) => p.tap(300, 300)],
+    [
+      'a double tap',
+      (p) => {
+        p.tap(300, 300);
+        p.tap(300, 300);
+      },
+    ],
+    ['the wheel', (p) => p.ctl.wheel(-300)],
+    ['the wheel up', (p) => p.ctl.wheel(300)],
+    [
+      'a pinch',
+      (p) => {
+        p.down(1, 206, 380);
+        p.down(2, 206, 460);
+        p.move({ 1: line(206, 380, 206, 150), 2: line(206, 460, 206, 690) }, 10);
+        p.up(1, 206, 150);
+        p.up(2, 206, 690);
+      },
+    ],
+    ['north', (p) => p.ctl.flyTo({ heading: 0 })],
+  ])('%s on the way down does not leave the camera elsewhere', (_name, touch) => {
+    const home = latLonToVec3(0.2, 1.4);
+    // Early, midway and just before it arrives.
+    for (const s of [0.05, 0.25, 0.9]) {
+      const p = phone(at(9000), hills);
+      p.ctl.limitRange(LIMIT / M, { at: home, heading: 0.5, tilt: 1 });
+      p.wait(s);
+      expect(p.ctl.flying).toBe(true);
+      touch(p);
+      p.wait(4);
+      expect(metres(targetOf(p.orbit), home)).toBeLessThan(1e-3);
+      expect(rangeM(p)).toBeCloseTo(LIMIT, 6);
+      expect(p.orbit.pose.tilt).toBeCloseTo(1, 6);
+      // Then it is over: the player goes where they like.
+      p.down(1, 330, 400);
+      p.move({ 1: line(330, 400, 80, 400) }, 6);
+      p.up(1, 80, 400);
+      p.wait(3);
+      expect(metres(targetOf(p.orbit), home)).toBeGreaterThan(20);
+    }
+  });
+
+  it('whoever chooses another place on the way, or ends the limit, is not taken back', () => {
+    const [home, other] = [latLonToVec3(0.2, 1.4), latLonToVec3(0.3, 1.3)];
+    const p = phone(at(9000), hills);
+    p.ctl.limitRange(LIMIT / M, { at: home });
+    p.wait(0.3);
+    p.ctl.flyTo({ at: other, range: 50 / M });
+    p.wait(4);
+    expect(metres(targetOf(p.orbit), other)).toBeLessThan(1e-3);
+    expect(rangeM(p)).toBeCloseTo(50, 6);
+    const q = phone(at(9000), hills);
+    q.ctl.limitRange(LIMIT / M, { at: home });
+    q.wait(0.3);
+    q.ctl.limitRange(Infinity);
+    const { state } = q.orbit;
+    q.wait(2);
+    expect(q.orbit.state).toEqual(state);
+  });
 });

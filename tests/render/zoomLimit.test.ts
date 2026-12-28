@@ -1,24 +1,34 @@
 import { describe, expect, it } from 'vitest';
 import { CAMERA_STOPS, RANK_ZOOM, stopsWithin } from '../../src/render/cameraFeel';
-import { headingTo, rangeWithin, whisperView, zoomLimitM } from '../../src/render/zoomLimit';
+import {
+  comeDownView,
+  headingTo,
+  nearestHome,
+  rangeWithin,
+  zoomLimitM,
+} from '../../src/render/zoomLimit';
 import { latLonToVec3 } from '../../src/shared/cubeSphere';
+import { PLANET_RADIUS_M as M } from '../../src/shared/scale';
+import type { SurfacePoint } from '../../src/shared/types';
 import type { SimView } from '../../src/sim';
 
+const HOME = latLonToVec3(0.42, 1.2);
 type Of = Parameters<typeof zoomLimitM>[0];
-const world = (rank: Of['rank'], isZoomWhole = false, persons = 1): Of => ({
+const world = (rank: Of['rank'], isZoomWhole = false, home: SurfacePoint | null = HOME): Of => ({
   rank,
   rules: { isZoomWhole, startsWithEffigy: false },
-  people: { persons: new Array(persons).fill({}) } as unknown as SimView['people'],
+  settlements: [{ home }] as unknown as SimView['settlements'],
 });
 
 describe('how far the camera can rise (M5-39)', () => {
-  it('goes by the rank; not in worlds from before, nor while nobody lives there', () => {
+  it('goes by the rank; not in worlds from before, nor while nobody has a home', () => {
     const { whisper, village } = RANK_ZOOM.limitM;
     expect(whisper).toBeLessThan(village);
     expect(zoomLimitM(world('whisper'))).toBe(whisper);
     expect(zoomLimitM(world('village'))).toBe(village);
     expect(zoomLimitM(world('village', true))).toBe(Infinity);
-    expect(zoomLimitM(world('whisper', false, 0))).toBe(Infinity);
+    expect(zoomLimitM(world('village', false, null))).toBe(Infinity);
+    expect(zoomLimitM({ ...world('whisper'), settlements: [] })).toBe(Infinity);
     expect(RANK_ZOOM.riseToM).toBeLessThanOrEqual(village);
     // The compass has a height for each rank.
     expect(stopsWithin(whisper).map((s) => s.id)).toEqual(['ground']);
@@ -46,20 +56,38 @@ describe('how far the camera can rise (M5-39)', () => {
     expect(rangeWithin(Infinity, 500, 9000)).toBe(9000);
   });
 
-  it('first shows the effigy nearest to the village, and the village beside it', () => {
+  it('comes down to the effigy nearest to the village, which lies aside; later to the village', () => {
     const from = latLonToVec3(0.4, 1.2);
     expect(headingTo(from, latLonToVec3(0.41, 1.2))).toBeCloseTo(0, 6);
     expect(headingTo(from, latLonToVec3(0.4, 1.201))).toBeCloseTo(Math.PI / 2, 2);
     expect(headingTo(from, latLonToVec3(0.4, 1.199))).toBeCloseTo(-Math.PI / 2, 2);
-    const home = latLonToVec3(0.42, 1.2);
-    const view = whisperView({
-      settlements: [{ home }],
-      effigies: [{ position: latLonToVec3(0.3, 1.2) }, { position: from }],
-    } as unknown as Parameters<typeof whisperView>[0]);
-    const { x, y, z } = view.at ?? { x: 0, y: 0, z: 0 };
-    expect(Math.asin(y)).toBeCloseTo(0.4 + 0.02 * RANK_ZOOM.look.along, 9);
-    expect(Math.atan2(x, z)).toBeCloseTo(1.2, 9);
-    expect(view.heading).toBeCloseTo(RANK_ZOOM.look.aside, 9);
-    expect(whisperView({ settlements: [], effigies: [] })).toEqual({});
+    const view = (rank: Of['rank'], metres: number, effigies = [0.3, 0.4]) =>
+      comeDownView({
+        rank,
+        settlements: [{ home: latLonToVec3(0.4 + metres / M, 1.2) }],
+        effigies: effigies.map((lat) => ({ position: latLonToVec3(lat, 1.2) })),
+      } as unknown as Parameters<typeof comeDownView>[0]);
+    const northM = ({ at }: ReturnType<typeof view>): number => (Math.asin(at?.y ?? NaN) - 0.4) * M;
+    const { along, mostM, aside } = RANK_ZOOM.look;
+    expect(northM(view('whisper', 100))).toBeCloseTo(100 * along, 3);
+    // A far village does not take the view past the effigy.
+    expect(northM(view('whisper', 540))).toBeCloseTo(mostM, 3);
+    expect(view('whisper', 540).heading).toBeCloseTo(aside, 6);
+    expect(northM(view('village', 540))).toBeCloseTo(540, 3);
+    expect(northM(view('whisper', 540, []))).toBeCloseTo(540, 3);
+    expect(comeDownView({ rank: 'whisper', settlements: [], effigies: [] })).toEqual({});
+  });
+
+  it('knows the way to the nearest village that stands', () => {
+    const near = latLonToVec3(0.1, 0.1);
+    const settlements = [
+      { home: null },
+      { home: HOME },
+      { home: near },
+    ] as unknown as Of['settlements'];
+    const found = nearestHome({ settlements }, latLonToVec3(0.1 + 700 / M, 0.1));
+    expect(found?.home).toBe(near);
+    expect(found?.metres).toBeCloseTo(700, 3);
+    expect(nearestHome({ settlements: [] }, near)).toBeNull();
   });
 });

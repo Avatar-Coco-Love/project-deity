@@ -190,5 +190,15 @@ describe('effigies in a world that starts with one (M5-39)', () => {
     const empty = start({ ...rich, effigies: [stands] });
     expect(empty.getView().people.persons).toEqual([]);
     expect(empty.check(next)).not.toBe('rank');
+    // People who lost their home and find no other: a new effigy may show them one.
+    const fog = createFogGrid();
+    fog.reveal(stands.position, 0.15);
+    const lost = start({ ...rich, fog, effigies: [stands] });
+    run(lost, 200);
+    expect(lost.check(next)).toBe('rank');
+    lost.setWorld({ ...land(), standingWaterAt: () => 'ocean' });
+    lost.recheckSettlements();
+    expect(lost.getView().settlements.map((s) => s.home)).toEqual([null]);
+    expect(lost.getView()).toMatchObject({ rank: 'whisper', canRaiseEffigies: true });
   });
 });

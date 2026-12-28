@@ -44,10 +44,15 @@ export const RANK_ZOOM = {
   /** "Rise", when the village rank is reached, goes so high: every hut is still seen. */
   riseToM: 250,
   /**
-   * The first look from the whisper: so far on the way from the effigy to the village (share), turned
+   * The first look from the whisper: so far on the way from the effigy to the village (share, and at
+   * most in metres, or the effigy of a far village would be behind the camera), turned
    * by so much (radians), or the village would lie behind the effigy, and with this tilt.
    */
-  look: { along: 0.35, aside: 0.4, tilt: 1.05 },
+  look: { along: 0.35, mostM: 42, aside: 0.4, tilt: 1.05 },
+  /** "To the village" goes so high, or as high as the rank allows. */
+  homeM: 180,
+  /** So far from every village its button stands beside the compass while there is a limit. */
+  lostM: 500,
   /** From this share of the limit on, zooming out slows down. */
   softFrom: 0.7,
 } as const;

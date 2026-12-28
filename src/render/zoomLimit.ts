@@ -4,6 +4,7 @@
  * `cameraFeel.ts`.
  */
 
+import { PLANET_RADIUS_M } from '../shared/scale';
 import type { SurfacePoint } from '../shared/types';
 import type { SimView } from '../sim/sim';
 import { RANK_ZOOM } from './cameraFeel';
@@ -11,14 +12,14 @@ import { type FlightGoal, between } from './cameraFlight';
 
 /**
  * The highest range in a world (metres). Infinity: as before there were ranks. That is so in a world
- * from that time, and while nobody lives in it: who looks for a place needs to see the land.
+ * from that time, and while nobody has a home in it: who looks for a place needs to see the land.
  */
 export function zoomLimitM({
   rank,
   rules,
-  people,
-}: Pick<SimView, 'rank' | 'rules' | 'people'>): number {
-  if (rules.isZoomWhole || people.persons.length === 0) return Infinity;
+  settlements,
+}: Pick<SimView, 'rank' | 'rules' | 'settlements'>): number {
+  if (rules.isZoomWhole || !settlements.some((s) => s.home)) return Infinity;
   return RANK_ZOOM.limitM[rank];
 }
 
@@ -38,18 +39,49 @@ export function rangeWithin(limit: number, range: number, wanted: number): numbe
   return limit * Math.exp(-Math.min(left, band) * Math.exp(-(way - free) / band));
 }
 
-/** Where the camera looks when it first comes down to the whisper: the effigy, the village aside. */
-export function whisperView({
+const nearness = (a: SurfacePoint, b: SurfacePoint): number => a.x * b.x + a.y * b.y + a.z * b.z;
+
+function nearestTo(to: SurfacePoint, all: readonly SurfacePoint[]): SurfacePoint | null {
+  return all.reduce<SurfacePoint | null>(
+    (best, p) => (best && nearness(best, to) >= nearness(p, to) ? best : p),
+    null,
+  );
+}
+
+/** The village nearest to a place, and how far it is (metres); null: nobody has a home. */
+export function nearestHome(
+  { settlements }: Pick<SimView, 'settlements'>,
+  from: SurfacePoint,
+): { readonly home: SurfacePoint; readonly metres: number } | null {
+  const home = nearestTo(
+    from,
+    settlements.flatMap((s) => (s.home ? [s.home] : [])),
+  );
+  return home && { home, metres: metresBetween(from, home) };
+}
+
+const metresBetween = (a: SurfacePoint, b: SurfacePoint): number =>
+  PLANET_RADIUS_M * Math.acos(Math.min(1, nearness(a, b)));
+
+/**
+ * Where the camera goes when it has to come down under a limit: to the village; as a whisper to the
+ * effigy that called it, with the village aside.
+ */
+export function comeDownView({
+  rank,
   settlements,
   effigies,
-}: Pick<SimView, 'settlements' | 'effigies'>): Omit<FlightGoal, 'range'> {
+}: Pick<SimView, 'rank' | 'settlements' | 'effigies'>): Omit<FlightGoal, 'range'> {
   const home = settlements.find((s) => s.home)?.home;
-  const [first, ...others] = effigies.map((e) => e.position);
-  if (!home || !first) return {};
-  const nearness = ({ x, y, z }: SurfacePoint): number => x * home.x + y * home.y + z * home.z;
-  const from = others.reduce((best, p) => (nearness(p) > nearness(best) ? p : best), first);
-  const { along, aside, tilt } = RANK_ZOOM.look;
-  return { at: between(from, home, along), heading: headingTo(from, home) + aside, tilt };
+  if (!home) return {};
+  const from = nearestTo(
+    home,
+    effigies.map((e) => e.position),
+  );
+  if (rank !== 'whisper' || !from) return { at: home };
+  const { along, mostM, aside, tilt } = RANK_ZOOM.look;
+  const share = Math.min(along, mostM / Math.max(1, metresBetween(from, home)));
+  return { at: between(from, home, share), heading: headingTo(from, home) + aside, tilt };
 }
 
 /** The heading (radians, 0 = north, + toward east) in which `to` lies from `from` (unit directions). */

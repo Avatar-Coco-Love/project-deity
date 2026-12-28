@@ -506,14 +506,15 @@ export function createSim(options: SimOptions = {}): Sim {
 
   /**
    * In a world that starts with an effigy the next ones come with the village rank (M5-39). Never
-   * the first, nor where nobody lives who could lead to that rank.
+   * the first, nor where there is no village that could lead to that rank: people who find no place
+   * need another effigy.
    */
   function canRaise(): boolean {
     return (
       !rules.startsWithEffigy ||
       rank !== RANKS[0] ||
       effigies.effigies.length === 0 ||
-      settlements.people.persons.length === 0
+      settlements.homes.length === 0
     );
   }
 

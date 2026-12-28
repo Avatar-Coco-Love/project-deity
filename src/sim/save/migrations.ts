@@ -67,8 +67,8 @@ export const MIGRATIONS: MigrationTable = {
   7: (save) => ({ ...save, showers: [], scorches: [] }),
   // M5-38: worship brought nothing yet, and nobody prayed for anything. The faith held stays.
   8: (save) => ({ ...save, worships: [], prayers: [] }),
-  // M5-39: there were no ranks. Who has seen the whole world keeps it; a world nobody has opened yet
-  // begins like any new one.
+  // M5-39: there were no ranks. Who has seen the whole world keeps it, with or without an effigy: opening a
+  // world lifts the fog at its start point. Where all of it lies, nobody has been: a new world.
   9: (save) => {
     const { cells } = save['fog'] as { readonly cells: Uint8Array };
     const isNew =

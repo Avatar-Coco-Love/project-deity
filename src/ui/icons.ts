@@ -20,6 +20,7 @@ const ICONS = {
   lightning: `<path ${LINE} d="M13.5 2 5.5 13.5h6L10.5 22l8-11.5h-6z"/>`,
   faith:
     '<path fill="currentColor" d="M12.3 1.8c.7 4.2 6.2 6.5 6.2 12.7A6.4 6.4 0 0 1 12 21.2a6.4 6.4 0 0 1-6.5-6.5c0-3.3 2.2-4.7 2.7-7.7 1.5.8 2.5 1.9 2.9 3.4 1.3-2.2 1.7-5.2 1.2-8.6z"/>',
+  village: `<path ${LINE} d="M3 12 12 4l9 8M5.5 10.5V20h13v-9.5M10 20v-5.5h4V20"/>`,
   pause: `<path ${LINE} style="stroke-width:3.5" d="M8.5 5.5v13M15.5 5.5v13"/>`,
   menu: `<path ${LINE} d="M4 6.5h16M4 12h16M4 17.5h16"/>`,
   close: `<path ${LINE} style="stroke-width:2.6" d="M6 6l12 12M18 6 6 18"/>`,

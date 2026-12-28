@@ -37,6 +37,8 @@ const MIN_DRAG_ALTITUDE = 0.012;
 const MAX_TURN_STEP = 0.02;
 /** Largest move of the target (radians) in one step of a drag in the ground blend (M3-23), same reason. */
 const MAX_PAN_STEP = 0.02;
+/** After the wheel or another mouse button the way down under the limit waits so long (s). */
+const YIELD_S = 0.3;
 /** Largest frame step (s) fed to animations, so a stalled tab does not jump. */
 const MAX_FRAME_DT_S = 0.1;
 
@@ -153,8 +155,15 @@ export class OrbitController {
   #followed: (() => Vec3 | null) | null = null;
   /** The view came to whom it follows; what flies then (a turn, another height) stays with them. */
   #isWithThem = false;
-  /** How to come down to a new limit: where to, besides the height. */
-  #comeDown: Omit<FlightGoal, 'range'> = {};
+  /**
+   * The way down to a new limit: where to, besides the height. It is kept until the camera has
+   * arrived, whatever touch stops the flight, so that nobody is left over the fog somewhere else.
+   */
+  #comeDown: Omit<FlightGoal, 'range'> | null = null;
+  /** The flight on that way. */
+  #descent: CameraFlight | null = null;
+  /** So long (s) the mouse has the camera, which tells of no release. */
+  #yieldS = 0;
 
   constructor(orbit: OrbitTarget, options: OrbitControllerOptions) {
     this.orbit = orbit;
@@ -188,6 +197,7 @@ export class OrbitController {
   /** Wheel zoom; `deltaY` in pixels (positive = zoom out). */
   wheel(deltaY: number): void {
     this.#yieldFlight();
+    this.#yieldS = YIELD_S;
     this.#isHeld = false;
     this.orbit.zoom(wheelToZoomFactor(deltaY));
   }
@@ -195,6 +205,7 @@ export class OrbitController {
   /** The right mouse button: sideways turns the view about the camera, up and down tilts it. */
   look(dx: number, dy: number): void {
     this.stop();
+    this.#yieldS = YIELD_S;
     if (dx !== 0) this.orbit.turn(-dx * TURN_VIEW.perPx);
     this.#tilt(-dy);
   }
@@ -205,6 +216,7 @@ export class OrbitController {
     this.#screen = this.#options.screen();
     this.stopFollowing();
     this.#flight = null;
+    this.#yieldS = YIELD_S;
     this.#hold(x - dx, y - dy, true);
     this.#carry(x, y);
   }
@@ -215,22 +227,28 @@ export class OrbitController {
    * place is named.
    */
   flyTo(goal: FlightGoal): void {
-    if (goal.at) this.#letGo();
+    if (goal.at) {
+      this.#letGo();
+      this.#comeDown = null;
+    }
     this.#fly(goal);
   }
 
   /**
    * The camera can rise no higher than to `range` (world units; M5-39). If it is above, it flies down
-   * as soon as no finger is on the world, and to `toward`, if that is given; `atOnce`: it is there.
+   * as soon as no finger is on the world, and to `toward`, if that is given; a touch only delays
+   * that. `atOnce`: it is there.
    */
   limitRange(range: number, toward: Omit<FlightGoal, 'range'> = {}, atOnce = false): void {
     const { orbit } = this;
     orbit.rangeLimit = range;
-    this.#comeDown = toward;
-    if (atOnce && this.#isTooHigh()) {
+    if (range === Infinity || atOnce) {
+      if (this.#descent !== null && this.#flight === this.#descent) this.#flight = null;
+      this.#comeDown = null;
+      if (!this.#isTooHigh()) return;
       this.stop();
       orbit.state = { ...orbit.state, distance: orbit.radius + range };
-    }
+    } else if (this.#isTooHigh()) this.#comeDown = { ...this.#comeDown, ...toward };
   }
 
   #isTooHigh(): boolean {
@@ -248,6 +266,7 @@ export class OrbitController {
     if (!at) return;
     this.#followed = place;
     this.#isWithThem = false;
+    this.#comeDown = null;
     this.orbit.watch(true);
     const toM = this.#rangeM() > FOLLOW.fromM ? FOLLOW.toM : this.#rangeM();
     this.#fly({ at, range: (toM / PLANET_RADIUS_M) * this.orbit.radius });
@@ -277,19 +296,30 @@ export class OrbitController {
     this.tracker.update(now);
     if (this.isStill) return;
     const step = clamp(dt, 0, MAX_FRAME_DT_S);
-    if (!this.#flight && this.tracker.pointerCount === 0 && this.#isTooHigh()) {
-      this.flyTo({ ...this.#comeDown, range: this.orbit.rangeLimit });
-      this.#comeDown = {};
-    }
+    this.#yieldS = Math.max(0, this.#yieldS - step);
+    this.#goDown();
     if (this.inertia.active) this.#glide(step);
     const at = this.#followed?.() ?? null;
     if (this.#followed && !at) this.stopFollowing();
     if (this.#flight) {
       this.orbit.state = this.#flight.step(step, at ?? undefined, this.orbit.state);
-      if (this.#flight.done) this.#flight = null;
+      if (this.#flight.done) {
+        if (this.#flight === this.#descent) this.#comeDown = null;
+        this.#flight = null;
+      }
     } else if (at) this.#goWith(at, step);
     if (!this.#flight) this.#isWithThem = true;
     this.orbit.isUnderway = this.#followed !== null && !this.#isWithThem;
+  }
+
+  /** Begins or goes on with the way down under the limit, if nobody else moves the camera. */
+  #goDown(): void {
+    if (this.#flight || this.tracker.pointerCount > 0 || this.#yieldS > 0) return;
+    if (!this.#comeDown && !this.#isTooHigh()) return;
+    const goal = { ...this.#comeDown, range: this.orbit.rangeLimit };
+    if (goal.at) this.#letGo();
+    this.#fly(goal);
+    this.#descent = this.#flight;
   }
 
   #rangeM(): number {
@@ -475,7 +505,8 @@ export class OrbitController {
         const range = (state.distance - radius) * FLIGHT.tapCloser;
         // As tilted as the height has it, but a view tilted farther is not flattened.
         const tilt = Math.max(tiltOf(state, radius), autoTilt(range / radius));
-        if (at) this.flyTo({ at, range, tilt });
+        // On the way down it is a touch like any other.
+        if (at && !this.#comeDown) this.flyTo({ at, range, tilt });
         break;
       }
       case 'tap':

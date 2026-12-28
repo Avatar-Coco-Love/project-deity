@@ -21,6 +21,7 @@ import {
   eventInfo,
   findEvent,
   generateGroup,
+  START_GLIMPSE_RAD,
   createSim,
   effigyCost,
   effigyFaithPerHour,
@@ -617,6 +618,18 @@ describe('versions', () => {
       rank: 'whisper',
       rules: { isZoomWhole: false, startsWithEffigy: false },
     });
+  });
+
+  it('a world of version 9 without an effigy keeps the whole zoom once it was opened (M5-39)', () => {
+    // As `openGame` in main.ts does: a glimpse of the ground is the first thing in any world.
+    const fog = createFogGrid();
+    fog.reveal(at(0), START_GLIMPSE_RAD);
+    const { rank, rules, ...v9 } = captureSave({
+      view: createSim({ seed: 7, fog }).getView(),
+      camera: null,
+    });
+    expect([rank, rules.isZoomWhole, v9.effigies]).toEqual(['whisper', false, []]);
+    expect(stored({ ...v9, version: 9 })).toMatchObject(noRanks);
   });
 
   it('refuses a rank or rules it does not know (M5-39)', () => {
