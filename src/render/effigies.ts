@@ -18,7 +18,7 @@ import { CLOUD_SHADOW_GLSL } from './cloudField';
 import { FOG_GLSL } from './fog';
 import { type PlanetUniforms, cloudFieldUniforms } from './planetMaterials';
 import { QUALITY_DEFINE } from './quality';
-import { type Sight, seenShare } from './sight';
+import { type InTheWay, type StructureSight, structureShare } from './sight';
 
 /** Height of the flame above the ground (metres); trees reach 25 m, rainforest 40 m. */
 const EFFIGY_FLAME_M = 40;
@@ -69,7 +69,7 @@ export interface EffigyFrame {
   /** False until the terrain is shown. */
   readonly show: boolean;
   /** What stands in the way of the camera is seen through (M5-65). Default: nothing. */
-  readonly sight?: Sight;
+  readonly sight?: StructureSight;
 }
 
 /** The place the player is choosing. */
@@ -330,7 +330,7 @@ export function overHorizon(c: Vec3, p: Vec3, radius: number): boolean {
 }
 
 /** Placed effigy with its foot in world units (double precision). */
-interface Placed {
+interface Placed extends InTheWay {
   readonly effigy: Effigy;
   /** Ground height above the radius (world units), looked up when needed. */
   height: number | null;
@@ -439,7 +439,12 @@ export function createEffigyLayer(options: EffigyLayerOptions): EffigyLayer {
       const old = new Map(placed.map((p) => [p.effigy.id, p]));
       placed = effigies.map(
         (effigy) =>
-          old.get(effigy.id) ?? { effigy, height: null, since: shown ? clock : -Infinity },
+          old.get(effigy.id) ?? {
+            effigy,
+            height: null,
+            since: shown ? clock : -Infinity,
+            hidden: 0,
+          },
       );
     },
     setHomes(next) {
@@ -496,14 +501,20 @@ export function createEffigyLayer(options: EffigyLayerOptions): EffigyLayer {
         if (!frustum.intersectsSphere(sphere) || !overHorizon(cam, p, radius)) return null;
         return [(p.x - cam.x) * toM, (p.y - cam.y) * toM, (p.z - cam.z) * toM];
       };
-      const seen: { at: [number, number, number]; dist: number; rise: number; d: Vec3 }[] = [];
+      const seen: {
+        at: [number, number, number];
+        dist: number;
+        rise: number;
+        d: Vec3;
+        p: Placed;
+      }[] = [];
       for (const p of placed) {
         const d = p.effigy.position;
         p.height ??= surfaceHeight(d.x, d.y, d.z);
         const at = place(d, p.height, EFFIGY_FLAME_M, 1.5 * EFFIGY_FLAME_M);
         if (!at) continue;
         const t = Math.min(1, Math.max(0, (nowS - p.since) / RISE_S));
-        seen.push({ at, dist: Math.hypot(...at), rise: t * (2 - t), d });
+        seen.push({ at, dist: Math.hypot(...at), rise: t * (2 - t), d, p });
       }
       seen.sort((a, b) => a.dist - b.dist);
 
@@ -527,13 +538,12 @@ export function createEffigyLayer(options: EffigyLayerOptions): EffigyLayer {
         };
         let share = 1;
         if (sight) {
-          const { dir, clearM } = sight;
+          const { dir } = sight;
           // The steeper the look, the farther back along it that is.
           const level = Math.sqrt(
             Math.max(1e-6, 1 - (dir.x * d.x + dir.y * d.y + dir.z * d.z) ** 2),
           );
-          const way = { dir, clearM: clearM - BEHIND_M / level };
-          share = seenShare(way, middle, d, STATUE_WIDE_M, h / 2);
+          share = structureShare(s.p, sight, middle, d, STATUE_WIDE_M, h / 2, BEHIND_M / level);
         }
         statues.array('iSeen')[i] = share;
       }

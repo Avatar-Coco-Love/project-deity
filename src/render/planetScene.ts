@@ -1017,7 +1017,7 @@ export function createPlanetScene(
     // Reads the moment `updateWeather` took.
     updateAmbient(dt);
     const before = terrainTriangles + (ambient?.reservedTriangles ?? 0);
-    const { sight } = orbit;
+    const { sight, structureSight } = orbit;
     vegetation.setSight(sight, orbit.clearance * (PLANET_RADIUS_M / PLANET_RADIUS));
     effigies.update({
       camera,
@@ -1029,7 +1029,7 @@ export function createPlanetScene(
         ? { campShare: (m: number) => campSignShare(m, focalPx(camera, canvas.clientHeight)) }
         : {}),
       show: planet.object.visible && uniforms.values.uReveal.value >= 1,
-      sight,
+      sight: structureSight,
     });
     const built = before + effigies.triangles;
     buildings.update({
@@ -1040,7 +1040,7 @@ export function createPlanetScene(
       nowS: time / 1000,
       budget: FRAME_TRIANGLE_BUDGET - VEGETATION_TRIANGLE_RESERVE - built - PEOPLE_TRIANGLES,
       show: peopleShown(),
-      sight,
+      sight: structureSight,
     });
     updatePeople(dt, built + buildings.reservedTriangles);
     const used = built + buildings.reservedTriangles + people.reservedTriangles;

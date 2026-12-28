@@ -173,7 +173,7 @@ describe('effigy layer', () => {
     const { layer, array } = setup();
     layer.setEffigies([effigy(1, 0, 0)]);
     /** Seen from `rangeM`, `deg` off straight down, looking at a place `behindM` past the statue. */
-    const seen = (rangeM: number, deg: number, behindM: number, clear = true): number => {
+    const seen = (rangeM: number, deg: number, behindM: number, watched = 1): number => {
       const lean = (deg * Math.PI) / 180;
       const target = new THREE.Vector3(0, behindM / PLANET_RADIUS_M, 1.01 + 1 / PLANET_RADIUS_M);
       const dir = new THREE.Vector3(0, Math.sin(lean), -Math.cos(lean));
@@ -182,7 +182,7 @@ describe('effigy layer', () => {
       camera.up.set(0, 0, 1);
       camera.lookAt(target);
       camera.updateMatrixWorld();
-      const sight = { dir, clearM: clear ? rangeM - 1 : 0 };
+      const sight = { dir, clearM: rangeM - 1, watched, isLeaving: false };
       const frame = { camera, width: 400, height: 800, nowS: 100, budget: 10_000, show: true };
       layer.update({ ...frame, sight });
       expect(layer.stats.statues).toBe(1);
@@ -190,10 +190,10 @@ describe('effigy layer', () => {
     };
     for (const rangeM of [60, 40, 25])
       for (const deg of [76, 60, 45, 30]) expect(seen(rangeM, deg, 0)).toBeGreaterThan(0.95);
-    // Somebody behind it is seen through it, while the way there is kept clear.
+    // Somebody behind it is seen through it, while they are followed.
     for (const behindM of [15, 25]) {
       expect(seen(60, 76, behindM)).toBe(0);
-      expect(seen(60, 76, behindM, false)).toBe(1);
+      expect(seen(60, 76, behindM, 0)).toBe(1);
     }
   });
 

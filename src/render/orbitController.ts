@@ -107,6 +107,8 @@ export interface OrbitTarget {
   groundAngle(ax: number, ay: number, bx: number, by: number): number;
   /** Whether it looks at somebody who has to stay in sight. */
   watch(on: boolean): void;
+  /** On the way to them: nothing is kept clear until it arrives. */
+  isUnderway: boolean;
 }
 
 /** A rectangle of the page (CSS px). */
@@ -147,6 +149,8 @@ export class OrbitController {
   #heldY = 0;
   #flight: CameraFlight | null = null;
   #followed: (() => Vec3 | null) | null = null;
+  /** The view came to whom it follows; what flies then (a turn, another height) stays with them. */
+  #isWithThem = false;
 
   constructor(orbit: OrbitTarget, options: OrbitControllerOptions) {
     this.orbit = orbit;
@@ -220,6 +224,7 @@ export class OrbitController {
     const at = place();
     if (!at) return;
     this.#followed = place;
+    this.#isWithThem = false;
     this.orbit.watch(true);
     const toM = this.#rangeM() > FOLLOW.fromM ? FOLLOW.toM : this.#rangeM();
     this.#fly({ at, range: (toM / PLANET_RADIUS_M) * this.orbit.radius });
@@ -256,6 +261,8 @@ export class OrbitController {
       this.orbit.state = this.#flight.step(step, at ?? undefined, this.orbit.state);
       if (this.#flight.done) this.#flight = null;
     } else if (at) this.#goWith(at, step);
+    if (!this.#flight) this.#isWithThem = true;
+    this.orbit.isUnderway = this.#followed !== null && !this.#isWithThem;
   }
 
   #rangeM(): number {

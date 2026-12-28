@@ -18,7 +18,7 @@ import { InstancePool } from './instancing';
 import { decodeModel } from './models';
 import { type PlanetUniforms, cloudFieldUniforms } from './planetMaterials';
 import { QUALITY_DEFINE } from './quality';
-import { type Sight, seenShare } from './sight';
+import { type InTheWay, type StructureSight, structureShare } from './sight';
 import { animalGeometry } from './wildlife/materials';
 
 /** Rows of the table. */
@@ -34,8 +34,6 @@ const THERE_PX = 6.5;
 const GLOW_M = 3.2;
 const GLOW_PX = 7;
 const POOL_M = 14;
-/** Share of its radius that the way kept clear ends short of a hut: it is not behind the person. */
-const BEHIND = 1.3;
 /** The ground under a fire is looked at so far from its middle (metres). */
 const FIRE_FOOT_M = 1.5;
 /** Of the glows of all fires, kept apart. */
@@ -72,7 +70,7 @@ export interface BuildingFrame {
   readonly budget: number;
   readonly show: boolean;
   /** What stands in the way of the camera is seen through (M5-65). Default: nothing. */
-  readonly sight?: Sight;
+  readonly sight?: StructureSight;
 }
 
 export interface BuildingStats {
@@ -294,7 +292,7 @@ void main() {
 }
 `;
 
-interface Standing {
+interface Standing extends InTheWay {
   readonly row: number;
   readonly village: VillageLayout;
   readonly at: Vec3;
@@ -342,6 +340,7 @@ function standingIn(village: VillageLayout): Standing[] {
     lowest: Number.NaN,
     slope: [0, 0] as [number, number],
     distance: 0,
+    hidden: 0,
   });
   const facing = (at: Vec3) => {
     const { to, metres } = direction(at, fire);
@@ -496,7 +495,7 @@ export function createBuildingLayer(options: BuildingLayerOptions): BuildingLaye
   };
 
   /** How much of a hut or store is seen that may stand in the way. */
-  const inSight = ({ dir, clearM }: Sight, [x, y, z]: readonly number[], b: Standing): number => {
+  const inSight = (sight: StructureSight, [x, y, z]: readonly number[], b: Standing): number => {
     const wide = LAYOUT_PARAMS.scale * (b.row === HUT ? LAYOUT_PARAMS.hutM : LAYOUT_PARAMS.storeM);
     const tall = HUT_M / 2;
     const { at: up } = b;
@@ -505,7 +504,7 @@ export function createBuildingLayer(options: BuildingLayerOptions): BuildingLaye
       y: (y as number) + tall * up.y,
       z: (z as number) + tall * up.z,
     };
-    return seenShare({ dir, clearM: clearM - BEHIND * wide }, middle, up, wide, tall);
+    return structureShare(b, sight, middle, up, wide, tall);
   };
 
   return {
