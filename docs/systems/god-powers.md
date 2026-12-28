@@ -4,6 +4,7 @@ Part of the [architecture index](../ARCHITECTURE.md). A section named in quotes 
 **Interfaces** (stable: a change updates this list in the same PR):
 - `FogGrid` / `FogView` (M4-01, `src/sim/fog/`): `reveal(center, radiusRad) -> newly revealed cells`, `isRevealed`, `revealedFraction`, `view`; passed to `createSim({ fog })`, read as `SimView.fog` (see "Fog of war")
 - `FaithStore` / `FaithView` (M4-03, `src/sim/faith/`, `src/sim/sim.ts`): `units`, `canAfford(cost)`, `spend(cost)`, `refund(amount)`, `accrue(perHour)`; read as `SimView.faith` (see "Faith")
+- Rain and lightning (M5-37, `src/sim/miracles/sky.ts`): `createSkyMiracles` (`refusal`, `cast`, `rainAt`, `advance`, `showers`, `scorches`); `Shower { center, radius, from, until }`, `Scorch { at, tick, house }` as `SimView.showers`, `SimView.scorches`; event `LightningStruck { at, house, tick }`; drawn by `SkyMiracleLayer` (`src/render/skyMiracles.ts`), fed through `PlanetScene.setSkyMiracles`, `strikeLightning` (see "Rain and lightning")
 - Terrain edits (M4-04, `src/world/terrainEdits.ts`): `applyTerrainEdit(edits, edit) -> edits`, `TerrainEditField`; read as `SimView.terrainEdits` (see "Terrain edits")
 
 ## Fog of war
@@ -99,3 +100,26 @@ The god raises and lowers land (M4-04), a miracle that costs faith.
 **Shaping** (`ui/shapeFlow.ts` pure; the buttons are the hand's, "The controls on the screen" in [rendering](rendering.md)): Raise and Lower are offered once an effigy stands. With one of them on, one finger works on the land and never moves the camera (`GestureTracker.holdDrags`, `TAP.drawMs`): a tap casts one dab, a finger that stays down draws a stroke; two fingers move the camera, and a second finger ends the stroke. One dab is out at a time: the next waits for the sim's answer, for 250 ms, and up to 1 s more until the last one is drawn. A still finger keeps its place though the ground rises under it. Refusals are checked with `Sim.check` and shown once while the finger rests.
 
 **Cost** (4-core VM): `elevationAt` in the edited area with 0 / 100 / 2,048 edits 1.3-2.0 / 1.9-2.2 / 2.5-3.5 us, elsewhere unchanged; a finest chunk 4.2 / 5.7 / 5.8 ms, but 7-12 ms with 300 and 17-38 ms with 2,000 edits piled on one spot (only a stroke's back and forth can still do that). Setting the list: 0.7 ms at 2,048, plus 0.1 ms to pack. A dab touches 7.7 finest chunks (max 10) and 17 with their ancestors; dab to fully drawn 175-223 ms with software GL. Not measured on a phone.
+
+## Rain and lightning
+Two small miracles that look like nature (M5-37). `CastMiracle` with `rain` or `lightning`; `SkyMiracleKind`, `isSkyMiracle`. Tuning: `RAIN`, `LIGHTNING` in `src/sim/miracles/params.ts`.
+
+| | Rain | Lightning |
+|---|---|---|
+| Cost | 20 faith: 3.3 game hours of one effigy (2.2 min at 1x) | 10 |
+| What | a shower of 300 m radius that ends with the 4th hourly report, 3-4 game hours | one bolt, ground black for a year (7 m) |
+| Most at a time | 32 | 32 black places, the oldest gives way |
+
+- **Price**: a new god has 50 left after the first effigy. That pays for two showers, about what ends a dry spell.
+- **Refused**, in this order (`Sim.check` alike): `invalid`, `notReady`, `noEffigy`, `fog`, rain only `limit` (the place lies in a shower) and `full`, then `faith`. Water is allowed; it does not go black.
+- **A shower is the sim's own**: the weather model does not know it. Each hourly report adds 220 % of the normal rain to a settlement within it (`ShowerHour` in `skyAfter`, "The sky" in [people](people.md)), so thirst, the store and going indoors follow as with natural rain. Four reports give each shower the same effect, and it ends in the tick in which the settlement hears of it.
+- **What it tells**: rain of the god at a settlement is always recorded, also on an ordinary day, there with a small weight; natural rain only when it was missed. Neither the event nor a field of the view tells who sent it; `LightningStruck` has no author.
+- **Lightning** seeks a hut within 3 m of its foot: that hut is blackened, `house` is in the event. Nobody is hurt before M5-12, and an effigy takes no harm. Bolts within 6 hours and 600 m are one event with their number.
+- **Storms strike too**: each hour of storm at a settlement has a chance of 8 %, 35 % of the bolts hit a hut, the others 45-200 m from its middle. Hour, place and hut are hashed from seed, settlement and hour, so any speed and any reload give the same.
+- **How it is read** (40 groups that feel little yet): a bolt nearby wrath 39 %, wonder 16, chance 45; on one's own hut wrath 70. The kind is the same for both authors.
+- **By touch** (`src/ui/skyFlow.ts`, pure): with the power in the hand every tap sends one; from the ring one is sent to the held place and the hand stays empty. Nothing is asked first. A refusal shows for 4 s with the place marked.
+- **Drawn** by one instanced draw call of soft quads with premultiplied colour, at most 1,000 triangles: rain veils, cloud, bolt, glow, black ground. The nearest showers come first. The rain on the screen is the existing pass, for a camera within the shower and below ~440 m. From straight above, the cloud is thin and the veils are gone, so that the village can be found. A new shower appears in 2.5 s; one from a save is there at once.
+- **The flash** lights everything through `uFlash` in `ambientColor`, within 3 km of the bolt, at most twice a second whatever strikes (photosensitivity), and at a quarter where the device asks for less motion. Bolts under the fog are not drawn.
+- **Black huts**: `iSoot` per instance in `buildings.ts`. Plants give way 5 m around a black place and come back with it.
+
+**Cost**: 1 draw call; a shower 54 triangles, a bolt at most 76, the fullest picture 870. Main thread (node): 0.002 ms with nothing, 0.013 with a shower, 0.04 with a bolt every half second, 0.17 with everything full. No worker. What the overlapping veils cost a phone's graphics chip is not measured (M5-46).

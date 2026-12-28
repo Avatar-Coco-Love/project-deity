@@ -464,6 +464,15 @@ Design: "Fog of war" and "Save system" in ARCHITECTURE.md; followers do not exis
   Done (2026-12-28): the last group of the menu's page has the switch, kept on the device; off, no performance figures, raw rows, coordinates or overlays of how the planet was made, and density legends read "Few" to "Many"; `?perf` has it on for a visit. What shows when: "Developer mode" in [world-queries](../systems/world-queries.md).
   Left over: the 10x and 100x buttons (M5-48); whether the overlays that are left are the right ones for playing (M5-46).
 
+- [x] **M5-37 - Rain and lightning**
+  Goal: two small miracles, one kind and one frightening, that look like nature.
+  Acceptance: `CastMiracle` with `rain` and a new `lightning`, by touch at a revealed place, with cost, refusals and `Sim.check` like the others; rain is a local shower of its own in the sim (place, size, end; saved) that is drawn and eases thirst like natural rain, the weather model does not know it; lightning is one bolt with light and a scorched spot, a hut it hits is blackened (`house` in the event), but nobody is hurt before M5-12; storms over a settlement now strike by themselves too; miracle and nature are the same event kinds, only `by` differs. Tests: costs and refusals, both readings possible for each, ends of showers across a save; screenshots by day and night.
+  Notes: from M5-54: both have their place in `ui/powers.ts`; a price there shows them in the hand, `onPlace` in `main.ts` casts them, and in the ring (M5-55) `onChoose` and `barAt` there do (first use of the arc of five: it reaches the clock on a screen 360 px wide). Left by M5-36: a shower joins as rain in the hour of the settlement's `sky` (`skyAfter`, "The sky" in people.md), and `Rain` is only recorded when a dry spell is on (`tellOfSky`): decide what a shower on an ordinary day tells. Natural rain is also a reason to go indoors and puts the fire out. About 40 % of dry spells end without a rain being told, so blame for neglect often gets no answering story: decide whether the end of a dry spell should be one.
+  Cost: at most 2 draw calls and 1k triangles from the 2k reserve; full-screen rain is the existing pass.
+  Depends on: M5-36 (done). Split from M5-17.
+  Done (2026-12-28): built as asked, see "Rain and lightning" in [god-powers](../systems/god-powers.md): rain 20 faith, lightning 10. Both are in the hand and the ring, and storms strike by themselves. Rain of the god is always told, natural rain only when missed; a dry spell that ends without a told rain has its own event. Save version 8. 1 draw call, at most 1,000 triangles. The fan of five now ends above the clock.
+  Left over: brightness, smoothness and reach on a phone (M5-46); prayers that a shower answers (M5-38); injuries (M5-12); no sound yet.
+
 ## Design tasks
 
 - [x] **M5-57 - Slower faith**
