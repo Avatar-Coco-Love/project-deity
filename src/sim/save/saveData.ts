@@ -37,6 +37,7 @@ import {
   withoutBeliefs,
 } from '../people';
 import { type Settlement, readSettlements, recordOf } from '../settlements';
+import { type SavedPrayer, type Worship, readPrayers, readWorships } from '../worship';
 import { DEFAULT_WEATHER_PARAMS } from '../weather/params';
 import { REPORT_DELAY_TICKS, type WeatherMemory } from '../weather/report';
 import { TICKS_PER_HOUR } from '../clock';
@@ -87,6 +88,9 @@ export interface SaveData {
   /** Since version 8 (M5-37): `SimView.showers` and `SimView.scorches`. */
   readonly showers: readonly Shower[];
   readonly scorches: readonly Scorch[];
+  /** Since version 9 (M5-38): `SimView.worships`, and `SimView.prayers` without what their events say. */
+  readonly worships: readonly Worship[];
+  readonly prayers: readonly SavedPrayer[];
   readonly camera?: SavedCamera;
 }
 
@@ -110,6 +114,8 @@ export function sameSave(a: SaveSource, b: SaveSource): boolean {
     v.terrainEdits === w.terrainEdits &&
     v.showers === w.showers &&
     v.scorches === w.scorches &&
+    v.worships === w.worships &&
+    v.prayers === w.prayers &&
     v.people === w.people &&
     v.settlements === w.settlements &&
     v.weatherMemory === w.weatherMemory &&
@@ -145,6 +151,8 @@ export function captureSave({ view, camera }: SaveSource): SaveData {
     weather: view.weatherMemory,
     showers: view.showers,
     scorches: view.scorches,
+    worships: view.worships,
+    prayers: view.prayers.map(({ event, until }) => ({ event, until })),
     ...(camera ? { camera } : {}),
   };
 }
@@ -189,6 +197,8 @@ export function savedSimOptions(save: SaveData): SimOptions {
     weatherMemory: save.weather,
     showers: save.showers,
     scorches: save.scorches,
+    worships: save.worships,
+    prayers: save.prayers,
   };
 }
 
@@ -363,6 +373,11 @@ export function readSave(raw: unknown): SaveReading {
         weather: readWeather(s['weather'], tick),
         showers: readShowers(s['showers'], tick),
         scorches,
+        worships: readWorships(s['worships'], tick, (id) => settlements.some((x) => x.id === id)),
+        prayers: readPrayers(s['prayers'], chronicle, tick).map(({ event, until }) => ({
+          event,
+          until,
+        })),
         ...(camera ? { camera } : {}),
       },
     };

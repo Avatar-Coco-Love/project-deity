@@ -37,6 +37,7 @@ import {
   createBuildingLayer,
 } from './buildings';
 import { CAMP_TAP_PX, EFFIGY_CLEARING_M, type EffigyMark, createEffigyLayer } from './effigies';
+import type { OpenPrayer } from '../sim/worship';
 import type { Effigy } from '../sim/effigies';
 import type { Scorch, Shower } from '../sim/miracles';
 import type { VillageLayout } from '../sim/settlements';
@@ -269,6 +270,8 @@ export interface PlanetScene {
   setPeople(people: People, whereabouts: readonly Whereabouts[]): void;
   /** Two people talked (`StoryTold`): shows it for a few seconds, if it was news (M5-47). */
   showTalk(talk: StoryToldEvent): void;
+  /** Shows who prays for something (M5-38, `SimView.prayers`), as long as nobody has answered. */
+  setPrayers(prayers: readonly OpenPrayer[]): void;
   /** Shows the god's effigies (M4-02). Does nothing while the array is the same: call it every frame. */
   setEffigies(effigies: readonly Effigy[]): void;
   /** Marks a place the player holds on (M4-02), or none. */
@@ -1174,6 +1177,7 @@ export function createPlanetScene(
       if (fogLife(fog.valueAt(at.x, at.y, at.z)) > 0.5) skyMiracles.strike(at);
     },
     showTalk: (talk) => people.talked(talk),
+    setPrayers: (prayers) => people.setPrayers(prayers),
     setEffigyMark: (mark) => effigies.setMark(mark),
     setTerrainEdits(edits) {
       if (edits === editsShown) return;

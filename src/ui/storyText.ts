@@ -8,6 +8,7 @@
 import { Author, type ChronicleEvent, EventKind, Reading } from '../shared/chronicle';
 import type { EntityId } from '../shared/types';
 import { eventInfo } from '../sim/chronicle';
+import { Need } from '../sim/daily';
 import { type FogView, isRevealedIn } from '../sim/fog';
 import {
   type People,
@@ -33,7 +34,12 @@ interface StoryWords {
   readonly amount?: (n: number) => string;
   /** What they think the god had to do with it, where {@link THINKS} would sound odd. */
   readonly thinks?: Partial<Record<Reading, string>>;
+  /** There is nobody to name as the one who did it. */
+  readonly nobody?: true;
 }
+
+/** What people pray for when they lack something (M5-38); one entry for each of `PRAYED_FOR`. */
+export const ASKS_FOR: Readonly<Partial<Record<Need, string>>> = { [Need.Thirst]: 'rain' };
 
 /** What the ground moved, summed over the dabs: six make a hill, twenty a landmark. */
 const landSize = (metres: number): string =>
@@ -260,6 +266,31 @@ export const STORIES = {
       [Reading.Chance]: 'Thinks it was only the weather.',
     },
   },
+  [EventKind.Prayed]: {
+    told: [
+      '{0} prayed for {n}.',
+      '{0} prayed for {n} all morning.',
+      '{0} prayed for {n} until the voice failed.',
+      '{0} prayed for {n} for days without food or sleep.',
+    ],
+    amount: (need) => ASKS_FOR[need as Need] ?? 'help',
+    nobody: true,
+  },
+  [EventKind.PrayerUnanswered]: {
+    told: [
+      '{0} prayed for {n}, and nothing came.',
+      '{0} prayed for {n} all morning, and nothing came.',
+      '{0} prayed for {n} until the voice failed, and nothing came.',
+      '{0} prayed for {n} for days without food or sleep, and nothing came.',
+    ],
+    amount: (need) => ASKS_FOR[need as Need] ?? 'help',
+    nobody: true,
+    thinks: {
+      [Reading.Neglect]: 'Thinks you heard and did not answer.',
+      [Reading.Wrath]: 'Thinks you refused in anger.',
+      [Reading.Chance]: 'Thinks nobody was listening.',
+    },
+  },
 } as const satisfies Readonly<Record<EventKind, StoryWords>>;
 
 const storyOf = (kind: EventKind): StoryWords => STORIES[kind];
@@ -289,6 +320,10 @@ export const AUTHORS: Readonly<Record<Author, string>> = {
   [Author.People]: 'It was the doing of people, not yours.',
   [Author.Mixed]: 'Part of it was your doing, part was not.',
 };
+
+/** Who did it, where somebody did. */
+export const authorText = ({ kind, by }: Pick<ChronicleEvent, 'kind' | 'by'>): string | null =>
+  storyOf(kind).nobody ? null : AUTHORS[by];
 
 /** All that is told of an event under the fog, in place of its words, who was in it and when. */
 export const HIDDEN_STORY = 'Something happened out of your sight.';
@@ -419,6 +454,10 @@ const REASONS: Readonly<
   [ReadingReason.Told]: { text: ({ they }) => `because ${they} was told so` },
   [ReadingReason.Eased]: {
     text: ({ they }) => `because it came when ${they} needed it`,
+    tells: true,
+  },
+  [ReadingReason.Prayed]: {
+    text: ({ they }) => `because ${they} had prayed for it`,
     tells: true,
   },
 };

@@ -34,7 +34,7 @@ import {
   withBelief,
 } from '../people';
 import { READING, RUMOUR } from './params';
-import { easedOf, isKin, nowhere, readEvent, touchOf, touchedBy } from './reading';
+import { easedOf, isAnswerTo, isKin, nowhere, readEvent, touchOf, touchedBy } from './reading';
 import type { Scene } from './witness';
 
 /** Other uses of the same numbers than the noise of a reading and the chance to notice. */
@@ -113,6 +113,7 @@ function hear(
       feelings: feelingsOf(before, find, day),
       touch: touchOf(listener, touchedBy(event, people, livesIn)),
       eased: easedOf(event, listener.id, livesIn),
+      prayed: isAnswerTo(event, listener, find),
     },
     seed,
     told.reading,

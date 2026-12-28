@@ -88,7 +88,9 @@ Played in headless Chromium (SwiftShader, 4-core VM, production build) at 412 x 
 **Open** (M4-08 closed the ones about the first minutes: raw fields, effigy cost, brush, controls, weather over the opening):
 - Nights are very dark, close up almost black, and last half the time (M4-09).
 
-**Pacing** (since M5-57, 6 faith per effigy and hour; 2.5 times as fast before): first to second effigy 333 s at 1x, then 500 s to the third (both measured in the sim), falling slowly to 364 s for the twelfth (calculated). At 4x, the fastest a player has, 83 s and 125 s. M5-38 replaces the source of faith; how speed and faith go together is asked in M5-41. 20 dabs of land cost as much as the second effigy.
+**Pacing** (since M5-38; faith comes from worship, "Faith" in [god-powers](god-powers.md)): first to second effigy 13 to 15 min at 1x, 3 to 4 at 4x (with 6 faith per effigy and hour, M5-57, 5.6 min). A day of a founding group gives about 100 faith: five showers, or one more effigy. How speed and faith go together is asked in M5-41.
+
+**Worship and prayers** (M5-38, node, 38 people, 6 days with a dry spell): 0.001 ms per tick on average (0.1 ms per frame at 100x), 0.01 at p99, longest 0.7; the whole tick is unchanged within the noise (0.10-0.12 ms). Main thread: the signs of prayers are part of the draw call of the talk signs, 2 triangles each, at most 2 a settlement; nothing on the cards when nobody prays. No worker. Save: under 0.2 KB per settlement. **With 152 people**, before -> after: `getView()` 2.7-2.9 -> 15-17 us on average (p99 40-44), of which a third went again when the end of the next worship was remembered (12.2-13.7 -> 8.6-11.1 in a second measurement); `worship.advance` 1.8 us per tick, 6.2 in a dry spell (longest 0.8 ms); the whole tick 35 -> 41 us, in a dry spell 54 -> 58.
 
 | Measured on the finished loop | |
 |---|---|

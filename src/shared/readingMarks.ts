@@ -55,6 +55,12 @@ const SQUARE: Outline = [
   [-0.74, 0.74],
 ];
 
+/** A drop with its point up. */
+const DROP: Outline = Array.from({ length: 28 }, (_, i) => {
+  const t = (2 * Math.PI * i) / 28;
+  return [0.95 * Math.sin(t) * Math.sin(t / 2) ** 1.4, 0.95 * Math.cos(t)] as const;
+});
+
 /** Complete by type: a new reading does not compile until it has its mark here. */
 export const READING_MARKS: Readonly<Record<Reading, ReadingMark>> = {
   /** A heart. */
@@ -70,4 +76,14 @@ export const READING_MARKS: Readonly<Record<Reading, ReadingMark>> = {
     color: 0xc4c8d4,
     shape: [SQUARE, round(12, 0.2, -0.32, 0.32), round(12, 0.2, 0.32, -0.32)],
   },
+};
+
+/** Somebody asks the god for something (M5-38). */
+export const PRAYER_SIGN = 'prayer';
+/** All that can stand in a sign over somebody, or beside a line of a card. */
+export type SignMark = Reading | typeof PRAYER_SIGN;
+export const SIGN_MARKS: Readonly<Record<SignMark, ReadingMark>> = {
+  ...READING_MARKS,
+  /** What they ask for: until there is more to ask for, a drop of rain. */
+  [PRAYER_SIGN]: { color: 0x9ad7ff, shape: [DROP] },
 };

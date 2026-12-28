@@ -167,6 +167,7 @@ describe('the registries', () => {
       'dry spell',
       'lightning',
       'end of a dry spell',
+      'unanswered prayer',
     ]);
   });
 });

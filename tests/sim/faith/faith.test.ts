@@ -5,7 +5,6 @@ import type { GameEvent } from '../../../src/shared/events';
 import {
   FAITH_PARAMS,
   FAITH_UNITS,
-  SHAPE_LAND,
   TICKS_PER_DAY,
   TICKS_PER_HOUR,
   createFaithStore,
@@ -27,7 +26,8 @@ const world: SimWorld = {
     Math.round((Math.atan2(x, z) * 180) / Math.PI) === 5 ? 'ocean' : 'none',
   fertilityAt: () => 0.5,
   freshWaterDistanceM: () => 500,
-  slopeAt: () => 0,
+  // An effigy can stand there, but nobody can live: what people bring is in `tests/sim/worship`.
+  slopeAt: () => 0.3,
   elevationM: () => 100,
   elevationAfterEditM: () => 100,
   setTerrainEdits: () => undefined,
@@ -76,7 +76,10 @@ describe('faith store', () => {
 describe('faith in the sim', () => {
   it('starts at the documented amount and stands still without effigies', () => {
     const { faith, run } = start();
-    const first = { units: 100 * FAITH_UNITS, amount: 100, perHour: 0, effigyCost: 50 };
+    const first = {
+      ...{ units: 100 * FAITH_UNITS, amount: 100, perHour: 0, effigyCost: 50 },
+      worship: { praying: 0, units: 0, isNew: false, next: [] },
+    };
     expect(faith()).toEqual(first);
     expect(Object.isFrozen(faith())).toBe(true);
     run(1000);
@@ -87,7 +90,7 @@ describe('faith in the sim', () => {
     const { sim, faith, run } = start();
     sim.enqueue(place(0));
     run(1);
-    expect(faith()).toEqual({
+    expect(faith()).toMatchObject({
       units: 50 * FAITH_UNITS + RATE,
       amount: 50 + RATE / TICKS_PER_HOUR,
       perHour: RATE,
@@ -182,7 +185,7 @@ describe('faith in the sim', () => {
   });
 });
 
-describe('pace of faith (M5-57)', () => {
+describe('pace of faith without people (M5-38)', () => {
   /** Minutes at 1x until `ready`, tick by tick. */
   const minutesUntil = (sim: ReturnType<typeof start>['sim'], ready: () => boolean): number => {
     const from = sim.getView().tick;
@@ -202,28 +205,14 @@ describe('pace of faith (M5-57)', () => {
     expect(sim.check(place(3))).toBe('faith');
   });
 
-  // Wide on purpose: they hold for every whole rate from 5 to 8, and fail for the 15 of before.
-  it('the second effigy takes 4 to 7 minutes at 1x, the third 6 to 10 more', () => {
+  it('a world without people is slow, but goes on: a second effigy within 40 minutes at 1x', () => {
     const { sim, run } = start();
     sim.enqueue(place(0));
     run(1);
     const second = minutesUntil(sim, () => sim.check(place(3)) === null);
-    expect(second).toBeGreaterThan(4);
-    expect(second).toBeLessThan(7);
-    sim.enqueue(place(3));
-    run(1);
-    const third = minutesUntil(sim, () => sim.check(place(6)) === null);
-    expect(third).toBeGreaterThan(6);
-    expect(third).toBeLessThanOrEqual(10);
-  });
-
-  it('a dab of land is worth 25 to 40 seconds of one effigy', () => {
-    const { sim, run, faith } = start({ faithUnits: effigyCost(0) * FAITH_UNITS });
-    sim.enqueue(place(0));
-    run(1);
-    const dab = minutesUntil(sim, () => faith().amount >= SHAPE_LAND.cost);
-    expect(dab * 60).toBeGreaterThan(24);
-    expect(dab * 60).toBeLessThanOrEqual(40);
+    expect(second).toBeGreaterThan(20);
+    expect(second).toBeLessThan(40);
+    expect(sim.getView().people.persons).toEqual([]);
   });
 });
 

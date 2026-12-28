@@ -92,7 +92,7 @@ export interface PowerOffer {
 
 /** What the god can do now, in the order of the table. */
 export function powerOffers(
-  faith: Pick<FaithView, 'units' | 'perHour' | 'effigyCost'>,
+  faith: Pick<FaithView, 'units' | 'perHour' | 'effigyCost'> & Partial<Pick<FaithView, 'worship'>>,
   effigies: number,
   speed: TimeSpeed,
   powers: readonly Power[] = POWERS,

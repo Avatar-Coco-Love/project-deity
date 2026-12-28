@@ -24,7 +24,7 @@ import { randomWorldSeed, unsavedWorldSearch } from './ui/newWorld';
 import { createOverlayControl } from './ui/overlayControl';
 import { createPeopleStopwatch } from './ui/peopleMeter';
 import { createPerfHud, type PerfHud } from './ui/perfHud';
-import { type CardView, villageBeliefRows } from './ui/personCard';
+import { type CardView, prayerNotice, prayerRows, villageBeliefRows } from './ui/personCard';
 import { PersonFlow } from './ui/personFlow';
 import { createPersonPanel } from './ui/personPanel';
 import { placeCard, placeKind, unexploredCard } from './ui/placeCard';
@@ -249,6 +249,7 @@ const refreshInspector = (): void => {
     settlement: settlement
       ? [
           ...settlementRows(settlement, sim.getView().tick),
+          ...prayerRows(settlement, sim.getView()),
           ...villageRows(settlement, sim.getView()),
         ]
       : [],
@@ -662,6 +663,7 @@ const scene = createPlanetScene(canvas, {
     scene.setVillages(view.layouts, isFireOn);
     scene.setSkyMiracles(view.showers, view.scorches);
     scene.setPeople(view.people, view.whereabouts);
+    scene.setPrayers(view.prayers);
     updateShaping(t0);
     updateEffigies(t0);
     updateSaving(t0);
@@ -765,6 +767,12 @@ const scene = createPlanetScene(canvas, {
 
 // Lightning, of storms and of the god (M5-37).
 sim.on('LightningStruck', ({ at }) => scene.strikeLightning(at));
+
+// Prayers and their answers (M5-38).
+sim.on('EventRecorded', ({ event }) => {
+  const notice = prayerNotice(event, sim.getView());
+  if (notice) tell(notice);
+});
 
 // Talk that can be seen (M5-47).
 sim.on('StoryTold', (talk) => scene.showTalk(talk));

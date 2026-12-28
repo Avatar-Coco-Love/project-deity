@@ -9,7 +9,7 @@ import { PLANET_RADIUS_M } from '../../shared/scale';
 import { seasonBlendWeights } from '../../shared/solar';
 import type { EntityId, SurfacePoint, Tick } from '../../shared/types';
 import type { WorldSeason } from '../../world/worldQuery';
-import { yearFraction } from '../clock';
+import { TICKS_PER_HOUR, yearFraction } from '../clock';
 import {
   ACTS,
   Act,
@@ -25,6 +25,7 @@ import {
   type Needs,
   PLACES,
   type Schedule,
+  SMALL_CHILD_AGE,
   appetite,
   isAtHome,
   keepsIn,
@@ -75,6 +76,13 @@ export interface MovementSystem {
   readonly layouts: readonly VillageLayout[];
   /** Who is stepped at `tick` (`isStepOf`), so that nobody has to look through everyone. */
   turnsAt(tick: Tick): readonly EntityId[];
+  /** Of one person; undefined: they have no place. */
+  whereIs(id: EntityId): Whereabouts | undefined;
+  /**
+   * Whether this is their hour of worship and they spend it so: on the way, there, or in their hut
+   * when a storm keeps them in (M5-38). Eight steps a day at most.
+   */
+  isWorshipping(id: EntityId, tick: Tick): boolean;
   /** Whoever has no place yet gets one at once. */
   setWorld(world: WalkWorld | null, tick: Tick): void;
   /**
@@ -112,6 +120,8 @@ interface Camp {
   readonly id: EntityId;
   readonly home: SurfacePoint;
   readonly schedule: Schedule;
+  /** When they came. */
+  readonly founded: Tick;
   members: readonly EntityId[];
   /** By `Resource`. */
   stocks: readonly number[];
@@ -267,8 +277,21 @@ export function createMovementSystem(options: MovementSystemOptions): MovementSy
     isFree: isFree(camp, ground, person.id),
   });
 
-  const blockAt = (person: Person, { schedule }: Camp, tick: Tick): Block =>
-    schedule.blockAt(tick, shiftOf(person.id, seed), DAY.bedEarlier[ageGroup(ageAt(person, tick))]);
+  /** Whoever stands somewhere without having walked there thinks of nothing new for so long. */
+  const patienceOf = (id: EntityId): number => settleTicks * (2 + shiftOf(id, seed) / DAY.spread);
+
+  /** The first thing newcomers do, whatever the hour, is to give thanks at the fire (M5-38). */
+  const givesThanks = ({ id }: Person, { founded }: Camp, tick: Tick): boolean =>
+    tick < founded + patienceOf(id) + leadTicks + TICKS_PER_HOUR;
+
+  const blockAt = (person: Person, camp: Camp, tick: Tick): Block =>
+    givesThanks(person, camp, tick)
+      ? Block.Worship
+      : camp.schedule.blockAt(
+          tick,
+          shiftOf(person.id, seed),
+          DAY.bedEarlier[ageGroup(ageAt(person, tick))],
+        );
 
   /**
    * If the same people live in the same houses, as when somebody has only changed their mind (many
@@ -325,7 +348,7 @@ export function createMovementSystem(options: MovementSystemOptions): MovementSy
     seenSettlements = settlements;
     const next = new Map<EntityId, Camp>();
     campOf = new Map();
-    for (const { id, home, members, stocks, sky } of settlements) {
+    for (const { id, home, founded, members, stocks, sky } of settlements) {
       const before = camps.get(id);
       if (!home) {
         for (const m of members) drop(m);
@@ -335,7 +358,7 @@ export function createMovementSystem(options: MovementSystemOptions): MovementSy
       const same = before && samePlace(before.home, home) ? before : null;
       if (before && !same) for (const m of members) drop(m);
       const camp: Camp = same ?? {
-        ...{ id, home, members, stocks, sky },
+        ...{ id, home, founded, members, stocks, sky },
         ...{ schedule: createSchedule(home), ground: null, layout: null, houses: [] },
         ...{ huts: new Map(), seasonsC: [] },
       };
@@ -557,8 +580,7 @@ export function createMovementSystem(options: MovementSystemOptions): MovementSy
       react(w, person, camp, ground, layout, tick);
       return;
     }
-    const patience = settleTicks * (2 + shiftOf(id, seed) / DAY.spread);
-    const waits = walk.path.length === 1 && tick < walk.startTick + patience;
+    const waits = walk.path.length === 1 && tick < walk.startTick + patienceOf(id);
     const due = tick + leadTicks;
     const doing = w.thought || waits ? null : nextDoing(w, w.needs, person, camp, tick, due);
     if (doing && isAtHome(doing.act) && isAtHome(w.doing.act)) {
@@ -606,6 +628,20 @@ export function createMovementSystem(options: MovementSystemOptions): MovementSy
       return layouts;
     },
     turnsAt: (tick) => turns[tick % stepTicks] ?? [],
+    whereIs: (id) => all.get(id),
+    isWorshipping(id, tick) {
+      const doing = all.get(id)?.doing;
+      if (doing?.block !== Block.Worship || doing.why !== null) return false;
+      if (doing.act !== Act.Worship && doing.act !== Act.Shelter) return false;
+      const person = persons.get(id);
+      const camp = campOf.get(id);
+      return (
+        person !== undefined &&
+        camp !== undefined &&
+        ageAt(person, tick) > SMALL_CHILD_AGE &&
+        blockAt(person, camp, tick) === Block.Worship
+      );
+    },
     setWorld(next, tick) {
       world = next;
       for (const camp of camps.values()) camp.ground = null;

@@ -284,7 +284,7 @@ The game has no sound yet. The owner wants the spoken word to be part of the gui
 
 ### Pace of faith
 Faith came too fast for what there is to spend it on (owner): one effigy paid for a dab of land every 13 seconds at 1x.
-- As a trial an effigy now gives 6 per game hour instead of 15 (M5-57): a dab every 33 seconds, a second effigy after 5.6 minutes. It is tuned again whenever there is more to buy.
+- As a trial an effigy gave 6 per game hour instead of 15 (M5-57). Since M5-38 people give it: a founding group about 3.3 an hour by its worship and its effigy 1, never more than 6 together. That is the frame all later sources of a village share in (numbers: "Faith" in [god-powers](systems/god-powers.md)). It is tuned again whenever there is more to buy.
 - **Income is planned as a whole, not per source.** The measure is how many minutes a player saves up for a typical miracle. A new source (worship, legends, festivals, sacrifice) shares in that income or replaces some of it, and does not simply add to it.
 - Slower must not mean only more waiting: shaping land, rain and lightning (since M5-37) are all one can do so far.
 

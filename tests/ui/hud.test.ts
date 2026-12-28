@@ -126,6 +126,7 @@ describe('faith (M5-54)', () => {
     amount,
     perHour: 15,
     effigyCost: 100,
+    worship: { praying: 0, units: 0, isNew: false, next: [] },
   });
 
   it('is an amount and a ring; a tap tells the rate and the next effigy', () => {
@@ -138,7 +139,7 @@ describe('faith (M5-54)', () => {
     expect(page.find('faith-amount').textContent).toBe('40');
     page.tap('faith-button');
     expect(page.isShown('faith-details')).toBe(true);
-    expect(page.find('faith-rate').textContent).toBe('+15 / hour from your effigies');
+    expect(page.find('faith-rate').textContent).toBe('Your effigies: +15 / hour');
     expect(page.find('faith-next').textContent).toBe('Next effigy: 100 faith');
     expect(page.find('faith-when').textContent).toBe('In 3 min');
     readout.update(faith(100), 1, 500);

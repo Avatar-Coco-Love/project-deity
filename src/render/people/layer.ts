@@ -144,7 +144,7 @@ export interface ShownPerson {
   /** Where the sim has them farther along: ticks they are drawn behind. */
   readonly lag: number;
   /** The sign over them: `turned` if they changed their mind. */
-  readonly sign: { readonly reading: number; readonly turned: boolean } | null;
+  readonly sign: { readonly reading: number | string; readonly turned: boolean } | null;
 }
 
 /** Somebody the finger may mean. */
@@ -163,6 +163,8 @@ export interface PeopleLayer {
   update(frame: PeopleFrame): void;
   /** Two people talked; shown from the next `update` on if it was news to the listener. */
   talked(talk: StoryToldEvent): void;
+  /** Whose prayers are open (M5-38): they have a sign over them. The same array: nothing changed. */
+  setPrayers(prayers: readonly { readonly person: EntityId; readonly event: EventId }[]): void;
   shown(): ShownPerson[];
   /** Where somebody drawn last frame will be drawn at `tick` (unit direction); null: is not drawn. */
   placeOf(id: EntityId, tick: number): Vec3 | null;
@@ -544,6 +546,7 @@ export function createPeopleLayer(options: PeopleLayerOptions): PeopleLayer {
     talked(talk) {
       if (isTold(talk)) talks.push(talk);
     },
+    setPrayers: (prayers) => signs.setPrayers(prayers),
     update(f) {
       const t0 = performance.now();
       frame++;
@@ -635,7 +638,7 @@ export function createPeopleLayer(options: PeopleLayerOptions): PeopleLayer {
           walking: c.walk,
           distanceM: c.distance,
           lag: c.lag,
-          sign: sign && { reading: sign.reading, turned: sign.turned },
+          sign: sign && { reading: sign.mark, turned: sign.turned },
         };
       }),
     placeOf(id, tick) {

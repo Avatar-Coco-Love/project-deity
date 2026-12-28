@@ -37,6 +37,7 @@ import {
 } from './beliefs';
 import { type Chronicle, createChronicle, eventFinder } from './chronicle';
 import { type Effigy, type EffigyWorld, createEffigySystem, effigyRevealRadius } from './effigies';
+import { Block, worshipOver } from './daily';
 import { FAITH_UNITS, createFaithStore, effigyCost, effigyFaithPerHour } from './faith';
 import type { FogGrid, FogView } from './fog';
 import {
@@ -65,14 +66,24 @@ import {
   type VillageLayout,
   createSettlementSystem,
 } from './settlements';
+import {
+  type OpenPrayer,
+  type SavedPrayer,
+  WORSHIP,
+  type Worship,
+  createWorshipSystem,
+  readPrayers,
+  worshipUnits,
+} from './worship';
 import { type HourReport, type WeatherMemory, hourDue, ordinaryHour } from './weather/report';
 import type { WeatherSystem } from './weather/system';
 import type { WildlifeSystem } from './wildlife/system';
 import type { WildlifeView } from './wildlife/view';
 import { PLANET_RADIUS_M } from '../shared/scale';
-import { assertNever, type Tick } from '../shared/types';
+import { type SurfacePoint, type Tick, assertNever } from '../shared/types';
 import {
   TICKS_PER_DAY,
+  TICKS_PER_HOUR,
   TICKS_PER_YEAR,
   type Season,
   type WorldClock,
@@ -123,6 +134,9 @@ export interface SimOptions {
   /** Showers that fall at the start, and where lightning struck (M5-37). Default: none. */
   readonly showers?: readonly Shower[];
   readonly scorches?: readonly Scorch[];
+  /** What worship has brought, and the prayers still open (M5-38). Default: none. */
+  readonly worships?: readonly Worship[];
+  readonly prayers?: readonly SavedPrayer[];
   /** People and settlements at the start, of a saved world (M5-03). Default: none; a group comes. */
   readonly people?: People;
   readonly settlements?: readonly Settlement[];
@@ -154,10 +168,32 @@ export interface FaithView {
   readonly units: number;
   /** Amount in faith, with its fraction. */
   readonly amount: number;
-  /** Income in faith per game hour, at any time speed. */
+  /** The trickle of the effigies in faith per game hour, at any time speed. */
   readonly perHour: number;
   /** What the next effigy costs. */
   readonly effigyCost: number;
+  /** What comes from people (M5-38). */
+  readonly worship: WorshipView;
+}
+
+/** Faith from worship, of all settlements together. */
+export interface WorshipView {
+  /** People at prayer now. */
+  readonly praying: number;
+  /** What the worship that goes on, or else the last one, has brought so far, in `FAITH_UNITS`ths. */
+  readonly units: number;
+  /** People live there, but no worship is over that would tell what they give: `next` is empty. */
+  readonly isNew: boolean;
+  /**
+   * For each settlement with a worship behind it: in how many ticks its next hour of worship, or the
+   * one that goes on, is over, and what it will bring from now on if it is like the last one. From
+   * then on one brings `daily` every day.
+   */
+  readonly next: readonly {
+    readonly ticks: number;
+    readonly units: number;
+    readonly daily: number;
+  }[];
 }
 
 /** Immutable snapshot of the sim state for render and UI (a new object whenever it changes). */
@@ -188,6 +224,10 @@ export interface SimView {
    * black there, and the hut of `house`. A new array whenever it changes.
    */
   readonly scorches: readonly Scorch[];
+  /** The worship of each settlement, today's or the last (M5-38): a new array whenever it changes. */
+  readonly worships: readonly Worship[];
+  /** Prayers nobody has answered yet, in the order they were said (M5-38): likewise. */
+  readonly prayers: readonly OpenPrayer[];
   /** Everyone known by name (M5-02): a new object whenever it changes. */
   readonly people: People;
   /**
@@ -325,6 +365,10 @@ export function createSim(options: SimOptions = {}): Sim {
     ids,
     chronicle,
     rainAt: (home, at) => heaven.rainAt(home, at),
+    prayers: {
+      askedFor: (id, kind) => worship.askedFor(id, kind),
+      answered: (id, kind) => worship.answered(id, kind),
+    },
   });
   const meter = options.peopleMeter;
   const metered = <T>(part: 'rules' | 'thinking', work: () => T): T => {
@@ -356,6 +400,54 @@ export function createSim(options: SimOptions = {}): Sim {
     showers: options.showers,
     scorches: options.scorches,
   });
+  const worship = createWorshipSystem({
+    ...{ faith, settlements, movement, chronicle },
+    isInReach: ({ home }) =>
+      home !== null &&
+      effigies.effigies.length > 0 &&
+      (!fog || fog.isRevealed(home.x, home.y, home.z)),
+    worships: options.worships,
+    prayers: options.prayers && readPrayers(options.prayers, chronicle.chronicle, startTick),
+  });
+  /** `worshipOver` by the home, which is asked at every view and changes once a day. */
+  const overAt = new WeakMap<SurfacePoint, { readonly from: Tick; readonly over: Tick }>();
+  const nextWorshipOver = (home: SurfacePoint, now: Tick): Tick => {
+    const known = overAt.get(home);
+    if (known && known.from <= now && now <= known.over) return known.over;
+    const over = worshipOver(home, now);
+    overAt.set(home, { from: now, over });
+    return over;
+  };
+  const worshipView = (now: Tick): WorshipView => {
+    const places = settlements.settlements.filter((s) => s.home && s.members.length > 0);
+    const next = places.flatMap(({ id, home, founded }) => {
+      const last = worship.worships.find((w) => w.settlement === id);
+      if (!home || !last) return [];
+      const { from, to, points, before } = last;
+      const over = nextWorshipOver(home, now);
+      // The hour that ends then has begun: what it has brought does not come again.
+      const goesOn = over - to < WORSHIP.restTicks;
+      const has = goesOn ? worshipUnits(points) : 0;
+      if (before === 0 && to - founded < WORSHIP.thanksTicks) {
+        // Newcomers' thanks count for little: a usual hour brings more.
+        if (goesOn || now - to < TICKS_PER_HOUR) return [];
+        const usual = worshipUnits(Math.round(points / WORSHIP.thanks));
+        return [Object.freeze({ ticks: over - now, units: usual, daily: usual })];
+      }
+      // Nothing whole to go by, or only those thanks.
+      if (goesOn && (before === 0 || from - founded < TICKS_PER_DAY)) return [];
+      const whole = worshipUnits(goesOn ? before : points);
+      return [Object.freeze({ ticks: over - now, units: Math.max(0, whole - has), daily: whole })];
+    });
+    return Object.freeze({
+      praying: movement.whereabouts.filter(
+        ({ id, doing }) => doing.block === Block.Worship && movement.isWorshipping(id, now),
+      ).length,
+      units: worship.worships.reduce((sum, w) => sum + worshipUnits(w.points), 0),
+      isNew: places.length > 0 && next.length === 0,
+      next: Object.freeze(next),
+    });
+  };
   const tellOfBolt = ({ at, house }: Scorch): void => {
     pending.push({ type: 'LightningStruck', at, house, tick });
   };
@@ -509,13 +601,15 @@ export function createSim(options: SimOptions = {}): Sim {
     }
     heaven.advance(tick).forEach(tellOfBolt);
     movement.advance(tick);
+    worship.advance(tick);
     lookAround();
     talk();
     if (chronicle.isSweepDue(tick)) {
       settlements.fade(tick);
       const before = chronicle.chronicle;
-      // Legends and open prayers will be further roots.
-      chronicle.sweep([rememberedEvents(settlements.people)]);
+      // Legends will be further roots.
+      const held = worship.prayers.map((p) => p.event);
+      chronicle.sweep([rememberedEvents(settlements.people), { remembered: [], held }]);
       settlements.forget(before, tick);
     }
     meter?.stop('rules');
@@ -627,6 +721,8 @@ export function createSim(options: SimOptions = {}): Sim {
           terrainEdits: land.edits,
           showers: heaven.showers,
           scorches: heaven.scorches,
+          worships: worship.worships,
+          prayers: worship.prayers,
           people: settlements.people,
           // Only worked out when somebody asks.
           get feelings() {
@@ -644,6 +740,7 @@ export function createSim(options: SimOptions = {}): Sim {
             amount: faith.units / FAITH_UNITS,
             perHour: effigyFaithPerHour(effigies.effigies.length),
             effigyCost: effigyCost(effigies.effigies.length),
+            worship: worshipView(tick),
           }),
         });
       }

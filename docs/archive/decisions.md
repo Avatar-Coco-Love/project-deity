@@ -380,3 +380,11 @@ Record decisions here as they are made. Format: `YYYY-MM-DD - decision - reason`
 - 2026-12-28 - M5-37 rain and lightning are sent by the tap without a question; from the ring once, not into the hand - they are cheap, and a question takes the fright out of a bolt.
 - 2026-12-28 - M5-37 at most two flashes over the picture a second, a quarter of the light with reduced motion - some people cannot bear flicker.
 - 2026-12-28 - M5-37 from five powers on the fan ends above the bottom row, 74 degrees wide - at 360 px it covered the clock.
+- 2026-12-28 - M5-38 worship is counted in points (devotion per step) and paid by the sum of a settlement's worship, 10 units a point up to 800, 2 up to 8,000, then 1 - only a falling worth lets one believer's day pay for a rain while a founding group stays under 6 an hour.
+- 2026-12-28 - M5-38 an effigy alone gives 1 faith an hour, not 6 - a world without people goes on, but faith comes from people.
+- 2026-12-28 - M5-38 newcomers give thanks on arrival, at 0.15 of the usual worth - else the first quarter of an hour would bring nothing.
+- 2026-12-28 - M5-38 6 faith an hour for a founding village with one effigy is the ceiling for all its sources, later ones included - income is planned as a whole.
+- 2026-12-28 - M5-38 people pray only for rain, in a dry spell with water for less than a day, two at a time, not again within 3 days - nobody asks for what no power eases, and a full screen of prayers would be noise.
+- 2026-12-28 - M5-38 an answer names the oldest prayer as its cause, that it answered others too is derived - one cause per event stays enough and the chain to the dry spell whole.
+- 2026-12-28 - M5-38 rain by nature answers a prayer like that of the god, and who prayed leans to mercy either way - they cannot know.
+- 2026-12-28 - M5-38 an open prayer is a drop over the head, a line on the cards and one notice for the first of several - no new screen.

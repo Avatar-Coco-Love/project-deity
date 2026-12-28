@@ -1,5 +1,6 @@
 import { describe, expect, it } from 'vitest';
 import { localPlane } from '../../src/shared/localPlane';
+import { PRAYER_SIGN } from '../../src/shared/readingMarks';
 import type { EntityId, Tick } from '../../src/shared/types';
 import {
   Act,
@@ -36,6 +37,8 @@ import {
   heaviestBelief,
   openCard,
   percents,
+  prayerNotice,
+  prayerRows,
   villageBeliefRows,
   whereText,
 } from '../../src/ui/personCard';
@@ -110,9 +113,11 @@ interface Scene {
   readonly dead?: People['dead'];
   readonly whereabouts?: readonly Whereabouts[];
   readonly fog?: FogView | null;
+  readonly prayers?: CardView['prayers'];
 }
 const viewOf = (persons: readonly Person[], scene: Scene = {}): CardView => ({
   tick: NOW,
+  prayers: scene.prayers ?? [],
   people: { ...GROUP, persons, dead: scene.dead ?? [] },
   chronicle: { nextId: eid(100), events: scene.events ?? [land(1)] },
   whereabouts: scene.whereabouts ?? persons.map((p) => where(p.id)),
@@ -470,5 +475,63 @@ describe('where something happened', () => {
     expect(whereText(at(-300, -300), HOME)).toBe('400 m south-west of the village');
     expect(whereText(at(1740, 0), HOME)).toBe('1.7 km east of the village');
     expect(whereText({ x: 0, y: 0, z: -1 }, HOME)).toBe('far from the village');
+  });
+});
+
+describe('prayers (M5-38)', () => {
+  const dry = land(1, { kind: EventKind.DrySpell, who: [pid(1)], numbers: [2] });
+  const prayed = land(2, {
+    ...{ kind: EventKind.Prayed, by: Author.People, at: null, who: [pid(1), pid(1)] },
+    ...{ numbers: [Need.Thirst], cause: dry.id, tick: NOW - 200 },
+  });
+  const she = person(1, { history: [prayed.id] });
+  const he = person(2);
+  const open = (person: number, event: EventId) => ({
+    ...{ event, until: NOW + 5000, person: pid(person), settlement: pid(1), need: Need.Thirst },
+  });
+  const prayerOf = (scene: Scene, who = she) =>
+    cardOf(tapped(who.id), viewOf([she, he], scene)).lines.find((l) => l.mark === PRAYER_SIGN)
+      ?.text;
+  const rain = land(3, { kind: EventKind.Rain, who: [pid(1)], numbers: [70], cause: prayed.id });
+
+  it('the card of who prays says for what, and what would help', () => {
+    expect(prayerOf({ events: [dry, prayed], prayers: [open(1, prayed.id)] })).toBe(
+      'Prays to you for rain. Rain over the village (20 faith) would help.',
+    );
+    expect(prayerOf({ events: [dry, prayed], prayers: [open(1, prayed.id)] }, he)).toBeUndefined();
+  });
+
+  it('then what came of it, for a few days', () => {
+    expect(prayerOf({ events: [dry, prayed, rain] })).toMatch(
+      /^Prayed to you for rain .*, and it came\.$/,
+    );
+    expect(prayerOf({ events: [dry, prayed] })).toMatch(/, and nothing came\.$/);
+    const old = { ...prayed, tick: NOW - 4 * TICKS_PER_DAY };
+    expect(prayerOf({ events: [dry, old] })).toBeUndefined();
+  });
+
+  it('the card of the village names who prays', () => {
+    const rows = (prayers: CardView['prayers']) =>
+      prayerRows({ id: pid(1) }, viewOf([she, he], { prayers }));
+    expect(rows([])).toEqual([]);
+    expect(rows([open(1, prayed.id)])[0]?.value).toBe(
+      'Ana prays for rain. Rain over the village (20 faith) would help.',
+    );
+    expect(rows([open(1, prayed.id), open(2, eid(9))])[0]?.value).toMatch(/^Ana and Bor pray for/);
+  });
+
+  it('tells the player of the first prayer and of the answer, once each', () => {
+    const second = { ...prayed, id: eid(4), who: [pid(2), pid(1)] };
+    const view = viewOf([she, he], {
+      events: [dry, prayed, second],
+      prayers: [open(1, prayed.id), open(2, second.id)],
+    });
+    expect(prayerNotice(prayed, view)?.text).toBe(
+      'Ana prays for rain. Rain over the village (20 faith) would help.',
+    );
+    expect(prayerNotice(second, view)).toBeNull();
+    expect(prayerNotice(rain, view)?.text).toBe('Ana prayed for rain, and it came.');
+    expect(prayerNotice({ ...rain, cause: dry.id }, view)).toBeNull();
+    expect(prayerNotice({ ...rain, kind: EventKind.PrayerUnanswered }, view)).toBeNull();
   });
 });

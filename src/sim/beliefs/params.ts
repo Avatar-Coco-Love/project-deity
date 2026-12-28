@@ -11,6 +11,8 @@ export const READING = {
   bond: 22,
   /** For those whose need it eased, at a need of 100 (M5-36). */
   eased: 30,
+  /** For whoever had prayed for it, whoever answered (M5-38). */
+  prayed: 24,
   /** For the reading of whoever told them (M5-34). */
   told: 12,
   /** Chance, for each person, event and reading: from 0 to this. */

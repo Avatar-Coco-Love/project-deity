@@ -10,6 +10,7 @@ import type { EntityId, SurfacePoint, Tick } from '../../shared/types';
 import {
   type Chronicle,
   type ChronicleStore,
+  type EventReport,
   eventFinder,
   eventInfo,
   findEvent,
@@ -95,6 +96,11 @@ export interface SettlementSystemOptions {
   readonly ids: IdSource;
   /** What showers add to the hour that takes effect at `tick` (M5-37). Default: there are none. */
   readonly rainAt?: (home: SurfacePoint, tick: Tick) => ShowerHour;
+  /** Who prays for what an event would bring, and that it has come (M5-38). Default: nobody. */
+  readonly prayers?: {
+    askedFor(settlement: EntityId, kind: EventKind): EventId | null;
+    answered(settlement: EntityId, kind: EventKind): void;
+  };
   /** Gets the past of a group and hears where people settle. */
   readonly chronicle: Pick<ChronicleStore, 'chronicle' | 'adopt' | 'record'>;
 }
@@ -222,6 +228,16 @@ export function createSettlementSystem(options: SettlementSystemOptions): Settle
     return viewOf({ ...recordOf(s), stocks: Object.freeze(stocks) }, tick);
   };
 
+  /**
+   * Something that answers prayers has come, whoever sent it (M5-38): it has the first of them as its
+   * cause, which has the dry spell as its own.
+   */
+  const tellAnswer = (s: Settlement, report: EventReport): void => {
+    const asked = options.prayers?.askedFor(s.id, report.kind) ?? null;
+    chronicle.record({ ...report, cause: asked ?? report.cause ?? null });
+    options.prayers?.answered(s.id, report.kind);
+  };
+
   /** Rain comes to a settlement: how much it was missed, and the dry spell it eases. */
   const tellOfRain = (s: Settlement, by: Author, tick: Tick): void => {
     const { sky } = s;
@@ -231,7 +247,7 @@ export function createSettlementSystem(options: SettlementSystemOptions): Settle
         : chronicle.chronicle.events.find(
             (e) => e.kind === EventKind.DrySpell && e.who[0] === s.id && e.tick === sky.dry,
           );
-    chronicle.record({
+    tellAnswer(s, {
       ...{ tick, kind: EventKind.Rain, by, at: s.home, who: [s.id] },
       ...{ numbers: [thirstOf(sky)], cause: spell?.id ?? null },
     });
@@ -267,9 +283,11 @@ export function createSettlementSystem(options: SettlementSystemOptions): Settle
     const { events } = chronicle.chronicle;
     const isOurs = (kind: EventKind) => (e: ChronicleEvent) =>
       e.kind === kind && e.who[0] === s.id && e.tick >= dry;
-    if (events.some(isOurs(EventKind.Rain))) return;
+    // Whoever still prays hears of it all the same.
+    const isAsked = Boolean(options.prayers?.askedFor(s.id, EventKind.DrySpellOver));
+    if (!isAsked && events.some(isOurs(EventKind.Rain))) return;
     const cause = events.find(isOurs(EventKind.DrySpell))?.id ?? null;
-    chronicle.record({ ...report, kind: EventKind.DrySpellOver, numbers: [], cause });
+    tellAnswer(s, { ...report, kind: EventKind.DrySpellOver, numbers: [], cause });
   };
 
   return {

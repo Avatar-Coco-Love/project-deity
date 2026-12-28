@@ -25,6 +25,7 @@ const belief = (n: number, over: Partial<Belief> = {}): Belief => ({
 });
 const viewOf = (own: readonly Belief[], tick = 0): CardView => ({
   tick,
+  prayers: [],
   people: {
     ...people,
     persons: people.persons.map((p) =>

@@ -6,7 +6,7 @@
 import { type ChronicleEvent, type EventKind, Reading } from '../../shared/chronicle';
 import type { Tick } from '../../shared/types';
 // Not from its index, which knows people, who know the chronicle.
-import { Need } from '../daily/needs';
+import { NEEDS, Need } from '../daily/needs';
 import type { IdSort } from '../ids';
 
 /** What an entry of `who` stands for. */
@@ -67,6 +67,11 @@ export interface EventKindInfo {
    * in percent. Whoever slept through it was thirsty too, which counts when they are told.
    */
   readonly eases?: Need;
+  /**
+   * The need that is over when it comes to the settlement of `who[0]` (M5-38): it answers every open
+   * prayer there for it, whoever sent it, and has the first of them as its cause.
+   */
+  readonly answers?: Need;
   /** Can set two houses against each other: `who[0]` wronged `who[1]`. */
   readonly startsFeud?: true;
 }
@@ -249,6 +254,7 @@ export const EVENTS = [
     loud: true,
     readings: { [Mercy]: 14, [Wonder]: 16, [Chance]: 50 },
     eases: Need.Thirst,
+    answers: Need.Thirst,
     mergeWithin: { ticks: 2400, metres: 600 },
   },
   {
@@ -287,6 +293,31 @@ export const EVENTS = [
     weight: 25,
     seenFromM: 0,
     readings: { [Mercy]: 12, [Wonder]: 10, [Chance]: 50 },
+    answers: Need.Thirst,
+  },
+  {
+    name: 'prayed',
+    major: false,
+    who: [
+      { role: 'who prays', is: 'person' },
+      { role: 'place', is: 'settlement' },
+    ],
+    numbers: [{ what: 'need', max: NEEDS.length - 1 }],
+    weight: 12,
+    seenFromM: 0,
+  },
+  {
+    name: 'unanswered prayer',
+    major: false,
+    // Only they know that nothing came of it, until they tell.
+    who: [
+      { role: 'who prayed', is: 'person', touched: 'harmed' },
+      { role: 'place', is: 'settlement' },
+    ],
+    numbers: [{ what: 'need', max: NEEDS.length - 1 }],
+    weight: 15,
+    seenFromM: 0,
+    readings: { [Neglect]: 30, [Wrath]: 4, [Chance]: 44 },
   },
 ] as const satisfies Readonly<Record<EventKind, EventKindInfo>> & readonly EventKindInfo[];
 

@@ -1,13 +1,17 @@
 import { describe, expect, it } from 'vitest';
+import { TICKS_PER_DAY, type WorshipView } from '../../src/sim';
 import { FAITH_UNITS } from '../../src/sim/faith';
 import {
   effigyOffer,
   effigyPercent,
+  faithWait,
   formatFaith,
   formatFaithRate,
   formatWait,
   hasFaithFor,
+  nextPrayerText,
   waitSentence,
+  worshipText,
 } from '../../src/ui/faithFormat';
 
 describe('faith text', () => {
@@ -103,5 +107,54 @@ describe('what is there, and how long the rest takes (M5-54)', () => {
     expect(waitSentence(faith(15), 100, 1)).toBe('Enough in 4 min.');
     expect(waitSentence(faith(15), 100, 0)).toBe('Time stands still.');
     expect(waitSentence(faith(15, 0), 100, 0)).toBe('No faith comes in.');
+  });
+});
+
+describe('where faith comes from (M5-38)', () => {
+  const worship = (over: Partial<WorshipView> = {}): { readonly worship: WorshipView } => ({
+    worship: {
+      ...{ praying: 0, units: 80 * FAITH_UNITS, isNew: false },
+      next: [{ ticks: 4000, units: 80 * FAITH_UNITS, daily: 80 * FAITH_UNITS }],
+      ...over,
+    },
+  });
+  const income = (amount: number) => ({
+    ...{ units: amount * FAITH_UNITS, perHour: 1 },
+    ...worship(),
+  });
+
+  it('says who prays and what it brought', () => {
+    expect(worshipText(worship({ praying: 31, units: 42.7 * FAITH_UNITS }))).toBe(
+      'Worship: 31 pray now, +42 so far',
+    );
+    expect(worshipText(worship())).toBe('Worship: +80 at the last prayer');
+    expect(worshipText(worship({ units: 0, next: [] }))).toBe('Worship: nobody prays to you yet');
+  });
+
+  it('says when they pray next, only while that is ahead', () => {
+    expect(nextPrayerText(worship(), 1)).toMatch(/^Next prayer in about \d+ min$/);
+    expect(nextPrayerText(worship(), 0)).toBeNull();
+    expect(nextPrayerText(worship({ praying: 3 }), 1)).toBeNull();
+    expect(nextPrayerText(worship({ next: [] }), 1)).toBeNull();
+  });
+
+  it('counts on the next prayers for the wait, and on the effigies when they are enough', () => {
+    // 10 come in with the effigy until the prayer is over, 80 with it.
+    expect(faithWait(income(20), 100)).toEqual({ ticks: 4000, about: true });
+    expect(faithWait(income(95), 100)).toEqual({ ticks: 2000, about: false });
+    // 100 more than one morning gives: the next one.
+    expect(faithWait(income(0), 150)).toEqual({ ticks: 4000 + TICKS_PER_DAY, about: true });
+    expect(faithWait(income(100), 100)).toEqual({ ticks: 0, about: false });
+    // Between two mornings the effigies bring the rest: 5 are missing at 4000.
+    expect(faithWait(income(5), 100)).toEqual({ ticks: 6000, about: true });
+    expect(waitSentence(income(20), 100, 1)).toBe('Enough in about 7 min.');
+  });
+
+  it('names no time while nobody knows what the people will give', () => {
+    const fresh = { ...income(60), ...worship({ praying: 24, isNew: true, next: [] }) };
+    expect(waitSentence(fresh, 100, 1)).toBe('Too early to say when.');
+    expect(effigyOffer({ ...fresh, effigyCost: 100 }, 1).when).toBe('too early to say when');
+    expect(effigyOffer({ ...fresh, effigyCost: 60 }, 1).when).toBe('can be raised now');
+    expect(effigyOffer({ ...fresh, effigyCost: 100 }, 0).when).toBe('waits while paused');
   });
 });

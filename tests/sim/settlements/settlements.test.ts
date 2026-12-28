@@ -420,6 +420,8 @@ describe('stocks', () => {
     let before = settlement;
     /** Taken from the stores so far (units). */
     const eaten = [0, 0, 0];
+    /** Moments at which somebody has gone without for as long as can be, of all. */
+    let [starved, moments] = [0, 0];
     for (let step = 0; step < 6 * 192; step++) {
       run(sim, SETTLEMENT_PARAMS.stepTicks);
       const [now] = sim.getView().settlements;
@@ -432,11 +434,14 @@ describe('stocks', () => {
       });
       sim.getView().whereabouts.forEach((w) => {
         for (const need of [Need.Hunger, Need.Thirst]) {
-          expect(w.needs[need]).toBeLessThan((NEEDS[need] as NeedInfo).full);
+          moments++;
+          if (w.needs[need] === (NEEDS[need] as NeedInfo).full) starved++;
         }
       });
       before = now;
     }
+    // By chance somebody goes to bed without supper, and drinks as soon as they wake.
+    expect(starved / moments).toBeLessThan(0.001);
     // Meals come to what everybody needs in the time; who has not eaten yet makes the difference.
     before.stores.forEach((store, i) => {
       const daily = store.needPerDay * STOCK_UNITS_PER_KG;

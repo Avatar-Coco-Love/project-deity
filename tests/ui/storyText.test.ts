@@ -5,6 +5,8 @@ import {
   BELIEFS,
   EVENTS,
   EventKind,
+  Need,
+  PRAYED_FOR,
   type EventKindInfo,
   READINGS,
   READING_REASON_NAMES,
@@ -15,9 +17,11 @@ import {
   generateGroup,
 } from '../../src/sim';
 import {
+  ASKS_FOR,
   AUTHORS,
   HIDDEN_STORY,
   SEES,
+  authorText,
   factText,
   sureText,
   thinksText,
@@ -168,5 +172,26 @@ describe('the words of a story', () => {
         expect(text).not.toMatch(/village/);
       }
     }
+  });
+});
+
+describe('prayers (M5-38)', () => {
+  const event = (kind: EventKind, need: Need) => ({ kind, who: [nobody, nobody], numbers: [need] });
+
+  it('says what they prayed for, and that nothing came', () => {
+    expect(factText(event(EventKind.Prayed, Need.Thirst), people)).toMatch(/ prayed for rain\.$/);
+    expect(factText(event(EventKind.PrayerUnanswered, Need.Thirst), people)).toMatch(
+      / prayed for rain, and nothing came\.$/,
+    );
+  });
+
+  it('has a word for everything people pray for', () => {
+    for (const { need } of PRAYED_FOR) expect(ASKS_FOR[need]).toBeTruthy();
+  });
+
+  it('names nobody who did it, where nobody did', () => {
+    expect(authorText({ kind: EventKind.Prayed, by: Author.People })).toBeNull();
+    expect(authorText({ kind: EventKind.PrayerUnanswered, by: Author.Nature })).toBeNull();
+    expect(authorText({ kind: EventKind.Rain, by: Author.God })).toBeTruthy();
   });
 });
