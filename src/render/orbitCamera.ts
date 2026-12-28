@@ -25,7 +25,7 @@ import {
   wayOf,
   toWorld,
 } from './grabGround';
-import type { Sight } from './sight';
+import { SHORT_M, type Sight, type StructureSight } from './sight';
 import { softFloor, softLevel, unsoftLevel } from './softEdge';
 
 /**
@@ -557,6 +557,12 @@ export class OrbitCamera {
   /** Somebody is looked at ({@link watch}), and how far the view has gone over to that (0..1). */
   #isWatching = false;
   #watched = 0;
+  /** The same for what huts and statues do ({@link structureSight}), which goes back as softly. */
+  #cleared = 0;
+  /** It goes back, all the way before it comes again. */
+  #isLeaving = false;
+  /** The camera is on its way to whom it looks at (the controller says so). */
+  isUnderway = false;
 
   constructor(
     camera: PerspectiveCamera,
@@ -728,17 +734,34 @@ export class OrbitCamera {
   }
 
   /**
-   * The way that plants and huts leave free (M5-65): to the place looked at, short of it by a
-   * metre, near the ground or while somebody is followed; else only around the camera.
+   * The way that plants leave free (M5-65): to the place looked at, short of it by a metre, near the
+   * ground or while somebody is followed; else only around the camera.
    */
   get sight(): Sight {
+    const { clearFromM, clearM } = CLOSE_UP;
+    const share = Math.max(this.#watchShare(), nearShare(this.#rangeM(), clearFromM, clearM));
+    const way = this.#wayToTarget();
+    return { dir: way.dir, clearM: share * way.clearM };
+  }
+
+  /**
+   * The way that huts, stores and statues leave free: the whole of it while somebody is followed
+   * and the camera is there, eased in and out; else they are only seen through around the camera, at any range.
+   */
+  get structureSight(): StructureSight {
+    return {
+      ...this.#wayToTarget(),
+      watched: this.#followShare(this.#cleared),
+      isLeaving: this.#isLeaving,
+    };
+  }
+
+  /** From the camera to a metre short of the place looked at. */
+  #wayToTarget(): Sight {
     const { position: o, target: t } = this.#pose;
     const way = Math.hypot(t.x - o.x, t.y - o.y, t.z - o.z) || 1;
     const dir = { x: (t.x - o.x) / way, y: (t.y - o.y) / way, z: (t.z - o.z) / way };
-    const { clearFromM, clearM } = CLOSE_UP;
-    const rangeM = this.#rangeM();
-    const share = Math.max(this.#watchShare(), nearShare(rangeM, clearFromM, clearM));
-    return { dir, clearM: share * Math.max(0, way * (PLANET_RADIUS_M / this.radius) - 1) };
+    return { dir, clearM: Math.max(0, way * (PLANET_RADIUS_M / this.radius) - SHORT_M) };
   }
 
   #rangeM(): number {
@@ -746,8 +769,12 @@ export class OrbitCamera {
   }
 
   #watchShare(): number {
-    if (this.#watched === 0) return 0;
-    const w = this.#watched;
+    return this.#followShare(this.#watched);
+  }
+
+  /** `w` (0..1), eased, and nothing where a person is too far away to be seen. */
+  #followShare(w: number): number {
+    if (w === 0) return 0;
     return w * w * (3 - 2 * w) * nearShare(this.#rangeM(), FOLLOW.noSightM, FOLLOW.sightM);
   }
 
@@ -878,7 +905,14 @@ export class OrbitCamera {
    * then the state is applied (the camera is kept above the ground).
    */
   update(dt: number): void {
-    if (this.#isWatching && dt > 0) this.#watched = Math.min(1, this.#watched + dt / FOLLOW.sightS);
+    if (dt > 0) {
+      const step = dt / FOLLOW.sightS;
+      if (this.#isWatching) this.#watched = Math.min(1, this.#watched + step);
+      const isThere = this.#isWatching && !this.isUnderway;
+      this.#isLeaving = this.#cleared > 0 && (this.#isLeaving || !isThere);
+      if (this.#isLeaving) this.#cleared = Math.max(0, this.#cleared - step);
+      else if (isThere) this.#cleared = Math.min(1, this.#cleared + step);
+    }
     if (this.#surface) {
       const h = this.#groundUnderTarget() + this.#heldHeight;
       if (!this.#targetHeightSet || !(dt > 0)) {
