@@ -142,6 +142,7 @@ export function createCloudLayer(planet: PlanetUniforms): CloudLayer {
   let texB = makeTexture(1, 1);
   const uniforms = {
     uSunDir: planet.values.uSunDir,
+    uFlash: planet.values.uFlash,
     uGround: planet.values.uGround,
     uPlanetRadius: planet.values.uPlanetRadius,
     uFogMap: planet.values.uFogMap,

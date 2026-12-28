@@ -13,12 +13,10 @@ const names = (amount: number, effigies: number, powers: readonly Power[] = POWE
   powerOffers(faith(amount), effigies, 1, powers).map((o) => o.power.name);
 
 describe('the table of powers', () => {
-  it('has a place for rain and lightning, which nobody sees before they exist', () => {
-    expect(POWERS.map((p) => p.name)).toEqual(['Raise', 'Lower', 'Effigy', 'Rain', 'Lightning']);
-    expect(names(1000, 3)).toEqual(['Raise', 'Lower', 'Effigy']);
-    // A price is all they need to be shown.
-    const built = POWERS.map((p) => (p.id === 'rain' ? { ...p, cost: () => 20 } : p));
-    expect(names(1000, 3, built)).toEqual(['Raise', 'Lower', 'Effigy', 'Rain']);
+  it('shows a power as soon as it has a price', () => {
+    expect(names(1000, 3)).toEqual(['Raise', 'Lower', 'Effigy', 'Rain', 'Lightning']);
+    const planned = POWERS.map((p) => (p.id === 'rain' ? { ...p, cost: null } : p));
+    expect(names(1000, 3, planned)).toEqual(['Raise', 'Lower', 'Effigy', 'Lightning']);
   });
 
   it('offers only the effigy until one stands', () => {
@@ -58,6 +56,11 @@ describe('the fan', () => {
       for (const b of places.slice(i + 1)) {
         expect(Math.hypot(a.x - b.x, a.y - b.y)).toBeGreaterThanOrEqual(DISC_PX + 4);
       }
+    }
+    // The clock ends 115 px from the left and 64 px over the bottom; the hand stands 40 px from both.
+    for (const { x, y } of places) {
+      const isBeside = 360 - 40 + x - DISC_PX / 2 > 115;
+      expect(isBeside || -y - DISC_PX / 2 > 24).toBe(true);
     }
   });
 });

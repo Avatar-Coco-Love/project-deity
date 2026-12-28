@@ -93,9 +93,17 @@ export interface PrecipitationEffect {
   readonly mesh: THREE.Mesh;
   /**
    * Per frame: `intensity` in [0, 1] (0 hides the pass), snow or rain, the local sun elevation
-   * (sine) at the view centre for lighting, the viewport aspect and an animation time (seconds).
+   * (sine) at the view centre for lighting, the viewport aspect, an animation time (seconds) and the
+   * light of a flash of lightning (`uFlash`).
    */
-  update(intensity: number, snow: boolean, cosSun: number, aspect: number, time: number): void;
+  update(
+    intensity: number,
+    snow: boolean,
+    cosSun: number,
+    aspect: number,
+    time: number,
+    flash?: THREE.Color,
+  ): void;
   dispose(): void;
 }
 
@@ -106,6 +114,7 @@ export function createPrecipitationEffect(): PrecipitationEffect {
     'position',
     new THREE.BufferAttribute(new Float32Array([-1, -1, 0, 3, -1, 0, -1, 3, 0]), 3),
   );
+  const added = new THREE.Vector3();
   const uniforms = {
     uIntensity: { value: 0 },
     uSnow: { value: 0 },
@@ -129,7 +138,7 @@ export function createPrecipitationEffect(): PrecipitationEffect {
   mesh.visible = false;
   return {
     mesh,
-    update(intensity, snow, cosSun, aspect, time) {
+    update(intensity, snow, cosSun, aspect, time, flash) {
       mesh.visible = intensity > 0.01;
       if (!mesh.visible) return;
       uniforms.uIntensity.value = intensity;
@@ -143,6 +152,10 @@ export function createPrecipitationEffect(): PrecipitationEffect {
         0.6 * s[1] + 1.4 * a[1],
         0.6 * s[2] + 1.4 * a[2],
       );
+      if (flash) {
+        const { r, g, b } = flash;
+        uniforms.uLight.value.add(added.set(r, g, b));
+      }
     },
     dispose() {
       geometry.dispose();

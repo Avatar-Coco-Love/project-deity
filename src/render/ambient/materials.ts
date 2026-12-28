@@ -332,6 +332,7 @@ export function createAmbientMaterial(
       },
       uKind2: { value: kinds.map((k) => new THREE.Vector4(k.minPx, k.maxBoost, 0, 0)) },
       uSunDir: planet.values.uSunDir,
+      uFlash: planet.values.uFlash,
       uGround: planet.values.uGround,
       uPlanetRadius: planet.values.uPlanetRadius,
       uFogMap: planet.values.uFogMap,

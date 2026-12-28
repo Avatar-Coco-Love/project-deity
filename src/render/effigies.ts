@@ -363,6 +363,7 @@ export function createEffigyLayer(options: EffigyLayerOptions): EffigyLayer {
         name: 'effigies',
         uniforms: {
           uSunDir: shared.uSunDir,
+          uFlash: shared.uFlash,
           uGround: shared.uGround,
           uPlanetRadius: shared.uPlanetRadius,
           uFlicker: flicker,

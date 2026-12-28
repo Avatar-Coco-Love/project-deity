@@ -51,6 +51,8 @@ export interface PlanetUniforms {
     readonly uBrush: BrushUniforms['uBrush'];
     readonly uBrushColor: BrushUniforms['uBrushColor'];
     readonly uSunDir: THREE.IUniform<THREE.Vector3>;
+    /** Light of a flash of lightning (M5-37), linear RGB. */
+    readonly uFlash: THREE.IUniform<THREE.Color>;
     readonly uPlanetRadius: THREE.IUniform<number>;
     /** 1 while a data overlay is shown: flat sea, headlight lighting, no water, light haze. */
     readonly uOverlay: THREE.IUniform<number>;
@@ -136,6 +138,7 @@ const W: [number, number, number, number] = [0, 0, 0, 0];
 export function createPlanetUniforms(radius: number, sun: Vec3): PlanetUniforms {
   const values = {
     uSunDir: { value: new THREE.Vector3(sun.x, sun.y, sun.z).normalize() },
+    uFlash: { value: new THREE.Color(0, 0, 0) },
     uPlanetRadius: { value: radius },
     uOverlay: { value: 0 },
     uSkyRight: { value: new THREE.Vector3(1, 0, 0) },
