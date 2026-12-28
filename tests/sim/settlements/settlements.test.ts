@@ -138,7 +138,7 @@ describe('the first group', () => {
 
   it('is the same at every speed, prepared or not', () => {
     const end = 2000;
-    const views = ([1, 10, 100] as const).map((speed) => {
+    const views = ([1, 2, 4, 10, 100] as const).map((speed) => {
       const { sim } = start();
       if (speed === 10) sim.prepareArrival();
       sim.enqueue(place(0));
@@ -151,8 +151,7 @@ describe('the first group', () => {
       expect(sim.getView().tick).toBe(end);
       return { ...sim.getView(), timeSpeed: 1 };
     });
-    expect(views[1]).toEqual(views[0]);
-    expect(views[2]).toEqual(views[0]);
+    for (const view of views.slice(1)) expect(view).toEqual(views[0]);
   });
 
   it('does not come while the world is paused, nor before there is a planet', () => {

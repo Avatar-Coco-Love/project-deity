@@ -9,22 +9,21 @@ Task format: `ID - Title` / Goal / Acceptance criteria / Notes.
 ## Next up
 The order for "Continue, go ahead with N PRs" (see CLAUDE.md). Remove a task here when it merges and keep at least six listed.
 1. M5-46 - First phone look (**the owner's, 10 minutes**; nothing waits for it)
-2. M5-48 - Time speeds for players
-3. M5-57 - Slower faith
-4. M5-37 - Rain and lightning
-5. M5-38 - Worship, faith and first prayers
-6. M5-39 - Power and the first two zoom ranks
-7. M5-40 - The small opening: a world that starts with one believer
-8. M5-45 - The small opening: the first minutes
-9. M5-58 - The hand, first form: lift and set down
-10. M5-41 - Phone test of the opening (**the owner's**; the next four do not wait for it, M5-06 and what follows do)
+2. M5-57 - Slower faith
+3. M5-37 - Rain and lightning
+4. M5-38 - Worship, faith and first prayers
+5. M5-39 - Power and the first two zoom ranks
+6. M5-40 - The small opening: a world that starts with one believer
+7. M5-45 - The small opening: the first minutes
+8. M5-58 - The hand, first form: lift and set down
+9. M5-41 - Phone test of the opening (**the owner's**; the next four do not wait for it, M5-06 and what follows do)
 
 After the opening is built, full text in [later](roadmap/later.md) (bring it here when it is next):
 
-11. M5-59 - Lift trees
-12. M3-32 - Close-up shadows and ambient occlusion
-13. M3-33 - Mist and rim light
-14. M5-42 - Does thinking need a worker?
+10. M5-59 - Lift trees
+11. M3-32 - Close-up shadows and ambient occlusion
+12. M3-33 - Mist and rim light
+13. M5-42 - Does thinking need a worker?
 
 Needs the owner and a real phone, so it does not block the list: M1-10, M2-12, and the phone parts of M3-09 and M4-06 (list in "Milestone 4 review", ARCHITECTURE.md).
 
@@ -118,12 +117,6 @@ M5-01 to M5-05 (deposits and fish, person records, first settlement, walking, ne
   Cost: nothing measurable per frame.
   Depends on: M5-40.
 
-- [ ] **M5-48 - Time speeds for players**
-  Goal: the game is played at the speeds it is tuned for.
-  Acceptance: the time buttons show pause, 1x, 2x and 4x (trial values, in one place); 10x and 100x stay for development, shown only in developer mode (M5-56), and `?speed=` still takes them; `SetTimeSpeed` accepts both sets. Tests: which buttons show with and without it, 2x and 4x agree with 1x, a world last played at 100x opens at 1x.
-  Notes: owner, 2026-12-26: 100x is not part of the published game. See "Time" in DESIGN.md. Before M5-41, so that the test judges the real pace.
-  Depends on: M5-56 (done): the buttons take a `DeveloperView` and `watch` it, as `overlayControl.ts` does.
-
 - [ ] **M5-58 - The hand, first form: lift and set down**
   Goal: touch the world, not only command it.
   Acceptance: a hold on a person inside the reach lifts them, moving carries, letting go sets them down gently on ground where one can stand, else back where they were; a hold on empty ground still opens the ring; a highlight before the lift and a clear way to cancel; being lifted and set down is an event that people witness and read; a need "someone lost" that carrying home solves joins the registry of M5-40. Children too. No throwing, no harm. Commands are plain data. Tests: person against ground under the finger, where one can be set down, event and readings, a save while someone is held.
@@ -134,7 +127,7 @@ M5-01 to M5-05 (deposits and fish, person records, first settlement, walking, ne
 - [ ] **M5-41 - Phone test of the opening**
   Goal: the owner plays it on a phone and decides what follows.
   Acceptance: a short list to play through (20 minutes); measured there: the perf HUD at whisper and village height, at 1x and 4x, with "People", and the longest frame when a new event is witnessed (also the first after loading) and at the start of a day, against 8 ms ("Budgets per tier"); answers written into DESIGN.md: is being misunderstood fun and understandable, does the story spread at a good pace, is it right that a village is nearly certain of any story by the third day ("A village talks itself into certainty" in chronicle.md), are the numbers of power and rank right, whether 2x and 4x are the right speeds, by rank or not, or "skip until something happens", does attachment to people, which wins for now, still feel right, is it always clear what one could do next, is faith too fast or too slow; "Next up" reordered (daily work M5-06, the hand and wounds M5-12 and M5-18, inner life M5-43, or a wider first village).
-  Notes: needs the owner. M1-10, M2-12 and the phone parts of M3-09 and M4-06 can be done with it. Left by M5-36: measure the tick of the first dry spell and the first storm of a big village too (with 150 people 3.4 and 2.8 ms on the VM, one sample each, against a guide of 3 ms).
+  Notes: needs the owner. M1-10, M2-12 and the phone parts of M3-09 and M4-06 can be done with it. Left by M5-36: measure the tick of the first dry spell and the first storm of a big village too (with 150 people 3.4 and 2.8 ms on the VM, one sample each, against a guide of 3 ms). Left by M5-48: at 4x, look whether animal legs lag the ground (animation is capped at 2x in `tracks.ts`), and set a "People" budget for 2x and 4x (the HUD warns only above the 1 ms of 100x).
   Depends on: M5-45, M5-48, M5-57, M5-58.
 
 ### Everything later

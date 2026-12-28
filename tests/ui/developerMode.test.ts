@@ -120,6 +120,8 @@ describe('on the page', () => {
     page = createFakePage();
   });
   afterEach(() => {
+    // What is still open must not be so for the next test, in this file or another.
+    for (let n = 0; n < 3; n++) page.send('keydown', page.body, { key: 'Escape' });
     vi.useRealTimers();
   });
 

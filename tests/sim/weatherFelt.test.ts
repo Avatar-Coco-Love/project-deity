@@ -196,8 +196,8 @@ describe('a storm', () => {
     expect(kinds(sim, EventKind.Storm)).toHaveLength(1);
   });
 
-  it('is the same at 1x and at 100x', () => {
-    const [slow, fast] = ([1, 100] as const).map((timeSpeed) => {
+  it('is the same at every speed', () => {
+    const [slow, ...others] = ([1, 2, 4, 100] as const).map((timeSpeed) => {
       const sim = start(
         sky((end) => (end >= 800 ? { storm: 60 } : {}), 3),
         { timeSpeed },
@@ -206,11 +206,13 @@ describe('a storm', () => {
       while (sim.getView().tick < 2000) driver.frame(1 / timeSpeed);
       return sim;
     });
-    if (!slow || !fast) throw new Error('no sims');
-    expect(kinds(fast, EventKind.Storm)).toHaveLength(1);
-    while (fast.getView().tick < slow.getView().tick) fast.tick();
-    while (slow.getView().tick < fast.getView().tick) slow.tick();
-    expect(state(fast)).toEqual(state(slow));
+    if (!slow) throw new Error('no sims');
+    for (const fast of others) {
+      expect(kinds(fast, EventKind.Storm)).toHaveLength(1);
+      while (fast.getView().tick < slow.getView().tick) fast.tick();
+      while (slow.getView().tick < fast.getView().tick) slow.tick();
+      expect(state(fast)).toEqual(state(slow));
+    }
   });
 
   it('that comes back within half a day is the same one, also when that is long ago', () => {

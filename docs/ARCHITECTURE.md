@@ -21,7 +21,7 @@ UI (src/ui)  <--  Render (src/render)  <--  World + Sim (src/world, src/sim)
 - **Saves:** a change to saved state (a new field or a changed meaning) raises `SAVE_VERSION`, adds a migration step from the old version and a test fixture of that old version, in the same PR. Steps: [save](systems/save.md).
 
 ## Simulation loop in short
-- Fixed timestep of 10 ticks per second, decoupled from the frame rate; render interpolates between ticks. The time speed (0, 1, 10, 100) multiplies the ticks. 10x and 100x are development tools; players will get at most about 4x (M5-48). Results must be the same at every speed; frame budgets count at the player speeds.
+- Fixed timestep of 10 ticks per second, decoupled from the frame rate; render interpolates between ticks. The time speed multiplies the ticks: 0, 1, 2 and 4 for players, 10 and 100 as development tools (M5-48). Results must be the same at every speed; frame budgets count at the player speeds.
 - `createSim(options) -> Sim`; `tick()` applies the queued commands, advances one tick, then dispatches the events. `getView()` is a frozen snapshot. No wall clock, no `Math.random()`; headless in tests.
 - The sim runs on the main thread. Heavy systems (weather, wildlife) are stepped from `tick()` while their models run in workers; heavy new ones do the same. People keep their state on the main thread; only slow thinking becomes jobs that can move to a worker ("Where people think", D-01).
 - Full text: "Simulation loop" in [simulation](systems/simulation.md).

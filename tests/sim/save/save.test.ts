@@ -1,4 +1,5 @@
 import { describe, expect, it } from 'vitest';
+import { TIME_SPEEDS } from '../../../src/shared/commands';
 import { latLonToVec3 } from '../../../src/shared/cubeSphere';
 import { PLANET_RADIUS_M } from '../../../src/shared/scale';
 import type { EntityId } from '../../../src/shared/types';
@@ -241,7 +242,7 @@ describe('a saved world', () => {
   });
 
   it('goes on at 1x if it ran faster', () => {
-    expect([0, 1, 10, 100].map((s) => resumeSpeed(s as 0 | 1 | 10 | 100))).toEqual([0, 1, 1, 1]);
+    expect(TIME_SPEEDS.map(resumeSpeed)).toEqual([0, 1, 1, 1, 1, 1]);
   });
 
   it('is not made without a fog', () => {

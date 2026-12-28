@@ -12,7 +12,7 @@ export function createDeveloperControl(options: {
   createMenuChoice<'off' | 'on'>({
     id: 'developer',
     label: 'Developer mode',
-    note: 'Tools for making the game: performance figures, raw values, coordinates and more map overlays.',
+    note: 'Tools for making the game: performance figures, raw values, coordinates, more map overlays and faster time.',
     values: [
       { value: 'off', text: 'Off' },
       { value: 'on', text: 'On' },

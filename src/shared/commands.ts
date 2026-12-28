@@ -33,11 +33,17 @@ export interface CastMiracleCommand {
 }
 
 /**
- * Time speeds the world clock runs at, in sim ticks per real second / `SIM_TICKS_PER_SECOND`
- * (0 = paused, 1 = a 960 s day, 10, 100 = a 9.6 s day and a 77 s year). See docs/ARCHITECTURE.md,
- * "Day/night and seasons".
+ * Time speeds players get (M5-48), in sim ticks per real second / `SIM_TICKS_PER_SECOND`, slowest
+ * first (0 = paused, 1 = a 960 s day, 4 = a 240 s day). 2 and 4 are trial values, set only here. See
+ * "Time" in docs/DESIGN.md.
  */
-export const TIME_SPEEDS = [0, 1, 10, 100] as const;
+export const PLAYER_TIME_SPEEDS = [0, 1, 2, 4] as const;
+
+/** Besides those, for developer mode and `?speed=` (100 = a 9.6 s day and a 77 s year). */
+export const DEVELOPER_TIME_SPEEDS = [10, 100] as const;
+
+/** Every speed the sim takes, slowest first. */
+export const TIME_SPEEDS = [...PLAYER_TIME_SPEEDS, ...DEVELOPER_TIME_SPEEDS] as const;
 
 /** One of {@link TIME_SPEEDS}. */
 export type TimeSpeed = (typeof TIME_SPEEDS)[number];

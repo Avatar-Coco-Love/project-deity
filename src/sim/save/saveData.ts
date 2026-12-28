@@ -185,7 +185,7 @@ export function savedSimOptions(save: SaveData): SimOptions {
 
 /**
  * The time speed to go on at: as saved, but not faster than 1x. Whoever comes back first looks
- * around, and at 100x a day of the world would pass in the meantime.
+ * around, and a minute of that is a quarter of a day of the world at 4x and six days at 100x.
  */
 export function resumeSpeed(saved: TimeSpeed): TimeSpeed {
   return saved > 1 ? 1 : saved;
