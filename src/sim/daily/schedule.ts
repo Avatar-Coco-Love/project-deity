@@ -45,6 +45,19 @@ export function blockOfHour(hour: number, { dawn, dusk }: Sun, earlier = 0): Blo
   return hour >= dawn + DAY.workAfter && hour < dusk - DAY.homeBefore ? Block.Work : Block.Free;
 }
 
+/** The first tick from `tick` on at which an hour of worship at a place is over for everyone (M5-38). */
+export function worshipOver({ x, y, z }: SurfacePoint, tick: Tick): Tick {
+  const lat = Math.asin(Math.min(1, Math.max(-1, y)));
+  const lon = Math.atan2(x, z);
+  const today = Math.floor(localDays(tick, lon));
+  // The hour may lie at the end of yesterday, for those who are behind.
+  for (let day = today - 1; ; day++) {
+    const hour = sunOfDay(day, lat, lon).dawn + DAY.workAfter + DAY.spread;
+    const over = Math.ceil((day + hour / 24 - lon / (2 * Math.PI)) * TICKS_PER_DAY);
+    if (over >= tick) return over;
+  }
+}
+
 export interface Schedule {
   /** What the time is for; `shift`: hours a person is behind the others. */
   blockAt(tick: Tick, shift?: number, earlier?: number): Block;

@@ -1,6 +1,7 @@
 /**
  * Faith (M4-03): what the god spends to act. Pure and deterministic, stepped from `Sim.tick()`.
- * Effigies are its only source until followers worship (M5). See docs/ARCHITECTURE.md, "Faith".
+ * It comes from the worship of people (M5-38, `sim/worship`), and a trickle from each effigy.
+ * See docs/systems/god-powers.md, "Faith".
  */
 
 import { TICKS_PER_HOUR } from '../clock';
@@ -9,8 +10,11 @@ import { TICKS_PER_HOUR } from '../clock';
 export const FAITH_PARAMS = {
   /** Faith of a new world: always enough for the first effigy. */
   start: 100,
-  /** Faith each effigy yields per game hour (40 s at 1x). On trial (M5-57), "Faith" in god-powers.md. */
-  effigyPerHour: 6,
+  /**
+   * Faith each effigy yields per game hour (40 s at 1x) by itself: a trickle, so that a world
+   * without people goes on. The rest comes from worship (M5-38, `WORSHIP`).
+   */
+  effigyPerHour: 1,
   /** The n-th effigy costs n times this, so that growing income does not speed up expansion. */
   effigyCostStep: 50,
 } as const;
@@ -50,6 +54,8 @@ export interface FaithStore {
   refund(amount: number): void;
   /** One tick of income at `perHour`. */
   accrue(perHour: number): void;
+  /** Adds whole {@link FAITH_UNITS}ths: what worship brings (M5-38). */
+  gain(units: number): void;
 }
 
 /** A store holding `units` (default {@link FAITH_PARAMS}`.start`). */
@@ -81,6 +87,12 @@ export function createFaithStore(units: number = FAITH_PARAMS.start * FAITH_UNIT
     },
     accrue(perHour) {
       held += perHour;
+    },
+    gain(units) {
+      if (!Number.isInteger(units) || units < 0) {
+        throw new RangeError(`faith comes in whole units, got ${units}`);
+      }
+      held += units;
     },
   };
 }

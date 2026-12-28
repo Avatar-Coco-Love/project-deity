@@ -304,7 +304,9 @@ describe('a dry spell and the rain after it', () => {
     runTo(sim, RAIN + TICKS_PER_DAY);
     expect(sim.getView().people.persons).toHaveLength(count);
     const [rain] = kinds(sim, EventKind.Rain);
-    expect(rain).toMatchObject({ cause: spell?.id });
+    // Rain, for a prayer, for the dry spell (M5-38).
+    const prayer = kinds(sim, EventKind.Prayed).find((e) => e.id === rain?.cause);
+    expect(prayer?.cause).toBe(spell?.id);
     expect(rain?.numbers[0]).toBeGreaterThan(60);
     expect(water(sim)).toBeGreaterThan(0.8 * water(usual));
     const held = sim

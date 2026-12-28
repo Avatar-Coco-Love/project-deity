@@ -8,7 +8,7 @@ import { packChronicle } from '../chronicle';
 import { type NamedThings, idsAbove } from '../ids';
 
 /** Version of the saves this code writes. */
-export const SAVE_VERSION = 8;
+export const SAVE_VERSION = 9;
 
 /** A save as it comes from storage: nothing about its fields is known. */
 export type RawSave = Readonly<Record<string, unknown>>;
@@ -64,6 +64,8 @@ export const MIGRATIONS: MigrationTable = {
   }),
   // M5-37: no god had sent rain or lightning yet, and storms did not strike.
   7: (save) => ({ ...save, showers: [], scorches: [] }),
+  // M5-38: worship brought nothing yet, and nobody prayed for anything. The faith held stays.
+  8: (save) => ({ ...save, worships: [], prayers: [] }),
 };
 
 /** Up to version 4 a history held these, and everyone who took part had a copy. */

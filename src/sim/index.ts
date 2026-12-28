@@ -16,3 +16,4 @@ export * from './opening';
 export * from './people';
 export * from './save';
 export * from './settlements';
+export * from './worship';

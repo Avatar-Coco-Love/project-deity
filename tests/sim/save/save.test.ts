@@ -11,6 +11,7 @@ import {
   MIGRATIONS,
   SAVE_VERSION,
   SHAPE_LAND,
+  TICKS_PER_DAY,
   type SaveData,
   type Sim,
   type SimView,
@@ -48,6 +49,7 @@ import { saveV4 } from './v4';
 import { saveV5 } from './v5';
 import { saveV6 } from './v6';
 import { saveV7 } from './v7';
+import { saveV8 } from './v8';
 import { sharedPlanet } from '../../support/sharedPlanet';
 
 const at = (eastM: number, northM = 0) =>
@@ -77,7 +79,9 @@ type Mutable = Record<string, any>;
 const noEdits = new Float64Array(0);
 const noBeliefs = new Int32Array(0);
 /** What a save from before version 8 gets (M5-37). */
-const noMiracles = { showers: [], scorches: [] };
+/** What a save from before version 9 gets (M5-38). */
+const noWorship = { worships: [], prayers: [] };
+const noMiracles = { showers: [], scorches: [], ...noWorship };
 /** What a save from before version 7 gets (M5-36). */
 const underSky = (save: Record<string, unknown>) => ({
   settlements: (save['settlements'] as object[]).map((s) => ({
@@ -560,6 +564,29 @@ describe('versions', () => {
     for (let i = 0; i < 1000; i++) sim.tick();
     const again = resume(stored(captureSave({ view: sim.getView(), camera })));
     expect(state(again.getView())).toEqual(state(sim.getView()));
+  });
+
+  it('keeps everything in a save of version 8, rain in a dry spell included (M5-38)', () => {
+    const v8 = saveV8();
+    const save = stored(v8);
+    expect(save).toEqual({ ...v8, ...noWorship, version: SAVE_VERSION });
+    expect([save.showers.length, save.scorches.length]).toEqual([1, 1]);
+    const sim = resume(save);
+    const before = sim.getView();
+    expect(before.faith).toMatchObject({
+      ...{ units: save.faithUnits, perHour: 1 },
+      worship: { praying: 0, units: 0, next: [] },
+    });
+    // Until the next morning there is what the effigy gives.
+    for (let i = 0; i < 1000; i++) sim.tick();
+    expect(sim.getView().faith.units).toBe(save.faithUnits + 1000);
+    for (let i = 0; i < TICKS_PER_DAY; i++) sim.tick();
+    const { worships, prayers, faith } = sim.getView();
+    expect(worships).toHaveLength(1);
+    expect(faith.units).toBeGreaterThan(save.faithUnits + 1000 + TICKS_PER_DAY + 50 * FAITH_UNITS);
+    const again = resume(stored(captureSave({ view: sim.getView(), camera })));
+    expect(state(again.getView())).toEqual(state(sim.getView()));
+    expect(again.getView()).toMatchObject({ worships, prayers });
   });
 
   it('has a migration from every older version', () => {

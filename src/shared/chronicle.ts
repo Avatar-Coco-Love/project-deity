@@ -48,6 +48,10 @@ export const EventKind = {
   Lightning: 17,
   /** A dry spell went by, and no rain that ended it was a story of its own (M5-37). */
   DrySpellOver: 18,
+  /** Somebody asked the god for what they lack (M5-38). */
+  Prayed: 19,
+  /** A day went by, and nothing came of a prayer (M5-38). */
+  PrayerUnanswered: 20,
 } as const;
 export type EventKind = (typeof EventKind)[keyof typeof EventKind];
 

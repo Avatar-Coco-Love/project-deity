@@ -30,6 +30,7 @@ import { NOTICE } from './params';
 import {
   type LivesIn,
   easedOf,
+  isAnswerTo,
   isReadable,
   nowhere,
   readEvent,
@@ -104,6 +105,7 @@ export function witness(event: SeenEvent, people: People, scene: Scene): People 
       feelings: feelingsOf(p, find, day),
       touch: touchOf(p, touched),
       eased: easedOf(event, p.id, livesIn),
+      prayed: isAnswerTo(event, p, find),
     };
     const judged = readEvent(event, reader, seed);
     if (!judged) return p;

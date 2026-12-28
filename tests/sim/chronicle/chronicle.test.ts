@@ -256,7 +256,7 @@ function variety(): Chronicle {
   const store = createChronicle();
   EVENTS.forEach((info: EventKindInfo, kind) => {
     store.record({
-      tick: (kind - 6) * 7919,
+      tick: (kind - 8) * 7919,
       kind: kind as EventKind,
       by: (kind % 4) as Author,
       at: kind % 3 === 0 ? null : latLonToVec3(kind / 5 - 1.4, kind - 6),

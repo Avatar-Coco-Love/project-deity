@@ -1,0 +1,96 @@
+/**
+ * Prayers for something (M5-38): who asks for what, when, and how it ends. A prayer is an event
+ * (`EventKind.Prayed`); what is kept beside the chronicle is only which are still open. Pure. See
+ * docs/systems/chronicle.md, "Prayers".
+ */
+
+import type { MiracleKind } from '../../shared/commands';
+import { type ChronicleEvent, EventKind, type EventId } from '../../shared/chronicle';
+import type { EntityId, Tick } from '../../shared/types';
+import { type Chronicle, findEvent } from '../chronicle';
+import { NEEDS, Need, type Needs } from '../daily';
+import { Resource, type SettlementView } from '../settlements';
+import { mealUnits } from '../settlements/resources';
+import { PRAYER } from './params';
+
+/** A prayer nobody has answered yet. */
+export interface OpenPrayer {
+  /** The `Prayed`. */
+  readonly event: EventId;
+  /** The tick at which it goes unanswered. */
+  readonly until: Tick;
+  /** Of the event: whose prayer it is, where they live and what they lack. */
+  readonly person: EntityId;
+  readonly settlement: EntityId;
+  readonly need: Need;
+}
+
+/** What a save holds of it; the rest is in the event. */
+export type SavedPrayer = Pick<OpenPrayer, 'event' | 'until'>;
+
+/** A need people pray about, because the god has a power for it. */
+export interface PrayedFor {
+  readonly need: Need;
+  /** The power that eases it. */
+  readonly miracle: MiracleKind;
+  /** Whether help can come and is not coming already. */
+  readonly isOpen: (s: Pick<SettlementView, 'sky'>) => boolean;
+  /** All of them are running short: they ask for it when they pray. */
+  readonly isShort: (s: Pick<SettlementView, 'stores'>) => boolean;
+  /** One of them can do nothing about it any more, though it is urgent: they ask at any hour. */
+  readonly isDire: (s: Pick<SettlementView, 'stocks'>, needs: Needs, adult: boolean) => boolean;
+}
+
+/**
+ * What people pray for. A need that is missing here has no power that eases it, so nobody prays for
+ * it: a new power adds its entry. Which events answer it: `EventKindInfo.answers`.
+ */
+export const PRAYED_FOR: readonly PrayedFor[] = [
+  {
+    need: Need.Thirst,
+    miracle: 'rain',
+    isOpen: ({ sky }) => sky.dry !== null && sky.rain === null && sky.storm === null,
+    isShort: ({ stores }) => (stores[Resource.Water]?.days ?? Infinity) < PRAYER.waterDays,
+    isDire: ({ stocks }, needs, adult) =>
+      (needs[Need.Thirst] ?? 0) >= (NEEDS[Need.Thirst]?.urgent ?? Infinity) &&
+      (stocks[Resource.Water] ?? 0) < mealUnits(Resource.Water, adult),
+  },
+];
+
+/** The entry of a need, if there is a power for it. */
+export const prayedFor = (need: Need): PrayedFor | undefined =>
+  PRAYED_FOR.find((p) => p.need === need);
+
+/** The open prayer that `event` stands for; null: it is none. */
+export function openPrayerOf(
+  { id, kind, who, numbers, tick }: ChronicleEvent,
+  until: Tick = tick + PRAYER.openTicks,
+): OpenPrayer | null {
+  const [person, settlement] = who;
+  if (kind !== EventKind.Prayed || !person || !settlement) return null;
+  return Object.freeze({
+    ...{ event: id, until, person, settlement },
+    need: numbers[0] as Need,
+  });
+}
+
+/** `saved` with what the chronicle knows of it. Throws if a prayer is none, or is over at `now`. */
+export function readPrayers(raw: unknown, chronicle: Chronicle, now: Tick): readonly OpenPrayer[] {
+  const fail = (): never => {
+    throw new RangeError('prayers');
+  };
+  if (!Array.isArray(raw)) return fail();
+  let last = 0;
+  return Object.freeze(
+    Array.from(raw as unknown[], (item) => {
+      const { event: id, until } = (item ?? {}) as Record<string, unknown>;
+      // In the order they were said.
+      if (typeof id !== 'number' || !(id > last)) return fail();
+      last = id;
+      const event = findEvent(chronicle, id as EventId);
+      if (!event || typeof until !== 'number' || !Number.isInteger(until)) return fail();
+      if (until <= now || until > event.tick + PRAYER.openTicks) return fail();
+      return openPrayerOf(event, until) ?? fail();
+    }),
+  );
+}

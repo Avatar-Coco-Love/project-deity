@@ -4,11 +4,18 @@
  * See docs/ARCHITECTURE.md, "Beliefs".
  */
 
-import { Reading, type SeenEvent } from '../../shared/chronicle';
+import { EventKind, Reading, type SeenEvent } from '../../shared/chronicle';
 import { hashToUnit } from '../../shared/rng';
 import type { EntityId } from '../../shared/types';
 import { EVENTS, type EventKindInfo, eventInfo } from '../chronicle';
-import { type Feelings, type People, type Person, ReadingReason, TRAITS } from '../people';
+import {
+  type Feelings,
+  type FindSeen,
+  type People,
+  type Person,
+  ReadingReason,
+  TRAITS,
+} from '../people';
 import { READING } from './params';
 
 /** That an event helped or harmed them, or somebody they love or hate. */
@@ -26,6 +33,8 @@ export interface Reader extends Pick<Person, 'id' | 'traits'> {
   readonly touch: Touch | null;
   /** `easedOf`. Default: nothing. */
   readonly eased?: number;
+  /** `isAnswerTo`. Default: they had not prayed for it. */
+  readonly prayed?: boolean;
 }
 
 export interface Judgement {
@@ -106,7 +115,7 @@ export function readEvent(
 ): Judgement | null {
   const choices = CHOICES[event.kind];
   if (!choices) return null;
-  const { id, traits, feelings, touch, eased = 0 } = reader;
+  const { id, traits, feelings, touch, eased = 0, prayed = false } = reader;
   const [pull, touchReason] = touch ? TOUCHED[touch.how][touch.whom] : UNTOUCHED;
   let reading: Reading = Reading.Chance;
   let why: ReadingReason = ReadingReason.Common;
@@ -127,7 +136,10 @@ export function readEvent(
     const felt = FELT.find((f) => f[1] === r);
     if (felt) add((READING.feelings * feelings[felt[0]]) / 100, felt[2]);
     for (const [to, share] of pull) if (to === r) add((touch?.points ?? 0) * share, touchReason);
-    if (r === Reading.Mercy) add(READING.eased * eased, ReadingReason.Eased);
+    if (r === Reading.Mercy) {
+      add(READING.eased * eased, ReadingReason.Eased);
+      if (prayed) add(READING.prayed, ReadingReason.Prayed);
+    }
     if (told === r) add(READING.told, ReadingReason.Told);
     if (score > best) {
       second = best;
@@ -156,6 +168,32 @@ export function easedOf(event: SeenEvent, person: EntityId, livesIn: LivesIn): n
   if (eventInfo(event.kind).eases === undefined) return 0;
   const [place] = event.who;
   return place && livesIn(person) === place ? (event.numbers[0] ?? 0) / 100 : 0;
+}
+
+/**
+ * Whether an event answered a prayer of somebody (M5-38), whoever sent it. The event names the first
+ * open prayer it answered; all others of its settlement for the same need, said between that one and
+ * the event, were open too, as ids go up. So one shower answers many, and nothing has to be kept.
+ */
+export function isAnswerTo(
+  event: SeenEvent,
+  { id, history }: Pick<Person, 'id' | 'history'>,
+  find: FindSeen,
+): boolean {
+  if (event.cause === null || eventInfo(event.kind).answers === undefined) return false;
+  const first = find(event.cause);
+  if (first?.kind !== EventKind.Prayed) return false;
+  if (first.who[0] === id) return true;
+  return history.some((h) => {
+    if (h <= first.id || h >= event.id) return false;
+    const own = find(h);
+    return (
+      own?.kind === EventKind.Prayed &&
+      own.who[0] === id &&
+      own.who[1] === first.who[1] &&
+      own.numbers[0] === first.numbers[0]
+    );
+  });
 }
 
 /** Whom of the living it helped or harmed: `EventPart.touched`. */

@@ -172,6 +172,8 @@ describe('asking for rain or lightning', () => {
 describe('a shower', () => {
   it('rains at once, also while paused, and ends for all in one tick', () => {
     const sim = village();
+    // At work: they give thanks for coming here before that.
+    run(sim, 1500);
     sim.enqueue({ type: 'SetTimeSpeed', speed: 0 });
     sim.enqueue(cast('rain', near(sim, 100)));
     sim.tick();
@@ -392,7 +394,8 @@ describe('miracle or nature: the same to those who see it', () => {
   }, 60_000);
 
   it('rain in a dry spell, of the god or of the sky, is told with the spell as its cause', () => {
-    const [DRY, AGAIN] = [4 * TICKS_PER_DAY, 6 * TICKS_PER_DAY];
+    // With water for days, so that nobody prays: then the prayer is the cause (M5-38).
+    const [DRY, AGAIN] = [2 * TICKS_PER_DAY, 4 * TICKS_PER_DAY];
     const dry = (end: Tick): Hour => (end > DRY ? {} : { rain: 0, fell: 0 });
     const god = village({ weather: weatherOf(dry) });
     runTo(god, DRY + 50);
