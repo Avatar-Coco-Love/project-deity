@@ -473,6 +473,16 @@ Design: "Fog of war" and "Save system" in ARCHITECTURE.md; followers do not exis
   Done (2026-12-28): built as asked, see "Rain and lightning" in [god-powers](../systems/god-powers.md): rain 20 faith, lightning 10. Both are in the hand and the ring, and storms strike by themselves. Rain of the god is always told, natural rain only when missed; a dry spell that ends without a told rain has its own event. Save version 8. 1 draw call, at most 1,000 triangles. The fan of five now ends above the clock.
   Left over: brightness, smoothness and reach on a phone (M5-46); prayers that a shower answers (M5-38); injuries (M5-12); no sound yet.
 
+- [x] **M5-38 - Worship, faith and first prayers**
+  Goal: faith comes from people.
+  Acceptance: worship hours give faith by the devotion of who prays, in whole units; this replaces the effigy rate of M4-03, but an effigy alone keeps a trickle, so that a world without people is not stuck; income follows "Pace of faith" in DESIGN.md: a founding group gives no more than after M5-57 (6 per game hour with its one effigy), and what later sources will share in is written down; nobody prays for what no power can ease; people with an urgent need pray for it (`Prayed`, open prayers, answered by a miracle, which names the prayer as its cause, or by nature, unanswered after a day, "Legends, prayers and notices"); the readout says where faith comes from. Tests: exact amounts at any speed, one believer's day of worship pays for one rain or two bolts, prayers close and expire, an old save goes on.
+  Notes: left by M5-05: worship is the hour of `Block.Worship`, `Act.Worship` at the fire facing the nearest effigy; `needs` tell who has what to pray for. Left by M5-33: the prayer as a term and a reason of a reading; use `SimView.feelings`, `Person.feelings` are only the settled ones.
+  Cost: people budget. Tune for 1x to 4x; that faith is almost free at 100x does not matter, players do not get it.
+  From M5-37: a shower that ends a dry spell names the spell as its cause, so a prayer it answers needs its own place; the same shower may answer many.
+  Depends on: M5-37 (done). Split from M5-15.
+  Done (2026-12-28): `src/sim/worship/`, see "Faith" in [god-powers](../systems/god-powers.md) and "Legends, prayers and notices" in [chronicle](../systems/chronicle.md). Worship gives faith by points with a falling worth (one full believer 20 a day, founding groups 4.0-4.6 an hour with their effigy, at most 5.5 on the first day), an effigy alone 1. In a dry spell up to two pray for rain; rain of either author answers all of them, else the prayer ends unanswered after a day. Readout, card lines, notices, a drop over who prays. Save version 9.
+  Left over: a second need to pray for, and the lone believer's numbers (M5-40); the place marked and the power lit (M5-45); pace and drop on a phone (M5-46). Seen on the way: a drizzle too light to count for a settlement is still drawn, so people can pray for rain in it.
+
 ## Design tasks
 
 - [x] **M5-57 - Slower faith**

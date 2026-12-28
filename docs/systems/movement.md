@@ -9,7 +9,8 @@ Part of the [architecture index](../ARCHITECTURE.md). A section named in quotes 
 - `SimView.layouts: VillageLayout[]` comes from here (see "Settlements"); `MovementSystemOptions.take(settlement, resource, units)` is how meals reach the stores
 - Flat map: `localPlane(p) -> { at(east, north), locate(p, out) }` (`src/shared/localPlane.ts`)
 - Drawing (`src/render/people/`): `createPeopleLayer({ radius, uniforms, surfaceAt, surfaceHeight, lifeAt? }) -> PeopleLayer { object, stats, reservedTriangles, update(frame), talked(talk), shown(), pick(x, y, view, isSeen) -> { id, px, onSign, story } | null, dispose() }`, `PEOPLE_TRIANGLES`; `PlanetScene.setPeople(people, whereabouts)` every frame, `PlanetScene.showTalk(StoryToldEvent)` for every telling
-- Signs of talk (M5-47, `src/render/people/signs.ts`): `createTalkSigns(uniforms) -> TalkSigns { mesh, count, shown, add, clear, begin, isWaiting, offer, end, of, dispose }`, used by the people layer alone; the marks are `READING_MARKS` in `src/shared/readingMarks.ts`
+- For worship (M5-38): `Movement.whereIs(id)` and `isWorshipping(id, tick)`: they stand there and pray
+- Signs of talk (M5-47, `src/render/people/signs.ts`): `createTalkSigns(uniforms) -> TalkSigns { mesh, count, shown, add, setPrayers, clear, begin, isWaiting, offer, end, of, dispose }`, used by the people layer alone; the marks are `READING_MARKS` in `src/shared/readingMarks.ts`
 
 ## Movement (M5-04, `src/sim/movement/`)
 Everyone in a settlement with a home has a place and walks about. The seven points of "Where people think" hold; this is how.
@@ -71,6 +72,8 @@ Stories are seen passing from one to the next. Drawing only: the sim knows nothi
 - Over a **listener who changed their mind** (`turned`) a thought bubble (two drops in place of the tail) with the mark of what they believe now, from their record. Whoever hears a story for the first time gets no sign, also if they read it otherwise than it was told: they show it when they tell it.
 
 **The marks** (`src/shared/readingMarks.ts`) have a shape as well as a colour, on the dark ground of the cards by day and night, unlit: mercy a green heart, wrath a red bolt, wonder a yellow star, neglect a blue ring, chance a grey die (never told, so only on cards). The card of a person shows the same mark beside what they think; that is where the player learns them. A test holds that no two shapes are alike.
+
+**Prayers** (M5-38): over whoever prays for something (`setPrayers(SimView.prayers)`) a sixth mark, a light blue drop for rain (`PRAYER_SIGN` in `SIGN_MARKS`), in the same draw call and among the same 12. It stays for as long as the prayer is open, makes room for a talk of theirs and comes back after it, or when they come out of their hut. A tap on it opens their card.
 
 **How long**: 5 s of real time from the talk, 0.3 s of fading at each end, at any time speed. While the world is paused they stay, so that there is time to read and tap. One sign per person: another talk of theirs shows nothing meanwhile, but a changed mind takes the place of what they told.
 

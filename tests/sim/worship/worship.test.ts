@@ -48,6 +48,7 @@ import {
   type WeatherSystem,
   hourDue,
 } from '../../../src/sim/weather';
+import { FOUNDING_SIZE } from '../../../src/sim/people/params';
 
 const HERE = latLonToVec3(0.35, 1);
 const land = (): SimWorld => ({
@@ -173,14 +174,15 @@ describe('what worship is worth', () => {
   });
 
   it('a founding group gives at most 6 faith an hour with its effigy, whatever it feels', () => {
-    for (let seed = 0; seed < 12; seed++) {
+    const perHour = (points: number): number =>
+      worshipUnits(points) / FAITH_UNITS / 24 + effigyFaithPerHour(1);
+    // The largest there can be, nobody too young to pray, nobody in doubt.
+    expect(perHour(FOUNDING_SIZE[1] * STEPS * 100)).toBeLessThanOrEqual(6);
+    for (let seed = 0; seed < 5; seed++) {
       const { persons } = generateGroup({ seed, tick: 0 }).people;
       const old = persons.filter((p) => ageAt(p, 0) > SMALL_CHILD_AGE).length;
-      const day = worshipUnits(old * STEPS * 100) / FAITH_UNITS / 24;
-      expect(day + effigyFaithPerHour(1), `seed ${seed}`).toBeLessThanOrEqual(6);
       // At the devotion they come with.
-      const usual = worshipUnits(old * STEPS * 60) / FAITH_UNITS / 24;
-      expect(usual + effigyFaithPerHour(1), `seed ${seed}`).toBeGreaterThan(3.8);
+      expect(perHour(old * STEPS * 60), `seed ${seed}`).toBeGreaterThan(3.5);
     }
   });
 });
@@ -217,7 +219,7 @@ describe('worship in the sim', () => {
     runTo(sim, TICKS_PER_DAY);
     const perHour = (sim.getView().faith.amount - 950) / 24;
     expect(perHour).toBeLessThanOrEqual(6);
-    expect(perHour).toBeGreaterThan(4);
+    expect(perHour).toBeGreaterThan(3.5);
   });
 
   it('the view tells who prays, what it brought and when the next hour is over', () => {

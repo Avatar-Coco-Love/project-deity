@@ -12,7 +12,7 @@ export const WORSHIP = {
    */
   shares: [
     { upTo: 800, units: 10 },
-    { upTo: 12_000, units: 2 },
+    { upTo: 8_000, units: 2 },
     { upTo: Infinity, units: 1 },
   ],
   /** After so long without anybody at prayer the next worship is that of another day. */

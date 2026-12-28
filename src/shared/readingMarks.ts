@@ -85,5 +85,5 @@ export type SignMark = Reading | typeof PRAYER_SIGN;
 export const SIGN_MARKS: Readonly<Record<SignMark, ReadingMark>> = {
   ...READING_MARKS,
   /** What they ask for: until there is more to ask for, a drop of rain. */
-  [PRAYER_SIGN]: { color: 0xe8f6ff, shape: [DROP] },
+  [PRAYER_SIGN]: { color: 0x9ad7ff, shape: [DROP] },
 };

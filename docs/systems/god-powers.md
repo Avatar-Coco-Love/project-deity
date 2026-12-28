@@ -56,26 +56,35 @@ An effigy lifts the fog around it (M4-02).
 **Cost**: +2 triangles and 1 draw call far away, +138 / 2 at the ground view; `findStartSite` up to 40 ms once, behind the loading box.
 
 ## Faith
-What the god spends to act (M4-03). Effigies are its only source until followers worship (M5-38).
+What the god spends to act (M4-03). It comes from people who worship; an effigy alone gives a trickle (M5-38).
 
-**State** (`src/sim/faith/`, pure): `createFaithStore(units?) -> { units, canAfford(cost), spend(cost), refund(amount), accrue(perHour) }`, made by `createSim`. Everything the god pays for goes through `canAfford` / `spend` (miracles too, M4-04). Costs are whole faith; a negative or fractional cost throws.
-- **Tuning** (`FAITH_PARAMS`): start 100; each effigy yields 6 per game hour (400 ticks, 40 s at 1x; 15 before M5-57); the n-th effigy costs 50 x n. From the second effigy on, the income pays for the next one in 8.3-16.7 game hours (5.6-11.1 minutes at 1x), at any size of the realm.
-- **Why 6** (trial, "Pace of faith" in [DESIGN](../DESIGN.md); measured in the sim on the default planet at 1x, half and a quarter of it at 2x and 4x). At 6 the second effigy comes in the middle of a first ten minutes, which also hold 8 dabs before it or 15 after it: less than one would like, so it is a choice. At 5 it is 5 or 10 dabs and two thirds of that time go by before the second effigy: mostly waiting. At 8 it is 14 or 28, too much to have to choose. M5-38 tunes it again.
+**State** (`src/sim/faith/`, pure): `createFaithStore(units?) -> { units, canAfford(cost), spend(cost), refund(amount), accrue(perHour), gain(units) }`, made by `createSim`. Everything the god pays for goes through `canAfford` / `spend` (miracles too, M4-04). Costs are whole faith; a negative or fractional cost throws.
+- **Tuning** (`FAITH_PARAMS`): start 100; each effigy yields 1 per game hour (400 ticks; 6 before M5-38), so that a world without people goes on: its second effigy takes 33 minutes at 1x; the n-th effigy costs 50 x n.
+- **Worship** (`src/sim/worship/`, `WORSHIP`): every person steps 8 times a game hour (`movement.turnsAt`). At each step at which they worship, arrived and awake, their devotion of that moment (0-100, rounded) is added to the *points* of their settlement for that worship. An hour of one believer without a doubt is 800 points, of a founding group 14,000-18,000. A worship that begins 12 h or more after the last step of the one before counts from 0 again. Children up to 6 do not pray; whoever has to stay in by a storm prays there, whoever is driven in by the cold does not.
+- **What points are worth** (`worshipUnits`), in 1/400 faith: the first 800 are 10 units each, those up to 8,000 are 2, all above 1. It is a function of the sum alone, so neither order nor batching nor a save in the middle changes the total. One rule meets two demands:
+  - *One believer's day pays for one rain or two bolts*: 800 x 10 = 8,000 units = 20 faith. A lone believer matters (M5-40).
+  - *A founding group gives no more than 6 an hour with its effigy*: the largest group there can be, 42 people all old enough and all in full devotion, has 33,600 points = 8,000 + 14,400 + 25,600 = 48,000 units = 120 faith a day = 5 an hour, and 1 of the effigy. As they come (about 30 who pray, devotion about 60): 3.1-3.5 and 1.
+- **Newcomers give thanks** as soon as they have arrived, for about an hour, else nothing would come in for the first 13 minutes at 1x. Within 3 h of `founded` points count 0.15, so that this and the first morning together stay under 6 an hour.
+- **Measured** (8 real planets with their weather, one effigy, nobody helps; faith per game hour by day):
 
-  | Faith per hour | A dab | Second effigy | Third, after the second | Second, if the first 50 go into land |
-  |---|---|---|---|---|
-  | 15 (before) | 13 s | 2.2 min | 3.3 min | 4.4 min |
-  | 8 | 25 s | 4.2 min | 6.3 min | 8.3 min |
-  | **6** | 33 s | 5.6 min | 8.3 min | 11.1 min |
-  | 5 | 40 s | 6.7 min | 10.0 min | 13.3 min |
+  | Seed | Days 1 to 7 | Mean of 16 days | Second effigy at 1x |
+  |---|---|---|---|
+  | deity | 5.5 4.4 4.4 4.4 4.5 4.5 3.6 | 4.5 | 13 min |
+  | river | 5.5 4.3 4.3 4.3 4.3 4.3 4.3 | 4.6 | 15 min |
+  | moon | 4.8 3.9 3.8 4.0 4.2 4.2 4.0 | 4.1 | 15 min |
+  | 7 | 5.3 4.2 4.2 4.2 2.7 4.5 4.5 | 4.3 | 14 min |
+  | terra | 5.1 4.0 4.0 4.0 4.0 2.4 4.1 | 4.0 | 13 min |
+  | 42, oak, atlas | first day 5.1 | 4.3, 4.1, 4.1 | 13 to 15 min |
 
+  Days under 3 are cold storms. Whoever answers prayers earns a little more: moon 4.2 instead of 4.1, its devotion 70 instead of 60.
+- **What later sources share in**: 6 an hour is the ceiling for a founding village with one effigy, whatever it does. At devotion 60 about 1.5 an hour of it are free, in full devotion of a usual group 0.9. Legends, festivals and sacrifice (M5-44 and later) are paid from that rest, best as points of the same worship, so that they fall off with it, or they replace a part of it; none is added on top. A second village has a tally of its own, so growth pays.
 - **Exact amount**: an integer count of `FAITH_UNITS`ths (1/400 faith, one per tick of an hour), so N faith per hour is N units per tick: no drift, no dependence on how ticks are batched. `units` is all there is to save (M4-05), restored with `createSim({ faithUnits })`. A change of the tick rate or the day length changes the unit, so it needs a save migration.
-- **Order in a tick**: commands (and their cost), then, if not paused, one tick of income. An effigy raised at tick t yields from the step t -> t+1 on; two raised in one tick are paid one after the other. A paused tick charges but accrues nothing.
+- **Order in a tick**: commands (and their cost), then, if not paused, one tick of the effigies, later in the tick, after people have moved, what worship gave (`gain`). An effigy raised at tick t yields from the step t -> t+1 on; two raised in one tick are paid one after the other. A paused tick charges but accrues nothing.
 - **Refusal** `faith` is checked last: a place that is no good is reported as such, and nothing under the fog is told. A refused placement costs nothing.
 
-`SimView.faith` is a plain `FaithView { units, amount, perHour, effigyCost }`: `amount` in faith with its fraction, `effigyCost` of the next effigy.
+`SimView.faith` is a plain `FaithView { units, amount, perHour, effigyCost, worship }`: `amount` in faith with its fraction, `perHour` of the effigies alone, `effigyCost` of the next effigy, `worship: WorshipView { praying, units, next: { ticks, units, daily }[] }`: who worships now, what the last worship of all settlements gave in units, and for each settlement when its next worship is over, what is still expected of it and what a day gives.
 
-**Readout** (`ui/faithFormat.ts` pure, `ui/faithReadout.ts` DOM, M5-54): top left, shown once the player sees the planet: the amount, rounded down, so what is shown can be spent, and a ring around a flame that fills until the next effigy can be paid (`effigyPercent`: full, and the flame lit, from exactly the tick `canAfford` says yes). A tap opens the rest: the rate per hour of the clock, so it reads the same at every speed and while paused, what the next effigy costs, and when it can be paid (M4-08, `effigyOffer`): "Can be raised now" (gold), a wait in real time at the speed that is on, rounded up so it is never promised early (`ticksUntilAffordable`), or "Waits while paused". Written only when it changes, at most every 200 ms; spending shows at once.
+**Readout** (`ui/faithFormat.ts` pure, `ui/faithReadout.ts` DOM, M5-54): top left, shown once the player sees the planet: the amount, rounded down, so what is shown can be spent, and a ring around a flame that fills until the next effigy can be paid (`effigyPercent`: full, and the flame lit, from exactly the tick `canAfford` says yes). A tap opens the rest: what worship gives ("Worship: 24 pray now, +18 so far", else "+82 at the last prayer" and "Next prayer in about 9 min"), what the effigies give per hour of the clock, what the next effigy costs, and when it can be paid (M4-08, `effigyOffer`): "Can be raised now" (gold), a wait in real time at the speed that is on, with "about" where it counts on people who will worship as they did last time (`faithWait`), or "Waits while paused". While people worship the amount is gold. Written only when it changes, at most every 200 ms; spending shows at once.
 
 ## Terrain edits
 The god raises and lowers land (M4-04), a miracle that costs faith.
@@ -106,7 +115,7 @@ Two small miracles that look like nature (M5-37). `CastMiracle` with `rain` or `
 
 | | Rain | Lightning |
 |---|---|---|
-| Cost | 20 faith: 3.3 game hours of one effigy (2.2 min at 1x) | 10 |
+| Cost | 20 faith: what one believer without a doubt gives in a day, a fifth of the day of a founding group | 10 |
 | What | a shower of 300 m radius that ends with the 4th hourly report, 3-4 game hours | one bolt, ground black for a year (7 m) |
 | Most at a time | 32 | 32 black places, the oldest gives way |
 
