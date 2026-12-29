@@ -7,6 +7,7 @@ import type { TimeSpeed } from '../shared/commands';
 import { SIM_TICKS_PER_SECOND } from '../shared/constants';
 import { TICKS_PER_DAY } from '../sim/clock';
 import { FAITH_UNITS, ticksUntilAffordable } from '../sim/faith';
+import { RAIN } from '../sim/miracles/params';
 import type { FaithView } from '../sim/sim';
 
 /** A whole amount >= 0 in at most 5 characters or so: `950`, `9,999`, `12.3k`, `4.5M`. */
@@ -77,12 +78,15 @@ const isUnknown = ({ worship }: Income, { ticks }: ReturnType<typeof faithWait>)
 /** From the first who begin to pray until the last are done, in ticks: more than the hour of each. */
 const PRAYER_TICKS = 880;
 
-/** What people give, in one line: `Worship: 31 pray now, +42 so far`. */
+/** What people give, in one line: `Worship: 31 pray now, +42 so far`; who only prays gives nothing. */
 export function worshipText({ worship }: Pick<FaithView, 'worship'>): string {
-  const { praying, units } = worship;
+  const { praying, visiting, units, hasPrayed } = worship;
+  const all = praying + visiting;
+  const who = `Worship: ${all} ${all === 1 ? 'prays' : 'pray'} now`;
   const amount = `+${formatFaith(units / FAITH_UNITS)}`;
-  if (praying > 0) return `Worship: ${praying} pray now, ${amount} so far`;
-  return units > 0 ? `Worship: ${amount} at the last prayer` : 'Worship: nobody prays to you yet';
+  if (all > 0) return praying > 0 && units >= FAITH_UNITS ? `${who}, ${amount} so far` : who;
+  if (units > 0) return `Worship: ${amount} at the last prayer`;
+  return hasPrayed ? 'Worship: nobody is praying right now' : 'Worship: nobody prays to you yet';
 }
 
 /** `Next prayer in about 9 min`; null: they pray now, never did, or time stands still. */
@@ -96,8 +100,21 @@ export function nextPrayerText(
   return ticks > 0 ? `Next prayer ${waitText({ ticks, about: true }, speed)}` : null;
 }
 
-/** What the next effigy costs and when it can be paid, at the time speed that is on. */
-export interface EffigyOffer {
+/** What faith is gathered for: the next effigy, or while the god can raise none (M5-40) a shower. */
+export interface FaithGoal {
+  readonly name: string;
+  readonly cost: number;
+  /** What it says once there is enough. */
+  readonly now: string;
+}
+
+export const faithGoal = (canRaiseEffigies: boolean, effigyCost: number): FaithGoal =>
+  canRaiseEffigies
+    ? { name: 'Next effigy', cost: effigyCost, now: 'can be raised now' }
+    : { name: 'Rain', cost: RAIN.cost, now: 'can fall now' };
+
+/** What it costs and when it can be paid, at the time speed that is on. */
+export interface FaithOffer {
   /** `Next effigy: 100 faith`. */
   readonly cost: string;
   /** `can be raised now`, `in 2 min` or `waits while paused`. */
@@ -105,15 +122,12 @@ export interface EffigyOffer {
   readonly ready: boolean;
 }
 
-export function effigyOffer(
-  { effigyCost, ...income }: Income & Pick<FaithView, 'effigyCost'>,
-  speed: TimeSpeed,
-): EffigyOffer {
-  const wait = faithWait(income, effigyCost);
+export function faithOffer(income: Income, goal: FaithGoal, speed: TimeSpeed): FaithOffer {
+  const wait = faithWait(income, goal.cost);
   const { ticks } = wait;
   const when =
     ticks === 0
-      ? 'can be raised now'
+      ? goal.now
       : ticks === Infinity
         ? 'no faith comes in'
         : speed === 0
@@ -121,7 +135,7 @@ export function effigyOffer(
           : isUnknown(income, wait)
             ? 'too early to say when'
             : waitText(wait, speed);
-  return { cost: `Next effigy: ${formatFaith(effigyCost)} faith`, when, ready: ticks === 0 };
+  return { cost: `${goal.name}: ${formatFaith(goal.cost)} faith`, when, ready: ticks === 0 };
 }
 
 export function hasFaithFor({ units }: Pick<FaithView, 'units'>, cost: number): boolean {
@@ -137,10 +151,7 @@ export function waitSentence(income: Income, cost: number, speed: TimeSpeed): st
   return `Enough ${waitText(wait, speed)}.`;
 }
 
-/** Share of the next effigy's price that is there, whole percent: 100 only when it can be paid. */
-export function effigyPercent({
-  units,
-  effigyCost,
-}: Pick<FaithView, 'units' | 'effigyCost'>): number {
-  return Math.min(100, Math.floor((100 * units) / (effigyCost * FAITH_UNITS)));
+/** Share of the price that is there, whole percent: 100 only when it can be paid. */
+export function goalPercent({ units }: Pick<FaithView, 'units'>, { cost }: FaithGoal): number {
+  return Math.min(100, Math.floor((100 * units) / (cost * FAITH_UNITS)));
 }

@@ -1,8 +1,9 @@
 /**
  * The god's effigies (M4-02): a low-poly statue holding up a flame, and a beacon at the flame that
  * keeps a readable size on screen from any height, so an effigy is found from orbit. One draw call
- * for all statues, one for all beacons; the second also draws the sign of a settlement (M5-03) and the mark at a place
- * the player holds on. See docs/ARCHITECTURE.md, "Effigies".
+ * for all statues, one for all beacons; the second also draws the sign of a settlement (M5-03) and
+ * the mark at a place the player holds on. Effigies of straw (M5-40) are a model without a flame and
+ * a third call, made when the first one is there. See docs/ARCHITECTURE.md, "Effigies".
  *
  * Culling (frustum, horizon) runs per effigy on the main thread: there are few. The horizon test is
  * needed besides the depth test because the far side of the planet may have no chunks to hide them.
@@ -11,9 +12,12 @@
 import * as THREE from 'three';
 import type { Vec3 } from '../shared/math';
 import { PLANET_RADIUS_M } from '../shared/scale';
-import type { Effigy } from '../sim/effigies';
+import { SETTLEMENT_MODELS } from '../shared/models/settlement';
+import { type Effigy, STRAW_LEVEL } from '../sim/effigies';
+import { LAYOUT_PARAMS } from '../sim/settlements';
 import { ATMOSPHERE_GLSL, glslFloat as f } from './atmosphere';
 import { InstancePool } from './instancing';
+import { modelGeometry } from './models';
 import { CLOUD_SHADOW_GLSL } from './cloudField';
 import { FOG_GLSL } from './fog';
 import { type PlanetUniforms, cloudFieldUniforms } from './planetMaterials';
@@ -26,6 +30,17 @@ const EFFIGY_FLAME_M = 40;
 const STATUE_WIDE_M = 8;
 /** The way that is kept clear ends so far (metres, level) short of the target: a statue there stays. */
 const BEHIND_M = 1.4 * STATUE_WIDE_M;
+/** What the statues look like: up to where, how wide, and so deep in the ground on a slope (metres). */
+const STONE_LOOK = { topM: EFFIGY_FLAME_M, wideM: STATUE_WIDE_M, sinkM: 0 };
+/** Of straw, as large as the huts are drawn. */
+const STRAW_LOOK = {
+  topM: 6.7 * LAYOUT_PARAMS.scale,
+  wideM: 2.3 * LAYOUT_PARAMS.scale,
+  sinkM: 0.4,
+};
+/** Height (CSS px) from which one of straw needs no beacon to be found, and at which that begins to go. */
+const STRAW_FOUND_PX = 40;
+const STRAW_LOST_PX = 20;
 /** Plants are kept this far (metres) from the middle of an effigy. */
 export const EFFIGY_CLEARING_M = 22;
 /** Statues are drawn nearer than this (metres); farther only the beacon is. */
@@ -338,6 +353,8 @@ interface Placed extends InTheWay {
   readonly since: number;
 }
 
+const lookOf = ({ effigy }: Placed) => (effigy.level === STRAW_LEVEL ? STRAW_LOOK : STONE_LOOK);
+
 export interface EffigyLayerOptions {
   readonly radius: number;
   readonly uniforms: PlanetUniforms;
@@ -354,35 +371,38 @@ export function createEffigyLayer(options: EffigyLayerOptions): EffigyLayer {
   const flicker = { value: 0 };
   const pulse = { value: 0 };
   const halfViewport = { value: new THREE.Vector2(1, 1) };
-  const statueGeometry = effigyGeometry();
-  const statues = new InstancePool({
-    name: 'effigies',
-    geometry: statueGeometry,
-    material: uniforms.quality.add(
-      new THREE.ShaderMaterial({
-        name: 'effigies',
-        uniforms: {
-          uSunDir: shared.uSunDir,
-          uFlash: shared.uFlash,
-          uGround: shared.uGround,
-          uPlanetRadius: shared.uPlanetRadius,
-          uFlicker: flicker,
-          uFogMap: shared.uFogMap,
-          uFogOn: shared.uFogOn,
-          uFogMix: shared.uFogMix,
-          ...cloudFieldUniforms(uniforms),
-        },
-        vertexShader: STATUE_VERTEX,
-        fragmentShader: STATUE_FRAGMENT,
-        side: THREE.DoubleSide,
-      }),
-    ),
-    attributes: [
-      { name: 'iPos', itemSize: 4, type: 'float32' },
-      { name: 'iSeen', itemSize: 1, type: 'float32' },
-    ],
-    capacity: EFFIGY_MAX_STATUES,
-  });
+  const statuePool = (geometry: THREE.BufferGeometry): InstancePool =>
+    new InstancePool({
+      name: 'effigies',
+      geometry,
+      material: uniforms.quality.add(
+        new THREE.ShaderMaterial({
+          name: 'effigies',
+          uniforms: {
+            uSunDir: shared.uSunDir,
+            uFlash: shared.uFlash,
+            uGround: shared.uGround,
+            uPlanetRadius: shared.uPlanetRadius,
+            uFlicker: flicker,
+            uFogMap: shared.uFogMap,
+            uFogOn: shared.uFogOn,
+            uFogMix: shared.uFogMix,
+            ...cloudFieldUniforms(uniforms),
+          },
+          vertexShader: STATUE_VERTEX,
+          fragmentShader: STATUE_FRAGMENT,
+          side: THREE.DoubleSide,
+        }),
+      ),
+      attributes: [
+        { name: 'iPos', itemSize: 4, type: 'float32' },
+        { name: 'iSeen', itemSize: 1, type: 'float32' },
+      ],
+      capacity: EFFIGY_MAX_STATUES,
+    });
+  const geometries = [effigyGeometry()];
+  const statues = statuePool(geometries[0] as THREE.BufferGeometry);
+  let straw: InstancePool | null = null;
   const quad = new THREE.BufferGeometry();
   quad.setAttribute(
     'position',
@@ -437,6 +457,14 @@ export function createEffigyLayer(options: EffigyLayerOptions): EffigyLayer {
     setEffigies(effigies) {
       if (effigies === source) return;
       source = effigies;
+      if (!straw && effigies.some((e) => e.level === STRAW_LEVEL)) {
+        const { scale } = LAYOUT_PARAMS;
+        const geometry = modelGeometry(SETTLEMENT_MODELS.effigy_straw).scale(scale, scale, scale);
+        geometries.push(geometry);
+        straw = statuePool(geometry);
+        straw.mesh.visible = false;
+        object.add(straw.mesh);
+      }
       const old = new Map(placed.map((p) => [p.effigy.id, p]));
       placed = effigies.map(
         (effigy) =>
@@ -474,8 +502,10 @@ export function createEffigyLayer(options: EffigyLayerOptions): EffigyLayer {
       signs = [];
       if (!show || (placed.length === 0 && homes.length === 0 && !mark)) {
         statues.mesh.visible = beacons.mesh.visible = false;
-        statues.begin();
-        statues.end();
+        for (const pool of [statues, straw]) {
+          pool?.begin();
+          pool?.end();
+        }
         return;
       }
       flicker.value = 0.12 * Math.sin(nowS * 9) + 0.08 * Math.sin(nowS * 23);
@@ -512,26 +542,29 @@ export function createEffigyLayer(options: EffigyLayerOptions): EffigyLayer {
       for (const p of placed) {
         const d = p.effigy.position;
         p.height ??= surfaceHeight(d.x, d.y, d.z);
-        const at = place(d, p.height, EFFIGY_FLAME_M, 1.5 * EFFIGY_FLAME_M);
+        const { topM } = lookOf(p);
+        const at = place(d, p.height, topM, 1.5 * topM);
         if (!at) continue;
         const t = Math.min(1, Math.max(0, (nowS - p.since) / RISE_S));
         seen.push({ at, dist: Math.hypot(...at), rise: t * (2 - t), d, p });
       }
       seen.sort((a, b) => a.dist - b.dist);
 
-      const most = Math.min(
-        EFFIGY_MAX_STATUES,
-        Math.max(0, Math.floor(budget / statues.trianglesPerInstance)),
-      );
+      let left = budget;
       statues.begin();
-      for (const s of seen.slice(0, most)) {
+      straw?.begin();
+      for (const s of seen.slice(0, EFFIGY_MAX_STATUES)) {
         if (s.dist > EFFIGY_STATUE_RANGE_M) break;
-        const i = statues.reserve(1);
         const { d, at } = s;
-        const h = EFFIGY_FLAME_M;
-        statues
+        const { topM: h, wideM, sinkM } = lookOf(s.p);
+        const pool = (s.p.effigy.level === STRAW_LEVEL && straw) || statues;
+        left -= pool.trianglesPerInstance;
+        if (left < 0) break;
+        const i = pool.reserve(1);
+        const foot = h + sinkM;
+        pool
           .array('iPos')
-          .set([at[0] - d.x * h, at[1] - d.y * h, at[2] - d.z * h, s.rise], 4 * i);
+          .set([at[0] - d.x * foot, at[1] - d.y * foot, at[2] - d.z * foot, s.rise], 4 * i);
         const middle = {
           x: at[0] - (d.x * h) / 2,
           y: at[1] - (d.y * h) / 2,
@@ -544,11 +577,13 @@ export function createEffigyLayer(options: EffigyLayerOptions): EffigyLayer {
           const level = Math.sqrt(
             Math.max(1e-6, 1 - (dir.x * d.x + dir.y * d.y + dir.z * d.z) ** 2),
           );
-          share = structureShare(s.p, sight, middle, d, STATUE_WIDE_M, h / 2, BEHIND_M / level);
+          const behindM = (BEHIND_M / STATUE_WIDE_M) * wideM;
+          share = structureShare(s.p, sight, middle, d, wideM, h / 2, behindM / level);
         }
-        statues.array('iSeen')[i] = share;
+        pool.array('iSeen')[i] = share;
       }
       statues.end();
+      straw?.end();
 
       beacons.begin();
       const beacon = (at: readonly number[], px: number, kind: number, far: number): void => {
@@ -559,6 +594,13 @@ export function createEffigyLayer(options: EffigyLayerOptions): EffigyLayer {
         beacons.array('iKind').set([kind, far, Math.max(0.5, 1 - lift / dist)], 3 * i);
       };
       for (const s of seen.slice(0, Math.max(0, EFFIGY_MAX_BEACONS - 1 - homes.length))) {
+        if (s.p.effigy.level === STRAW_LEVEL) {
+          // It has no flame: only the sign, for as long as the thing itself is too small to find.
+          const px = (STRAW_LOOK.topM * pxM) / s.dist;
+          const t = (STRAW_FOUND_PX - px) / (STRAW_FOUND_PX - STRAW_LOST_PX);
+          if (t > 0.2) beacon(s.at, BEACON_PX * Math.min(1, t) * s.rise, 0, 1);
+          continue;
+        }
         const glow = (BEACON_M * pxM) / s.dist;
         // The sign gives way to the statue as that becomes readable.
         const far = Math.min(1, Math.max(0, 2 - (2 * glow) / BEACON_PX));
@@ -589,20 +631,20 @@ export function createEffigyLayer(options: EffigyLayerOptions): EffigyLayer {
       beacons.end();
     },
     get triangles() {
-      return statues.mesh.visible ? statues.triangles : 0;
+      return [statues, straw].reduce((sum, p) => sum + (p?.mesh.visible ? p.triangles : 0), 0);
     },
     get stats() {
       return {
-        statues: statues.mesh.visible ? statues.count : 0,
+        statues: [statues, straw].reduce((sum, p) => sum + (p?.mesh.visible ? p.count : 0), 0),
         beacons: beacons.mesh.visible ? beacons.count : 0,
       };
     },
     dispose() {
-      for (const pool of [statues, beacons]) {
-        pool.dispose();
-        (pool.mesh.material as THREE.Material).dispose();
+      for (const pool of [statues, beacons, straw]) {
+        pool?.dispose();
+        (pool?.mesh.material as THREE.Material | undefined)?.dispose();
       }
-      statueGeometry.dispose();
+      for (const geometry of geometries) geometry.dispose();
       quad.dispose();
     },
   };

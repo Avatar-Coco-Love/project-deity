@@ -32,12 +32,13 @@ import { advect2 } from './advection';
 import type { WeatherClimate, WeatherPlanetInputs } from './climate';
 import { activeStorms, createWeatherForcing, type WeatherForcing } from './forcing';
 import {
+  DRY_SUMMER,
   DEFAULT_WEATHER_PARAMS,
   RAD_PER_SIM_SECOND_PER_MPS,
   stepSeconds,
   type WeatherParams,
 } from './params';
-import type { WeatherMemory } from './report';
+import type { WatchedPlace, WeatherMemory } from './report';
 import { createRiverResponse, type RiverResponse } from './rivers';
 import { seasonFieldBlend } from './season';
 import { buildWeatherStencils, type WeatherStencils } from './stencils';
@@ -119,6 +120,8 @@ export interface WeatherModel {
   readonly climatePrecip: Float32Array;
   /** Climate temperature (C) of the current season. */
   readonly climateTemperature: Float32Array;
+  /** From now on the summer is dry around these places, and nowhere else (M5-40). */
+  dryAround(places: readonly Pick<WatchedPlace, 'at' | 'dryUntil'>[]): void;
   /** Advances one step; returns the step's events (JSON-serializable, deterministic order). */
   advance(): WeatherEvent[];
 }
@@ -320,6 +323,8 @@ export function createWeatherModel(options: WeatherModelOptions): WeatherModel {
     }
   };
 
+  /** Where the summer is dry, 0-1 by cell, and until when (`dryAround`). */
+  let dry: readonly { readonly until: Tick; readonly cells: Float32Array }[] = [];
   const diagnose = (tick: number): void => {
     const land = climate.land;
     const p = params;
@@ -369,12 +374,19 @@ export function createWeatherModel(options: WeatherModelOptions): WeatherModel {
       const rel =
         (rainShape[c] as number) *
         ((1 - bw) * (bandFactor[b] as number) + bw * (bandFactor[b + 1] as number));
-      const precip = (climP[c] as number) * rel;
+      let dryness = 0;
+      for (const d of dry) if (tick < d.until) dryness = Math.max(dryness, d.cells[c] as number);
+      const wet = 1 - (1 - DRY_SUMMER.rain) * dryness;
+      const precip = (climP[c] as number) * rel * wet;
       fields.precipitation[c] = precip;
       const conv = l * (diurnal > 0 ? diurnal : 0) * (wetCap[c] as number);
-      const z = (cloudBase[c] as number) + p.cloudAnomaly * a + p.cloudConvection * conv;
+      const z =
+        (cloudBase[c] as number) +
+        p.cloudAnomaly * a +
+        p.cloudConvection * conv -
+        DRY_SUMMER.clear * dryness;
       let cloud = 1 / (1 + Math.exp(-z));
-      if (rel > 0) cloud = Math.max(cloud, 0.9 * smooth(0, 2, rel));
+      if (rel > 0) cloud = Math.max(cloud, 0.9 * smooth(0, 2, rel * wet));
       fields.cloud[c] = cloud;
       const amp =
         (p.diurnalTempOcean + l * (p.diurnalTempLand - p.diurnalTempOcean)) * (1 - 0.6 * cloud);
@@ -385,7 +397,7 @@ export function createWeatherModel(options: WeatherModelOptions): WeatherModel {
       fields.pressure[c] = 1013 - 9 * a;
       fields.storm[c] =
         a > STORM_ANOMALY_LOW
-          ? smooth(STORM_ANOMALY_LOW, STORM_ANOMALY_HIGH, a) * (stormWet[c] as number)
+          ? smooth(STORM_ANOMALY_LOW, STORM_ANOMALY_HIGH, a) * (stormWet[c] as number) * wet
           : 0;
     }
   };
@@ -615,6 +627,24 @@ export function createWeatherModel(options: WeatherModelOptions): WeatherModel {
     },
     get memory() {
       return memory;
+    },
+    dryAround(places) {
+      dry = places.flatMap(({ at, dryUntil: until }) => {
+        if (!until) return [];
+        const cells = Float32Array.from({ length: N }, (_, c) => {
+          const chord = Math.hypot(
+            (centers[3 * c] as number) - at.x,
+            (centers[3 * c + 1] as number) - at.y,
+            (centers[3 * c + 2] as number) - at.z,
+          );
+          return (
+            1 - smooth(DRY_SUMMER.whole, DRY_SUMMER.gone, 2 * Math.asin(Math.min(1, chord / 2)))
+          );
+        });
+        return [{ until, cells }];
+      });
+      // Not only from the next step on: the first look at a dry land must not show rain.
+      if (dry.length > 0) diagnose(tickOf(step));
     },
     climatePrecip: climP,
     climateTemperature: climT,

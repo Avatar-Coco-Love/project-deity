@@ -1,7 +1,7 @@
 import { clearedWeather } from './render/openingSky';
 import { RANK_ZOOM, stopsWithin } from './render/cameraFeel';
 import { comeDownView, nearestHome, zoomLimitM } from './render/zoomLimit';
-import { START_DISTANCE_FACTOR, parseViewParam } from './render/orbitCamera';
+import { START_DISTANCE_FACTOR, parseViewParam, withTilt } from './render/orbitCamera';
 import { PLANET_RADIUS, createPlanetScene } from './render/planetScene';
 import type { HoldPlace } from './render/pointing';
 import { parseWorldSeed } from './shared/seed';
@@ -14,6 +14,7 @@ import { createDeveloperControl } from './ui/developerControl';
 import { createDeveloperMode } from './ui/developerMode';
 import { EffigyFlow } from './ui/effigyFlow';
 import { createEffigyPrompt } from './ui/effigyPrompt';
+import { faithGoal } from './ui/faithFormat';
 import { createFaithReadout } from './ui/faithReadout';
 import { createHandControl } from './ui/handControl';
 import { HandFlow } from './ui/handFlow';
@@ -60,6 +61,7 @@ import {
   createSimDriver,
   dayOf,
   findStartSite,
+  planOpening,
   isFireLit,
   isGroundRemade,
   isRevealedIn,
@@ -78,6 +80,7 @@ import {
   isShapeLand,
   isSkyMiracle,
 } from './shared/commands';
+import { PLANET_RADIUS_M } from './shared/scale';
 import { latLonToVec3, vec3ToLatLon } from './shared/cubeSphere';
 import { radToDeg } from './shared/math';
 import { riverFlowAt, sampleWeather } from './sim/weather/view';
@@ -601,10 +604,13 @@ const updateEffigies = (nowMs: number): void => {
 // Saving (M4-05): regularly while playing, and at once when the page is hidden, which on a phone is
 // often the last it hears.
 const saveSource = (): SaveSource => {
-  const { pitch: lat, yaw: lon, distance, heading = 0 } = scene.cameraState;
+  const { pitch: lat, yaw: lon, distance, heading = 0, lean } = scene.cameraState;
   return {
     view: sim.getView(),
-    camera: { lat, lon, distance: distance / PLANET_RADIUS, heading },
+    camera: {
+      ...{ lat, lon, distance: distance / PLANET_RADIUS, heading },
+      ...(lean !== undefined && { lean }),
+    },
   };
 };
 const saveNow = (): void => {
@@ -707,7 +713,8 @@ const scene = createPlanetScene(canvas, {
     updateEffigies(t0);
     updateSaving(t0);
     updatePerson(t0);
-    faithReadout.update(playing ? view.faith : null, view.timeSpeed, t0);
+    const goal = faithGoal(view.canRaiseEffigies, view.faith.effigyCost);
+    faithReadout.update(playing ? view.faith : null, goal, view.timeSpeed, t0);
     const { lat, lon } = scene.viewCenter;
     // The fan needs its place.
     compass.update(
@@ -833,32 +840,52 @@ const resumeGame = ({ planetGenVersion, camera }: SaveData): void => {
   }
   updateZoomLimit();
   if (!camera || hasView) return;
-  const { lat: pitch, lon: yaw, distance, heading } = camera;
-  scene.setCamera({ pitch, yaw, distance: distance * PLANET_RADIUS, heading });
+  const { lat: pitch, lon: yaw, distance, heading, lean } = camera;
+  const state = { pitch, yaw, distance: distance * PLANET_RADIUS, heading };
+  scene.setCamera(lean === undefined ? state : { ...state, lean });
 };
 
 /**
- * Once the planet exists: goes on with a saved world, or plays the opening (M4-02): the camera
- * over the start site (unless `?view=` says where to look) and a glimpse of the ground there,
- * enough to see where to build.
+ * A new world begins (M5-40): the lone believer at the effigy of straw, the village beyond it, and
+ * the camera as low as a whisper is (unless `?view=` says where to look). A planet with no place for
+ * that is opened as before (M4-02): a glimpse of the ground where the first effigy can stand.
  */
+const beginGame = (): void => {
+  if (!world) return;
+  const t0 = performance.now();
+  const { tick } = sim.getView();
+  const plan = planOpening({ world, seed, tick });
+  if (plan) sim.begin(plan);
+  console.info(`[opening] ${plan?.opening ?? 'none'} in ${(performance.now() - t0).toFixed(0)} ms`);
+  const { lat, lon } = scene.viewCenter;
+  if (hasView) fog?.reveal(latLonToVec3(lat, lon), START_GLIMPSE_RAD);
+  updateZoomLimit();
+  if (hasView) return;
+  const { at, heading = 0, tilt = 0 } = comeDownView(sim.getView());
+  if (plan && at) {
+    const { lat: pitch, lon: yaw } = vec3ToLatLon(at);
+    const distance = PLANET_RADIUS * (1 + RANK_ZOOM.limitM.whisper / PLANET_RADIUS_M);
+    const state = { pitch, yaw, distance, heading };
+    scene.setCamera(withTilt(state, PLANET_RADIUS, tilt));
+    return;
+  }
+  const site = findStartSite(world);
+  if (site) {
+    const { lat: pitch, lon: yaw } = vec3ToLatLon(site);
+    scene.setCamera({ pitch, yaw, distance: START_DISTANCE_FACTOR * PLANET_RADIUS });
+  }
+  fog?.reveal(site ?? latLonToVec3(lat, lon), START_GLIMPSE_RAD);
+};
+
+/** Once the planet exists: goes on with a saved world, or begins a new one. */
 const openGame = (view: PlanetView): void => {
   world = createWorld(view, { terrain: scene.terrain });
   sim.setWorld(world);
+  if (!saved || isUnopened(saved)) beginGame();
   const t0 = performance.now();
   sim.prepareArrival();
   console.info(`[people] prepared in ${(performance.now() - t0).toFixed(0)} ms`);
-  if (saved && !isUnopened(saved)) {
-    resumeGame(saved);
-    return;
-  }
-  const site = hasView ? null : findStartSite(world);
-  if (site) {
-    const { lat, lon } = vec3ToLatLon(site);
-    scene.setCamera({ pitch: lat, yaw: lon, distance: START_DISTANCE_FACTOR * PLANET_RADIUS });
-  }
-  const { lat, lon } = scene.viewCenter;
-  fog?.reveal(site ?? latLonToVec3(lat, lon), START_GLIMPSE_RAD);
+  if (saved && !isUnopened(saved)) resumeGame(saved);
 };
 
 const cameraSetting = createCameraSetting(() => window.localStorage);

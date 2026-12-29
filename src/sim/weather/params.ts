@@ -122,6 +122,17 @@ export const DEFAULT_WEATHER_PARAMS: WeatherParams = Object.freeze({
   maxEventsPerStep: 4,
 });
 
+/** The country a dry summer lies over (`WatchedPlace.dryUntil`, M5-40), in radians from its middle. */
+export const DRY_SUMMER = {
+  /** So much of the rain falls all the same (share). */
+  rain: 0.1,
+  /** As far as here, and then less and less to there. */
+  whole: 0.1,
+  gone: 0.22,
+  /** How much clearer the sky is there: in the logistic of the cloud cover. */
+  clear: 1.5,
+} as const;
+
 /** Seconds of sim time per weather step. */
 export function stepSeconds(params: WeatherParams): number {
   return params.stepTicks / SIM_TICKS_PER_SECOND;

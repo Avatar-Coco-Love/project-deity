@@ -255,8 +255,8 @@ Design only; nothing here is built. It sharpens "Openings", "The hand" and "Rank
 
 | Need | What helps | Possible from |
 |---|---|---|
-| The dry spell: the village is thirsty | rain | M5-40 |
-| Cut off: steep ground on the way to water or kin | raising or lowering land | M5-40 |
+| The dry spell: the village is thirsty | rain | M5-40 (done) |
+| Cut off: steep ground on the way to water or kin | raising or lowering land | M5-40 (to water, done) |
 | Someone lost, out in the wild | carrying them home | M5-58 |
 | No wood, a cold hearth | a tree set down at the store | M5-59 |
 | Someone sick or hurt | healing | M5-17 |

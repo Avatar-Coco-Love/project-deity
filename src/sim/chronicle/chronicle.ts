@@ -43,6 +43,8 @@ export interface ChronicleStore {
    * that. Numbers above what their kind allows are cut; any other fault throws.
    */
   record: RecordEvent;
+  /** Something of the past of a new world (M5-40): kept, but no news, and nobody reads it any more. */
+  recall: RecordEvent;
   /** Takes over the past of a group: events by ascending id, named from `nextId` on. */
   adopt(past: readonly ChronicleEvent[]): void;
   /** Whether it is time to forget: at the start of every day, or when there is too much. */
@@ -107,11 +109,9 @@ export function createChronicle(
     return i;
   };
 
-  return {
-    get chronicle() {
-      return chronicle;
-    },
-    record({ tick, kind, by, at, who, numbers, cause = null }) {
+  const keep =
+    (tell: (event: ChronicleEvent) => void): RecordEvent =>
+    ({ tick, kind, by, at, who, numbers, cause = null }) => {
       const limits = eventInfo(kind).numbers;
       const cut = (values: readonly number[]): number[] =>
         values.map((n, i) => Math.min(n, limits[i]?.max ?? n));
@@ -130,7 +130,7 @@ export function createChronicle(
       const i = placeOf(event);
       if (i < 0) {
         set([...events, event], event.id + 1);
-        onRecorded(event);
+        tell(event);
         return event;
       }
       const whole = events[i] as ChronicleEvent;
@@ -148,7 +148,14 @@ export function createChronicle(
       next[i] = merged;
       set(next);
       return merged;
+    };
+
+  return {
+    get chronicle() {
+      return chronicle;
     },
+    record: keep(onRecorded),
+    recall: keep(() => undefined),
     adopt(past) {
       let next: number = chronicle.nextId;
       for (const { id } of past) {

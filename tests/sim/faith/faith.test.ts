@@ -78,7 +78,7 @@ describe('faith in the sim', () => {
     const { faith, run } = start();
     const first = {
       ...{ units: 100 * FAITH_UNITS, amount: 100, perHour: 0, effigyCost: 50 },
-      worship: { praying: 0, units: 0, isNew: false, next: [] },
+      worship: { praying: 0, visiting: 0, units: 0, hasPrayed: false, isNew: false, next: [] },
     };
     expect(faith()).toEqual(first);
     expect(Object.isFrozen(faith())).toBe(true);

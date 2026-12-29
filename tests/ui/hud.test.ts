@@ -2,6 +2,7 @@ import { afterEach, beforeEach, describe, expect, it, vi } from 'vitest';
 import { TAP } from '../../src/render/cameraFeel';
 import type { TimeSpeed } from '../../src/shared/commands';
 import { FAITH_UNITS } from '../../src/sim/faith';
+import { faithGoal } from '../../src/ui/faithFormat';
 import { createFaithReadout } from '../../src/ui/faithReadout';
 import { createHandControl } from '../../src/ui/handControl';
 import { createDeveloperMode } from '../../src/ui/developerMode';
@@ -126,14 +127,14 @@ describe('faith (M5-54)', () => {
     amount,
     perHour: 15,
     effigyCost: 100,
-    worship: { praying: 0, units: 0, isNew: false, next: [] },
+    worship: { praying: 0, visiting: 0, units: 0, hasPrayed: false, isNew: false, next: [] },
   });
 
   it('is an amount and a ring; a tap tells the rate and the next effigy', () => {
     const readout = createFaithReadout();
-    readout.update(null, 1, 0);
+    readout.update(null, faithGoal(true, 100), 1, 0);
     expect(page.isShown('faith')).toBe(false);
-    readout.update(faith(40), 1, 0);
+    readout.update(faith(40), faithGoal(true, 100), 1, 0);
     expect(page.isShown('faith')).toBe(true);
     expect(page.isShown('faith-details')).toBe(false);
     expect(page.find('faith-amount').textContent).toBe('40');
@@ -142,7 +143,7 @@ describe('faith (M5-54)', () => {
     expect(page.find('faith-rate').textContent).toBe('Your effigies: +15 / hour');
     expect(page.find('faith-next').textContent).toBe('Next effigy: 100 faith');
     expect(page.find('faith-when').textContent).toBe('In 3 min');
-    readout.update(faith(100), 1, 500);
+    readout.update(faith(100), faithGoal(true, 100), 1, 500);
     expect(page.find('faith-when').textContent).toBe('Can be raised now');
     page.tap('faith-button');
     expect(page.isShown('faith-details')).toBe(false);

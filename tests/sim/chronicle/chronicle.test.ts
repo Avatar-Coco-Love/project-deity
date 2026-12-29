@@ -269,7 +269,7 @@ function variety(): Chronicle {
 }
 
 describe('packing', () => {
-  const NOW = 100_000;
+  const NOW = 200_000;
   it('brings every kind of event back exactly', () => {
     const chronicle = variety();
     const packed = packChronicle(chronicle);

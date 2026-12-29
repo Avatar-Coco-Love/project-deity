@@ -6,7 +6,7 @@
 import { type ChronicleEvent, type EventKind, Reading } from '../../shared/chronicle';
 import type { Tick } from '../../shared/types';
 // Not from its index, which knows people, who know the chronicle.
-import { NEEDS, Need } from '../daily/needs';
+import { MAX_PLEA, Need, Plea } from '../daily/needs';
 import type { IdSort } from '../ids';
 
 /** What an entry of `who` stands for. */
@@ -68,10 +68,10 @@ export interface EventKindInfo {
    */
   readonly eases?: Need;
   /**
-   * The need that is over when it comes to the settlement of `who[0]` (M5-38): it answers every open
+   * The plea that is over when it comes to the settlement of `who[0]` (M5-38): it answers every open
    * prayer there for it, whoever sent it, and has the first of them as its cause.
    */
-  readonly answers?: Need;
+  readonly answers?: Plea;
   /** Can set two houses against each other: `who[0]` wronged `who[1]`. */
   readonly startsFeud?: true;
 }
@@ -254,7 +254,7 @@ export const EVENTS = [
     loud: true,
     readings: { [Mercy]: 14, [Wonder]: 16, [Chance]: 50 },
     eases: Need.Thirst,
-    answers: Need.Thirst,
+    answers: Plea.Water,
     mergeWithin: { ticks: 2400, metres: 600 },
   },
   {
@@ -293,7 +293,7 @@ export const EVENTS = [
     weight: 25,
     seenFromM: 0,
     readings: { [Mercy]: 12, [Wonder]: 10, [Chance]: 50 },
-    answers: Need.Thirst,
+    answers: Plea.Water,
   },
   {
     name: 'prayed',
@@ -302,7 +302,7 @@ export const EVENTS = [
       { role: 'who prays', is: 'person' },
       { role: 'place', is: 'settlement' },
     ],
-    numbers: [{ what: 'need', max: NEEDS.length - 1 }],
+    numbers: [{ what: 'plea', max: MAX_PLEA }],
     weight: 12,
     seenFromM: 0,
   },
@@ -314,10 +314,33 @@ export const EVENTS = [
       { role: 'who prayed', is: 'person', touched: 'harmed' },
       { role: 'place', is: 'settlement' },
     ],
-    numbers: [{ what: 'need', max: NEEDS.length - 1 }],
+    numbers: [{ what: 'plea', max: MAX_PLEA }],
     weight: 15,
     seenFromM: 0,
     readings: { [Neglect]: 30, [Wrath]: 4, [Chance]: 44 },
+  },
+  {
+    name: 'way cut off',
+    major: false,
+    // It was always so, or everyone who fetches water finds out.
+    who: [{ role: 'place', is: 'settlement', touched: 'harmed' }],
+    // Share of the water that is still brought home.
+    numbers: [{ what: 'percent', max: 100, joins: 'highest' }],
+    weight: 40,
+    seenFromM: 0,
+    readings: { [Wrath]: 4, [Neglect]: 22, [Chance]: 50 },
+  },
+  {
+    name: 'way opened',
+    major: false,
+    who: [{ role: 'place', is: 'settlement', touched: 'helped' }],
+    numbers: [],
+    // Less than rain that ends a thirst: they had water all along, from farther away.
+    weight: 35,
+    seenFromM: 0,
+    // The ground itself made way: few take that for nothing.
+    readings: { [Mercy]: 24, [Wonder]: 24, [Chance]: 38 },
+    answers: Plea.Way,
   },
 ] as const satisfies Readonly<Record<EventKind, EventKindInfo>> & readonly EventKindInfo[];
 

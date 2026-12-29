@@ -13,7 +13,8 @@ import { VEGETATION_TRIANGLE_RESERVE } from '../../src/render/vegetation';
 import { latLonToVec3 } from '../../src/shared/cubeSphere';
 import { PLANET_RADIUS_M } from '../../src/shared/scale';
 import { entityId } from '../../src/shared/types';
-import type { Effigy } from '../../src/sim';
+import { SETTLEMENT_MODELS } from '../../src/shared/models/settlement';
+import { type Effigy, STRAW_LEVEL } from '../../src/sim';
 
 const effigy = (id: number, lat: number, lon: number): Effigy => ({
   id: entityId(id),
@@ -206,5 +207,35 @@ describe('effigy layer', () => {
     expect(Array.from(g.getAttribute('tint').array).filter((_, i) => i % 4 === 3)).toContain(1);
     expect(geometryTriangles(g)).toBeLessThan(200);
     expect(EFFIGY_STATUE_RANGE_M).toBeLessThan(0.5 * PLANET_RADIUS_M);
+  });
+
+  it('draws one of straw as a model of its own: small, no flame, a sign only from afar (M5-40)', () => {
+    const { layer, look, array } = setup();
+    const straw = { ...effigy(1, 0, 0), level: STRAW_LEVEL };
+    layer.setEffigies([straw]);
+    // One call more, and only once there is one.
+    expect(layer.object.children).toHaveLength(3);
+    const metres = (m: number) => 1.01 + m / PLANET_RADIUS_M;
+    look(metres(150));
+    expect(layer.stats).toEqual({ statues: 1, beacons: 0 });
+    expect(layer.triangles).toBe(SETTLEMENT_MODELS.effigy_straw.triangles);
+    // Its foot is on the ground, or a hand's breadth below, whatever it is measured from.
+    expect(-(array(2, 'iPos')[2] ?? 0)).toBeCloseTo(150.4, 0);
+    look(metres(900));
+    expect(layer.stats).toEqual({ statues: 1, beacons: 1 });
+    look(3);
+    expect(layer.stats).toEqual({ statues: 0, beacons: 1 });
+    // Beside one of stone, out of the same budget: the nearest first.
+    layer.setEffigies([straw, effigy(2, 0.02, 0.01)]);
+    look(1.1);
+    const all = layer.triangles;
+    expect(all).toBe(
+      geometryTriangles(effigyGeometry()) + SETTLEMENT_MODELS.effigy_straw.triangles,
+    );
+    look(1.1, all - 1);
+    expect(layer.stats.statues).toBe(1);
+    look(1.1, all, 100, false);
+    expect(layer.stats).toEqual({ statues: 0, beacons: 0 });
+    layer.dispose();
   });
 });

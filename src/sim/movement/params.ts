@@ -40,6 +40,19 @@ export const WALK_GROUND = {
   readyPerTick: 5,
 } as const;
 
+/** The way from a village to its water (M5-40). */
+export const WATER_WAY = {
+  /** Water farther away than this is none that people fetch by foot (metres). */
+  reachM: 352,
+  /** With full jars nobody goes over steeper ground (rise over run); without, up to `WALK_GROUND.maxSlope`. */
+  maxSlope: 0.35,
+  /** They are cut off if the way round is longer than the direct one by this factor and so many metres. */
+  detour: 1.4,
+  extraM: 40,
+  /** They bring home less as the way is longer, but never less than this share. */
+  least: 0.35,
+} as const;
+
 /** The search for a path. */
 export const PATH = {
   /** Cells around the straight way that a detour may use. */

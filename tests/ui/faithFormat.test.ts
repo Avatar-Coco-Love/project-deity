@@ -1,9 +1,11 @@
 import { describe, expect, it } from 'vitest';
+import type { TimeSpeed } from '../../src/shared/commands';
 import { TICKS_PER_DAY, type WorshipView } from '../../src/sim';
 import { FAITH_UNITS } from '../../src/sim/faith';
 import {
-  effigyOffer,
-  effigyPercent,
+  faithGoal,
+  faithOffer,
+  goalPercent,
   faithWait,
   formatFaith,
   formatFaithRate,
@@ -13,6 +15,14 @@ import {
   waitSentence,
   worshipText,
 } from '../../src/ui/faithFormat';
+
+/** What the readout shows while the god can raise effigies. */
+const effigyOffer = (
+  f: Parameters<typeof faithOffer>[0] & { effigyCost: number },
+  speed: TimeSpeed,
+) => faithOffer(f, faithGoal(true, f.effigyCost), speed);
+const effigyPercent = (f: { units: number; effigyCost: number }) =>
+  goalPercent(f, faithGoal(true, f.effigyCost));
 
 describe('faith text', () => {
   it.each([
@@ -113,7 +123,7 @@ describe('what is there, and how long the rest takes (M5-54)', () => {
 describe('where faith comes from (M5-38)', () => {
   const worship = (over: Partial<WorshipView> = {}): { readonly worship: WorshipView } => ({
     worship: {
-      ...{ praying: 0, units: 80 * FAITH_UNITS, isNew: false },
+      ...{ praying: 0, visiting: 0, units: 80 * FAITH_UNITS, isNew: false, hasPrayed: true },
       next: [{ ticks: 4000, units: 80 * FAITH_UNITS, daily: 80 * FAITH_UNITS }],
       ...over,
     },
@@ -128,7 +138,22 @@ describe('where faith comes from (M5-38)', () => {
       'Worship: 31 pray now, +42 so far',
     );
     expect(worshipText(worship())).toBe('Worship: +80 at the last prayer');
-    expect(worshipText(worship({ units: 0, next: [] }))).toBe('Worship: nobody prays to you yet');
+    expect(worshipText(worship({ units: 0, next: [], hasPrayed: false }))).toBe(
+      'Worship: nobody prays to you yet',
+    );
+  });
+
+  it('names a lone believer at the effigy, and no faith where none has come (M5-40)', () => {
+    const first = { units: 0, next: [] };
+    expect(worshipText(worship({ ...first, visiting: 1 }))).toBe('Worship: 1 prays now');
+    expect(worshipText(worship({ ...first, praying: 1 }))).toBe('Worship: 1 prays now');
+    expect(worshipText(worship({ praying: 1, visiting: 1, units: 2 * FAITH_UNITS }))).toBe(
+      'Worship: 2 pray now, +2 so far',
+    );
+    // They have gone, and no worship is over yet.
+    expect(worshipText(worship(first))).toBe('Worship: nobody is praying right now');
+    // Outside the hour the last worship is over.
+    expect(worshipText(worship({ visiting: 1 }))).toBe('Worship: 1 prays now');
   });
 
   it('says when they pray next, only while that is ahead', () => {
@@ -156,5 +181,19 @@ describe('where faith comes from (M5-38)', () => {
     expect(effigyOffer({ ...fresh, effigyCost: 100 }, 1).when).toBe('too early to say when');
     expect(effigyOffer({ ...fresh, effigyCost: 60 }, 1).when).toBe('can be raised now');
     expect(effigyOffer({ ...fresh, effigyCost: 100 }, 0).when).toBe('waits while paused');
+  });
+});
+
+describe('what faith is gathered for (M5-40)', () => {
+  it('is a shower while the god can raise no effigy', () => {
+    const goal = faithGoal(false, 100);
+    const income = { units: 10 * FAITH_UNITS, perHour: 1 };
+    expect(faithOffer(income, goal, 1)).toMatchObject({ cost: 'Rain: 20 faith', ready: false });
+    expect(goalPercent(income, goal)).toBe(50);
+    expect(faithOffer({ ...income, units: 20 * FAITH_UNITS }, goal, 1)).toEqual({
+      cost: 'Rain: 20 faith',
+      when: 'can fall now',
+      ready: true,
+    });
   });
 });

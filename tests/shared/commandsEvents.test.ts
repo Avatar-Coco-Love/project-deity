@@ -53,6 +53,8 @@ function describeEvent(ev: GameEvent): string {
       return `storm:${ev.stormId}+${ev.intensity}@${ev.tick}`;
     case 'StormEnded':
       return `storm:${ev.stormId}-@${ev.tick}`;
+    case 'VillageWon':
+      return `won:${ev.settlementId}@${ev.tick}`;
     case 'RankRose':
       return `rank:${ev.rank}@${ev.tick}`;
     case 'SnowfallStarted':
@@ -144,6 +146,7 @@ describe('events', () => {
       | 'FogRevealed'
       | 'PeopleSettled'
       | 'RankRose'
+      | 'VillageWon'
       | 'TerrainEdited'
       | 'LightningStruck'
       | 'EventRecorded'

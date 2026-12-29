@@ -17,6 +17,8 @@ export interface WatchedPlace {
   readonly at: SurfacePoint;
   /** From here on: the first whole hour after it is the first that is reported. */
   readonly since: Tick;
+  /** Until then hardly any rain falls there and around it (M5-40, `DRY_SUMMER`). Default: as ever. */
+  readonly dryUntil?: Tick | null;
 }
 
 /** An hour at one place, in whole numbers. */

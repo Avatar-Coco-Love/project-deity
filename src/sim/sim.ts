@@ -30,6 +30,7 @@ import {
   type Felt,
   type LivesIn,
   createFelt,
+  devotionOf,
   isReadable,
   isTellingTick,
   tellStories,
@@ -37,7 +38,7 @@ import {
 } from './beliefs';
 import { type Chronicle, createChronicle, eventFinder } from './chronicle';
 import { type Effigy, type EffigyWorld, createEffigySystem, effigyRevealRadius } from './effigies';
-import { Block, worshipOver } from './daily';
+import { Act, Block, worshipOver } from './daily';
 import { FAITH_UNITS, createFaithStore, effigyCost, effigyFaithPerHour } from './faith';
 import type { FogGrid, FogView } from './fog';
 import {
@@ -53,11 +54,17 @@ import {
   type WalkWorld,
   type Whereabouts,
   createMovementSystem,
+  WATER_WAY,
   createThinker,
+  isCutOff,
   think,
+  waterBrought,
+  waterWay,
 } from './movement';
+import type { OpeningPlan } from './opening/openings';
+import { OPENING } from './opening/params';
 import { type IdCounters, createIdSource, idsAbove } from './ids';
-import { NO_PEOPLE, type People, rememberedEvents } from './people';
+import { NO_PEOPLE, type People, isAdult, rememberedEvents } from './people';
 import {
   NEW_WORLD_RULES,
   RANKS,
@@ -74,9 +81,11 @@ import {
   type Settling,
   type VillageLayout,
   createSettlementSystem,
+  isWithin,
 } from './settlements';
 import {
   type OpenPrayer,
+  PRAYER,
   type SavedPrayer,
   WORSHIP,
   type Worship,
@@ -89,7 +98,13 @@ import type { WeatherSystem } from './weather/system';
 import type { WildlifeSystem } from './wildlife/system';
 import type { WildlifeView } from './wildlife/view';
 import { PLANET_RADIUS_M } from '../shared/scale';
-import { type SurfacePoint, type Tick, assertNever } from '../shared/types';
+import {
+  type EntityId,
+  type SurfacePoint,
+  type Tick,
+  assertNever,
+  entityId,
+} from '../shared/types';
 import {
   TICKS_PER_DAY,
   TICKS_PER_HOUR,
@@ -150,6 +165,8 @@ export interface SimOptions {
   readonly rank?: Rank;
   /** What the world was made with (M5-39). Default: {@link NEW_WORLD_RULES}. */
   readonly rules?: WorldRules;
+  /** Who believed first (M5-40). Default: nobody. */
+  readonly believer?: EntityId | null;
   /** People and settlements at the start, of a saved world (M5-03). Default: none; a group comes. */
   readonly people?: People;
   readonly settlements?: readonly Settlement[];
@@ -191,10 +208,14 @@ export interface FaithView {
 
 /** Faith from worship, of all settlements together. */
 export interface WorshipView {
-  /** People at prayer now. */
+  /** People at worship now: they give faith. */
   readonly praying: number;
+  /** People who pray at an effigy outside the hour of worship (M5-40): that gives none. */
+  readonly visiting: number;
   /** What the worship that goes on, or else the last one, has brought so far, in `FAITH_UNITS`ths. */
   readonly units: number;
+  /** Somebody has prayed to the god at some time: the first believer has, before the first look. */
+  readonly hasPrayed: boolean;
   /** People live there, but no worship is over that would tell what they give: `next` is empty. */
   readonly isNew: boolean;
   /**
@@ -238,6 +259,11 @@ export interface SimView {
   /** The highest rank that power has led to (M5-39). It never falls. */
   readonly rank: Rank;
   readonly rules: WorldRules;
+  /**
+   * Who believed first (M5-40), for good, though they may be dead by now; null: nobody did, as in a
+   * world from before.
+   */
+  readonly believer: EntityId | null;
   /** The god's changes to the land (M4-04): a new array whenever they change. */
   readonly terrainEdits: readonly TerrainEdit[];
   /** The god's showers that fall now (M5-37): a new array whenever that changes. */
@@ -296,6 +322,11 @@ export interface Sim {
    */
   setWorld(world: SimWorld | null): void;
   /**
+   * An empty world begins with what `planOpening` has found for its planet (M5-40): an effigy of straw,
+   * a village and the one who believes, at prayer. After `setWorld`.
+   */
+  begin(plan: OpeningPlan): void;
+  /**
    * After `setWorld`, for a saved world whose planet other code generated (M4-05): takes away the
    * effigies that no longer have dry ground, gives their price back and returns them.
    */
@@ -347,7 +378,9 @@ export function createSim(options: SimOptions = {}): Sim {
   const fog = options.fog ?? null;
   const faith = createFaithStore(options.faithUnits);
   let rank: Rank = options.rank ?? RANKS[0];
-  const rules = options.rules ?? NEW_WORLD_RULES;
+  let rules = options.rules ?? NEW_WORLD_RULES;
+  let believer = options.believer ?? null;
+  let world: SimWorld | null = null;
   /** Recorded in this tick, and nobody was asked yet whether they saw it. */
   const unseen: EventId[] = [];
   const chronicle = createChronicle(options.chronicle, (event) => {
@@ -409,6 +442,11 @@ export function createSim(options: SimOptions = {}): Sim {
     settlements: () => settlements.settlements,
     effigies: () => effigies.effigies,
     take: (id, resource, units) => settlements.take(id, resource, units),
+    prays: (id, settlement) => {
+      const s = settlements.settlements.find((x) => x.id === settlement);
+      if (!s || s.won !== null) return 'fire';
+      return visitorsOf(s).has(id) ? 'effigy' : null;
+    },
     whereabouts: options.whereabouts,
     thinker: options.thinker ?? createThinker((r) => metered('thinking', () => think(r))),
     thinkNow: (r) => metered('thinking', () => think(r)),
@@ -432,9 +470,69 @@ export function createSim(options: SimOptions = {}): Sim {
       home !== null &&
       effigies.effigies.length > 0 &&
       (!fog || fog.isRevealed(home.x, home.y, home.z)),
+    isLast(id, settlement) {
+      const s = settlements.settlements.find((x) => x.id === settlement);
+      return s !== undefined && s.won === null && visitorsOf(s).has(id);
+    },
     worships: options.worships,
     prayers: options.prayers && readPrayers(options.prayers, chronicle.chronicle, startTick),
   });
+  /**
+   * Who of a village that does not believe goes to the effigy to pray (M5-40): whoever feels enough for
+   * the god, else the one who doubts least, so that there is always somebody to reach.
+   */
+  function visitorsOf({ id, members }: SettlementView): ReadonlySet<EntityId> {
+    const { people } = settlements;
+    const now = felt(people, chronicle.chronicle, dayOf(tick));
+    if (visitors?.felt === now && visitors.village === id) return visitors.ids;
+    const here = new Set(members);
+    const own = now.filter((f) => here.has(f.id));
+    let ids = own.filter((f) => f.devotion >= PRAYER.devotion).map((f) => f.id);
+    if (ids.length === 0) {
+      const grown = new Set(people.persons.filter((p) => isAdult(p, tick)).map((p) => p.id));
+      const able = own.filter((f) => grown.has(f.id));
+      const [first, ...rest] = able.length > 0 ? able : own;
+      if (first) ids = [rest.reduce((a, b) => (b.devotion > a.devotion ? b : a), first).id];
+    }
+    visitors = { felt: now, village: id, ids: new Set(ids) };
+    return visitors.ids;
+  }
+  let visitors: {
+    readonly felt: readonly Felt[];
+    readonly village: EntityId;
+    readonly ids: ReadonlySet<EntityId>;
+  } | null = null;
+
+  /** Villages whose people have come to believe are the god's from now on (M5-40). */
+  function judge(): void {
+    if (tick % OPENING.wonStepTicks !== 0) return;
+    for (const { id, won, home, members } of settlements.settlements) {
+      if (won !== null || !home) continue;
+      const { people } = settlements;
+      const here = new Set(members);
+      if (
+        devotionOf(people, felt(people, chronicle.chronicle, dayOf(tick)), tick, here) <
+        OPENING.wonFrom
+      )
+        continue;
+      settlements.win(id, tick);
+      pending.push({ type: 'VillageWon', settlementId: id, tick });
+    }
+  }
+
+  /** The land has moved: whether villages that were cut off from their water can go there again. */
+  function lookAtWays(center: SurfacePoint, metres: number): void {
+    for (const { id, home, cutOff } of settlements.settlements) {
+      if (!cutOff || !home || !world || !isWithin(home, center, WATER_WAY.reachM + metres))
+        continue;
+      const ground = movement.groundOf(id);
+      const way = ground && waterWay(ground, world);
+      if (!way) continue;
+      if (!isCutOff(way)) settlements.openWay(id, tick);
+      else settlements.moveWay(id, { brought: waterBrought(way), at: way.at, to: way.to }, tick);
+    }
+  }
+
   /** `worshipOver` by the home, which is asked at every view and changes once a day. */
   const overAt = new WeakMap<SurfacePoint, { readonly from: Tick; readonly over: Tick }>();
   const nextWorshipOver = (home: SurfacePoint, now: Tick): Tick => {
@@ -465,11 +563,16 @@ export function createSim(options: SimOptions = {}): Sim {
       const whole = worshipUnits(goesOn ? before : points);
       return [Object.freeze({ ticks: over - now, units: Math.max(0, whole - has), daily: whole })];
     });
+    let [praying, visiting] = [0, 0];
+    for (const { id, doing } of movement.whereabouts) {
+      if (doing.block === Block.Worship && movement.isWorshipping(id, now)) praying++;
+      else if (movement.isVisiting(id, now)) visiting++;
+    }
     return Object.freeze({
-      praying: movement.whereabouts.filter(
-        ({ id, doing }) => doing.block === Block.Worship && movement.isWorshipping(id, now),
-      ).length,
+      praying,
+      visiting,
       units: worship.worships.reduce((sum, w) => sum + worshipUnits(w.points), 0),
+      hasPrayed: believer !== null || worship.worships.length > 0,
       isNew: places.length > 0 && next.length === 0,
       next: Object.freeze(next),
     });
@@ -487,10 +590,17 @@ export function createSim(options: SimOptions = {}): Sim {
     watched = now;
     const same =
       before.length === after.length &&
-      after.every((s, i) => s.id === before[i]?.id && s.sky.since === before[i]?.sky.since);
+      after.every(
+        (s, i) =>
+          s.id === before[i]?.id &&
+          s.sky.since === before[i]?.sky.since &&
+          s.dryUntil === before[i]?.dryUntil,
+      );
     if (same) return;
     weather.watch(
-      after.flatMap(({ id, home, sky }) => (home ? [{ id, at: home, since: sky.since }] : [])),
+      after.flatMap(({ id, home, sky, dryUntil }) =>
+        home ? [{ id, at: home, since: sky.since, ...(dryUntil && { dryUntil }) }] : [],
+      ),
     );
   }
   watchSky();
@@ -521,6 +631,8 @@ export function createSim(options: SimOptions = {}): Sim {
   /** The god rises when their power has grown enough (M5-39), and never falls. */
   function rise(): void {
     if (rank === RANKS[RANKS.length - 1] || !isTimeToRise(worship.worships, tick)) return;
+    // The first day belongs to the one who believes (M5-40): not before a second morning of worship.
+    if (believer !== null && worship.worships.some((w) => w.before === 0)) return;
     const { people } = settlements;
     const next = rankWith(
       powerOf(people, felt(people, chronicle.chronicle, dayOf(tick)), tick),
@@ -534,6 +646,9 @@ export function createSim(options: SimOptions = {}): Sim {
   const livesIn: LivesIn = (person) =>
     settlements.settlements.find((s) => s.members.includes(person))?.id ?? null;
 
+  const doubts = (person: EntityId): boolean =>
+    settlements.settlements.some((s) => s.won === null && s.members.includes(person));
+
   /**
    * Whoever sees what was recorded since the last call makes up their mind. Not at once when a
    * system reports, which may be in the middle of a change to the people, but in the same tick.
@@ -546,7 +661,7 @@ export function createSim(options: SimOptions = {}): Sim {
       const event = find(id);
       if (!event) continue;
       settlements.change((p) =>
-        witness(event, p, { seed: hashSeed, tick, whereabouts, find, livesIn }),
+        witness(event, p, { seed: hashSeed, tick, whereabouts, find, livesIn, doubts }),
       );
     }
     view = null;
@@ -560,7 +675,7 @@ export function createSim(options: SimOptions = {}): Sim {
     const { whereabouts } = movement;
     const find = eventFinder(chronicle.chronicle);
     settlements.change((people) => {
-      const scene = { seed: hashSeed, tick, whereabouts, find, livesIn };
+      const scene = { seed: hashSeed, tick, whereabouts, find, livesIn, doubts };
       const { people: after, told } = tellStories(people, tellers, scene);
       pending.push(...told);
       return after;
@@ -618,6 +733,7 @@ export function createSim(options: SimOptions = {}): Sim {
           return;
         }
         movement.landChanged(dab.center, dab.radius * PLANET_RADIUS_M);
+        lookAtWays(dab.center, dab.radius * PLANET_RADIUS_M);
         pending.push({ type: 'TerrainEdited', ...dab, tick });
         view = null;
         return;
@@ -657,6 +773,7 @@ export function createSim(options: SimOptions = {}): Sim {
     worship.advance(tick);
     lookAround();
     talk();
+    judge();
     rise();
     if (chronicle.isSweepDue(tick)) {
       settlements.fade(tick);
@@ -706,7 +823,45 @@ export function createSim(options: SimOptions = {}): Sim {
       }
       return null;
     },
-    setWorld(world) {
+    begin(plan) {
+      if (!world || effigies.effigies.length > 0 || settlements.settlements.length > 0) {
+        throw new Error('only an empty world with its planet can begin');
+      }
+      const { place, group, faith: amount, effigy, founded } = plan;
+      rules = Object.freeze({ ...rules, startsWithEffigy: true });
+      faith.spend(Math.max(0, Math.floor(faith.units / FAITH_UNITS) - amount));
+      const raised = effigies.found(effigy.position, effigy.tick);
+      const radius = effigyRevealRadius(raised.level);
+      fog?.reveal(raised.position, radius);
+      // The names the group gets: the first ones, in this order.
+      const before = ids.counters.person;
+      const village = settlements.begin({ ...place, group, founded });
+      const one = entityId(plan.believer + before - 1);
+      believer = one;
+      // Everyone has long made up their mind about what follows.
+      chronicle.recall({
+        ...{ tick: effigy.tick, kind: EventKind.EffigyRaised, by: Author.People },
+        ...{ at: raised.position, who: [raised.id], numbers: [] },
+      });
+      const { sky, cutOff, home } = place;
+      const past = { by: Author.Nature, who: [village.id] };
+      if (sky.dry !== null) {
+        const kind = EventKind.DrySpell;
+        chronicle.recall({ ...past, tick: sky.dry, kind, at: home, numbers: [] });
+      }
+      if (cutOff) {
+        const { since, at, brought } = cutOff;
+        chronicle.recall({ ...past, tick: since, kind: EventKind.WayCut, at, numbers: [brought] });
+      }
+      movement.resettle(tick);
+      movement.put(one, Act.Visit, Block.Worship, tick);
+      worship.ask(one, plan.plea, tick);
+      unseen.length = 0;
+      watchSky();
+      view = null;
+    },
+    setWorld(next) {
+      world = next;
       effigies.setWorld(world);
       land.setWorld(world);
       heaven.setWorld(world);
@@ -795,6 +950,7 @@ export function createSim(options: SimOptions = {}): Sim {
           },
           rank,
           rules,
+          believer,
           faith: Object.freeze({
             units: faith.units,
             amount: faith.units / FAITH_UNITS,

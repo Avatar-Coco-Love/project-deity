@@ -1,3 +1,4 @@
+import { Reading } from '../../shared/chronicle';
 import { TICKS_PER_DAY } from '../clock';
 
 /** Numbers of how beliefs arise (M5-33), for tuning. Points are those of a score, see `readEvent`. */
@@ -23,6 +24,36 @@ export const READING = {
   unsure: 30,
   perPoint: 2,
   sure: 95,
+} as const;
+
+/**
+ * People of a village that does not believe in the god yet (`Scene.doubts`, M5-40). They are slower to
+ * see a god in what happens and to believe those who do, so no single day wins them; but they have all
+ * heard who prays for what, and it is hard to shrug when it comes.
+ */
+export const DOUBT = {
+  /** At so much devotion by love and awe (0-100) they doubt no more. */
+  goneAt: 60,
+  /** They are only so sure of what they take for the god's doing (share of `certainty`)... */
+  certainty: {
+    [Reading.Mercy]: 0.55,
+    [Reading.Wrath]: 0.58,
+    [Reading.Wonder]: 1,
+    [Reading.Neglect]: 0.5,
+    [Reading.Chance]: 1,
+  },
+  /** ...and trust so little in a story of it (share of `trust`). */
+  trust: 0.5,
+  /** Points for mercy where somebody of their settlement had prayed for it. */
+  heard: 22,
+  /** Points for a reading per thing they have read so before (`readBefore`), at most for so many. */
+  again: 18,
+  atMost: 3,
+  /** So much of it goes against a wonder per one of the same kind. */
+  same: 0.7,
+  /** So much of it goes against wrath per blow of the same kind less than so many ticks before. */
+  soon: 2.5,
+  soonTicks: TICKS_PER_DAY / 2,
 } as const;
 
 /** Share of those right beside it who notice an event; it falls evenly to 0 at `seenFromM`. */

@@ -10,7 +10,7 @@ import {
   EventKind,
   FAITH_UNITS,
   LIGHTNING,
-  NEEDS,
+  Plea,
   Need,
   PRAYED_FOR,
   PRAYER,
@@ -290,9 +290,10 @@ describe('prayers', () => {
     const answered = EVENTS.flatMap(({ answers }: EventKindInfo) => answers ?? []);
     for (const { need } of PRAYED_FOR) expect(answered).toContain(need);
     for (const need of answered) expect(PRAYED_FOR.some((p) => p.need === need)).toBe(true);
-    // So far rain is all there is: nobody prays because of hunger, cold, tiredness or loneliness.
-    expect(PRAYED_FOR.map(({ need, miracle }) => [NEEDS[need]?.name, miracle])).toEqual([
-      ['thirst', 'rain'],
+    // Nobody prays because of hunger, cold, tiredness or loneliness.
+    expect(PRAYED_FOR.map(({ need, miracles }) => [need, miracles])).toEqual([
+      [Plea.Water, ['rain']],
+      [Plea.Way, ['lowerLand', 'raiseLand']],
     ]);
   });
 

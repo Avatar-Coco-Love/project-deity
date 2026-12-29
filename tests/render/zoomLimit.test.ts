@@ -11,6 +11,7 @@ import { latLonToVec3 } from '../../src/shared/cubeSphere';
 import { PLANET_RADIUS_M as M } from '../../src/shared/scale';
 import type { SurfacePoint } from '../../src/shared/types';
 import type { SimView } from '../../src/sim';
+import { OPENING } from '../../src/sim/opening/params';
 
 const HOME = latLonToVec3(0.42, 1.2);
 type Of = Parameters<typeof zoomLimitM>[0];
@@ -90,4 +91,10 @@ describe('how far the camera can rise (M5-39)', () => {
     expect(found?.metres).toBeCloseTo(700, 3);
     expect(nearestHome({ settlements: [] }, near)).toBeNull();
   });
+});
+
+it('the opening looks for woods where the first look comes from (M5-40)', () => {
+  expect(OPENING.effigy.view.aside).toBe(RANK_ZOOM.look.aside);
+  const back = RANK_ZOOM.limitM.whisper * Math.sin(RANK_ZOOM.look.tilt) - RANK_ZOOM.look.mostM;
+  expect(Math.max(...OPENING.effigy.view.behindM)).toBeGreaterThan(back);
 });

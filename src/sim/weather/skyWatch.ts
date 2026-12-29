@@ -37,6 +37,7 @@ export function createSkyWatch(model: WeatherModel): SkyWatch {
 
   return {
     watch(places) {
+      model.dryAround(places);
       sums = places.map((place) => {
         const known = sums.find((s) => s.place.id === place.id && s.place.since === place.since);
         return known ?? { place, fell: 0, normal: 0, storm: 0 };

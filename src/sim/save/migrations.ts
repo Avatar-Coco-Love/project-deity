@@ -9,7 +9,7 @@ import { FOG_HIDDEN } from '../fog';
 import { type NamedThings, idsAbove } from '../ids';
 
 /** Version of the saves this code writes. */
-export const SAVE_VERSION = 10;
+export const SAVE_VERSION = 11;
 
 /** A save as it comes from storage: nothing about its fields is known. */
 export type RawSave = Readonly<Record<string, unknown>>;
@@ -79,6 +79,17 @@ export const MIGRATIONS: MigrationTable = {
       rules: { isZoomWhole: !isNew, startsWithEffigy: false },
     };
   },
+  // M5-40: whoever is there came to the god, and was theirs from the first day.
+  10: (save) => ({
+    ...save,
+    believer: null,
+    settlements: (save['settlements'] as RawSave[]).map((s) => ({
+      ...s,
+      dryUntil: null,
+      won: s['founded'],
+      cutOff: null,
+    })),
+  }),
 };
 
 /** Up to version 4 a history held these, and everyone who took part had a copy. */

@@ -5,7 +5,7 @@
 
 import { type TimeSpeed, isTimeSpeed } from '../../shared/commands';
 import { MAX_SEED_LENGTH } from '../../shared/seed';
-import type { Tick } from '../../shared/types';
+import { type EntityId, type Tick, entityId } from '../../shared/types';
 import { PLANET_GEN_VERSION, PLANET_GROUND_VERSION } from '../../world/planet';
 import {
   TERRAIN_EDIT_STRIDE,
@@ -54,6 +54,8 @@ export interface SavedCamera {
   readonly distance: number;
   /** Radians, 0 = north. */
   readonly heading: number;
+  /** The player's own tilt, on top of the one of that height (radians). None: that alone. */
+  readonly lean?: number;
 }
 
 /** A saved world of version {@link SAVE_VERSION}: plain data and typed arrays. */
@@ -95,6 +97,11 @@ export interface SaveData {
   /** Since version 10 (M5-39): the highest rank reached, and what the world was made with. */
   readonly rank: Rank;
   readonly rules: WorldRules;
+  /**
+   * Since version 11 (M5-40): `SimView.believer`; with it `Settlement.won` and `cutOff`, and effigies of
+   * level 0, which are of straw.
+   */
+  readonly believer: EntityId | null;
   readonly camera?: SavedCamera;
 }
 
@@ -122,6 +129,7 @@ export function sameSave(a: SaveSource, b: SaveSource): boolean {
     v.prayers === w.prayers &&
     v.rank === w.rank &&
     v.rules === w.rules &&
+    v.believer === w.believer &&
     v.people === w.people &&
     v.settlements === w.settlements &&
     v.weatherMemory === w.weatherMemory &&
@@ -131,7 +139,8 @@ export function sameSave(a: SaveSource, b: SaveSource): boolean {
     c?.lat === d?.lat &&
     c?.lon === d?.lon &&
     c?.distance === d?.distance &&
-    c?.heading === d?.heading
+    c?.heading === d?.heading &&
+    c?.lean === d?.lean
   );
 }
 
@@ -161,6 +170,7 @@ export function captureSave({ view, camera }: SaveSource): SaveData {
     prayers: view.prayers.map(({ event, until }) => ({ event, until })),
     rank: view.rank,
     rules: view.rules,
+    believer: view.believer,
     ...(camera ? { camera } : {}),
   };
 }
@@ -209,6 +219,7 @@ export function savedSimOptions(save: SaveData): SimOptions {
     prayers: save.prayers,
     rank: save.rank,
     rules: save.rules,
+    believer: save.believer,
   };
 }
 
@@ -319,14 +330,15 @@ function readWeather(x: unknown, now: Tick): WeatherMemory | null {
 /** Any fault only loses the view, not the world. */
 function readCamera(x: unknown): SavedCamera | null {
   if (!isObject(x)) return null;
-  const { lat, lon, distance, heading } = x;
+  const { lat, lon, distance, heading, lean } = x;
   const within = (v: unknown, min: number, max: number): v is number =>
     typeof v === 'number' && v >= min && v <= max;
   return within(lat, -Math.PI / 2, Math.PI / 2) &&
     within(lon, -4, 4) &&
     within(distance, 1, 100) &&
-    within(heading, -4, 4)
-    ? { lat, lon, distance, heading }
+    within(heading, -4, 4) &&
+    (lean === undefined || within(lean, -2, 2))
+    ? { lat, lon, distance, heading, ...(lean !== undefined && { lean }) }
     : null;
 }
 
@@ -390,6 +402,10 @@ export function readSave(raw: unknown): SaveReading {
         })),
         rank: isRank(s['rank']) ? s['rank'] : fail('rank'),
         rules: readRules(s['rules']),
+        believer:
+          s['believer'] === null
+            ? null
+            : entityId(whole(s['believer'], 1, nextIds.person - 1, 'believer')),
         ...(camera ? { camera } : {}),
       },
     };

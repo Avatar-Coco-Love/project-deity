@@ -4,9 +4,9 @@
  * "Beliefs".
  */
 
-import type { SeenEvent } from '../../shared/chronicle';
+import { Reading, type SeenEvent } from '../../shared/chronicle';
 import { hashToUnit } from '../../shared/rng';
-import type { Tick } from '../../shared/types';
+import type { EntityId, Tick } from '../../shared/types';
 import { eventInfo } from '../chronicle';
 import { dayOf } from '../clock';
 import {
@@ -19,6 +19,7 @@ import {
 } from '../movement';
 import {
   BELIEFS,
+  type Feelings,
   type FindSeen,
   type People,
   type Person,
@@ -26,13 +27,17 @@ import {
   feelingsOf,
   withBelief,
 } from '../people';
-import { NOTICE } from './params';
+import { DOUBT, NOTICE } from './params';
 import {
+  type Judgement,
   type LivesIn,
   easedOf,
+  isAnswerNear,
   isAnswerTo,
   isReadable,
+  inDoubt,
   nowhere,
+  readBefore,
   readEvent,
   touchOf,
   touchedBy,
@@ -50,6 +55,8 @@ export interface Scene {
   readonly find: FindSeen;
   /** Default: nobody lives in a settlement. */
   readonly livesIn?: LivesIn;
+  /** Whether somebody is of a village that does not believe yet (`DOUBT`, M5-40). Default: nobody. */
+  readonly doubts?: (person: EntityId) => boolean;
 }
 
 /** Another use of the same event and person than the noise of a reading, whose last number is >= 0. */
@@ -73,10 +80,24 @@ export function chanceToNotice(event: SeenEvent, w: Whereabouts, tick: Tick): nu
   return share * Math.max(0, 1 - metres / seenFromM);
 }
 
+export const nobody = (): boolean => false;
+
+/** What somebody who does not believe yet makes of an event: a shrug is as sure as ever. */
+const doubted = (judged: Judgement, felt: Feelings): Judgement =>
+  judged.reading === Reading.Chance
+    ? judged
+    : {
+        ...judged,
+        certainty: Math.max(
+          1,
+          Math.round(judged.certainty * inDoubt(DOUBT.certainty[judged.reading], felt)),
+        ),
+      };
+
 /** Everyone after `event`: whoever took part or noticed it has a belief about it. */
 export function witness(event: SeenEvent, people: People, scene: Scene): People {
   if (!isReadable(event)) return people;
-  const { seed, tick, whereabouts, find, livesIn = nowhere } = scene;
+  const { seed, tick, whereabouts, find, livesIn = nowhere, doubts = nobody } = scene;
   const parts = eventInfo(event.kind).who;
   const tookPart = (p: Person): boolean =>
     event.who.some((id, i) => {
@@ -99,6 +120,7 @@ export function witness(event: SeenEvent, people: People, scene: Scene): People 
       if (!w || hashToUnit(seed, event.id, p.id, NOTICES) >= chanceToNotice(event, w, tick))
         return p;
     }
+    const isDoubter = doubts(p.id);
     const reader = {
       id: p.id,
       traits: p.traits,
@@ -106,9 +128,14 @@ export function witness(event: SeenEvent, people: People, scene: Scene): People 
       touch: touchOf(p, touched),
       eased: easedOf(event, p.id, livesIn),
       prayed: isAnswerTo(event, p, find),
+      ...(isDoubter && {
+        heard: isAnswerNear(event, p.id, find, livesIn),
+        before: readBefore(p, event, find),
+      }),
     };
-    const judged = readEvent(event, reader, seed);
-    if (!judged) return p;
+    const read = readEvent(event, reader, seed);
+    if (!read) return p;
+    const judged = isDoubter ? doubted(read, reader.feelings) : read;
     seen = true;
     const belief = { event: event.id, ...judged, from: null, hops: 0, tick, grown: 0 };
     return withBelief(p, belief, find, day);

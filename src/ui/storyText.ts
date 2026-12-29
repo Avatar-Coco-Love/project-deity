@@ -8,7 +8,7 @@
 import { Author, type ChronicleEvent, EventKind, Reading } from '../shared/chronicle';
 import type { EntityId } from '../shared/types';
 import { eventInfo } from '../sim/chronicle';
-import { Need } from '../sim/daily';
+import { Plea } from '../sim/daily';
 import { type FogView, isRevealedIn } from '../sim/fog';
 import {
   type People,
@@ -39,7 +39,10 @@ interface StoryWords {
 }
 
 /** What people pray for when they lack something (M5-38); one entry for each of `PRAYED_FOR`. */
-export const ASKS_FOR: Readonly<Partial<Record<Need, string>>> = { [Need.Thirst]: 'rain' };
+export const ASKS_FOR: Readonly<Record<Plea, string>> = {
+  [Plea.Water]: 'rain',
+  [Plea.Way]: 'a way to the water',
+};
 
 /** What the ground moved, summed over the dabs: six make a hill, twenty a landmark. */
 const landSize = (metres: number): string =>
@@ -232,6 +235,34 @@ export const STORIES = {
       [Reading.Chance]: 'Thinks it was only the weather.',
     },
   },
+  [EventKind.WayCut]: {
+    told: [
+      'The path to the water slid away.',
+      'The path to the water slid away, and every jar took half a day.',
+      'The hill fell on the path to the water.',
+      'The earth opened between the village and the water.',
+    ],
+    truly: 'The slope on the way to the water is too steep to carry anything over.',
+    thinks: {
+      [Reading.Wrath]: 'Thinks you broke the hill in anger.',
+      [Reading.Neglect]: 'Thinks you could have mended the path and did not.',
+      [Reading.Chance]: 'Thinks slopes slide, and that is all.',
+    },
+  },
+  [EventKind.WayOpened]: {
+    told: [
+      'The way to the water was open again.',
+      'The hill made way, and the path to the water was open again.',
+      'The hill bowed down before them, all the way to the water.',
+      'The hill stood up and walked away from the path to the water.',
+    ],
+    truly: 'The way to the water can be gone again.',
+    thinks: {
+      [Reading.Mercy]: 'Thinks you made them a path.',
+      [Reading.Wonder]: 'Thinks the hills obey you.',
+      [Reading.Chance]: 'Thinks the slope settled by itself.',
+    },
+  },
   [EventKind.Lightning]: {
     told: [
       'Lightning struck the village{n}.',
@@ -273,7 +304,7 @@ export const STORIES = {
       '{0} prayed for {n} until the voice failed.',
       '{0} prayed for {n} for days without food or sleep.',
     ],
-    amount: (need) => ASKS_FOR[need as Need] ?? 'help',
+    amount: (need) => ASKS_FOR[need as Plea] ?? 'help',
     nobody: true,
   },
   [EventKind.PrayerUnanswered]: {
@@ -283,7 +314,7 @@ export const STORIES = {
       '{0} prayed for {n} until the voice failed, and nothing came.',
       '{0} prayed for {n} for days without food or sleep, and nothing came.',
     ],
-    amount: (need) => ASKS_FOR[need as Need] ?? 'help',
+    amount: (need) => ASKS_FOR[need as Plea] ?? 'help',
     nobody: true,
     thinks: {
       [Reading.Neglect]: 'Thinks you heard and did not answer.',
@@ -458,6 +489,10 @@ const REASONS: Readonly<
   },
   [ReadingReason.Prayed]: {
     text: ({ they }) => `because ${they} had prayed for it`,
+    tells: true,
+  },
+  [ReadingReason.Heard]: {
+    text: () => 'because everyone knew who had prayed for it',
     tells: true,
   },
 };

@@ -1,5 +1,6 @@
 import { beforeAll, describe, expect, it } from 'vitest';
 import {
+  DRY_SUMMER,
   type HourReport,
   REPORT_DELAY_TICKS,
   type WeatherMemory,
@@ -100,5 +101,22 @@ describe('the reports of the weather (M5-36)', () => {
   it('are ordinary for whoever has no weather, and refuse one of another grid', () => {
     expect(ordinaryHour(400)).toEqual({ tick: 400, places: [], memory: null });
     expect(() => weather({ tick: 24_400, cells: new Int16Array(12) })).toThrow(RangeError);
+  });
+
+  it('tell of little rain where the summer is dry, until it is over, and nowhere else (M5-40)', () => {
+    const until = START + 6000;
+    const w = weather();
+    w.watch(places.map((p) => (p.id === places[0]?.id ? { ...p, dryUntil: until } : p)));
+    const dry = reportsOf(w, START, START + 12_000);
+    const fell = (all: HourReport[], i: number, from: number, to: number): number =>
+      all.reduce((sum, { tick, places: at }) => {
+        return tick > from && tick <= to ? sum + (at[i]?.rain ?? 0) : sum;
+      }, 0);
+    // At once, also in the hour that has already begun.
+    const share = fell(dry, 0, START, until) / fell(whole, 0, START, until);
+    expect(share).toBeGreaterThan(0.5 * DRY_SUMMER.rain);
+    expect(share).toBeLessThan(2 * DRY_SUMMER.rain);
+    expect(fell(dry, 0, until + 400, 1e9)).toBe(fell(whole, 0, until + 400, 1e9));
+    for (const i of [1, 2]) expect(fell(dry, i, 0, 1e9)).toBe(fell(whole, i, 0, 1e9));
   });
 });

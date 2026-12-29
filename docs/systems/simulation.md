@@ -56,6 +56,32 @@ The planet turns through days and years: the sim owns the world time, render dra
 
 **Not built**: a little noise on the snow line and patchy autumn colours.
 
+## The opening (M5-40, `src/sim/opening/`)
+How a world begins that nobody has seen. Pure functions of planet, seed and first tick; `openGame` in `main.ts` calls them once behind the loading box.
+
+**Interfaces**
+- `OPENINGS: OpeningInfo[] { id, plan }`, the registry; the first is what a new world gets. `planOpening({ world, seed, tick }, id?) -> OpeningPlan | null`; null: the planet has no place for it, and the player raises the first effigy as in M4-02 ("Opening" in [god-powers](god-powers.md)).
+- `OpeningPlan { opening, effigy { position, tick }, place, founded, group, believer, plea, faith }`: plain data. `Sim.begin(plan)` puts it into an empty world that has its planet, and throws in any other.
+- `START_NEEDS: StartNeed[] { plea, share, find(search) -> StartPlace | null }`, the needs a village can start with; every power that can ease something may add one (M5-58: someone lost). `StartPlace { home, sky, dryUntil, cutOff, waterDays, dab }`; `dab` is the one dab of land that would open the way.
+- `SimView.believer` (id, or null in worlds from before), `SettlementView.won` / `controlled` / `cutOff`, and the event `VillageWon { settlementId, tick }`, sent once: what M5-45 hangs its hints on. Nothing is shown for it yet.
+- Numbers in `OPENING` (`params.ts`).
+
+**The lone believer.** A village of 30 to 42 people, there since tick 0, and one of straw outside it.
+- *Why one believes*: two days ago somebody was saved from death (`SavedLife`). The one who was saved took it for the god's mercy (certainty 90, love 45, awe 35) and built the effigy; everyone else from 6 years on is sure it was chance (84-95) and feels 0-4. The believer is 18 to 45 and has a spouse or blood kin in the village, if anyone has.
+- *Where*: the best of 200 start sites (`findStartSites`), only where the sun is well up and stays so for two hours (`OPENING.sun`), **open country before woods**, where trees would hide it all. Of the spots around the village the first is taken with little tree cover at the effigy and behind it, where the camera of the first look stands (`OPENING.effigy.view`); without that the default world opened on treetops. The effigy stands 80 to 150 m from the middle, on gentle ground with a path to it, if possible with nothing between it and the village.
+- *What they need* is looked for in an order drawn from the seed (`share`: water 1, way 2; the way first because it is true so rarely), and the first that is true somewhere is taken:
+  - **Dry spell** (`Plea.Water`): the rain has failed for 1.5 days, water for 0.6 days is left, and it is not a desert (250 mm a year). A shower over the village eases it.
+  - **Cut off** (`Plea.Way`): steep ground on the way to the water ("The way to the water" in [people](people.md)), and *one* dab of 5 faith opens it. Looked for on 16 m steps of height first, then checked on the ground people walk on. Only places are looked at that one dab can open: not too steep, a flat home 5 to 45 m above them, no deep woods. The search has an effort it may spend (`cutOff.effort`), counted and not timed, so the outcome is the same on every phone. True for 5 of the seeds 1 to 100; more effort finds more and costs loading time.
+- **The summer stays dry** around the village for 6.5 days (`dryUntil`, "A dry summer" in [weather](weather.md)), after either need. Real weather ended a plain dry spell on the first or second day on many seeds, and then love had nothing left to give.
+- *Faith* 50: two showers or ten dabs.
+- **The first look**: `comeDownView` (as low as a whisper sees, over the effigy toward the village). `?view=` keeps its camera.
+
+**No dead end.** Who goes to the effigy: everyone at 20 devotion or more, and if nobody is, the adult who doubts least. They pray there, so there is always somebody to help. Without an effigy one can be raised at any rank (M5-39).
+
+**Saved worlds** keep what they have: the arrival of M5-03 stays for a world with an effigy and no village.
+
+**Cost** (2026-12-29, VM, headless Chromium, 18 loads each of this and of the version before M5-40): the plan 220 to 490 ms on the main thread behind the loading box (median 400; 120 once the code is warm), about 110 ms for the start sites, which the old start looked for too, and 200 to 300 where the search for a cut-off way comes first. The longest task of a load is 455 ms instead of 412 (medians), until the player sees the world 4.3 s instead of 4.7 s, as the low first view has less to draw. Start view: 65,000 to 116,000 triangles, 33 to 40 draw calls.
+
 ## Where people think
 **Decided in D-01 (2026-12-26), not built.** The owner prefers people's thinking off the main thread, settled early. Compared for 150 people with records:
 

@@ -35,15 +35,33 @@ import {
 } from '../people';
 import { SETTLEMENT_PARAMS } from './params';
 import { type Hands, RESOURCES, Resource, broughtStocks, flowOf, storeOf } from './resources';
-import { type Settlement, type SettlementView, Stage } from './settlement';
+import { type CutOff, type Settlement, type SettlementView, Stage } from './settlement';
 import { type SettlementWorld, type SiteSearch, findSite, isHomeDry, isWithin } from './site';
-import { ORDINARY, type ShowerHour, type Sky, newSky, skyAfter, thirstOf, waterShare } from './sky';
+import {
+  DRY,
+  ORDINARY,
+  type ShowerHour,
+  type Sky,
+  newSky,
+  skyAfter,
+  thirstOf,
+  waterShare,
+} from './sky';
 
 /**
  * What a group without a home is doing: `coming` = on its way, `noSite` = there is no place for it
  * near any effigy, until the land, the fog or the effigies change.
  */
 export type Settling = 'coming' | 'noSite' | null;
+
+/** What `SettlementSystem.begin` puts into an empty world (M5-40). */
+export interface FirstVillage extends Pick<Settlement, 'founded' | 'sky' | 'dryUntil' | 'cutOff'> {
+  /** As made for tick 0. */
+  readonly group: Group;
+  readonly home: SurfacePoint;
+  /** Water in the store, in days of need. */
+  readonly waterDays: number;
+}
 
 export interface SettlementSystem {
   /** Everyone, a new object whenever it changes. */
@@ -58,6 +76,14 @@ export interface SettlementSystem {
   prepare(): void;
   /** Called at every tick the clock reaches. Returns the settlement that found its place now. */
   advance(tick: Tick): SettlementView | null;
+  /** A village is there from the start, with everyone in it (M5-40). Only in an empty world. */
+  begin(village: FirstVillage): SettlementView;
+  /** They believe: from now on they are the god's (M5-40). */
+  win(id: EntityId, tick: Tick): void;
+  /** The way to the water can be gone again: they tell of it (M5-40). */
+  openWay(id: EntityId, tick: Tick): void;
+  /** It is still cut off, but another way now. */
+  moveWay(id: EntityId, way: Pick<CutOff, 'brought' | 'at' | 'to'>, tick: Tick): void;
   /** What the sky did over the settlements in an hour, which takes effect at `tick` (M5-36). */
   weathered(hour: HourReport, tick: Tick): void;
   /**
@@ -134,15 +160,18 @@ export function createSettlementSystem(options: SettlementSystemOptions): Settle
   };
   /** Ages count from the last step on, so a saved world shows the same as the one it was. */
   const lastStep = (tick: Tick): Tick => tick - (tick % stepTicks);
-  const shareOf = ({ sky }: Settlement, resource: number): number =>
-    resource === Resource.Water ? waterShare(sky) : 1;
+  const shareOf = ({ sky, cutOff }: Settlement, resource: number): number => {
+    if (resource !== Resource.Water) return 1;
+    // What falls on the roofs needs no way.
+    return waterShare(sky) * (cutOff && sky.rain === null ? cutOff.brought / 100 : 1);
+  };
   const viewOf = (s: Settlement, tick: Tick): SettlementView => {
     const hands = handsOf(s.members, lastStep(tick));
     const stores = RESOURCES.map((r, i) => {
       const stock = s.stocks[i] as number;
       return storeOf(stock, flowOf(r, stock, hands, shareOf(s, i)));
     });
-    return Object.freeze({ ...s, controlled: true, stores: Object.freeze(stores) });
+    return Object.freeze({ ...s, controlled: s.won !== null, stores: Object.freeze(stores) });
   };
 
   let now = options.startTick;
@@ -185,7 +214,7 @@ export function createSettlementSystem(options: SettlementSystemOptions): Settle
   };
 
   /** A group comes at `tick` with its past, under names that nobody had before. */
-  const arrive = (group: Group, tick: Tick): void => {
+  const arrive = (group: Group, tick: Tick): Group => {
     const { persons, dead, houses } = group.people;
     const arrived = moveGroup(group, {
       ticks: tick,
@@ -195,6 +224,7 @@ export function createSettlementSystem(options: SettlementSystemOptions): Settle
     });
     chronicle.adopt(arrived.events);
     setPeople(arrived.people);
+    return arrived;
   };
 
   /** It happened to everyone who lives there. */
@@ -215,6 +245,19 @@ export function createSettlementSystem(options: SettlementSystemOptions): Settle
         members.has(p.id) ? { ...p, history: remember(p.history, event.id, find) } : p,
       ),
     });
+  };
+
+  /** `by` gives the new record of one of them; null: it stays. */
+  const replace = (
+    id: EntityId,
+    by: (s: SettlementView) => Settlement | null,
+    tick: Tick,
+  ): void => {
+    const next = settlements.map((s) => {
+      const record = s.id === id ? by(s) : null;
+      return record ? viewOf(record, tick) : s;
+    });
+    if (next.some((s, i) => s !== settlements[i])) settlements = Object.freeze(next);
   };
 
   /** Everyone uses and gathers for the step that ends at `tick`. */
@@ -329,7 +372,10 @@ export function createSettlementSystem(options: SettlementSystemOptions): Settle
       const home = findHome(world, tick);
       if (!home) return null;
       if (homeless) {
-        const settled = viewOf({ ...recordOf(homeless), home, sky: newSky(tick) }, tick);
+        const settled = viewOf(
+          { ...recordOf(homeless), home, sky: newSky(tick), cutOff: null },
+          tick,
+        );
         settlements = Object.freeze(settlements.map((s) => (s === homeless ? settled : s)));
         tellOfSettling(settled, home, tick);
         return settled;
@@ -341,7 +387,8 @@ export function createSettlementSystem(options: SettlementSystemOptions): Settle
       const first = viewOf(
         {
           ...{ id: ids.take('settlement'), stage: Stage.Band, home, founded: tick },
-          ...{ members, stocks, sky: newSky(tick) },
+          // They came to the god.
+          ...{ members, stocks, sky: newSky(tick), dryUntil: null, won: tick, cutOff: null },
         },
         tick,
       );
@@ -349,12 +396,48 @@ export function createSettlementSystem(options: SettlementSystemOptions): Settle
       tellOfSettling(first, home, tick);
       return first;
     },
+    begin({ group, home, founded, sky, dryUntil, waterDays, cutOff }) {
+      // What they lived through ended at tick 0, like the past of every group.
+      const { people: arrived } = arrive(group, 0);
+      const members = Object.freeze(arrived.persons.map((p) => p.id));
+      const stocks = broughtStocks(handsOf(members, now)).map((units, i) =>
+        i === Resource.Water ? Math.round(units * waterDays) : units,
+      );
+      const village = viewOf(
+        {
+          ...{ id: ids.take('settlement'), stage: Stage.Band, home, founded, members },
+          ...{ stocks: Object.freeze(stocks), sky, dryUntil, won: null, cutOff },
+        },
+        now,
+      );
+      settlements = Object.freeze([village]);
+      return village;
+    },
+    win(id, tick) {
+      replace(id, (s) => (s.won === null ? { ...recordOf(s), won: tick } : null), tick);
+    },
+    openWay(id, tick) {
+      const s = settlements.find((x) => x.id === id);
+      if (!s?.cutOff) return;
+      const { since } = s.cutOff;
+      replace(id, (x) => ({ ...recordOf(x), cutOff: null }), tick);
+      const cut = chronicle.chronicle.events.find(
+        (e) => e.kind === EventKind.WayCut && e.who[0] === id && e.tick === since,
+      );
+      tellAnswer(s, {
+        ...{ tick, kind: EventKind.WayOpened, by: Author.God, at: s.cutOff.at, who: [id] },
+        ...{ numbers: [], cause: cut?.id ?? null },
+      });
+    },
+    moveWay(id, way, tick) {
+      replace(id, (s) => s.cutOff && { ...recordOf(s), cutOff: { ...s.cutOff, ...way } }, tick);
+    },
     weathered(hour, tick) {
       const next = settlements.map((s) => {
         if (!s.home) return s;
         // An hour that was not watched as a whole was an ordinary one, but for the showers.
         const watched = isWatched(s.sky, hour.tick) && hour.places.find((p) => p.id === s.id);
-        const here = watched || ORDINARY;
+        const here = watched || (isDrySummer(s, hour.tick) ? DRY : ORDINARY);
         const sky = skyAfter(s.sky, here, tick, options.rainAt?.(s.home, tick));
         if (sky === s.sky) return s;
         tellOfSky(s, s.sky, sky, here.storm, tick);
@@ -390,7 +473,7 @@ export function createSettlementSystem(options: SettlementSystemOptions): Settle
       for (const s of settlements) {
         if (!s.home || isHomeDry(w, s.home)) continue;
         const home = findSite(search(w, s), s.home);
-        const moved = viewOf({ ...recordOf(s), home, sky: newSky(now) }, now);
+        const moved = viewOf({ ...recordOf(s), home, sky: newSky(now), cutOff: null }, now);
         settlements = Object.freeze(settlements.map((x) => (x === s ? moved : x)));
         gone.push(moved);
       }
@@ -414,8 +497,11 @@ export function createSettlementSystem(options: SettlementSystemOptions): Settle
   };
 }
 
+const isDrySummer = ({ dryUntil }: Settlement, tick: Tick): boolean =>
+  dryUntil !== null && tick < dryUntil;
+
 /** What is saved of a settlement. */
 export function recordOf(s: Settlement): Settlement {
-  const { id, stage, home, founded, members, stocks, sky } = s;
-  return { id, stage, home, founded, members, stocks, sky };
+  const { id, stage, home, founded, members, stocks, sky, dryUntil, won, cutOff } = s;
+  return { id, stage, home, founded, members, stocks, sky, dryUntil, won, cutOff };
 }

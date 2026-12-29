@@ -5,6 +5,7 @@
  */
 
 import type { Tick } from '../../shared/types';
+import { DRY_SUMMER } from '../weather/params';
 import type { PlaceHour } from '../weather/report';
 import { SKY } from './params';
 
@@ -25,6 +26,9 @@ export const newSky = (since: Tick): Sky =>
 
 /** An hour in which nothing was out of the ordinary. */
 export const ORDINARY: Omit<PlaceHour, 'id'> = Object.freeze({ rain: 100, fell: 0, storm: 0 });
+
+/** An ordinary hour of a dry summer (M5-40). */
+export const DRY: typeof ORDINARY = Object.freeze({ ...ORDINARY, rain: 100 * DRY_SUMMER.rain });
 
 /**
  * What showers of the god add to an hour (M5-37), of which the weather knows nothing; null: none.

@@ -33,9 +33,20 @@ import {
   hasRoomFor,
   withBelief,
 } from '../people';
-import { READING, RUMOUR } from './params';
-import { easedOf, isAnswerTo, isKin, nowhere, readEvent, touchOf, touchedBy } from './reading';
-import type { Scene } from './witness';
+import { DOUBT, READING, RUMOUR } from './params';
+import {
+  easedOf,
+  inDoubt,
+  isAnswerNear,
+  isAnswerTo,
+  isKin,
+  readBefore,
+  nowhere,
+  readEvent,
+  touchOf,
+  touchedBy,
+} from './reading';
+import { type Scene, nobody } from './witness';
 
 /** Other uses of the same numbers than the noise of a reading and the chance to notice. */
 const Use = { Listener: -2, Growth: -3 } as const;
@@ -77,9 +88,11 @@ function hear(
   teller: Person,
   listener: Person,
   people: People,
-  { seed, tick, find, livesIn = nowhere }: Omit<Scene, 'whereabouts'>,
+  { seed, tick, find, livesIn = nowhere, doubts = nobody }: Omit<Scene, 'whereabouts'>,
 ): Hearing {
-  const trust = trustIn(teller, listener, people.feuds);
+  const isDoubter = doubts(listener.id);
+  const doubt = isDoubter ? inDoubt(DOUBT.trust, feelingsOf(listener, find, dayOf(tick))) : 1;
+  const trust = trustIn(teller, listener, people.feuds) * doubt;
   if (trust < RUMOUR.trust.least) return { listener, heard: 'doubted' };
   const day = dayOf(tick);
   const own = listener.beliefs.find((b) => b.event === event.id);
@@ -114,6 +127,10 @@ function hear(
       touch: touchOf(listener, touchedBy(event, people, livesIn)),
       eased: easedOf(event, listener.id, livesIn),
       prayed: isAnswerTo(event, listener, find),
+      ...(isDoubter && {
+        heard: isAnswerNear(event, listener.id, find, livesIn),
+        before: readBefore(before, event, find),
+      }),
     },
     seed,
     told.reading,

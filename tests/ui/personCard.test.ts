@@ -16,6 +16,7 @@ import {
   type EventKindInfo,
   type FogView,
   Need,
+  Plea,
   type People,
   type Person,
   Reading,
@@ -518,6 +519,21 @@ describe('prayers (M5-38)', () => {
       'Ana prays for rain. Rain over the village (20 faith) would help.',
     );
     expect(rows([open(1, prayed.id), open(2, eid(9))])[0]?.value).toMatch(/^Ana and Bor pray for/);
+  });
+
+  it('says what would open a way to the water (M5-40)', () => {
+    const need = Plea.Way;
+    const cut = land(1, {
+      kind: EventKind.WayCut,
+      by: Author.Nature,
+      who: [pid(1)],
+      numbers: [50],
+    });
+    const asks = { ...prayed, numbers: [need], cause: cut.id };
+    expect(prayerOf({ events: [cut, asks], prayers: [{ ...open(1, asks.id), need }] })).toBe(
+      'Prays to you for a way to the water. ' +
+        'Lowering or raising the land where the path is too steep (5 faith) would help.',
+    );
   });
 
   it('tells the player of the first prayer and of the answer, once each', () => {
