@@ -518,6 +518,14 @@ Design: "Fog of war" and "Save system" in ARCHITECTURE.md; followers do not exis
   Depends on: M5-40 (done).
   Done (2026-12-29): a hold on somebody lifts them, the finger carries them over the ground, the edge of the screen moves the camera on, and letting go sets them down or puts them back ("The hand" in [god-powers](../systems/god-powers.md)). Being carried is one small event that people read; "someone lost" is the third need a world can begin with (42 of 100 seeds), solved for no faith, with its own lines and marks. Save version 13. Lifting alone wins no village ("Can a village be won?" in [chronicle](../systems/chronicle.md)).
 
+- [x] **M5-09 - Person sheet and history**
+  Goal: tap anyone and read their life.
+  Acceptance: the card of M5-35 also shows the job; swipe up for the full sheet described in DESIGN.md, in the tabs Now, Body, Mind, Family, Faith and Life, with all beliefs, the history and where each feeling comes from; events turned into sentences only when shown; names are links; favourites. Tests: sentence for every event kind, readable on a phone.
+  Notes: picking, the small card and the chain of who told whom are done (M5-35, `ui/personCard.ts`; `STORIES` in `ui/storyText.ts` has a sentence for every event kind). Left by M5-35: a mark in the world on whom the open card is about, and a way to bring the camera to them.
+  Depends on: M5-35; shows more as later tasks land.
+  Done (2026-12-29): the full sheet with six tabs, links to everybody including ancestors and the way back, favourites (saved, version 15), a mark over whom the card is about and the button Show ("The full sheet" in [chronicle](../systems/chronicle.md), "Favourites" in [people](../systems/people.md)).
+  Left over: the job, as nobody has one (M5-06); notices about favourites (M5-14); a mood, once there is one (M5-43); whether it reads well on a phone (M5-46, M5-41).
+
 - [x] **M5-59 - Lift trees**
   Goal: pull up a tree and make something of it.
   Acceptance: a hold on a tree near the camera lifts it; set down at the store of a settlement it becomes wood there, elsewhere it lies or is put back; what was taken stays gone (a saved, capped list beside the generated plants, which never change); witnesses read it by who they are; a need "no wood" joins the registry of M5-40. Tests: picking a tree, wood gained once, caps, saves, determinism.

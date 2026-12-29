@@ -71,7 +71,7 @@ export type CardView = Pick<
   SimView,
   'people' | 'chronicle' | 'whereabouts' | 'settlements' | 'fog' | 'tick' | 'prayers'
 > &
-  Partial<Pick<SimView, 'held'>>;
+  Partial<Pick<SimView, 'held' | 'favourites'>>;
 
 /** What can be open. */
 export type Step =
@@ -85,8 +85,16 @@ export type Step =
        * only while this falls, as in `chainOf`.
        */
       readonly via: number | null;
+      /** The full sheet is open at this tab (M5-09); left out: the small card. */
+      readonly tab?: SheetTab;
     }
-  | { readonly at: 'people'; readonly settlement: EntityId };
+  | { readonly at: 'people'; readonly settlement: EntityId }
+  /** Whom the player has marked (M5-09). */
+  | { readonly at: 'favourites' };
+
+/** The tabs of the full sheet (M5-09), in this order. */
+export const SHEET_TABS = ['now', 'body', 'mind', 'family', 'faith', 'life'] as const;
+export type SheetTab = (typeof SHEET_TABS)[number];
 
 export interface CardLine {
   readonly label: string;
@@ -109,18 +117,23 @@ export interface PersonCard {
 export interface PeopleCard {
   readonly kind: 'people';
   readonly title: string;
+  /** In place of the rows, if there are none. */
+  readonly empty?: string;
+  /** The list belongs to a place whose card opens again on the way back. */
+  readonly hasPlace: boolean;
   readonly rows: readonly {
     readonly id: EntityId;
     readonly name: string;
     readonly text: string;
+    readonly isFavourite: boolean;
   }[];
 }
 
 export type OpenCard = PersonCard | PeopleCard;
 
-const TRAIL_ENDS = 'The trail ends here.';
+export const TRAIL_ENDS = 'The trail ends here.';
 
-const capital = (s: string): string => s.charAt(0).toUpperCase() + s.slice(1);
+export const capital = (s: string): string => s.charAt(0).toUpperCase() + s.slice(1);
 
 /** `Oda Heron`: a house is the family name. */
 export function fullName({ name, house }: Kin, { houses }: Pick<People, 'houses'>): string {
@@ -180,7 +193,7 @@ function hourText({ act, block }: Doing, age: number): string {
 
 const pose = createWalkPose();
 
-function isOutOfSight(w: Whereabouts, { fog, tick }: CardView): boolean {
+export function isOutOfSight(w: Whereabouts, { fog, tick }: CardView): boolean {
   const { x, y, z } = walkPose(w.walk, tick, pose);
   return !isRevealedIn(fog, x, y, z);
 }
@@ -215,7 +228,7 @@ export function doingText(
 }
 
 /** `64 of 100, mostly awe`. */
-function devotionText(person: Person, { chronicle, tick }: CardView): string {
+export function devotionText(person: Person, { chronicle, tick }: CardView): string {
   // Of this one only: `SimView.feelings` works out everyone's.
   const felt = feelingsOf(person, (id) => findEvent(chronicle, id), dayOf(tick));
   const points = Math.round(devotion(felt));
@@ -245,7 +258,7 @@ export function heaviestBelief(
   return heaviest;
 }
 
-function agoText(days: number): string {
+export function agoText(days: number): string {
   if (days <= 0) return 'today';
   if (days === 1) return 'yesterday';
   if (days < YEAR_LENGTH_DAYS) return `${days} days ago`;
@@ -282,7 +295,7 @@ export function whereText(at: SurfacePoint, home: SurfacePoint): string {
   return `${far} ${WINDS[(eighth + 8) % 8] ?? ''} of the village`;
 }
 
-const homeOf = (id: EntityId, { settlements }: CardView): SurfacePoint | null =>
+export const homeOf = (id: EntityId, { settlements }: CardView): SurfacePoint | null =>
   settlements.find((s) => s.members.includes(id))?.home ?? null;
 
 /** What truly happened, who did it, where and when; or that it is under the fog. */
@@ -356,14 +369,33 @@ export function prayerNotice(
   return { text, reload: false };
 }
 
-/** What somebody prays for, or what came of their last prayer; null: nothing of late (M5-38). */
-function prayerLine(person: Person, { chronicle, prayers, tick }: CardView): CardLine | null {
-  const find = (id: EventId) => findEvent(chronicle, id);
-  const own = [...person.history]
+/** What they have prayed for, as far as it is remembered, the latest first. */
+export function prayersOf(
+  person: Pick<Person, 'id' | 'history'>,
+  { chronicle }: Pick<CardView, 'chronicle'>,
+): readonly ChronicleEvent[] {
+  return [...person.history]
     .reverse()
-    .map(find)
-    .find((e) => e?.kind === EventKind.Prayed && e.who[0] === person.id);
-  if (!own || tick - own.tick > PRAYER_TOLD_TICKS) return null;
+    .map((id) => findEvent(chronicle, id))
+    .filter((e) => e !== undefined)
+    .filter((e) => e.kind === EventKind.Prayed && e.who[0] === person.id);
+}
+
+/** What somebody prays for, or what came of their last prayer; null: nothing of late (M5-38). */
+function prayerLine(person: Person, view: CardView): CardLine | null {
+  const [own] = prayersOf(person, view);
+  return own && view.tick - own.tick <= PRAYER_TOLD_TICKS ? toldPrayer(own, person, view) : null;
+}
+
+/** One of `prayersOf`: what for, and what would help or what came of it. */
+export function toldPrayer(
+  own: ChronicleEvent,
+  person: Person,
+  { chronicle, prayers, tick }: CardView,
+  /** Their next prayer for the same: what came after it answered that one. */
+  next: EventId | null = null,
+): CardLine {
+  const find = (id: EventId) => findEvent(chronicle, id);
   const need = own.numbers[0] as Plea;
   const what = ASKS_FOR[need] ?? 'help';
   const line = (text: string): CardLine => ({
@@ -376,7 +408,11 @@ function prayerLine(person: Person, { chronicle, prayers, tick }: CardView): Car
   }
   const when = agoText(dayOf(tick) - dayOf(own.tick));
   const came = chronicle.events.some(
-    (e) => e.cause !== null && isAnswerTo(e, person, find) && e.id > own.id,
+    (e) =>
+      e.cause !== null &&
+      e.id > own.id &&
+      (next === null || e.id < next) &&
+      isAnswerTo(e, person, find),
   );
   return line(`Prayed to you for ${what} ${when}, and ${came ? 'it came' : 'nothing came'}.`);
 }
@@ -399,7 +435,12 @@ export function prayerRows(
 }
 
 /** Whom they have the story from, and on to them. */
-function sourceLine(person: Person, belief: Belief, trail: number | null, { people }: CardView) {
+export function sourceLine(
+  person: Person,
+  belief: Belief,
+  trail: number | null,
+  { people }: CardView,
+): CardLine {
   const label = 'Source';
   const { from, hops } = belief;
   // Whom they have it from now is another story than the one that was followed.
@@ -477,8 +518,42 @@ function deadCard(dead: Dead, step: Step & { at: 'person' }, view: CardView): Pe
   };
 }
 
+/** A line of a list: who, how old, and what they do or that they are dead. */
+function peopleRow(kin: Kin, w: Whereabouts | undefined, view: CardView): PeopleCard['rows'][0] {
+  const { people, tick, favourites = [] } = view;
+  const dead = people.dead.find((d) => d.id === kin.id);
+  const name = fullName(kin, people);
+  return {
+    id: kin.id,
+    name: dead ? name : `${name}, ${ageAt(kin, tick)}`,
+    text: dead ? `Died at ${ageAt(dead, dead.death)}` : capital(actText(w, view)),
+    isFavourite: favourites.includes(kin.id),
+  };
+}
+
+/** Whom the player has marked, in that order (M5-09). */
+function favouritesCard(view: CardView): PeopleCard {
+  const { people, whereabouts, favourites = [] } = view;
+  return {
+    kind: 'people',
+    title: 'Favourites',
+    empty: 'Nobody yet. Tap the star on the card of somebody you want to find again.',
+    hasPlace: false,
+    rows: favourites
+      .map((id) => findKin(people, id))
+      .filter((kin) => kin !== undefined)
+      .map((kin) =>
+        peopleRow(
+          kin,
+          whereabouts.find((w) => w.id === kin.id),
+          view,
+        ),
+      ),
+  };
+}
+
 function peopleCard(settlement: Settlement, view: CardView): PeopleCard {
-  const { people, whereabouts, tick } = view;
+  const { people, whereabouts } = view;
   const places = new Map(whereabouts.map((w) => [w.id, w]));
   const members = new Set(settlement.members);
   // Families together, the eldest first: that order holds while people come and go.
@@ -488,11 +563,8 @@ function peopleCard(settlement: Settlement, view: CardView): PeopleCard {
   return {
     kind: 'people',
     title: persons.length === 1 ? '1 person' : `${persons.length} people`,
-    rows: persons.map((p) => ({
-      id: p.id,
-      name: `${fullName(p, people)}, ${ageAt(p, tick)}`,
-      text: capital(actText(places.get(p.id), view)),
-    })),
+    hasPlace: true,
+    rows: persons.map((p) => peopleRow(p, places.get(p.id), view)),
   };
 }
 
@@ -510,6 +582,8 @@ export function openCard(step: Step, view: CardView): OpenCard | null {
       const settlement = view.settlements.find((s) => s.id === step.settlement);
       return settlement ? peopleCard(settlement, view) : null;
     }
+    case 'favourites':
+      return favouritesCard(view);
     default:
       return assertNever(step);
   }
@@ -517,6 +591,7 @@ export function openCard(step: Step, view: CardView): OpenCard | null {
 
 /** Where `Back` leads: `Oda`, `people`. */
 export function stepName(step: Step, { people }: Pick<CardView, 'people'>): string {
+  if (step.at === 'favourites') return 'favourites';
   return step.at === 'people' ? 'people' : (findKin(people, step.id)?.name ?? 'someone');
 }
 

@@ -8,7 +8,7 @@ import type { HoldPlace } from './render/pointing';
 import { parseWorldSeed } from './shared/seed';
 import { beliefList } from './ui/beliefList';
 import { createBelieverButton } from './ui/believerButton';
-import { wayToBeliever } from './ui/believerFlow';
+import { type WayBack, wayToBeliever, wayToPerson } from './ui/believerFlow';
 import { createCameraControl } from './ui/cameraControl';
 import { createCameraSetting } from './ui/cameraSetting';
 import { createCompass } from './ui/compass';
@@ -39,8 +39,9 @@ import { createPerfHud, type PerfHud } from './ui/perfHud';
 import { type CardView, prayerNotice, prayerRows, villageBeliefRows } from './ui/personCard';
 import { PersonFlow } from './ui/personFlow';
 import { createPersonPanel } from './ui/personPanel';
+import { FULL_NOTICE, createFavouritesButton } from './ui/favouritesButton';
 import { placeCard, placeKind, unexploredCard } from './ui/placeCard';
-import { createPointer } from './ui/pointer';
+import { CARD_LOOK, cardRoom, createPointer } from './ui/pointer';
 import { type PowerId, powerOffers, powersIn } from './ui/powers';
 import {
   placeRejectionText,
@@ -183,7 +184,7 @@ const panel = createInspectorPanel(document.body, {
 });
 
 // The card of a person (M5-35): a tap on somebody, or the list of people on the settlement's card.
-const personFlow = new PersonFlow();
+const personFlow = new PersonFlow(() => developer.on);
 /** The place whose card led to the people: back from their list it opens again. */
 let cameFrom: SurfaceHit | null = null;
 const closePerson = (): void => {
@@ -195,8 +196,24 @@ const personPanel = createPersonPanel({
   onFollow: (step) => personFlow.follow(step),
   onFollowCamera: () => {
     const { person } = personFlow;
-    scene.follow(person === scene.followed ? null : person);
+    const follows = person !== scene.followed;
+    scene.follow(follows ? person : null);
+    // The sheet covers whom the camera goes to.
+    if (follows) personFlow.collapse();
   },
+  onShow: () => {
+    const { person } = personFlow;
+    if (person !== null) goTo(wayToPerson(person, sim.getView(), (id) => scene.placeOf(id)));
+  },
+  onFavourite: () => {
+    const { person } = personFlow;
+    if (person === null) return;
+    const on = !sim.getView().favourites.includes(person);
+    sim.enqueue({ type: 'SetFavourite', person, on });
+  },
+  onExpand: () => personFlow.expand(),
+  onCollapse: () => personFlow.collapse(),
+  onTab: (tab) => personFlow.showTab(tab),
   onBack: () => {
     if (personFlow.back()) return;
     const place = cameFrom && scene.snapToSurface(cameFrom);
@@ -218,6 +235,8 @@ const updatePerson = (nowMs: number): void => {
   const { person } = personFlow;
   const canFollow = person !== null && scene.canFollow(person);
   personPanel.setFollowed(canFollow ? scene.followed === person : null);
+  personPanel.setLiving(sim.getView().people.persons.some((p) => p.id === person));
+  personPanel.setFavourite(person === null ? null : sim.getView().favourites.includes(person));
   cardStats.record(nowMs, performance.now() - t0);
 };
 /** What a village believes, worked out again only when something of it has changed. */
@@ -393,13 +412,26 @@ const pointer = createPointer(() => {
   // From so high whoever is lost is seen, and one finger carries them home.
   if (at) scene.flyTo({ at, rangeM: isLost ? 60 : isPerson ? 25 : 60 });
 });
-const believerButton = createBelieverButton(() => {
-  const way = wayToBeliever(sim.getView(), (id) => scene.placeOf(id));
+/** Flies there and says why nobody is to be seen, if so. */
+const goTo = (way: WayBack | null): void => {
   if (!way) return;
+  personFlow.collapse();
   scene.flyTo(way);
   const { notice } = way;
   if (notice && !news.some((n) => n.notice.text === notice.text)) tell(notice);
-});
+};
+const believerButton = createBelieverButton(() =>
+  goTo(wayToBeliever(sim.getView(), (id) => scene.placeOf(id))),
+);
+/** Over whom the open card is about, or the way to them (M5-09). */
+const cardPointer = createPointer(
+  () => {
+    const { person } = personFlow;
+    if (person !== null) goTo(wayToPerson(person, sim.getView(), (id) => scene.placeOf(id)));
+  },
+  document.body,
+  CARD_LOOK,
+);
 /** The words of the moment the village is won, while they wait to be read. */
 let won: WonText | null = null;
 const wonCard = createWonCard({
@@ -454,6 +486,16 @@ const updatePointer = (nowMs: number): void => {
   const place =
     isFree && target && !isInHand ? scene.locate(isPerson ? target.person : target.at) : null;
   pointer.update(place, isPerson);
+  const { person } = personFlow;
+  const room =
+    playing && person !== null
+      ? cardRoom(personFlow.isFull, window.innerWidth, window.innerHeight)
+      : null;
+  cardPointer.update(
+    room && person !== null ? scene.locate(person) : null,
+    true,
+    room ?? undefined,
+  );
   pointStats.record(nowMs, performance.now() - t0);
 };
 
@@ -681,7 +723,11 @@ const cancelLift = (): void => {
   showRing();
 };
 window.addEventListener('keydown', (e) => {
-  if (e.key === 'Escape' && lift.carried) cancelLift();
+  if (e.key !== 'Escape') return;
+  // One thing at a time: whom the hand has, the sheet, the card.
+  if (lift.carried) cancelLift();
+  else if (personFlow.isFull) personFlow.collapse();
+  else if (personFlow.isOpen) closePerson();
 });
 window.addEventListener('blur', cancelLift);
 let liftFrameMs = 0;
@@ -732,8 +778,11 @@ sim.on('TerrainEdited', (e) => {
 });
 sim.on('CommandRejected', ({ command, reason }) => {
   const now = performance.now();
-  if (command.type === 'LiftPerson' || command.type === 'LiftTree') lift.refused(true, reason, now);
-  else if (command.type === 'SetDownPerson' || command.type === 'SetDownTree') {
+  if (command.type === 'SetFavourite') {
+    if (reason === 'full') tell(FULL_NOTICE);
+  } else if (command.type === 'LiftPerson' || command.type === 'LiftTree') {
+    lift.refused(true, reason, now);
+  } else if (command.type === 'SetDownPerson' || command.type === 'SetDownTree') {
     lift.refused(false, reason, now);
   } else if (command.type !== 'CastMiracle') effigyFlow.answered(reason, now);
   else if (isShapeLand(command.miracle)) shapeFlow.answered(command.miracle, reason, now);
@@ -1153,6 +1202,15 @@ createCameraControl({
   menu: menu.groups.camera,
 });
 createHintControl(hints, menu.groups.display);
+createFavouritesButton({
+  menu: menu.groups.people,
+  onOpen: () => {
+    menu.close();
+    closeInspector();
+    closePerson();
+    personFlow.openFavourites();
+  },
+});
 createQualityControl({
   setting: quality,
   onChange: (value) => scene.setQuality(value),

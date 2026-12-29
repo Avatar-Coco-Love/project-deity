@@ -1,18 +1,26 @@
 /**
  * Which card of a person is open and how the player got there (M5-35): a tap opens one, the name of
- * a teller leads on, `back` returns step by step. Pure state (no DOM), tested. The card is written
+ * a teller leads on, `back` returns step by step. The full sheet (M5-09) is the same step with a tab. Pure state (no DOM), tested. The card is written
  * a few times a second at most, and nothing is done while none is open.
  */
 
 import type { EventId } from '../shared/chronicle';
 import type { EntityId } from '../shared/types';
-import { type CardView, type OpenCard, type Step, openCard, stepName } from './personCard';
+import {
+  type CardView,
+  type OpenCard,
+  type SheetTab,
+  type Step,
+  openCard,
+  stepName,
+} from './personCard';
+import { type PersonSheet, openSheet } from './personSheet';
 
 /** The open card is written again at most this often (ms). */
 export const CARD_REFRESH_MS = 250;
 
 export interface ShownCard {
-  readonly card: OpenCard;
+  readonly card: OpenCard | PersonSheet;
   /** What `back` leads to; null: to where the player came from. */
   readonly back: string | null;
   /** Another card than before, not a new state of the same one. */
@@ -20,11 +28,19 @@ export interface ShownCard {
 }
 
 export class PersonFlow {
+  readonly #isDeveloper: () => boolean;
   #steps: Step[] = [];
-  #card: OpenCard | null = null;
+  /** The tab that was open last: the next sheet opens there. */
+  #tab: SheetTab = 'now';
+  #card: OpenCard | PersonSheet | null = null;
   #turned = false;
   #view: CardView | null = null;
   #writtenAt = -Infinity;
+
+  /** `isDeveloper`: whether the sheet shows bare numbers. */
+  constructor(isDeveloper: () => boolean = () => false) {
+    this.#isDeveloper = isDeveloper;
+  }
 
   get isOpen(): boolean {
     return this.#steps.length > 0;
@@ -38,7 +54,13 @@ export class PersonFlow {
 
   /** The story on the open card of a person, once it is written. */
   get story(): EventId | null {
-    return this.#card?.kind === 'person' ? this.#card.event : null;
+    return this.#card && this.#card.kind !== 'people' ? this.#card.event : null;
+  }
+
+  /** The full sheet is open, not the small card. */
+  get isFull(): boolean {
+    const step = this.#steps.at(-1);
+    return step?.at === 'person' && step.tab !== undefined;
   }
 
   /** The player tapped somebody. `story`: the one they were seen telling, else what weighs most. */
@@ -51,6 +73,41 @@ export class PersonFlow {
     this.#go([{ at: 'people', settlement }]);
   }
 
+  /** The player asked for the list of whom they have marked. */
+  openFavourites(): void {
+    this.#go([{ at: 'favourites' }]);
+  }
+
+  /** The full sheet of whoever the small card is about, at the tab that was open last. */
+  expand(): void {
+    if (!this.isFull) this.showTab(this.#tab);
+  }
+
+  showTab(tab: SheetTab): void {
+    const steps = [...this.#steps];
+    const step = steps.pop();
+    if (step?.at !== 'person' || step.tab === tab) return;
+    this.#tab = tab;
+    // The same story, though a heavier one may have come meanwhile.
+    const { story } = this;
+    const event = this.isFull || story === null ? step.event : story;
+    this.#go([...steps, { ...step, event, tab }]);
+  }
+
+  /** Back to the small card, and small ones on the way back. */
+  collapse(): void {
+    const top = this.#steps.at(-1);
+    if (top?.at !== 'person' || !top.tab) return;
+    this.#tab = top.tab;
+    this.#go(
+      this.#steps.map((step) => {
+        if (step.at !== 'person') return step;
+        const { at, id, event, via } = step;
+        return { at, id, event, via };
+      }),
+    );
+  }
+
   /**
    * On from the open card, which stays with the story it shows. Only from a card that is written:
    * a second tap before the next one is shown does nothing.
@@ -60,7 +117,10 @@ export class PersonFlow {
     const from = steps.pop();
     if (!from || !this.#card) return;
     const event = this.#card.kind === 'person' ? this.#card.event : null;
-    this.#go([...steps, from.at === 'person' && event !== null ? { ...from, event } : from, step]);
+    const left = from.at === 'person' && event !== null ? { ...from, event } : from;
+    // From a sheet to a sheet, at the same tab.
+    const tab = from.at === 'person' ? from.tab : undefined;
+    this.#go([...steps, left, step.at === 'person' && tab ? { tab, ...step } : step]);
   }
 
   /** One step back; false if that closed the card. */
@@ -86,7 +146,10 @@ export class PersonFlow {
     this.#turned = false;
     this.#view = view;
     this.#writtenAt = nowMs;
-    this.#card = openCard(step, view);
+    this.#card =
+      step.at === 'person' && step.tab
+        ? openSheet(step, view, { developer: this.#isDeveloper() })
+        : openCard(step, view);
     if (!this.#card) {
       this.close();
       return 'closed';

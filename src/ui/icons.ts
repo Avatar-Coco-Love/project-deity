@@ -24,6 +24,8 @@ const ICONS = {
   believer:
     '<circle cx="12" cy="6" r="3.4" fill="currentColor"/>' +
     '<path fill="currentColor" d="M5.5 21c0-5.6 2.4-9.6 6.5-9.6s6.5 4 6.5 9.6z"/>',
+  star: `<path ${LINE} d="m12 3.2 2.7 5.6 6.1.8-4.5 4.2 1.1 6.1L12 17l-5.4 2.9 1.1-6.1-4.5-4.2 6.1-.8z"/>`,
+  starred: `<path ${LINE} style="fill:currentColor" d="m12 3.2 2.7 5.6 6.1.8-4.5 4.2 1.1 6.1L12 17l-5.4 2.9 1.1-6.1-4.5-4.2 6.1-.8z"/>`,
   pause: `<path ${LINE} style="stroke-width:3.5" d="M8.5 5.5v13M15.5 5.5v13"/>`,
   menu: `<path ${LINE} d="M4 6.5h16M4 12h16M4 17.5h16"/>`,
   close: `<path ${LINE} style="stroke-width:2.6" d="M6 6l12 12M18 6 6 18"/>`,

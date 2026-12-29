@@ -123,4 +123,87 @@ describe('the open card', () => {
     expect(flow.update(viewOf([belief(160), belief(1)]), 0)).toBe('closed');
     expect(flow.isOpen).toBe(false);
   });
+
+  it('opens the full sheet with the same story, tab by tab, and closes it again (M5-09)', () => {
+    const flow = new PersonFlow();
+    const view = viewOf([heard, belief(160)]);
+    flow.openPerson(one.id, 1 as EventId);
+    // Before the card is written, too.
+    flow.expand();
+    expect(flow.isFull).toBe(true);
+    expect(shown(flow.update(view, 0)).card).toMatchObject({ kind: 'sheet', tab: 'now', event: 1 });
+    flow.showTab('mind');
+    expect(shown(flow.update(view, 1))).toMatchObject({ turned: true, card: { tab: 'mind' } });
+    flow.collapse();
+    expect(flow.isFull).toBe(false);
+    expect(shown(flow.update(view, 2)).card).toMatchObject({ kind: 'person', event: 1 });
+    // The next one opens where the last was closed.
+    flow.openPerson(two.id);
+    flow.update(view, 3);
+    flow.expand();
+    expect(shown(flow.update(view, 4)).card).toMatchObject({ kind: 'sheet', tab: 'mind' });
+    flow.close();
+    flow.expand();
+    expect(flow.isOpen).toBe(false);
+  });
+
+  it('goes from sheet to sheet at the same tab, and back to the tab it was left at', () => {
+    const flow = new PersonFlow();
+    const view = viewOf([]);
+    const [dead] = people.dead;
+    if (!dead) throw new Error('nobody died');
+    const to = (id: EntityId): Step => ({ at: 'person', id, event: null, via: null });
+    flow.openPerson(one.id);
+    flow.showTab('family');
+    flow.update(view, 0);
+    flow.follow(to(dead.id));
+    expect(shown(flow.update(view, 1))).toMatchObject({ back: one.name, card: { tab: 'family' } });
+    flow.showTab('life');
+    flow.update(view, 2);
+    flow.follow(to(two.id));
+    expect(shown(flow.update(view, 3))).toMatchObject({ back: dead.name, card: { tab: 'life' } });
+    flow.back();
+    expect(shown(flow.update(view, 4)).card.title).toMatch(/dead$/);
+    flow.back();
+    expect(shown(flow.update(view, 5)).card).toMatchObject({ id: one.id, tab: 'family' });
+    // Once it is small, those on the way back are too.
+    flow.follow(to(two.id));
+    flow.update(view, 6);
+    flow.collapse();
+    flow.update(view, 7);
+    flow.back();
+    expect(shown(flow.update(view, 8)).card.kind).toBe('person');
+  });
+
+  it('shows bare numbers to developers alone', () => {
+    let isOn = false;
+    const flow = new PersonFlow(() => isOn);
+    const written = () => {
+      flow.openPerson(one.id);
+      flow.showTab('body');
+      return JSON.stringify(shown(flow.update(viewOf([]), 0)).card);
+    };
+    expect(written()).not.toContain('100 of 100');
+    isOn = true;
+    expect(written()).toContain('100 of 100');
+  });
+
+  it('lists the favourites, and leads on from there', () => {
+    const flow = new PersonFlow();
+    const [dead] = people.dead;
+    const view = { ...viewOf([]), favourites: [two.id, dead?.id as EntityId] };
+    flow.openFavourites();
+    const { card, back } = shown(flow.update(view, 0));
+    expect(back).toBeNull();
+    if (card.kind !== 'people') throw new Error('no list');
+    expect(card.rows.map((r) => r.id)).toEqual(view.favourites);
+    expect(card.rows[1]?.text).toMatch(/^Died at \d+$/);
+    expect(card.rows.every((r) => r.isFavourite)).toBe(true);
+    flow.follow({ at: 'person', id: two.id, event: null, via: null });
+    expect(shown(flow.update(view, 1))).toMatchObject({ back: 'favourites' });
+    // It opens small, whatever was open before.
+    expect(flow.isFull).toBe(false);
+    flow.openFavourites();
+    expect(shown(flow.update({ ...view, favourites: [] }, 2)).card).toMatchObject({ rows: [] });
+  });
 });

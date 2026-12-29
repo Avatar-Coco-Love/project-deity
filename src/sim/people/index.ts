@@ -4,6 +4,7 @@
 export * from './beliefs';
 export * from './effects';
 export * from './family';
+export * from './favourites';
 export * from './generate';
 export * from './history';
 export * from './likes';

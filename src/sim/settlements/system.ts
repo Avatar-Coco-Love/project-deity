@@ -362,12 +362,12 @@ export function createSettlementSystem(options: SettlementSystemOptions): Settle
     tellAnswer(s, { ...report, kind: EventKind.DrySpellOver, numbers: [], cause });
   };
 
-  /** What it was that has them without wood, for the event that ends it. */
   const woodRoomKg = (id: EntityId): number => {
     const store = settlements.find((s) => s.id === id)?.stores[Resource.Wood];
     return store ? Math.max(0, Math.floor(store.roomKg - store.kg)) : 0;
   };
 
+  /** What it was that has them without wood, for the event that ends it. */
   const woodGone = ({ id, cold }: Settlement): EventId | null =>
     chronicle.chronicle.events.find(
       (e) => e.kind === EventKind.WoodGone && e.who[0] === id && e.tick === cold?.since,

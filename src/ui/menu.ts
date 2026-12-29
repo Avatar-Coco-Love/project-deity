@@ -1,14 +1,14 @@
 /**
  * The menu (M4-08, M5-55): one 44 px button at the top right opens a page over the whole screen with
- * what is needed now and then, in groups: map overlays, camera, graphics, a new world,
- * developer mode. The controls
- * put themselves into {@link Menu.groups}. The world stands still behind it (`main.ts`). Thin DOM.
+ * what is needed now and then, in groups: favourites, map overlays, camera, graphics, a new world,
+ * developer mode. The controls put themselves into {@link Menu.groups}. The world stands still behind it (`main.ts`). Thin DOM.
  */
 
 import { BUTTON_STYLE, FROM_EDGE, GLASS_STYLE, HUD_FONT, createShield } from './hud';
 import { icon } from './icons';
 
 const GROUPS = {
+  people: 'People',
   map: 'Map',
   camera: 'Camera',
   display: 'Display',
@@ -151,6 +151,7 @@ export function createMenu(options: MenuOptions = {}, parent: HTMLElement = docu
     return group;
   };
   const groups = {
+    people: createGroup(GROUPS.people),
     map: createGroup(GROUPS.map),
     camera: createGroup(GROUPS.camera),
     display: createGroup(GROUPS.display),

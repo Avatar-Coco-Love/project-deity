@@ -1,5 +1,5 @@
 /**
- * Points at what the guidance speaks of (M5-45): a mark over it in the world, or while it is out of
+ * Points at what the guidance speaks of (M5-45), or at whom the open card is about (M5-09): a mark over it in the world, or while it is out of
  * view an arrow at the edge of the screen, which leads there with a tap. `pointAt` is pure and
  * tested; the DOM is thin and written only when something moved.
  */
@@ -22,6 +22,25 @@ export const POINTER_INSETS = {
 } as const;
 /** The card with the line and the room around it, bottom left in that area: three rows of text. */
 export const LINE_ROOM = { width: 380, height: 92 } as const;
+/** What of that area is covered, from its bottom left. */
+export interface Room {
+  readonly width: number;
+  readonly height: number;
+  /** An arrow goes beside it, not above. */
+  readonly isAside?: true;
+}
+
+/**
+ * What the card of a person covers (M5-09; sizes as in `personPanel.ts`); null: all there is, as the
+ * full sheet does on a phone held upright.
+ */
+export function cardRoom(isFull: boolean, width: number, height: number): Room | null {
+  if (width <= 600) return isFull ? null : { width, height: 0.38 * height };
+  return isFull
+    ? { width: 460, height: Infinity, isAside: true }
+    : { width: 400, height: Math.max(0.38 * height, Math.min(280, height - 90)), isAside: true };
+}
+
 /** So far over the head of a person, clear of the drop of a prayer (CSS px). */
 const OVER_PERSON_PX = 34;
 /** Smaller moves are not worth a repaint (CSS px). */
@@ -38,17 +57,22 @@ export function pointAt(
   area: Area,
   width: number,
   height: number,
+  room: Room = LINE_ROOM,
 ): Pointing {
   const { x, y, dx, dy, isInSight } = place;
   // A low window has hardly any height left.
-  const over = Math.max(area.top, area.bottom - LINE_ROOM.height);
+  const over = Math.max(area.top, area.bottom - room.height);
+  const beside = area.left + room.width;
   const isUnderLine = (at: Point): boolean =>
-    at.y > over && at.x < area.left + LINE_ROOM.width && over > area.top;
+    at.x < beside && (over > area.top ? at.y > over : room.isAside === true);
   const isIn = x >= area.left && x <= area.right && y >= area.top && y <= area.bottom;
   if (isInSight && isIn && !isUnderLine(place)) return { kind: 'mark', x, y };
   const middle = { x: width / 2, y: height / 2 };
   let at = edgeOf(area, middle, place);
-  if (isUnderLine(at)) at = edgeOf({ ...area, bottom: over }, middle, place);
+  if (isUnderLine(at)) {
+    const free = room.isAside ? { ...area, left: beside } : { ...area, bottom: over };
+    at = edgeOf(free, middle, place);
+  }
   // A place near the edge is looked at from where the arrow stands.
   const turn = isInSight ? Math.atan2(y - at.y, x - at.x) : Math.atan2(dy, dx);
   return { kind: 'arrow', ...at, turn };
@@ -66,14 +90,39 @@ function edgeOf(area: Area, middle: Point, { dx, dy }: { dx: number; dy: number 
 
 export interface Pointer {
   /** `place`: null hides it. */
-  update(place: Readonly<ScreenPlace> | null, isPerson: boolean): void;
+  /** `room`: what is covered. Default: {@link LINE_ROOM}. */
+  update(place: Readonly<ScreenPlace> | null, isPerson: boolean, room?: Room): void;
   dispose(): void;
 }
+
+export interface PointerLook {
+  /** For the test ids of the mark and the arrow. */
+  readonly name: string;
+  /** What the arrow says to who cannot see it. */
+  readonly label: string;
+  readonly color: string;
+  /** It asks for something to be done: it moves. */
+  readonly isCalling: boolean;
+}
+const GUIDE_LOOK: PointerLook = {
+  name: 'guide',
+  label: 'Go to what the hint speaks of',
+  color: GOLD,
+  isCalling: true,
+};
+/** Of whoever a card is about: a quiet, pale mark. */
+export const CARD_LOOK: PointerLook = {
+  name: 'card',
+  label: 'Go to whom the card is about',
+  color: '#e8eaf6',
+  isCalling: false,
+};
 
 export function createPointer(
   /** The arrow was tapped. */
   onGo: () => void,
   parent: HTMLElement = document.body,
+  look: PointerLook = GUIDE_LOOK,
 ): Pointer {
   const moving: Partial<CSSStyleDeclaration> = {
     position: 'fixed',
@@ -85,18 +134,18 @@ export function createPointer(
     zIndex: '17',
   };
   const mark = document.createElement('div');
-  mark.dataset['testid'] = 'guide-mark';
+  mark.dataset['testid'] = `${look.name}-mark`;
   mark.setAttribute('aria-hidden', 'true');
   Object.assign(mark.style, moving, { pointerEvents: 'none' });
   // The point of the sign is at the place.
   mark.innerHTML =
     '<svg viewBox="-16 -34 32 36" width="32" height="36" ' +
     'style="display:block;position:absolute;left:-16px;top:-34px;overflow:visible">' +
-    `<path d="M0 0-12-15H-5V-31H5V-15H12Z" fill="${GOLD}" stroke="#10131f" stroke-width="2.5" ` +
+    `<path d="M0 0-12-15H-5V-31H5V-15H12Z" fill="${look.color}" stroke="#10131f" stroke-width="2.5" ` +
     'stroke-linejoin="round"/></svg>';
   const sign = mark.firstElementChild;
   const isCalm = window.matchMedia('(prefers-reduced-motion: reduce)').matches;
-  if (sign && !isCalm) {
+  if (sign && look.isCalling && !isCalm) {
     sign.animate([{ transform: 'translateY(-7px)' }, { transform: 'translateY(0)' }], {
       duration: 650,
       easing: 'ease-in-out',
@@ -107,18 +156,18 @@ export function createPointer(
 
   const arrow = document.createElement('button');
   arrow.type = 'button';
-  arrow.dataset['testid'] = 'guide-arrow';
-  arrow.setAttribute('aria-label', 'Go to what the hint speaks of');
+  arrow.dataset['testid'] = `${look.name}-arrow`;
+  arrow.setAttribute('aria-label', look.label);
   Object.assign(arrow.style, BUTTON_STYLE, GLASS_STYLE, moving, {
     width: `${ARROW_PX}px`,
     height: `${ARROW_PX}px`,
     margin: `${-ARROW_PX / 2}px 0 0 ${-ARROW_PX / 2}px`,
     borderRadius: '50%',
-    boxShadow: `0 0 0 2px ${GOLD}, 0 4px 16px rgba(0, 0, 0, 0.4)`,
+    boxShadow: `0 0 0 2px ${look.color}, 0 4px 16px rgba(0, 0, 0, 0.4)`,
   } satisfies Partial<CSSStyleDeclaration>);
   arrow.innerHTML =
     `<svg viewBox="-22 -22 44 44" width="${ARROW_PX}" height="${ARROW_PX}" aria-hidden="true" ` +
-    `style="display:block"><path d="M13 0-6-10-2 0-6 10Z" fill="${GOLD}"/></svg>`;
+    `style="display:block"><path d="M13 0-6-10-2 0-6 10Z" fill="${look.color}"/></svg>`;
   arrow.addEventListener('click', onGo);
 
   /** As large as the area it may stand in; measured only when the window changes. */
@@ -164,7 +213,7 @@ export function createPointer(
     else arrow.style.transform = `${to} rotate(${next.turn.toFixed(3)}rad)`;
   };
   return {
-    update(place, isPerson) {
+    update(place, isPerson, room) {
       if (!place) {
         if (shown) show(null);
         return;
@@ -174,7 +223,7 @@ export function createPointer(
         // A low window: a line across its middle is left.
         area = { left, top, right, bottom: Math.max(top, bottom) };
       }
-      const next = pointAt(place, area, window.innerWidth, window.innerHeight);
+      const next = pointAt(place, area, window.innerWidth, window.innerHeight, room);
       const up = isPerson && next.kind === 'mark' ? OVER_PERSON_PX : 0;
       show(up > 0 ? { ...next, y: next.y - up } : next);
     },

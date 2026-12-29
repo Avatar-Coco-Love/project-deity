@@ -11,7 +11,7 @@ import { type NamedThings, idsAbove } from '../ids';
 import { NO_TREES } from '../trees';
 
 /** Version of the saves this code writes. */
-export const SAVE_VERSION = 14;
+export const SAVE_VERSION = 15;
 
 /** A save as it comes from storage: nothing about its fields is known. */
 export type RawSave = Readonly<Record<string, unknown>>;
@@ -110,6 +110,11 @@ export const MIGRATIONS: MigrationTable = {
     ...save,
     settlements: (save['settlements'] as RawSave[]).map((s) => ({ ...s, cold: null })),
     trees: NO_TREES,
+  }),
+  // M5-09: the first believer is a favourite from the start.
+  14: (save) => ({
+    ...save,
+    favourites: save['believer'] === null ? [] : [save['believer']],
   }),
 };
 

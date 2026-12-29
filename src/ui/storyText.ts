@@ -485,23 +485,42 @@ export const findKin = ({ persons, dead }: Pick<People, 'persons' | 'dead'>, id:
 /** The event of a story, as told or as it was, with the names in it. */
 type StoryEvent = Pick<ChronicleEvent, 'kind' | 'who' | 'numbers'>;
 
-function fill(words: string, { kind, who, numbers }: StoryEvent, people: People): string {
-  const nameOf = (i: number): string => {
+/** A piece of a sentence; `person`: it is the name of somebody who is in the records. */
+export interface TextPart {
+  readonly text: string;
+  readonly person?: EntityId;
+}
+
+function fillParts(
+  words: string,
+  { kind, who, numbers }: StoryEvent,
+  people: People,
+): readonly TextPart[] {
+  const nameOf = (i: number): TextPart => {
     const id = who[i];
     const is = eventInfo(kind).who[i]?.is;
-    if (id === null || id === undefined) return 'someone';
+    if (id === null || id === undefined) return { text: 'someone' };
     if (is === 'house') {
       const house = people.houses.find((h) => h.id === id);
-      return house ? `the house of ${house.name}` : 'a house';
+      return { text: house ? `the house of ${house.name}` : 'a house' };
     }
-    return (is === 'person' && findKin(people, id)?.name) || 'someone';
+    const kin = is === 'person' ? findKin(people, id) : undefined;
+    return kin ? { text: kin.name, person: id } : { text: 'someone' };
   };
   const amount = storyOf(kind).amount?.(numbers[0] ?? 0) ?? '';
-  const text = words.replace(/\{(\d|n)\}/g, (_, key: string) =>
-    key === 'n' ? amount : nameOf(Number(key)),
-  );
-  return text.charAt(0).toUpperCase() + text.slice(1);
+  const [first, ...rest] = words
+    .split(/(\{(?:\d|n)\})/)
+    .filter((piece) => piece !== '')
+    .map((piece): TextPart => {
+      const key = /^\{(\d|n)\}$/.exec(piece)?.[1];
+      if (key === undefined) return { text: piece };
+      return key === 'n' ? { text: amount } : nameOf(Number(key));
+    });
+  if (!first) return [];
+  return [{ ...first, text: first.text.charAt(0).toUpperCase() + first.text.slice(1) }, ...rest];
 }
+
+const joined = (parts: readonly TextPart[]): string => parts.map((p) => p.text).join('');
 
 const wordsFor = ({ kind, who }: StoryEvent): StoryWords['told'] => {
   const { told, elsewhere, mayLack = 0 } = storyOf(kind);
@@ -511,20 +530,24 @@ const wordsFor = ({ kind, who }: StoryEvent): StoryWords['told'] => {
 /** The event as told in a story that has grown `grown` times, 0-3. */
 export function toldText(event: StoryEvent, grown: number, people: People): string {
   const told = wordsFor(event);
-  return fill(told[grown] ?? told[3], event, people);
+  return joined(fillParts(told[grown] ?? told[3], event, people));
 }
 
 /** What truly happened. */
-export function factText(event: StoryEvent, people: People): string {
+export const factText = (event: StoryEvent, people: People): string =>
+  joined(factParts(event, people));
+
+/** The same with whom it names, for links to them (M5-09). */
+export function factParts(event: StoryEvent, people: People): readonly TextPart[] {
   const told = wordsFor(event);
   const { truly, elsewhere } = storyOf(event.kind);
   // `truly` speaks of the village.
   if (truly === undefined || told === elsewhere) {
     const house = event.kind === EventKind.Lightning ? event.who[1] : null;
     const hut = house ? ' It hit a hut of {1}.' : '';
-    return fill(told[0] + hut, event, people);
+    return fillParts(told[0] + hut, event, people);
   }
-  return fill(truly, event, people);
+  return fillParts(truly, event, people);
 }
 
 /** What they think of an event of this kind; null: of one the player may not know. */
