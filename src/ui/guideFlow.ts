@@ -45,9 +45,20 @@ export type GuideView = CardView & Pick<SimView, 'believer' | 'faith'>;
 /** What a line is about: somebody, or a place on the ground. */
 export type GuideTarget = { readonly person: EntityId } | { readonly at: SurfacePoint };
 
-export interface GuideLine {
-  /** Null: it tells what came of the prayer. */
-  readonly step: GuideStep | null;
+export type GuideLine = StepLine | OutcomeLine;
+
+interface StepLine extends LineBase {
+  readonly step: GuideStep;
+}
+
+/** It tells what came of the prayer. */
+interface OutcomeLine extends LineBase {
+  readonly step: null;
+  /** The powers that ease the need that is over. */
+  readonly answered: readonly PowerId[];
+}
+
+interface LineBase {
   readonly text: string;
   readonly target: GuideTarget | null;
   /** What would help. */
@@ -114,6 +125,9 @@ function plightOf(
     : { at: 'eased' };
 }
 
+const powersFor = (need: Plea): readonly PowerId[] =>
+  POWERS.filter((p) => prayedFor(need)?.miracles.some((m) => m === p.id)).map((p) => p.id);
+
 /** Somebody who has a story about the god: from somebody else, or as they saw it. */
 interface Listener {
   readonly person: Person;
@@ -135,7 +149,7 @@ export class GuideFlow {
   /** How long the player could read what the believer prays for. */
   #readMs = 0;
   /** What came of it, for as long as it is to be read. */
-  #outcome: { readonly text: string; leftMs: number } | null = null;
+  #outcome: { readonly text: string; readonly need: Plea; leftMs: number } | null = null;
   #listener: { readonly person: EntityId; readonly event: EventId } | null = null;
 
   /** How long nobody was found who had been told. */
@@ -273,12 +287,15 @@ export class GuideFlow {
         this.finish('prayer');
         if (screen.isOn && plight.need !== null) {
           const text = outcomeLine(believer, plight.need, plight.byGod);
-          this.#outcome = { text, leftMs: READ_MS };
+          this.#outcome = { text, need: plight.need, leftMs: READ_MS };
         }
       }
     }
     if (!screen.isOn) return null;
-    if (this.#outcome) return { step: null, text: this.#outcome.text, target: null, powers: [] };
+    if (this.#outcome) {
+      const { text, need } = this.#outcome;
+      return { step: null, text, target: null, powers: [], answered: powersFor(need) };
+    }
     const step = this.#next;
     if (step !== 'word') this.#listener = null;
     if (step === 'look') {
@@ -291,8 +308,8 @@ export class GuideFlow {
       const { need, isAsked } = plight;
       const entry = prayedFor(need);
       const at = entry?.place(village) ?? null;
-      const powers = POWERS.filter((p) => entry?.miracles.some((m) => m === p.id));
-      const cost = powers[0]?.cost?.({ effigyCost: 0 }) ?? 0;
+      const powers = powersFor(need);
+      const cost = POWERS.find((p) => p.id === powers[0])?.cost?.({ effigyCost: 0 }) ?? 0;
       const isAffordable = hasFaithFor(view.faith, cost);
       return {
         step,
@@ -301,7 +318,7 @@ export class GuideFlow {
             ? prayerLine(believer, need)
             : helpLine(believer, need, cost, { isAsked, isAffordable }),
         target: at && { at },
-        powers: isAffordable ? powers.map((p) => p.id) : [],
+        powers: isAffordable ? powers : [],
       };
     }
     const time = { step: 'time', text: timeLine(believer), target: null, powers: [] } as const;

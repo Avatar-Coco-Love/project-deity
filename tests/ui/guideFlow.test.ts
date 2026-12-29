@@ -10,6 +10,9 @@ import {
   strongestIn,
   wonVillage,
 } from '../../src/ui/guideFlow';
+import { HandRest, isPointing } from '../../src/ui/guideHand';
+import { HandFlow } from '../../src/ui/handFlow';
+import { powerOffers } from '../../src/ui/powers';
 import { begun, planOf, worldOf } from '../support/openingWorld';
 
 const world = worldOf('deity', 64);
@@ -301,6 +304,70 @@ describe('the first minutes (M5-45)', () => {
       const { frames } = player({ ...helped, done: ['look', 'prayer', 'help', 'time'] });
       const mercy = { ...all, chronicle: { ...rained.chronicle, events } };
       expect(frames(WORD_WAIT_MS + 600, mercy)).toMatch(/has a story of what (he|she) saw/);
+    });
+  });
+
+  describe('and a power that is still on', () => {
+    const helping: Guidance = { done: ['prayer'], isWonSeen: false };
+    /** Rain was sent and stays on; `on`: what the hand holds after each frame. */
+    function rainOn() {
+      const { guide, frame } = player(helping);
+      const faith = { units: 100 * FAITH_UNITS, perHour: 6, effigyCost: 100 };
+      const hand = new HandFlow({ offers: () => powerOffers(faith, 1, 1), onPower: () => {} });
+      const rest = new HandRest();
+      hand.take('rain');
+      const frames = (ms: number, isBusy = false): void => {
+        for (let t = 0; t < ms; t += 100) {
+          frame(rained);
+          if (rest.update(guide.line, hand.power, isBusy)) hand.putAway();
+        }
+      };
+      return { guide, hand, frames };
+    }
+
+    it('is put away once the outcome was read, and the next line has its place', () => {
+      const { guide, hand, frames } = rainOn();
+      frames(READ_MS - 500);
+      expect(guide.line?.step).toBeNull();
+      expect(hand.power).toBe('rain');
+      frames(1000);
+      expect(guide.line?.step).toBe('look');
+      expect(hand.power).toBeNull();
+      expect(hand.view(true).kind).toBe('none');
+      expect(isPointing(guide.line, hand.power)).toBe(true);
+      // Only once: who takes it again keeps it.
+      hand.take('rain');
+      frames(3000);
+      expect(hand.power).toBe('rain');
+    });
+
+    it('waits for the finger that uses it', () => {
+      const { guide, hand, frames } = rainOn();
+      frames(READ_MS + 2000, true);
+      expect(guide.line?.step).toBe('look');
+      expect(hand.power).toBe('rain');
+      frames(100);
+      expect(hand.power).toBeNull();
+    });
+
+    it('is left alone if it is another one', () => {
+      const { hand, frames } = rainOn();
+      hand.take('lightning');
+      frames(READ_MS + 2000);
+      expect(hand.power).toBe('lightning');
+    });
+
+    it('hides the mark, except of a line that asks for it', () => {
+      const { guide, frame } = player(helping);
+      frame(start);
+      expect(guide.line?.step).toBe('look');
+      expect(isPointing(guide.line, null)).toBe(true);
+      expect(isPointing(guide.line, 'rain')).toBe(false);
+      guide.finish('look');
+      frame(start);
+      expect(isPointing(guide.line, 'rain')).toBe(true);
+      expect(isPointing(guide.line, 'lightning')).toBe(false);
+      expect(isPointing(null, null)).toBe(false);
     });
   });
 

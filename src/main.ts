@@ -18,6 +18,7 @@ import { EffigyFlow, type EffigyPromptView } from './ui/effigyFlow';
 import { createEffigyPrompt } from './ui/effigyPrompt';
 import { faithGoal } from './ui/faithFormat';
 import { createFaithReadout } from './ui/faithReadout';
+import { HandRest, isPointing } from './ui/guideHand';
 import { GuideFlow, strongestIn, wonVillage } from './ui/guideFlow';
 import { type WonText, wonText } from './ui/guideText';
 import { createHandControl } from './ui/handControl';
@@ -372,6 +373,7 @@ const faithReadout = createFaithReadout();
 // the way back to them.
 const hints = createHintSetting(() => window.localStorage);
 const guide = new GuideFlow(saved?.guidance ?? NEW_GUIDANCE);
+const handRest = new HandRest();
 const limitNote = new LimitNote();
 /** The line of the guide is on the screen. */
 let isGuideRead = false;
@@ -421,6 +423,8 @@ const updateGuide = (nowMs: number): void => {
     card: person === null ? null : { person, story },
     canSee: scene.canFollow,
   });
+  const isBusy = hand.isOpen || ring.isOpen || shapeFlow.brush !== null || scene.press !== null;
+  if (handRest.update(guide.line, hand.power, isBusy)) hand.putAway();
   limitNote.update(scene.heldBack, nowMs);
 };
 /** Once the camera of the frame is set, so that the mark does not lag behind the world. */
@@ -428,7 +432,8 @@ const pointStats = new FrameStats(600);
 const updatePointer = (nowMs: number): void => {
   const t0 = performance.now();
   const target = guide.line?.target ?? null;
-  const isFree = playing && !won && !panel.visible && !personPanel.visible;
+  const isFree =
+    playing && !won && !panel.visible && !personPanel.visible && isPointing(guide.line, hand.power);
   const isPerson = target !== null && 'person' in target;
   const place = isFree && target ? scene.locate(isPerson ? target.person : target.at) : null;
   pointer.update(place, isPerson);
