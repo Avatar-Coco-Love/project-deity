@@ -113,6 +113,28 @@ describe('wildlife worker handler (in-process)', () => {
     }
   });
 
+  it('what is known at the start tick counts from the start, told before or after `init`', () => {
+    const change = { step: 0, homes: [{ x: 0.5, y: 0.6, z: Math.sqrt(1 - 0.61) }] };
+    const init = { seed: 'deity', startTick: START, gridN, params: TEST_PARAMS };
+    const last = (early: boolean): WildlifeUpdateMessage | undefined => {
+      const out: WildlifeWorkerResponse[] = [];
+      const { handle, drain } = fakeWorker(1, (m) => out.push(m));
+      handle({ type: 'fields', fields });
+      handle({ type: 'init', ...init, ...(early ? { villages: [change] } : {}) });
+      if (!early) {
+        drain(1);
+        handle({ type: 'villages', change });
+      }
+      handle({ type: 'advance', tick: TARGET });
+      drain();
+      expect(out.filter((m) => m.type !== 'update')).toHaveLength(1);
+      return updates(out).pop();
+    };
+    const [a, b] = [last(true), last(false)];
+    expect(b?.step).toBe(TARGET / TEST_PARAMS.stepTicks);
+    expect(b?.herds).toEqual(a?.herds);
+  });
+
   it('never goes back to an earlier target', () => {
     const out: WildlifeWorkerResponse[] = [];
     const { handle, drain } = fakeWorker(1, (m) => out.push(m));

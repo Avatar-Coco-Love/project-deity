@@ -14,6 +14,7 @@ import {
   createNavigation,
   createWildlifeModel,
   wildlifePlanetInputs,
+  travelMps,
 } from '../../../src/sim/wildlife';
 import { type Face, faceUvToSphere } from '../../../src/shared/cubeSphere';
 import { PLANET_RADIUS_M, elevationToMetres } from '../../../src/shared/scale';
@@ -226,9 +227,15 @@ describe('wildlife at the shipped resolution', () => {
     expect(flocks).toBeGreaterThan(shifts(goose).food / 3);
     const seconds = 0.5 * STEPS_PER_YEAR * SECONDS_PER_STEP;
     for (const { species, pathM } of journeys) {
-      const { speedMps, key } = SPECIES[species] as SpeciesInfo;
-      expect(pathM / seconds, key).toBeLessThanOrEqual(speedMps * 1.001);
+      const s = SPECIES[species] as SpeciesInfo;
+      expect(pathM / seconds, s.key).toBeLessThanOrEqual(travelMps(s) * 1.001);
     }
+    // The herds of a species together, rest and sleep included, no faster than it travels.
+    SPECIES.forEach((s, i) => {
+      const own = journeys.filter((j) => j.species === i);
+      const path = own.reduce((sum, j) => sum + j.pathM, 0) / Math.max(1, own.length);
+      expect(path / seconds, s.key).toBeLessThanOrEqual(s.speedMps * 1.001);
+    });
     const median = (migratory: boolean): number => {
       const far = journeys
         .filter(({ species }) => {
@@ -254,9 +261,14 @@ describe('wildlife at the shipped resolution', () => {
   });
 
   it('the few bison herds follow the seasons too', () => {
-    // Bison alone (cheap), over several worlds of herds and both hemispheres: a handful of herds
-    // in a single year is mostly chance, the more so since they rest (M5-68).
+    // Bison alone (cheap), on the planet `deity`, where they go farthest: 16 worlds of herds for two
+    // years each, since a handful of herds in a single year is mostly chance. Measured in 12
+    // disjoint blocks of 16 seeds: the herds move 1.10-1.24 times as far as the animals, and
+    // 0.68-0.90 times when they rested without making up for it (M5-68). On `kestrel` chance is as
+    // large as the whole journey.
     const bison = SPECIES.filter((s) => s.key === 'bison');
+    const deity = generatePlanet('deity');
+    const far = wildlifePlanetInputs(deity.gridN, deity.fields);
     // [group or animals][summer or winter][hemisphere]: weight and weight x latitude.
     const sums = [0, 1].map(() => [0, 1].map(() => [0, 1].map(() => [0, 0] as [number, number])));
     const add = (what: number, season: number, y: number, n: number): void => {
@@ -265,7 +277,7 @@ describe('wildlife at the shipped resolution', () => {
       sum[1] += n * Math.asin(y) * DEG;
     };
     for (let seed = 0; seed < 16; seed++) {
-      const m = createWildlifeModel({ seed, planet, startStep: 0, species: bison });
+      const m = createWildlifeModel({ seed, planet: far, startStep: 0, species: bison });
       for (let k = 1; k <= 2 * STEPS_PER_YEAR; k++) {
         m.advance();
         const fraction = (k / STEPS_PER_YEAR) % 1;
@@ -288,7 +300,7 @@ describe('wildlife at the shipped resolution', () => {
       return (lat(0, 0) - lat(1, 0) + lat(0, 1) - lat(1, 1)) / 2;
     };
     expect(swing(1)).toBeGreaterThan(1);
-    expect(swing(0)).toBeGreaterThan(swing(1) / 3);
+    expect(swing(0)).toBeGreaterThan(swing(1));
     expect(swing(0)).toBeLessThan(2 * swing(1));
     // 32 model years: ~4 s alone, more on a loaded machine.
   }, 30_000);

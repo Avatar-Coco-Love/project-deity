@@ -21,6 +21,8 @@ import {
   herdSnapshotOf,
   isAsleep,
   populationsOf,
+  travelMps,
+  SLEEP_SHARE,
 } from '../../../src/sim/wildlife';
 import { TEST_PARAMS, modelOf, planetInputs, syntheticInputs } from './helpers';
 
@@ -84,16 +86,16 @@ describe('rest and sleep', () => {
         const reach = Math.hypot(sun.x, sun.z) * Math.hypot(h.x, h.z);
         const hour = (sun.x * h.x + sun.z * h.z) / reach;
         const byNight = speciesOf(h).sleeps === 'night';
-        if (hour < -0.52 && up < 0) {
+        if (hour < -0.77 && up < 0) {
           expect(h.state === HerdState.Sleeping).toBe(byNight);
           nights++;
-        } else if (hour > 0.52 && up > 0) {
+        } else if (hour > 0.77 && up > 0) {
           expect(h.state === HerdState.Sleeping).toBe(!byNight);
           noons++;
         }
       }
     }
-    expect(Math.min(nights, noons)).toBeGreaterThan(500);
+    expect(Math.min(nights, noons)).toBeGreaterThan(300);
   });
 
   it('nobody sleeps through the polar night, nor under the midnight sun', () => {
@@ -107,10 +109,24 @@ describe('rest and sleep', () => {
     };
     const summer = 2 * TICKS_PER_DAY;
     const winter = 6 * TICKS_PER_DAY;
-    expect(share(1.4, winter)).toBeGreaterThan(0.3);
-    expect(share(1.4, winter)).toBeLessThan(0.5);
+    expect(share(1.4, winter)).toBeGreaterThan(0.2);
+    expect(share(1.4, winter)).toBeLessThan(0.35);
     expect(share(1.4, summer)).toBe(0);
-    expect(share(0.6, summer)).toBeGreaterThan(0.25);
+    expect(share(0.6, summer)).toBeGreaterThan(0.2);
+  });
+
+  it('they sleep as much as `meanTravelMps` allows for', () => {
+    const m = modelOf(deity);
+    let asleep = 0;
+    let all = 0;
+    for (let k = 0; k < 8 * STEPS_PER_DAY; k++) {
+      m.advance();
+      for (const h of m.herds().filter(isLand)) {
+        all++;
+        if (h.state === HerdState.Sleeping) asleep++;
+      }
+    }
+    expect(Math.abs(asleep / all - SLEEP_SHARE)).toBeLessThan(0.02);
   });
 });
 
@@ -144,7 +160,7 @@ describe('herds and villages', () => {
       for (const h of m.herds().filter(isLand)) {
         const old = last.get(h.id);
         if (old) {
-          expect(metres(old, h)).toBeLessThanOrEqual(speciesOf(h).speedMps * 10 * 1.01);
+          expect(metres(old, h)).toBeLessThanOrEqual(travelMps(speciesOf(h)) * 10 * 1.01);
         }
         last.set(h.id, placeOf(h));
         const isIn = homes.some((o) => metres(o, h) < VILLAGE_CLEAR_M);

@@ -15,7 +15,7 @@ import type { PlanetGrid } from '../../world/planetGrid';
 import { type SpeciesHabitat, regionSizeM } from './habitat';
 import type { KeepOut } from './keepOut';
 import type { Navigation } from './navigation';
-import { HerdState, herdStateAt } from './rest';
+import { HerdState, TRAVEL_PACE, herdStateAt } from './rest';
 import type { SpeciesInfo } from './species';
 
 /** One group. Mutable, owned by the model; snapshots copy it. */
@@ -38,8 +38,6 @@ export interface Herd {
   goalUntil: number;
   /** Where it is heading now: the next region on the way to the goal, as a unit direction. */
   readonly way: Float64Array;
-  /** Which region of that way it is heading for: 1 = the first after the one it stood in. */
-  leg: number;
   /** 1 while travelling, 0 when grazing around the goal. */
   travelling: boolean;
   /** What it did in the last step. */
@@ -48,8 +46,9 @@ export interface Herd {
 
 /** Distance (m) from the goal within which a group stops travelling and grazes. */
 const ARRIVE_M = 60;
-/** Share of the travel speed while grazing. */
+/** Share of `speedMps` while grazing, and of a land animal, that also stands still for hours. */
 const GRAZE_PACE = 0.25;
+const GRAZE_PACE_ON_LAND = 0.5;
 /** A goal is kept for 2 to 8 population steps. */
 const GOAL_MIN_STEPS = 2;
 const GOAL_VARY_STEPS = 6;
@@ -134,6 +133,8 @@ export function createHerdKeeper(options: {
   const point = new Float64Array(3);
   let herds: Herd[] = [];
   const onLand = species.medium === 'land';
+  const travelPace = species.sleeps === null ? 1 : TRAVEL_PACE;
+  const grazePace = species.sleeps === null ? GRAZE_PACE : GRAZE_PACE_ON_LAND;
   /** Active regions that are no goal: a settlement is where a group would stand. */
   const shut = new Uint8Array(count);
   const shutRegions = (): void => {
@@ -180,7 +181,6 @@ export function createHerdKeeper(options: {
       goal: -1,
       goalUntil: 0,
       way: Float64Array.of(x, y, z),
-      leg: 1,
       travelling: false,
       state: HerdState.Moving,
     };
@@ -301,13 +301,12 @@ export function createHerdKeeper(options: {
     return founded;
   };
 
-  /** Points a group with a goal to region `leg` of the way there. */
-  const head = (h: Herd, leg: number): void => {
-    h.leg = leg;
+  /** Points a group with a goal to the next region on the way there. */
+  const head = (h: Herd): void => {
     let next = h.goal;
     if (species.medium !== 'air') {
-      // Back along the flood path, which begins where the group stood at the population step.
-      while ((hops[next] as number) > leg) next = from[next] as number;
+      // Back along the flood path to the region after the one it stands in.
+      while ((hops[next] as number) > 1) next = from[next] as number;
     }
     if (!nav.anchor(species.medium, regions[next] as number, h.way)) {
       for (let a = 0; a < 3; a++) {
@@ -371,14 +370,17 @@ export function createHerdKeeper(options: {
         h.goalUntil = step + stay * populationEvery;
         h.travelling = true;
       }
-      if (h.goal >= 0) head(h, 1);
+      if (h.goal < 0) return;
+      head(h);
+      // On to the next region: herds that sleep have no hours to dawdle half way (M5-68).
+      if (onLand && (hops[h.goal] as number) > 0) h.travelling = true;
     });
   };
 
   /** One step out of the ground of a settlement, awake or not; false if there is no way out. */
   const leave = (h: Herd, home: number, seconds: number): boolean => {
     const { x, y, z } = h;
-    if (!keepOut.leave(home, h, species.speedMps * seconds)) return false;
+    if (!keepOut.leave(home, h, species.speedMps * travelPace * seconds)) return false;
     aim(h, h.x - x, h.y - y, h.z - z);
     h.state = HerdState.Moving;
     return true;
@@ -392,19 +394,8 @@ export function createHerdKeeper(options: {
     if (h.state !== HerdState.Moving) return;
     const isBarred = (x: number, y: number, z: number): boolean =>
       onLand && inside < 0 && keepOut.at(x, y, z) >= 0;
-    const farM = (): number =>
-      Math.hypot(
-        (h.way[0] as number) - h.x,
-        (h.way[1] as number) - h.y,
-        (h.way[2] as number) - h.z,
-      ) * PLANET_RADIUS_M;
-    let away = farM();
-    if (onLand && h.travelling && away < ARRIVE_M && h.leg < (hops[h.goal] as number)) {
-      // On to the next region at once: herds that rest have no time to dawdle on the way (M5-68).
-      head(h, h.leg + 1);
-      away = farM();
-    }
     const [wx, wy, wz] = h.way as unknown as [number, number, number];
+    const away = Math.hypot(wx - h.x, wy - h.y, wz - h.z) * PLANET_RADIUS_M;
     const wobble = 2 * hashToUnit(seed, h.id, step, 3) - 1;
     if (away < ARRIVE_M) h.travelling = false;
     if (h.goal >= 0 && (h.travelling || away > 3 * ARRIVE_M)) {
@@ -415,7 +406,7 @@ export function createHerdKeeper(options: {
     } else {
       turn(h, 1.2 * wobble);
     }
-    const pace = h.travelling ? 1 : GRAZE_PACE;
+    const pace = h.travelling ? travelPace : grazePace;
     const d = (species.speedMps * pace * seconds) / PLANET_RADIUS_M;
     let turned = 0;
     for (const angle of TURNS) {

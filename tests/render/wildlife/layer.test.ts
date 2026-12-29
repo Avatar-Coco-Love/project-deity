@@ -1,6 +1,7 @@
 import { describe, expect, it, vi } from 'vitest';
 import * as THREE from 'three';
 import { FRAME_TRIANGLE_BUDGET, VEGETATION_TRIANGLE_RESERVE } from '../../../src/render/vegetation';
+import { STATUE_WIDE_M } from '../../../src/render/effigies';
 import { createPlanetUniforms } from '../../../src/render/planetMaterials';
 import {
   BIRD_CLEARANCE_M,
@@ -368,6 +369,26 @@ describe('wildlife layer: what stands in the way (M5-68)', () => {
         // As fast as the herd at that speed, and some steps to the side.
         expect(farthestStep(before, now)).toBeLessThan((4 + 5 * rate) * dt);
         before = now;
+      }
+    }
+  });
+
+  it('goes round an effigy at the water, also while the river sweeps animals aside', () => {
+    // A river right behind it: who comes too near is pulled to the herd, past the statue.
+    const h = harness((_, north) => (north > 5 && north < 60 ? { ribbon: 1 } : {}), 90);
+    const statue = at(0, 0);
+    h.layer.setFeet([{ at: statue, radiusM: STATUE_WIDE_M }]);
+    const from = (k: number) => herd('antelope', 36, { east: -50 + 22 * k, north: -6 });
+    h.run(viewOf([from(0)]), 3, {}, 1 / 30, 0);
+    let tick = 100;
+    for (let k = 1; k <= 5; k++) {
+      const view = viewOf([from(k)], [from(k - 1)], tick);
+      tick += 100;
+      for (let s = 0; s < 10; s += 1 / 30) {
+        h.run(view, 1 / 60);
+        for (const p of h.animals(0)) {
+          expect(Math.hypot(p.east, p.north)).toBeGreaterThan(STATUE_WIDE_M);
+        }
       }
     }
   });

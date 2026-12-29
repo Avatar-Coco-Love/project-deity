@@ -14,7 +14,11 @@ import { type WildlifeModel, createWildlifeModel } from '../sim/wildlife/model';
 import { DEFAULT_WILDLIFE_PARAMS } from '../sim/wildlife/params';
 import { herdSnapshotOf, populationsOf } from '../sim/wildlife/view';
 import type { WeatherHandlerDeps } from './weatherWorkerHandler';
-import type { WildlifeWorkerRequest, WildlifeWorkerResponse } from './wildlifeProtocol';
+import type {
+  WildlifeInitMessage,
+  WildlifeWorkerRequest,
+  WildlifeWorkerResponse,
+} from './wildlifeProtocol';
 
 /** Longest run of steps before yielding to the message queue (ms). */
 const SLICE_MS = 12;
@@ -26,6 +30,7 @@ export function createWildlifeWorkerHandler(
   deps: WeatherHandlerDeps,
 ): (req: WildlifeWorkerRequest) => void {
   let model: WildlifeModel | null = null;
+  let begun: WildlifeInitMessage | null = null;
   const fields: Partial<WildlifePlanetFields> = {};
   let targetTick = 0;
   let running = false;
@@ -41,7 +46,7 @@ export function createWildlifeWorkerHandler(
       flushPending = true;
       deps.schedule(() => {
         flushPending = false;
-        flush(m);
+        flush(model ?? m);
       }, wait);
       return;
     }
@@ -98,6 +103,18 @@ export function createWildlifeWorkerHandler(
     deps.schedule(() => run(m), 0);
   };
 
+  const build = (req: WildlifeInitMessage): WildlifeModel => {
+    const params = req.params ?? DEFAULT_WILDLIFE_PARAMS;
+    begun = req;
+    return createWildlifeModel({
+      seed: req.seed,
+      planet: wildlifePlanetInputs(req.gridN, fields as WildlifePlanetFields),
+      startStep: Math.floor(req.startTick / params.stepTicks),
+      params,
+      ...(req.villages ? { villages: req.villages } : {}),
+    });
+  };
+
   return (req) => {
     try {
       if (req.type === 'fields') {
@@ -106,14 +123,7 @@ export function createWildlifeWorkerHandler(
         const t0 = deps.now();
         const missing = WILDLIFE_PLANET_FIELDS.filter((name) => !fields[name]);
         if (missing.length > 0) throw new Error(`missing planet fields: ${missing.join(', ')}`);
-        const params = req.params ?? DEFAULT_WILDLIFE_PARAMS;
-        model = createWildlifeModel({
-          seed: req.seed,
-          planet: wildlifePlanetInputs(req.gridN, fields as WildlifePlanetFields),
-          startStep: Math.floor(req.startTick / params.stepTicks),
-          params,
-          ...(req.villages ? { villages: req.villages } : {}),
-        });
+        model = build(req);
         // The model keeps its grid: the main thread gets copies.
         const g = model.grid.toBuffers();
         const grid = {
@@ -132,8 +142,13 @@ export function createWildlifeWorkerHandler(
         flush(model);
         wake();
       } else if (req.type === 'villages') {
-        if (!model) throw new Error('villages before init');
-        model.setVillages(req.change);
+        if (!model || !begun) throw new Error('villages before init');
+        if (req.change.step === 0) {
+          // Known at the start tick, but told after `init`: begin again as if it had come along.
+          model = build({ ...begun, villages: [...(begun.villages ?? []), req.change] });
+          postedVersion = -1;
+          flush(model);
+        } else model.setVillages(req.change);
       } else {
         targetTick = Math.max(targetTick, req.tick);
         wake();

@@ -593,8 +593,13 @@ export function createWildlifeLayer(options: WildlifeLayerOptions): WildlifeLaye
     if (bird) updateLevel(s, dt);
     else if ((frame + t.id) % 24 === 0 || ready[0] === 0) recentre(s, medium);
     const first = ready[0] === 0;
+    const shiftedA = s.shiftA;
+    const shiftedB = s.shiftB;
     s.shiftA = first ? s.shiftToA : approach(s.shiftA, s.shiftToA, dt, 0.8);
     s.shiftB = first ? s.shiftToB : approach(s.shiftB, s.shiftToB, dt, 0.8);
+
+    /** How far the whole group was moved this frame, off the water. */
+    const swept = Math.hypot(s.shiftA - shiftedA, s.shiftB - shiftedB);
 
     const px = focal / Math.max(s.distance, 1);
     const boost = Math.min(
@@ -693,6 +698,7 @@ export function createWildlifeLayer(options: WildlifeLayerOptions): WildlifeLaye
         members[m + M_PULL + 1] = to;
         if (fresh) members[m + M_PULL] = to;
       }
+      const pulled = members[m + M_PULL] as number;
       const pull = (members[m + M_PULL] = approach(
         members[m + M_PULL] as number,
         members[m + M_PULL + 1] as number,
@@ -719,7 +725,12 @@ export function createWildlifeLayer(options: WildlifeLayerOptions): WildlifeLaye
         const ma = spot.a - fromA;
         const mb = spot.b - fromB;
         const far = Math.sqrt(ma * ma + mb * mb);
-        const share = fresh || far <= aside ? 1 : aside / far;
+        // Whoever is swept off the water goes round as fast.
+        const most =
+          aside +
+          swept +
+          Math.abs(pull - pulled) * Math.sqrt(place.a * place.a + place.b * place.b);
+        const share = fresh || far <= most ? 1 : most / far;
         const isA = fromA + ma * share - wantA;
         const isB = fromB + mb * share - wantB;
         members[m + M_ASIDE] = isA;

@@ -14,12 +14,35 @@ export type HerdState = (typeof HerdState)[keyof typeof HerdState];
 /** Movement steps of a stretch, spent at rest or not as a whole (90 s: a tenth of a day). */
 export const STRETCH_STEPS = 9;
 /** Share of the stretches at rest, sleep aside: on the way somewhere, and once there. */
-export const REST_SHARE = { travelling: 0.2, there: 0.65 } as const;
+export const REST_SHARE = { travelling: 0.05, there: 0.5 } as const;
 /**
- * Sleep begins and ends where the cosine of the sun's hour angle passes this, by herd: 8 to 11 hours
- * round midnight (or noon).
+ * Share of the day a species that sleeps is asleep, on average ({@link SLEEP_COS}). A test holds it
+ * against the herds.
  */
-const SLEEP_COS: readonly [number, number] = [0.15, 0.5];
+export const SLEEP_SHARE = 0.28;
+/**
+ * Pace of land animals on the way to a goal, in times {@link SpeciesInfo.speedMps}: it makes up for
+ * the hours they stand still, so that herds keep up with the seasons (M5-68). A trot: bison 3.2 m/s,
+ * antelope 3.5 m/s.
+ */
+export const TRAVEL_PACE = 1.6;
+
+/** Fastest a group of the species moves, m/s. */
+export function travelMps(species: Pick<SpeciesInfo, 'sleeps' | 'speedMps'>): number {
+  return species.speedMps * (species.sleeps === null ? 1 : TRAVEL_PACE);
+}
+
+/** What a group of the species can walk per second on a long way, rest and sleep included, m/s. */
+export function meanTravelMps(species: Pick<SpeciesInfo, 'sleeps' | 'speedMps'>): number {
+  if (species.sleeps === null) return species.speedMps;
+  return travelMps(species) * (1 - SLEEP_SHARE) * (1 - REST_SHARE.travelling);
+}
+
+/**
+ * Sleep begins and ends where the cosine of the sun's hour angle passes this, by herd: 5.5 to 8
+ * hours round midnight (or noon). More, and the bison herds fall behind the seasons.
+ */
+const SLEEP_COS: readonly [number, number] = [0.5, 0.75];
 
 /**
  * Whether a herd of a species that sleeps by night (or day) is asleep. It takes both the hour and the

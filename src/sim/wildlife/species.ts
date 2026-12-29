@@ -80,7 +80,10 @@ export interface SpeciesInfo {
   /** At most this many groups exist; the largest then exceed the range. */
   readonly maxGroups: number;
   readonly groupName: string;
-  /** Travel speed, m/s of sim time. */
+  /**
+   * Travel speed over a long way, m/s of sim time. Land animals, that also rest and sleep, go
+   * faster while they are on it (`TRAVEL_PACE` in `rest.ts`).
+   */
   readonly speedMps: number;
   /**
    * When its groups sleep (M5-68); they also rest for stretches in between. Null: always on the

@@ -20,6 +20,7 @@ import { NO_NEIGHBOUR, type PlanetGrid, parentCells } from '../../world/planetGr
 import { smoothVegetated } from '../../world/vegetation/cover';
 import { forageIndex, paletteFor } from '../../world/vegetation/palette';
 import { TICKS_PER_YEAR } from '../clock';
+import { meanTravelMps } from './rest';
 import { MAX_ROAM_M, type SpeciesInfo } from './species';
 
 /** Four season-centre fields in `Season` order. */
@@ -134,8 +135,8 @@ function checkSpecies(s: SpeciesInfo, all: readonly SpeciesInfo[]): void {
     throw new RangeError(`wildlife species '${s.key}': ${why}`);
   };
   if (!(s.roamM > 0 && s.roamM <= MAX_ROAM_M)) bad(`roamM not in (0, ${MAX_ROAM_M}]`);
-  if (!(s.roamM <= (s.speedMps * TICKS_PER_YEAR) / 4 / SIM_TICKS_PER_SECOND)) {
-    bad('roamM is farther than its speed allows in a season');
+  if (!(s.roamM <= (meanTravelMps(s) * TICKS_PER_YEAR) / 4 / SIM_TICKS_PER_SECOND)) {
+    bad('roamM is farther than its speed, with rest and sleep, allows in a season');
   }
   if (!(s.startShare > 0 && s.startShare <= 1)) bad('startShare not in (0, 1]');
   if (!(s.group[0] > 0 && s.group[1] >= 2 * s.group[0])) bad('group max must be >= 2 x min');

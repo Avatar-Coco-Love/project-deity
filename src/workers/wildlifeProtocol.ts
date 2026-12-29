@@ -29,7 +29,8 @@ export interface WildlifeInitMessage {
 
 /**
  * Main -> worker, after `init`: which settlements there are from a step on. Sent before the
- * `advance` that asks for that step, so when it arrives makes no difference.
+ * `advance` that asks for that step, so when it arrives makes no difference. Step 0 = known at the
+ * start tick: nothing was computed yet, and the worker begins again with it.
  */
 export interface WildlifeVillagesMessage {
   readonly type: 'villages';
