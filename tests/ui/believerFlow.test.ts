@@ -1,6 +1,6 @@
 import { describe, expect, it } from 'vitest';
 import type { SimView } from '../../src/sim';
-import { wayToBeliever } from '../../src/ui/believerFlow';
+import { wayToBeliever, wayToPerson } from '../../src/ui/believerFlow';
 
 const [EFFIGY, HOME, FIELD] = [
   { x: 1, y: 0, z: 0 },
@@ -59,5 +59,23 @@ describe('back to the believer (M5-45)', () => {
 
   it('is not there in a world without one', () => {
     expect(wayToBeliever(world({ believer: null }), () => FIELD)).toBeNull();
+  });
+});
+
+describe('the way to a person (M5-09)', () => {
+  const id = (n: number) => n as never;
+
+  it('leads to them, or while nobody sees them to their village, with a word on it', () => {
+    expect(wayToPerson(id(7), world(), () => FIELD)).toMatchObject({ at: FIELD, notice: null });
+    const away = wayToPerson(id(7), world(), () => null);
+    expect(away?.at).toBe(HOME);
+    expect(away?.notice?.text).toContain('out of your sight');
+  });
+
+  it('is there for the living alone', () => {
+    const people = { persons: [], dead: [oda] };
+    expect(wayToPerson(id(7), world({ people }), () => FIELD)).toBeNull();
+    const homeless = world({ settlements: [] });
+    expect(wayToPerson(id(7), homeless, () => null)).toBeNull();
   });
 });

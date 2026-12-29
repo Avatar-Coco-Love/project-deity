@@ -183,6 +183,7 @@ describe("the menu's page (M5-55)", () => {
       onNewWorld,
       onPlayUnsaved: () => undefined,
       onReload: () => undefined,
+      onDismiss: () => undefined,
       onCancel: () => menu.focus(),
       menu: menu.groups.world,
     });
@@ -200,5 +201,29 @@ describe("the menu's page (M5-55)", () => {
     page.tap('new-world-confirm');
     await Promise.resolve();
     expect(onNewWorld).toHaveBeenCalledTimes(1);
+  });
+
+  it('a notice keeps clear of the card of a person, and can come again once closed (M5-09)', () => {
+    const closed: string[] = [];
+    const control = createSaveControl({
+      ...{ question: () => '', onNewWorld: () => Promise.resolve(true) },
+      ...{ onPlayUnsaved: () => undefined, onReload: () => undefined, onCancel: () => undefined },
+      onDismiss: (text) => closed.push(text),
+      menu: createMenu().groups.world,
+    });
+    const notice = { text: 'Full.', reload: false };
+    control.update(true, true, notice);
+    const { style } = page.find('save-notice');
+    const top = style['top'];
+    control.update(true, true, notice, 'full');
+    expect(style['left']).not.toContain(' 10px');
+    control.update(true, true, notice, null);
+    expect([style['left'], style['top']]).toEqual([expect.stringContaining(' 10px'), top]);
+    page.tap('save-dismiss');
+    expect(closed).toEqual(['Full.']);
+    control.update(true, true, null);
+    expect(page.isShown('save-notice')).toBe(false);
+    control.update(true, true, notice);
+    expect(page.isShown('save-notice')).toBe(true);
   });
 });

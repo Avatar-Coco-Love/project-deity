@@ -28,6 +28,8 @@ function describeCommand(cmd: Command): string {
       return `lift tree:${cmd.tree}`;
     case 'SetDownTree':
       return cmd.position ? 'lay down' : 'put back';
+    case 'SetFavourite':
+      return `${cmd.on ? 'star' : 'unstar'}:${cmd.person}`;
     default:
       return assertNever(cmd);
   }
@@ -99,6 +101,7 @@ describe('commands', () => {
       | 'SetDownPerson'
       | 'LiftTree'
       | 'SetDownTree'
+      | 'SetFavourite'
     >();
     expectTypeOf<CommandOf<'SetTimeSpeed'>['speed']>().toEqualTypeOf<TimeSpeed>();
     expectTypeOf<MiracleKind>().toEqualTypeOf<'rain' | 'lightning' | 'raiseLand' | 'lowerLand'>();

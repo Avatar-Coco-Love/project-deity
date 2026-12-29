@@ -9,6 +9,7 @@ import {
   FAITH_UNITS,
   EMPTY_CHRONICLE,
   EventKind,
+  MAX_FAVOURITES,
   NO_PEOPLE,
   MIGRATIONS,
   SAVE_VERSION,
@@ -57,6 +58,7 @@ import { saveV10 } from './v10';
 import { saveV11 } from './v11';
 import { saveV12 } from './v12';
 import { saveV13 } from './v13';
+import { saveV14 } from './v14';
 import { saveV9 } from './v9';
 import { sharedPlanet } from '../../support/sharedPlanet';
 
@@ -87,6 +89,7 @@ type Mutable = Record<string, any>;
 /** What a world gets that was played before version 12 (M5-45): nobody is taught it again. */
 const knowsAll = {
   trees: NO_TREES,
+  favourites: [],
   guidance: { done: GUIDE_STEPS, isWonSeen: true },
 };
 const noEdits = new Float64Array(0);
@@ -97,9 +100,14 @@ const noBeliefs = new Int32Array(0);
 const noRanks = { rank: 'village', rules: { isZoomWhole: true, startsWithEffigy: false } };
 const noWorship = { worships: [], prayers: [], ...noRanks };
 const noMiracles = { showers: [], scorches: [], ...noWorship };
+/** From before version 15 the first believer is a favourite (M5-09). */
+const marked = (save: Record<string, unknown>) => ({
+  favourites: save['believer'] === null ? [] : [save['believer']],
+});
 /** Before version 13 nobody was missing (M5-58). */
 const allHome = (save: Record<string, unknown>) => ({
   settlements: (save['settlements'] as object[]).map((s) => ({ ...s, lost: null, cold: null })),
+  ...marked(save),
   trees: NO_TREES,
 });
 /** What a settlement gets from before version 11 (M5-40): it has always been the god's. */
@@ -382,6 +390,7 @@ describe('versions', () => {
       people: NO_PEOPLE,
       settlements: [],
       trees: NO_TREES,
+      favourites: [],
       whereabouts: [],
       chronicle: packChronicle(EMPTY_CHRONICLE),
       nextIds: { effigy: 3, settlement: 1, house: 1, person: 1 },
@@ -701,12 +710,55 @@ describe('versions', () => {
     const v13 = saveV13();
     const save = stored(v13);
     const settlements = (v13['settlements'] as object[]).map((s) => ({ ...s, cold: null }));
-    expect(save).toEqual({ ...v13, settlements, trees: NO_TREES, version: SAVE_VERSION });
+    expect(save).toEqual({
+      ...{ ...v13, ...marked(v13), settlements },
+      ...{ trees: NO_TREES, version: SAVE_VERSION },
+    });
     const sim = resume(save);
     expect(sim.getView().settlements[0]?.lost).not.toBeNull();
     for (let i = 0; i < 1000; i++) sim.tick();
     const again = stored(captureSave({ view: sim.getView(), camera, guidance: save.guidance }));
     expect(state(resume(again).getView())).toEqual(state(sim.getView()));
+  });
+
+  it('keeps everything in a save of version 14; its believer is a favourite (M5-09)', () => {
+    const v14 = saveV14();
+    const save = stored(v14);
+    expect(save).toEqual({ ...v14, favourites: [v14['believer']], version: SAVE_VERSION });
+    expect(save.trees.lying).toHaveLength(1);
+    const sim = resume(save);
+    for (let i = 0; i < 1000; i++) sim.tick();
+    const again = stored(captureSave({ view: sim.getView(), camera, guidance: save.guidance }));
+    expect(state(resume(again).getView())).toEqual(state(sim.getView()));
+  });
+
+  it('keeps whom the player has marked; a mark that means nobody is no reason to lose a world (M5-09)', () => {
+    const sim = resume(stored(saveV14()));
+    const { people, believer } = sim.getView();
+    const one = people.persons.find((p) => p.id !== believer)?.id as EntityId;
+    const dead = people.dead[0]?.id as EntityId;
+    const before = sim.getView();
+    for (const person of [one, dead]) sim.enqueue({ type: 'SetFavourite', person, on: true });
+    sim.enqueue({ type: 'SetFavourite', person: believer as EntityId, on: false });
+    sim.tick();
+    const view = sim.getView();
+    expect(view.favourites).toEqual([one, dead]);
+    expect(
+      sameSave({ view, camera }, { view: { ...view, favourites: before.favourites }, camera }),
+    ).toBe(false);
+    const save = stored(captureSave({ view, camera }));
+    expect(save.favourites).toEqual([one, dead]);
+    expect(resume(save).getView().favourites).toEqual([one, dead]);
+    for (const [bad, left] of [
+      [undefined, []],
+      ['all', []],
+      [[one, 1e6, 'x', null, one], [one]],
+      [people.persons.concat(people.dead as never).map((p) => p.id), 'cap'],
+    ] as const) {
+      const read = stored({ ...save, favourites: bad }).favourites;
+      if (left === 'cap') expect(read).toHaveLength(MAX_FAVOURITES);
+      else expect(read).toEqual(left);
+    }
   });
 
   it('keeps the trees the hand has moved, and refuses what cannot be one (M5-59)', () => {

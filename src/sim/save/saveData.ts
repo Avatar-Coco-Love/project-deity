@@ -32,6 +32,7 @@ import {
   type SavedPeople,
   packBeliefs,
   readBeliefs,
+  readFavourites,
   readPeople,
   withBeliefs,
   withoutBeliefs,
@@ -112,6 +113,8 @@ export interface SaveData {
   readonly guidance: Guidance;
   /** Since version 14 (M5-59), with `Settlement.cold`: the trees the hand has pulled up. */
   readonly trees: Trees;
+  /** Since version 15 (M5-09): `SimView.favourites`. */
+  readonly favourites: readonly EntityId[];
   readonly camera?: SavedCamera;
 }
 
@@ -142,6 +145,7 @@ export function sameSave(a: SaveSource, b: SaveSource): boolean {
     v.rank === w.rank &&
     v.rules === w.rules &&
     v.believer === w.believer &&
+    v.favourites === w.favourites &&
     v.people === w.people &&
     v.settlements === w.settlements &&
     v.trees === w.trees &&
@@ -186,6 +190,7 @@ export function captureSave({ view, camera, guidance = NEW_GUIDANCE }: SaveSourc
     rules: view.rules,
     believer: view.believer,
     trees: view.trees,
+    favourites: view.favourites,
     guidance,
     ...(camera ? { camera } : {}),
   };
@@ -237,6 +242,7 @@ export function savedSimOptions(save: SaveData): SimOptions {
     rules: save.rules,
     believer: save.believer,
     trees: save.trees,
+    favourites: save.favourites,
   };
 }
 
@@ -424,6 +430,7 @@ export function readSave(raw: unknown): SaveReading {
             ? null
             : entityId(whole(s['believer'], 1, nextIds.person - 1, 'believer')),
         trees: readTrees(s['trees']),
+        favourites: readFavourites(s['favourites'], people),
         // Not worth a world: whoever comes back to it has begun it.
         guidance: readGuidance(s['guidance']) ?? { done: GUIDE_STEPS, isWonSeen: false },
         ...(camera ? { camera } : {}),

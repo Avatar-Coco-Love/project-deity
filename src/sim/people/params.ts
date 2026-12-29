@@ -11,6 +11,9 @@ export const MAX_TRAITS = 3;
 export const MAX_LIKES = 4;
 export const MAX_BONDS = 16;
 
+/** Most people the player can mark as favourites (M5-09): more are nobody's favourites. */
+export const MAX_FAVOURITES = 24;
+
 type Range = readonly [min: number, max: number];
 
 /** The first group: small enough to know by name, large enough to feed itself. */

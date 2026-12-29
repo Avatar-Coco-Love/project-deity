@@ -36,6 +36,11 @@ export class FakeElement extends FakeTarget {
   innerHTML = '';
   inert = false;
   scrollTop = 0;
+  scrollHeight = 0;
+  clientHeight = 0;
+  get lastChild(): FakeElement | null {
+    return this.children.at(-1) ?? null;
+  }
   readonly #found = new Map<string, FakeElement[]>();
 
   setAttribute(name: string, value: string): void {
@@ -51,6 +56,7 @@ export class FakeElement extends FakeTarget {
     }
   }
   replaceChildren(...children: FakeElement[]): void {
+    for (const child of this.children) child.parent = null;
     this.children = [];
     this.append(...children);
   }
@@ -115,6 +121,7 @@ export function createFakePage(): FakePage {
   vi.stubGlobal('document', {
     body,
     createElement: (tag: string) => new FakeElement(tag),
+    createElementNS: (_: string, tag: string) => new FakeElement(tag),
     get activeElement() {
       return page.activeElement;
     },
@@ -131,12 +138,23 @@ export function createFakePage(): FakePage {
     },
   );
   vi.stubGlobal(
+    'IntersectionObserver',
+    class {
+      observe(): void {}
+      disconnect(): void {}
+    },
+  );
+  vi.stubGlobal(
     'window',
     Object.assign(win, {
       innerHeight: SCREEN.height,
       setTimeout: (fn: () => void, ms: number) => setTimeout(fn, ms),
       clearTimeout: (id: ReturnType<typeof setTimeout>) => clearTimeout(id),
-      matchMedia: () => ({ matches: false, addEventListener: () => undefined }),
+      matchMedia: () => ({
+        matches: false,
+        addEventListener: () => undefined,
+        removeEventListener: () => undefined,
+      }),
     }),
   );
   const all = (from: FakeElement): FakeElement[] => [from, ...from.children.flatMap(all)];

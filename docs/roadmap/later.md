@@ -72,6 +72,7 @@ Open tasks that are not next, moved out of [ROADMAP.md](../ROADMAP.md) to keep i
   Notes: left by M5-01: how much of the fish can be caught (their masses are those of the thin M3-07 numbers, richest in deep water). Left by M5-03: what people gather is not yet taken from the land, nor does the land limit it. Left by M5-05: `Act.Work` and `Act.Haul` only look like work (out and back by turns); jobs replace them in `actForBlock`. Whoever can reach the store only by a detour longer than the path window (`PATH.marginCells`), such as around a river gap that an effigy has closed, finds no way and is visibly starving (1 of 273 cases): search again in a wider window, or let them move.
   Owner, 2026-12-29: cutting wood is seen: a tree is felled, cut up and hauled.
   Left by M5-59: a felled tree joins `SimView.trees.taken` (one saved list, 2,048 places) or gets a list of its own; people also haul the trunks that lie (`trees.lying`, `woodKg`); `Reading.Ease` (the god does our work) wants an effect on how much they work; trunks do not block paths yet.
+  Left by M5-09: the small card and the tab Now show the job (`workText` in `ui/personSheet.ts` says "no trade yet"), and traits get back their word about work.
   Depends on: M5-05, M5-42.
 
 - [ ] **M5-49 - Goods have a place**
@@ -177,6 +178,7 @@ Open tasks that are not next, moved out of [ROADMAP.md](../ROADMAP.md) to keep i
 - [ ] **M5-14 - Notices and event slowdown**
   Goal: nothing important happens unseen.
   Acceptance: notices that jump to the place; serious events lower the time speed through the sim, with a setting to turn it off; favourites raise more notices; no flood of notices at 100x. Tests: which events trigger, rate limit, setting saved.
+  Notes: left by M5-09: favourites are `SimView.favourites` (at most 24, the dead among them); they raise no notices yet.
   Depends on: M5-12.
 
 - [ ] **M5-15 - Control, neglect and three ways to rule**
@@ -236,12 +238,6 @@ Open tasks that are not next, moved out of [ROADMAP.md](../ROADMAP.md) to keep i
   Cost: within the people budget, once per season; < 1 KB per settlement.
   Owner, 2026-12-29: art shows real events of the chronicle, as in Dwarf Fortress.
   Depends on: M5-13, M5-15.
-
-- [ ] **M5-79 - The camp fire's light up close**
-  Goal: zooming in and out on a fire at night looks right.
-  Acceptance: the pool of light stays round the fire from 120 m to the nearest view, at any tilt and heading, with no hard edge; flame and stones stay readable close up; the halo is not cut by the ground. Tests: the projection as a GLSL function run by `tests/render/glslEval.ts` for a tilted camera at 35, 16 and 8 m (`w` is the view depth, corners behind the camera keep `w < 0`).
-  Notes: seen by the owner on a phone, reproduced 2026-12-29. Cause: `GLOW_VERTEX` in `src/render/buildings.ts` divides by `c.w` itself and outputs `w = 1`, and moves corners behind the camera to (2,2,2); right for a flat sprite, wrong for the tilted 14 m pool, which slides off below 35 m and is gone below about 14 m. Fix: `gl_Position = vec4(c.xy + position.xy * iPos.w / uHalfViewport * c.w, near.z / iGlow.y, c.w)` without the `c.w <= 0.0` test. Tried: it holds from 120 to 8 m, but then the depth lift `max(0.5, 1 - 4/d)` meets the near plane at 8 m (a floor of 0.85 for the pool helped), and pool and halo together are too bright below 25 m. The halo cut at 16-24 m is a second fault, probably that same lift. The beacon of an effigy uses a flat sprite and should be fine (not looked at).
-  Depends on: M5-31.
 
 ### Animals, effigies and borrowed ideas (2026-12-29)
 Design: "Animals, effigies and what we borrow" in DESIGN.md. The order against the phases above is set when Phase A is reviewed.

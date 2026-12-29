@@ -65,7 +65,14 @@ import {
 import type { OpeningPlan } from './opening/openings';
 import { OPENING } from './opening/params';
 import { type IdCounters, createIdSource, idsAbove } from './ids';
-import { NO_PEOPLE, type People, isAdult, rememberedEvents } from './people';
+import {
+  NO_FAVOURITES,
+  NO_PEOPLE,
+  type People,
+  isAdult,
+  rememberedEvents,
+  withFavourite,
+} from './people';
 import {
   NEW_WORLD_RULES,
   RANKS,
@@ -169,6 +176,8 @@ export interface SimOptions {
   readonly rules?: WorldRules;
   /** Who believed first (M5-40). Default: nobody. */
   readonly believer?: EntityId | null;
+  /** Whom the player has marked (M5-09). Default: nobody. */
+  readonly favourites?: readonly EntityId[];
   /** People and settlements at the start, of a saved world (M5-03). Default: none; a group comes. */
   readonly people?: People;
   readonly settlements?: readonly Settlement[];
@@ -268,6 +277,11 @@ export interface SimView {
    * world from before.
    */
   readonly believer: EntityId | null;
+  /**
+   * Whom the player has marked, the living and the dead, in that order (M5-09): a new array whenever
+   * it changes. The first believer is one from the start.
+   */
+  readonly favourites: readonly EntityId[];
   /**
    * What the god's hand holds (M5-58), or null. Not saved: in `whereabouts` somebody stands where they
    * were lifted, in `trees` a tree is where it was, and there they are when the world is opened again.
@@ -398,6 +412,7 @@ export function createSim(options: SimOptions = {}): Sim {
   let rank: Rank = options.rank ?? RANKS[0];
   let rules = options.rules ?? NEW_WORLD_RULES;
   let believer = options.believer ?? null;
+  let favourites = options.favourites ?? NO_FAVOURITES;
   let world: SimWorld | null = null;
   /** Recorded in this tick, and nobody was asked yet whether they saw it. */
   const unseen: EventId[] = [];
@@ -823,6 +838,17 @@ export function createSim(options: SimOptions = {}): Sim {
         view = null;
         return;
       }
+      case 'SetFavourite': {
+        const next = withFavourite(favourites, command, settlements.people);
+        if (typeof next === 'string') {
+          pending.push({ type: 'CommandRejected', command, reason: next, tick });
+          return;
+        }
+        if (next === favourites) return;
+        favourites = next;
+        view = null;
+        return;
+      }
       default:
         assertNever(command);
     }
@@ -912,6 +938,10 @@ export function createSim(options: SimOptions = {}): Sim {
       if (command.type === 'SetDownPerson' && command.position) {
         return hand.setDownRefusal(command.position);
       }
+      if (command.type === 'SetFavourite') {
+        const next = withFavourite(favourites, command, settlements.people);
+        return typeof next === 'string' ? next : null;
+      }
       if (command.type === 'LiftTree') return treeHand.liftRefusal(command.tree);
       if (command.type === 'SetDownTree' && command.position) {
         return treeHand.setDownRefusal(command.position);
@@ -938,6 +968,7 @@ export function createSim(options: SimOptions = {}): Sim {
       const village = settlements.begin({ ...place, group, founded, lost });
       const one = named(plan.believer);
       believer = one;
+      favourites = Object.freeze([one]);
       // Everyone has long made up their mind about what follows.
       chronicle.recall({
         ...{ tick: effigy.tick, kind: EventKind.EffigyRaised, by: Author.People },
@@ -1066,6 +1097,7 @@ export function createSim(options: SimOptions = {}): Sim {
           rank,
           rules,
           believer,
+          favourites,
           held: heldNow(),
           trees: treeHand.trees,
           faith: Object.freeze({

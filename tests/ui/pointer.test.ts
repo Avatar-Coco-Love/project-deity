@@ -1,7 +1,14 @@
 import { describe, expect, it } from 'vitest';
 import type { Area } from '../../src/ui/fanLayout';
 import { BOTTOM_ROW_PX, CARD_BOTTOM_PX } from '../../src/ui/hud';
-import { ARROW_PX, LINE_ROOM, POINTER_INSETS, pointAt } from '../../src/ui/pointer';
+import {
+  ARROW_PX,
+  LINE_ROOM,
+  POINTER_INSETS,
+  cardRoom,
+  clearSpot,
+  pointAt,
+} from '../../src/ui/pointer';
 
 const areaOf = (width: number, height: number): Area => ({
   left: POINTER_INSETS.left,
@@ -71,5 +78,57 @@ describe('what the guidance points at (M5-45)', () => {
     const outside = pointAt(inSight(area.right + 1, 300, 412, 860), area, 412, 860);
     expect([inside.kind, outside.kind]).toEqual(['mark', 'arrow']);
     expect(Math.hypot(inside.x - outside.x, inside.y - outside.y)).toBeLessThan(3);
+  });
+});
+
+describe('the mark over whom a card is about (M5-09)', () => {
+  it.each([
+    [412, 860, false],
+    [860, 412, false],
+    [1280, 800, false],
+    [1280, 800, true],
+  ])('is clear of the card at %i x %i (full: %s)', (width, height, isFull) => {
+    const room = cardRoom(isFull, width, height);
+    if (!room) throw new Error('no room');
+    const area = areaOf(width, height);
+    const half = ARROW_PX / 2;
+    const top = area.bottom - room.height;
+    for (let x = area.left; x <= area.right; x += 20) {
+      for (let y = area.top; y <= area.bottom; y += 20) {
+        const at = pointAt(inSight(x, y, width, height), area, width, height, room);
+        const beside = at.x + half >= area.left + room.width;
+        expect(beside || at.y <= Math.max(top, 0)).toBe(true);
+        expect(at.x).toBeLessThanOrEqual(area.right);
+      }
+    }
+  });
+
+  it('is not there where the sheet covers all', () => {
+    expect(cardRoom(true, 412, 860)).toBeNull();
+  });
+
+  it.each([
+    [375, 667],
+    [390, 664],
+    [412, 860],
+    [320, 568],
+    [667, 375],
+    [640, 360],
+    [860, 412],
+    [1280, 800],
+  ])('has the camera show them beside the card at %i x %i', (width, height) => {
+    const spot = clearSpot(width, height) ?? { x: 0, y: 0 };
+    const at = { x: ((1 + spot.x) * width) / 2, y: ((1 - spot.y) * height) / 2 };
+    // As in personPanel.ts.
+    const card = Math.max(0.38 * height, Math.min(280, height - CARD_BOTTOM_PX - 64));
+    if (width > 600) expect(at.x).toBeGreaterThanOrEqual(390 + 20);
+    else expect(at.y).toBeLessThanOrEqual(height - CARD_BOTTOM_PX - card - 20);
+    expect(at.y).toBeGreaterThan(POINTER_INSETS.top + 40);
+    expect(at.x).toBeLessThan(width - 60);
+    const room = cardRoom(false, width, height);
+    if (!room) throw new Error('no room');
+    // The mark is over their head, and no arrow leads into the card.
+    const over = inSight(at.x, at.y - 20, width, height);
+    expect(pointAt(over, areaOf(width, height), width, height, room).kind).toBe('mark');
   });
 });

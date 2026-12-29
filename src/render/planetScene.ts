@@ -1,5 +1,6 @@
 import * as THREE from 'three';
-import { OrbitCamera, parseViewParam, type OrbitState } from './orbitCamera';
+import { type Spot, depthAt, lookBeside } from './lookBeside';
+import { OrbitCamera, autoTilt, parseViewParam, tiltOf, type OrbitState } from './orbitCamera';
 import type { CameraSettings } from './cameraFeel';
 import type { FlightGoal } from './cameraFlight';
 import { attachOrbitInput } from './orbitInput';
@@ -253,6 +254,8 @@ export interface PlanetScene {
     readonly at?: SurfacePoint;
     readonly rangeM?: number;
     readonly heading?: number;
+    /** Where on the screen the place is to be seen, as large as in the middle; null: there. */
+    readonly spot?: Spot | null;
   }): void;
   /**
    * The camera can rise no higher than this range (M5-39; metres, Infinity: no limit). From above it
@@ -266,9 +269,10 @@ export interface PlanetScene {
   readonly heading: number;
   /**
    * Keeps a person in the middle of the screen (M5-53), at the door of their hut while they are in,
-   * until the player moves the ground, they are gone or go under the fog. Null: no one.
+   * until the player moves the ground, they are gone or go under the fog. Null: no one. `spot`: where
+   * on the screen instead, asked every frame; null: in the middle.
    */
-  follow(person: EntityId | null): void;
+  follow(person: EntityId | null, spot?: () => Spot | null): void;
   /** Whom the camera follows. */
   readonly followed: EntityId | null;
   /** Where they are at the moment drawn (unit direction); null: gone, or under the fog. */
@@ -1171,6 +1175,10 @@ export function createPlanetScene(
   };
   window.addEventListener('resize', resize);
   resize();
+  const halfView = (): { tanX: number; tanY: number } => {
+    const tanY = Math.tan(THREE.MathUtils.degToRad(camera.fov) / 2);
+    return { tanX: tanY * camera.aspect, tanY };
+  };
 
   const onFrame = options.onFrame;
   const beforeFrame = options.beforeFrame;
@@ -1274,21 +1282,43 @@ export function createPlanetScene(
       input.controller.settings = settings;
       if (!settings.glide) input.controller.inertia.stop();
     },
-    flyTo: ({ at, rangeM, heading }) =>
+    flyTo: ({ at: place, rangeM: distanceM, heading, spot }) => {
+      let [at, rangeM] = [place, distanceM];
+      if (place && distanceM !== undefined && spot) {
+        const from = {
+          ...{ rangeM: distanceM, tilt: autoTilt(distanceM / PLANET_RADIUS_M) },
+          ...{ heading: heading ?? orbit.state.heading ?? 0, ...halfView() },
+        };
+        rangeM = distanceM / Math.max(1, depthAt(spot, from));
+        from.rangeM = rangeM;
+        from.tilt = autoTilt(rangeM / PLANET_RADIUS_M);
+        at = lookBeside(place, spot, from);
+      }
       input.controller.flyTo({
         ...(at ? { at } : {}),
         ...(rangeM !== undefined ? { range: (rangeM / PLANET_RADIUS_M) * PLANET_RADIUS } : {}),
         ...(heading !== undefined ? { heading } : {}),
-      }),
+      });
+    },
     limitZoom: (rangeM, { atOnce = false, ...toward } = {}) =>
       input.controller.limitRange((rangeM / PLANET_RADIUS_M) * PLANET_RADIUS, toward, atOnce),
     get heading() {
       return orbit.state.heading ?? 0;
     },
-    follow(person) {
+    follow(person, spotOf) {
       input.controller.stopFollowing();
       followed = person;
-      if (person !== null) input.controller.follow(() => placeOf(person));
+      if (person === null) return;
+      input.controller.follow(() => {
+        const place = placeOf(person);
+        const spot = place && spotOf?.();
+        if (!spot) return place;
+        const { state, radius } = orbit;
+        return lookBeside(place, spot, {
+          ...{ rangeM: orbit.altitudeRatio() * PLANET_RADIUS_M, tilt: tiltOf(state, radius) },
+          ...{ heading: state.heading ?? 0, ...halfView() },
+        });
+      });
     },
     get followed() {
       return input.controller.following ? followed : null;

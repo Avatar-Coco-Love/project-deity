@@ -457,3 +457,16 @@ Record decisions here as they are made. Format: `YYYY-MM-DD - decision - reason`
 - 2026-12-29 - M5-59 one tree in five is loved, by somebody who likes the forest and lives within 300 m; they hear of it wherever they are - most trees are free to take, and a loved one is a story with a name.
 - 2026-12-29 - M5-59 the drawn trees that are gone get a birth time that never comes, as in a clearing - no chunk is rebuilt, only the instance buffers are filled again.
 - 2026-12-29 - M5-59 trees given within 2,400 ticks stay one event, which counts them for the next reading - an event for each would fill the chronicle, and without the count a heap of trees at once had no price.
+- 2026-12-29 - M5-09 favourites are state of the world, set by a command and saved with it, at most 24 - they belong to its people, and notices about them (M5-14) have to slow the time in the sim.
+- 2026-12-29 - M5-09 a broken list of favourites loses the marks and not the world - they are a convenience, unlike all else that is checked.
+- 2026-12-29 - M5-09 the tabs of the sheet are at the bottom - one thumb reaches them.
+- 2026-12-29 - M5-09 the dead have the tabs Family and Life only - the records keep nothing else of them.
+- 2026-12-29 - M5-09 a life is told from the latest event back to the birth - what the player just saw comes first.
+- 2026-12-29 - M5-09 the sheet says that nobody has a trade yet instead of calling what they do a job - there are no jobs before M5-06.
+- 2026-12-29 - M5-09 hidden events of a life are one line without number or time - how many there were would tell something.
+- 2026-12-29 - M5-09 the world goes on while the sheet is open - the small card does the same, and the clock can be stopped; asked again on the phone (M5-41).
+- 2026-12-29 - M5-09 bare numbers are for developer mode, but devotion stays "of 100" - it is what the player works for.
+- 2026-12-29 - M5-09 the mark over whom the card is about is pale and still - gold means that the guide wants something.
+- 2026-12-29 - M5-09 the camera looks beside a person to show them clear of the card, instead of shifting the picture - picking, gestures and detail by distance stay as they are.
+- 2026-12-29 - M5-09 "years ago" counts whole years that passed, not those of the calendar - else a birth was a year further back than the age.
+- 2026-12-29 - M5-09 what came of a prayer is said only if the records tell; else the card says that they prayed - a guess would accuse or praise the god for nothing.

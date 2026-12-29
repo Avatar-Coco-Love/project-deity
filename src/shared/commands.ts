@@ -94,6 +94,13 @@ export interface SetDownTreeCommand {
   readonly position: SurfacePoint | null;
 }
 
+/** The player marks somebody, living or dead, as a favourite, or no longer (M5-09). */
+export interface SetFavouriteCommand {
+  readonly type: 'SetFavourite';
+  readonly person: EntityId;
+  readonly on: boolean;
+}
+
 /** Any command. */
 export type Command =
   | PlaceEffigyCommand
@@ -102,7 +109,8 @@ export type Command =
   | LiftPersonCommand
   | SetDownPersonCommand
   | LiftTreeCommand
-  | SetDownTreeCommand;
+  | SetDownTreeCommand
+  | SetFavouriteCommand;
 
 /** The `type` tag of any command. */
 export type CommandType = Command['type'];
