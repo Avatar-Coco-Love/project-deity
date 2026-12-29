@@ -445,3 +445,4 @@ Record decisions here as they are made. Format: `YYYY-MM-DD - decision - reason`
 - 2026-12-29 - M5-68 herds rest less on the way (20 %) than at their goal (65 %), and go on at once where a leg of the way ends - otherwise the few bison herds no longer follow the seasons.
 - 2026-12-29 - M5-68 a herd without a way out (an island that is all village) stays and goes about there - better than vanishing; its animals still go round the huts.
 - 2026-12-29 - M5-68 an animal steps aside from where it was drawn, at a limited speed, and slides round - a push that depends only on its place in the herd jumps from one side of a hut to the other.
+- 2026-12-29 - Owner: management in a light form: presets, one urgent mark, callings for persons and at most three commandments for all; no job grid, no food settings per person - people keep their will, and a rule of faith makes stories where a setting makes none.

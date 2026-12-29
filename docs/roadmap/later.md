@@ -103,7 +103,7 @@ Open tasks that are not next, moved out of [ROADMAP.md](../ROADMAP.md) to keep i
 - [ ] **M5-08 - Zones, presets and settlement controls**
   Goal: rule a settlement with one thumb.
   Acceptance: painted zones (farming, woodcutting, grazing, storage, no-go) respected by job choice; schedule and priority presets with overrides per person; controls shown by zoom level; every action works by touch at 412 x 860. Tests: zone rules, presets, a settlement whose menus are never opened stays fed in a normal year.
-  Owner, 2026-12-29: zones are drawn (pen, wood, field) and then worked, as in Necesse.
+  Owner, 2026-12-29: zones are drawn (pen, wood, field) and then worked, as in Necesse. The overrides per person are the callings of M5-78; no grid of persons and jobs.
   Depends on: M5-07.
 
 - [ ] **M5-10 - Farming, herding, mining and weather**
@@ -284,6 +284,12 @@ Design: "Animals, effigies and what we borrow" in DESIGN.md. The order against t
   Goal: the player sees the land change through them.
   Acceptance: rain and care over time move barren ground through visible stages of growth, saved within a cap; neglect lets it fall back. Tests: stages, caps, saves, chunk budgets.
   Depends on: M5-10, M4-07.
+
+- [ ] **M5-78 - Callings and commandments**
+  Goal: rule by faith, not by menus.
+  Acceptance: a calling or a forbidden job given to a person from their sheet, weighed in job choice; a registry of commandments (food, work, worship, fasting), at most three at a time; obedience by devotion; who breaks one has a reason that is shown, and guilt; keeping and breaking are events that others witness and judge; saved. Tests: obedience at low and high devotion, hunger breaks a food rule, no village starves by a commandment without warning, cap, saves, determinism.
+  Notes: "Callings and commandments" in DESIGN.md. Look at real jobs in play (M5-06) before deciding on more control.
+  Depends on: M5-08, M5-15.
 
 ### Phase C: settlements that run themselves
 
