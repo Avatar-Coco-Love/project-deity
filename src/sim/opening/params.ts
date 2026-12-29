@@ -11,6 +11,8 @@ export const OPENING = {
   founded: 0,
   /** What everyone but the believer feels for a god they do not believe in. */
   villagers: { love: [0, 4], fear: [0, 4], awe: [0, 4] } as FeelingRanges,
+  /** So many of the grown-ups at most doubt by nature: with a quarter and more no way wins them. */
+  mostDoubting: 0.2,
   /** What the believer has come to feel, besides their belief about the rescue. */
   believer: { love: 45, fear: 8, awe: 35 },
   /** Age of the believer: somebody with a life before them, and strong enough to build. */
@@ -36,6 +38,13 @@ export const OPENING = {
     /** Eyes at the effigy see the village over the ground between, so high above it (metres). */
     eyeM: 12,
     roofM: 4,
+    /**
+     * The first look comes from behind the effigy, turned aside from the line to the village
+     * (`RANK_ZOOM.look` in render/cameraFeel.ts; a test holds them together). Trees there would hide
+     * everything: more cover than `trees`, so many metres behind it, makes a spot worse, by the
+     * cover (0-1) beyond that; a village hidden by the ground by `hidden`.
+     */
+    view: { aside: 0.4, behindM: [0, 20, 45, 70], trees: 0.2, hidden: 0.25 },
   },
   /**
    * The summer stays dry for so long: rain is what they lack, whatever else they pray for, so there is
@@ -61,17 +70,23 @@ export const OPENING = {
      * there and at the ground they walk on: about milliseconds, but counted, so that it is the same
      * on every phone.
      */
-    effort: 110,
+    effort: 70,
     costs: { slope: 0.01, look: 2, dab: 1, walk: 45 },
     /** Homes looked at more closely around one site. */
     perSite: 4,
     /** Steep places are looked for so many metres apart, so many steps to each side of a site. */
     spreadM: 80,
     steps: 4,
-    slope: 0.36,
+    /** Where it is steeper, one dab does not open the way. */
+    slope: [0.36, 0.42],
     /** From the steep place to the water, by the coarse map (metres). */
     waterM: [20, 200],
-    homeM: { from: [130, -130, 170, -170], slope: 0.15, mostWaterM: 330 },
+    /**
+     * The home: so far up the slope from there, on flat ground so high above it and not in deep
+     * woods. With these bounds and those of `slope` a search without end costs less than half and
+     * still finds a place on 23 of the 39 seeds (of 1 to 100) that have one at all.
+     */
+    homeM: { from: [130, 170], slope: 0.15, mostWaterM: 330, aboveM: [5, 45], trees: 0.55 },
   },
   /** The people who live there decide once in so many ticks whether they believe. */
   wonStepTicks: TICKS_PER_HOUR / 8,

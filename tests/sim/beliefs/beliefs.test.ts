@@ -921,6 +921,20 @@ describe('people of a village that does not believe (M5-40)', () => {
     expect(after(belief(3))(events[2])[Wonder]).toBe(0);
   });
 
+  it('take blow upon blow for a thunderstorm, and one after half a day for wrath', () => {
+    const blow = (n: number, tick: number) => land(n, { kind: EventKind.Lightning, tick });
+    const blows = [blow(1, 0), blow(2, 2400), blow(3, 7200)];
+    const wrath = (event: ChronicleEvent, ...of: Belief[]) =>
+      readBefore({ beliefs: of }, event, finder(blows))[Wrath];
+    const [first, soon, later] = blows as [ChronicleEvent, ChronicleEvent, ChronicleEvent];
+    // Whatever they took the first for.
+    for (const reading of [Wrath, Reading.Chance]) {
+      expect(wrath(soon, belief(1, { reading }))).toBeLessThan(0);
+      expect(wrath(later, belief(2, { reading }))).toBeCloseTo(0);
+    }
+    expect(wrath(first)).toBeCloseTo(0);
+  });
+
   it('take a kindness for one more only if somebody had prayed for it', () => {
     const helped = after(belief(4, { reading: Mercy }), belief(1, { reading: Mercy }));
     expect(helped(events[3])[Mercy]).toBe(2);

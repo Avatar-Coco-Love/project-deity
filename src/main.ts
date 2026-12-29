@@ -604,10 +604,13 @@ const updateEffigies = (nowMs: number): void => {
 // Saving (M4-05): regularly while playing, and at once when the page is hidden, which on a phone is
 // often the last it hears.
 const saveSource = (): SaveSource => {
-  const { pitch: lat, yaw: lon, distance, heading = 0 } = scene.cameraState;
+  const { pitch: lat, yaw: lon, distance, heading = 0, lean } = scene.cameraState;
   return {
     view: sim.getView(),
-    camera: { lat, lon, distance: distance / PLANET_RADIUS, heading },
+    camera: {
+      ...{ lat, lon, distance: distance / PLANET_RADIUS, heading },
+      ...(lean !== undefined && { lean }),
+    },
   };
 };
 const saveNow = (): void => {
@@ -837,8 +840,9 @@ const resumeGame = ({ planetGenVersion, camera }: SaveData): void => {
   }
   updateZoomLimit();
   if (!camera || hasView) return;
-  const { lat: pitch, lon: yaw, distance, heading } = camera;
-  scene.setCamera({ pitch, yaw, distance: distance * PLANET_RADIUS, heading });
+  const { lat: pitch, lon: yaw, distance, heading, lean } = camera;
+  const state = { pitch, yaw, distance: distance * PLANET_RADIUS, heading };
+  scene.setCamera(lean === undefined ? state : { ...state, lean });
 };
 
 /**

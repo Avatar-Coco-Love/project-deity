@@ -499,7 +499,9 @@ export function createMovementSystem(options: MovementSystemOptions): MovementSy
       // The one who holds on to the god goes in the rain, too.
       (camp.sky.storm !== null || worships !== 'effigy') &&
       (camp.sky.storm !== null || block !== Block.Free || appetite(needs) === null);
-    if (why !== null && possible(why)) {
+    // The hour at the effigy comes once a day: a meal or a drink waits, even in a village without water.
+    const fasts = worships === 'effigy';
+    if (why !== null && possible(why) && !fasts) {
       // Seen to until it is well, so that two needs do not take turns.
       if ((needs[why] as number) > (NEEDS[why] as NeedInfo).eased) {
         // The fire has gone out in the rain, or burns again.
@@ -507,11 +509,11 @@ export function createMovementSystem(options: MovementSystemOptions): MovementSy
       }
       if (finishes && !done) return null;
     } else {
-      const urgent = urgentNeed(needs, act === Act.Sleep, possible);
+      const urgent = fasts ? null : urgentNeed(needs, act === Act.Sleep, possible);
       if (urgent !== null && (pointless || !eases.includes(urgent))) {
         return Object.freeze({ act: remedy(urgent), block, why: urgent });
       }
-      if (finishes && !done && why === null) return null;
+      if (finishes && !done && why === null && !(fasts && act !== Act.Visit)) return null;
       const goesOn = why === null && !done && block === doing.block && fits;
       if (goesOn && !stays && !pointless && act !== Act.Shelter) return null;
     }

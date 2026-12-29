@@ -226,7 +226,7 @@ const wonderOf = (kind: EventKind): EventKind =>
  * `Reader.before` of somebody who hears of `event`: every mercy counts, if somebody had prayed for this
  * one, or whatever a god did would soon be kind. Wonders of other kinds count
  * for this one, but the same again counts against it: soon it is only how things are here. Fear needs
- * no such proof.
+ * no such proof, but blow upon blow of one kind within hours is a thunderstorm and nobody's anger.
  */
 export function readBefore(
   { beliefs }: Pick<Person, 'beliefs'>,
@@ -235,17 +235,22 @@ export function readBefore(
 ): Partial<Record<Reading, number>> {
   const others = new Set<EventKind>();
   const own = wonderOf(event.kind);
-  let [mercies, same] = [0, 0];
+  let [mercies, same, soon] = [0, 0, 0];
   for (const { reading, event: id } of beliefs) {
     if (reading === Reading.Mercy) mercies++;
-    const seen = reading === Reading.Wonder && id !== event.id ? find(id) : undefined;
+    if (id === event.id) continue;
+    const seen = find(id);
     if (!seen) continue;
+    if (seen.kind === event.kind)
+      soon += Math.max(0, 1 - Math.abs(event.tick - seen.tick) / DOUBT.soonTicks);
+    if (reading !== Reading.Wonder) continue;
     if (wonderOf(seen.kind) === own) same++;
     else others.add(wonderOf(seen.kind));
   }
   return {
     [Reading.Mercy]: isAnswer(event) ? mercies : 0,
     [Reading.Wonder]: others.size - DOUBT.same * same,
+    [Reading.Wrath]: -DOUBT.soon * soon,
   };
 }
 

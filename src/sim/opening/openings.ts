@@ -74,7 +74,7 @@ function openFirst(world: World, sites: readonly SurfacePoint[]): readonly Surfa
 
 /** Where the effigy can stand at a village, the best of what a few looks find. */
 function placeEffigy(world: World, { home, dab }: StartPlace, rng: Rng): SurfacePoint | null {
-  const { away, directions, maxSlope, clearM, eyeM, roofM } = OPENING.effigy;
+  const { away, directions, maxSlope, clearM, eyeM, roofM, view } = OPENING.effigy;
   const { at } = localPlane(home);
   const ground = createWalkGround(world, home);
   const height = ({ x, y, z }: SurfacePoint): number => world.elevationM(x, y, z);
@@ -99,27 +99,37 @@ function placeEffigy(world: World, { home, dab }: StartPlace, rng: Rng): Surface
     );
     return way !== null && !isCutOff(way);
   };
-  let second: SurfacePoint | null = null;
-  for (const m of away) {
-    for (let i = 0; i < directions; i++) {
+  /** The densest tree cover at the effigy and where the camera of the first look stands behind it. */
+  const treesAt = (m: number, angle: number): number => {
+    const { east, north } = { east: m * Math.cos(angle), north: m * Math.sin(angle) };
+    const look = angle + Math.PI - view.aside;
+    return Math.max(
+      ...view.behindM.map((back) => {
+        const q = at(east - back * Math.cos(look), north - back * Math.sin(look));
+        return world.vegetationAt(q.x, q.y, q.z).treeCover;
+      }),
+    );
+  };
+  const spots = away.flatMap((m) =>
+    Array.from({ length: directions }, (_, i) => {
       const angle = (2 * Math.PI * (i + turn)) / directions;
       const p = Object.freeze(at(m * Math.cos(angle), m * Math.sin(angle)));
-      if (dab && isWithin(p, dab.center, clearM)) continue;
-      if (groundRefusal(world, p) !== null || world.slopeAt(p.x, p.y, p.z) > maxSlope) continue;
-      // Up to where they stand to pray, on ground nobody has to climb.
-      const near = (m - (PLACES.visit[0] + PLACES.visit[1]) / 2) / m;
-      const stand = at(m * near * Math.cos(angle), m * near * Math.sin(angle));
-      const request = pathRequest('opening', ground, home, stand);
-      const way = request && findPath(request);
-      if (!way || way.by) continue;
-      const seen = isSeen(p, m, angle);
-      if (!seen && second) continue;
-      if (!isOpened(p)) continue;
-      if (seen) return p;
-      second = p;
-    }
+      if (dab && isWithin(p, dab.center, clearM)) return [];
+      if (groundRefusal(world, p) !== null || world.slopeAt(p.x, p.y, p.z) > maxSlope) return [];
+      const trees = Math.max(0, treesAt(m, angle) - view.trees);
+      return [{ m, angle, p, worse: trees + (isSeen(p, m, angle) ? 0 : view.hidden) }];
+    }).flat(),
+  );
+  // The sort is stable: among equals the better distance.
+  for (const { m, angle, p } of spots.sort((a, b) => a.worse - b.worse)) {
+    // Up to where they stand to pray, on ground nobody has to climb.
+    const near = (m - (PLACES.visit[0] + PLACES.visit[1]) / 2) / m;
+    const stand = at(m * near * Math.cos(angle), m * near * Math.sin(angle));
+    const request = pathRequest('opening', ground, home, stand);
+    const way = request && findPath(request);
+    if (way && !way.by && isOpened(p)) return p;
   }
-  return second;
+  return null;
 }
 
 /** The village as it is after the rescue: one believes, the others shrug. */
@@ -192,7 +202,9 @@ function planLoneBeliever({ world, seed, tick }: OpeningOptions): OpeningPlan | 
     const place = need.find({ world, sites, tick });
     const position = place && placeEffigy(world, place, rng.fork('effigy'));
     if (!place || !position) continue;
-    const group = generateGroup({ seed, tick, feelings: OPENING.villagers });
+    const group = generateGroup({
+      ...{ seed, tick, feelings: OPENING.villagers, mostDoubting: OPENING.mostDoubting },
+    });
     return Object.freeze({
       opening: 'loneBeliever',
       effigy: { position, tick: tick - OPENING.effigyTicks },

@@ -557,3 +557,19 @@ describe('generateGroup', () => {
     expect(JSON.stringify(LARGE).length).toBeLessThan(130_000);
   });
 });
+
+it('has no more doubting grown-ups than asked for, and is the same group where there are fewer', () => {
+  let others = 0;
+  for (let seed = 0; seed < 40; seed++) {
+    const free = generateGroup({ seed, tick: TICK });
+    const some = generateGroup({ seed, tick: TICK, mostDoubting: 0.2 });
+    const share = ({ people }: typeof free): number => {
+      const grown = people.persons.filter((p) => isAdult(p, TICK));
+      return grown.filter((p) => p.traits.includes(Trait.Doubting)).length / grown.length;
+    };
+    expect(share(some)).toBeLessThanOrEqual(0.2);
+    if (share(free) > 0.2) others++;
+    else expect(some).toEqual(free);
+  }
+  expect(others).toBeGreaterThan(0);
+});

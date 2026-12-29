@@ -78,11 +78,13 @@ const isUnknown = ({ worship }: Income, { ticks }: ReturnType<typeof faithWait>)
 /** From the first who begin to pray until the last are done, in ticks: more than the hour of each. */
 const PRAYER_TICKS = 880;
 
-/** What people give, in one line: `Worship: 31 pray now, +42 so far`. */
+/** What people give, in one line: `Worship: 31 pray now, +42 so far`; who only prays gives nothing. */
 export function worshipText({ worship }: Pick<FaithView, 'worship'>): string {
-  const { praying, units } = worship;
+  const { praying, visiting, units } = worship;
+  const all = praying + visiting;
+  const who = `Worship: ${all} ${all === 1 ? 'prays' : 'pray'} now`;
   const amount = `+${formatFaith(units / FAITH_UNITS)}`;
-  if (praying > 0) return `Worship: ${praying} pray now, ${amount} so far`;
+  if (all > 0) return praying > 0 && units >= FAITH_UNITS ? `${who}, ${amount} so far` : who;
   return units > 0 ? `Worship: ${amount} at the last prayer` : 'Worship: nobody prays to you yet';
 }
 

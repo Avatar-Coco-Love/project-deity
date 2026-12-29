@@ -31,9 +31,10 @@ import {
   PEOPLE_VERSION,
   type Person,
   ageAt,
+  isAdult,
 } from './person';
 import { SKILL_COUNT, type Skill } from './skills';
-import { TRAITS, type Trait, traitsClash } from './traits';
+import { TRAITS, Trait, traitsClash } from './traits';
 
 export interface GroupOptions {
   /** The world's seed. */
@@ -44,6 +45,8 @@ export interface GroupOptions {
   readonly size?: number;
   /** What grown-ups feel for the god; children feel less. Default `FOUNDING_FEELINGS`. */
   readonly feelings?: FeelingRanges;
+  /** At most this share of the grown-ups has the trait `Doubting`. Default: as it comes. */
+  readonly mostDoubting?: number;
 }
 
 /** An event before it has an id. The same object for everyone who took part. */
@@ -71,7 +74,11 @@ interface Draft extends Past<Kin> {
 const LIKE_COUNT = LIKES.length;
 const TRAIT_COUNT = TRAITS.length;
 
-function pickTraits(rng: Rng, parents: readonly Draft[]): readonly Trait[] {
+function pickTraits(
+  rng: Rng,
+  parents: readonly Draft[],
+  not: Trait | null = null,
+): readonly Trait[] {
   const traits: Trait[] = [];
   const wanted = rng.pick([1, 2, 2, 2, 3]);
   const inherited = parents.flatMap((x) => x.traits);
@@ -80,6 +87,7 @@ function pickTraits(rng: Rng, parents: readonly Draft[]): readonly Trait[] {
       inherited.length > 0 && rng.bool(0.3)
         ? rng.pick(inherited)
         : (rng.int(0, TRAIT_COUNT - 1) as Trait);
+    if (trait === not) continue;
     if (!traits.some((t) => t === trait || traitsClash(t, trait))) traits.push(trait);
   }
   return traits;
@@ -205,6 +213,8 @@ export function generateGroup(options: GroupOptions): Group {
   const minds = root.fork('minds');
   const trades = minds.shuffle(Array.from({ length: SKILL_COUNT }, (_, i) => i as Skill));
   const drafts = new Map<EntityId, Draft>();
+  const grown = lineage.living.filter((x) => isAdult(x, tick)).length;
+  let doubters = Math.floor((options.mostDoubting ?? 1) * grown);
   const dead: Past<Dead>[] = [];
   for (const x of everyone) {
     const kin = kinOf(x);
@@ -214,7 +224,9 @@ export function generateGroup(options: GroupOptions): Group {
     }
     const age = ageAt(kin, tick);
     const parents = kin.parents.map((id) => drafts.get(id)).filter((d) => d !== undefined);
-    const traits = pickTraits(minds, parents);
+    const isGrown = isAdult(kin, tick);
+    const traits = pickTraits(minds, parents, isGrown && doubters <= 0 ? Trait.Doubting : null);
+    if (isGrown && traits.includes(Trait.Doubting)) doubters--;
     const mind = { traits, ...pickLikes(minds, traits) };
     const trade = trades[(kin.house - 1) % trades.length] as Skill;
     const skills = pickSkills(minds, age, trade, mind);

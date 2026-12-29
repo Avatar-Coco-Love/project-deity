@@ -80,6 +80,7 @@ export const PLACES = {
   worshipSpread: 1.3,
   /** To pray at the effigy itself (M5-40): around it, facing it, clear of its foot. */
   visit: [16, 22] as Range,
+  visitSpread: Math.PI / 3,
   /** Around the store, beyond its foot. */
   byStore: [0.6, 4.5] as Range,
   /** About the settlement. */

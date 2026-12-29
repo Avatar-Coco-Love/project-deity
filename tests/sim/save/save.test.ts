@@ -198,6 +198,11 @@ describe('a saved world', () => {
     const before = played();
     const save = stored(captureSave({ view: before.getView(), camera }));
     expect(save.camera).toEqual(camera);
+    // The player's own tilt is there only if there is one, as in saves from before M5-40.
+    const tilted = { ...camera, lean: -0.3 };
+    expect(stored(captureSave({ view: before.getView(), camera: tilted })).camera).toEqual(tilted);
+    const broken = { ...save, camera: { ...camera, lean: 9 } };
+    expect(stored(broken).camera).toBeUndefined();
     expect(save.planetGenVersion).toBe(PLANET_GEN_VERSION);
     const after = resume(save);
     expect(before.getView().terrainEdits.length).toBeGreaterThan(2);
@@ -248,6 +253,7 @@ describe('a saved world', () => {
     sim.tick();
     expect(sameSave(a, { view: sim.getView(), camera: { ...camera } })).toBe(true);
     expect(sameSave(a, { view: sim.getView(), camera: { ...camera, lat: 0.31 } })).toBe(false);
+    expect(sameSave(a, { view: sim.getView(), camera: { ...camera, lean: 0.2 } })).toBe(false);
     expect(sameSave(a, { view: sim.getView(), camera: null })).toBe(false);
     const { chronicle } = a.view;
     const other = { ...a.view, chronicle: chronicle && { ...chronicle } };
@@ -593,7 +599,7 @@ describe('versions', () => {
     const before = sim.getView();
     expect(before.faith).toMatchObject({
       ...{ units: save.faithUnits, perHour: 1 },
-      worship: { praying: 0, units: 0, isNew: true, next: [] },
+      worship: { praying: 0, visiting: 0, units: 0, isNew: true, next: [] },
     });
     // Until the next morning there is what the effigy gives.
     for (let i = 0; i < 1000; i++) sim.tick();

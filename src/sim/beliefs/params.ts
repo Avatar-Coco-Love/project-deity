@@ -51,6 +51,9 @@ export const DOUBT = {
   atMost: 3,
   /** So much of it goes against a wonder per one of the same kind. */
   same: 0.7,
+  /** So much of it goes against wrath per blow of the same kind less than so many ticks before. */
+  soon: 2.5,
+  soonTicks: TICKS_PER_DAY / 2,
 } as const;
 
 /** Share of those right beside it who notice an event; it falls evenly to 0 at `seenFromM`. */

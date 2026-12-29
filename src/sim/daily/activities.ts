@@ -201,8 +201,11 @@ export function chooseGoal(id: number, act: Act, tick: Tick, place: GoalPlace): 
     towards = Math.PI + bearing(localPlane(fire), effigy);
     spread = PLACES.worshipSpread;
   } else if (act === Act.Visit && effigy) {
+    // On the side of the village, from where the way is known to go.
     middle = faces = effigy;
     range = PLACES.visit;
+    towards = bearing(localPlane(effigy), home);
+    spread = PLACES.visitSpread;
   } else if (store && (act === Act.Eat || act === Act.Drink || act === Act.Haul)) {
     middle = faces = store.at;
     const [near, far] = PLACES.byStore;

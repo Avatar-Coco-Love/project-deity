@@ -167,7 +167,7 @@ function findCutOff({ world, sites, tick }: StartSearch): StartPlace | null {
     waterM,
     homeM,
   } = OPENING.cutOff;
-  const { slope: flat, mostWaterM } = homeM;
+  const { slope: flat, mostWaterM, aboveM, trees } = homeM;
   const effort = { left: most };
   for (const site of sites()) {
     let here: number = perSite;
@@ -178,14 +178,19 @@ function findCutOff({ world, sites, tick }: StartSearch): StartPlace | null {
         const toWater = world.freshWaterDistanceM(q.x, q.y, q.z);
         if (toWater < waterM[0] || toWater > waterM[1]) continue;
         effort.left -= costs.slope;
-        if (world.slopeAt(q.x, q.y, q.z) < slope) continue;
+        const steep = world.slopeAt(q.x, q.y, q.z);
+        if (steep < slope[0] || steep > slope[1]) continue;
+        const height = world.elevationM(q.x, q.y, q.z);
         const [e, n] = uphill(world, q, 20);
         const around = localPlane(q);
         for (const m of homeM.from) {
           const home = Object.freeze(around.at(e * m, n * m));
           const { x, y, z } = home;
           const far = world.freshWaterDistanceM(x, y, z);
-          if (far < Math.abs(m) - 10 || far > mostWaterM || world.slopeAt(x, y, z) > flat) continue;
+          if (far < m - 10 || far > mostWaterM || world.slopeAt(x, y, z) > flat) continue;
+          const above = world.elevationM(x, y, z) - height;
+          if (above < aboveM[0] || above > aboveM[1]) continue;
+          if (world.vegetationAt(x, y, z).treeCover > trees) continue;
           if (here-- <= 0) continue;
           if (effort.left <= 0) return null;
           const found = wayToOpen(world, home, effort);

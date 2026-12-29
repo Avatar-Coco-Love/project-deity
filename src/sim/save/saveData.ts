@@ -54,6 +54,8 @@ export interface SavedCamera {
   readonly distance: number;
   /** Radians, 0 = north. */
   readonly heading: number;
+  /** The player's own tilt, on top of the one of that height (radians). None: that alone. */
+  readonly lean?: number;
 }
 
 /** A saved world of version {@link SAVE_VERSION}: plain data and typed arrays. */
@@ -137,7 +139,8 @@ export function sameSave(a: SaveSource, b: SaveSource): boolean {
     c?.lat === d?.lat &&
     c?.lon === d?.lon &&
     c?.distance === d?.distance &&
-    c?.heading === d?.heading
+    c?.heading === d?.heading &&
+    c?.lean === d?.lean
   );
 }
 
@@ -327,14 +330,15 @@ function readWeather(x: unknown, now: Tick): WeatherMemory | null {
 /** Any fault only loses the view, not the world. */
 function readCamera(x: unknown): SavedCamera | null {
   if (!isObject(x)) return null;
-  const { lat, lon, distance, heading } = x;
+  const { lat, lon, distance, heading, lean } = x;
   const within = (v: unknown, min: number, max: number): v is number =>
     typeof v === 'number' && v >= min && v <= max;
   return within(lat, -Math.PI / 2, Math.PI / 2) &&
     within(lon, -4, 4) &&
     within(distance, 1, 100) &&
-    within(heading, -4, 4)
-    ? { lat, lon, distance, heading }
+    within(heading, -4, 4) &&
+    (lean === undefined || within(lean, -2, 2))
+    ? { lat, lon, distance, heading, ...(lean !== undefined && { lean }) }
     : null;
 }
 

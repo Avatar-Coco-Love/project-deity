@@ -1,3 +1,14 @@
+import { DEFAULT_START_TICK } from '../../src/sim';
+import {
+  DEFAULT_WEATHER_PARAMS,
+  createInProcessWeather,
+  createWeatherModel,
+  resampleClimate,
+} from '../../src/sim/weather';
+import { weatherPlanetInputs } from '../../src/workers/weatherClient';
+import { createPlanetGrid } from '../../src/world/planetGrid';
+import type { World } from '../../src/world/worldQuery';
+import { begun, planOf } from './openingWorld';
 import { localPlane } from '../../src/shared/localPlane';
 import type { MiracleKind } from '../../src/shared/commands';
 import { SIM_TICKS_PER_SECOND } from '../../src/shared/constants';
@@ -28,6 +39,14 @@ const every = (ticks: number, act: (god: God, view: SimView, n: number) => boole
   };
 };
 
+/** A bolt into one hut after the other. */
+const huts = (ticks: number): Player =>
+  every(ticks, (god, { layouts }, n) => {
+    const all = layouts[0]?.huts ?? [];
+    const hut = all[n % Math.max(1, all.length)];
+    return hut !== undefined && god.cast('lightning', hut.at);
+  });
+
 /**
  * Players of DESIGN.md, "Can a village be won?". `rain`, `beside` and `land` know one kind of wonder
  * and look at nobody.
@@ -42,12 +61,7 @@ export const PLAYERS = {
       god.cast('rain', god.plan.place.home);
   },
   /** Two bolts a day, each into another hut. */
-  fear: () =>
-    every(TICKS_PER_DAY / 2, (god, { layouts }, n) => {
-      const huts = layouts[0]?.huts ?? [];
-      const hut = huts[n % Math.max(1, huts.length)];
-      return hut !== undefined && god.cast('lightning', hut.at);
-    }),
+  fear: () => huts(TICKS_PER_DAY / 2),
   /** In turn a bolt that hits nobody and a hill or a hollow, nine hours apart. */
   awe: () =>
     every((3 * TICKS_PER_DAY) / 8, (god, { faith }, n) => {
@@ -60,6 +74,8 @@ export const PLAYERS = {
       }
       return true;
     }),
+  /** All the wrath there is faith for: a bolt into a hut every four minutes. */
+  fury: () => huts(TICKS_PER_DAY / 4),
   nothing: (): Player => () => undefined,
   rain: () => every(TICKS_PER_DAY / 2, (god) => god.cast('rain', god.plan.place.home)),
   beside: () =>
@@ -105,4 +121,28 @@ export function play(sim: Sim, plan: OpeningPlan, player: Player, minutes: numbe
     sim.tick();
   }
   return { ...news, mostDevotion };
+}
+
+/** A world from its first tick, 120 minutes at 1x; `real`: under its own weather. */
+export const run = (
+  seed: number,
+  player: keyof typeof PLAYERS,
+  world: World,
+  real = false,
+): Played => {
+  const plan = planOf(world, seed);
+  const weather = real ? weatherOf(world, seed) : undefined;
+  return play(begun(world, seed, plan, weather), plan, PLAYERS[player](), 120);
+};
+
+function weatherOf(world: World, seed: number) {
+  const { gridN, stepTicks } = DEFAULT_WEATHER_PARAMS;
+  const planet = weatherPlanetInputs(world.view.data);
+  const model = createWeatherModel({
+    ...{ seed, planet, params: DEFAULT_WEATHER_PARAMS, cells: null },
+    grid: createPlanetGrid(gridN),
+    climate: resampleClimate(planet, gridN),
+    startStep: Math.floor(DEFAULT_START_TICK / stepTicks),
+  });
+  return createInProcessWeather(model);
 }

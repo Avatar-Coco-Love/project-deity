@@ -208,8 +208,10 @@ export interface FaithView {
 
 /** Faith from worship, of all settlements together. */
 export interface WorshipView {
-  /** People at prayer now. */
+  /** People at worship now: they give faith. */
   readonly praying: number;
+  /** People who pray at an effigy outside the hour of worship (M5-40): that gives none. */
+  readonly visiting: number;
   /** What the worship that goes on, or else the last one, has brought so far, in `FAITH_UNITS`ths. */
   readonly units: number;
   /** People live there, but no worship is over that would tell what they give: `next` is empty. */
@@ -559,10 +561,14 @@ export function createSim(options: SimOptions = {}): Sim {
       const whole = worshipUnits(goesOn ? before : points);
       return [Object.freeze({ ticks: over - now, units: Math.max(0, whole - has), daily: whole })];
     });
+    let [praying, visiting] = [0, 0];
+    for (const { id, doing } of movement.whereabouts) {
+      if (doing.block === Block.Worship && movement.isWorshipping(id, now)) praying++;
+      else if (movement.isVisiting(id, now)) visiting++;
+    }
     return Object.freeze({
-      praying: movement.whereabouts.filter(
-        ({ id, doing }) => doing.block === Block.Worship && movement.isWorshipping(id, now),
-      ).length,
+      praying,
+      visiting,
       units: worship.worships.reduce((sum, w) => sum + worshipUnits(w.points), 0),
       isNew: places.length > 0 && next.length === 0,
       next: Object.freeze(next),
