@@ -41,6 +41,11 @@ export function chunkMeshToGeometry(data: ChunkMeshData): THREE.BufferGeometry {
     'vegetation',
     new THREE.BufferAttribute(data.vegetation ?? new Uint8Array(vertexCount * 2), 2, true),
   );
+  // Ambient occlusion (M3-32): normalized bytes; zeros = open.
+  geometry.setAttribute(
+    'occlusion',
+    new THREE.BufferAttribute(data.occlusion ?? new Uint8Array(vertexCount), 1, true),
+  );
   geometry.setIndex(new THREE.BufferAttribute(data.indices, 1));
   geometry.computeBoundingSphere();
   return geometry;

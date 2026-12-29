@@ -203,6 +203,7 @@ export function meshTransferables(mesh: ChunkMeshData): ArrayBuffer[] {
     mesh.ribbon,
     mesh.shore,
     mesh.vegetation,
+    mesh.occlusion,
     mesh.plants?.positions,
     mesh.plants?.attributes,
     mesh.plants?.cells,

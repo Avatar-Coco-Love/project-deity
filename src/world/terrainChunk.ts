@@ -16,6 +16,7 @@ import {
   type VegetationFn,
   type WaterFn,
 } from './faceMesh';
+import { OCCLUSION_MIN_LOD, OCCLUSION_REACH_M, createOcclusion } from './occlusion';
 import { createOverlayColorFn, type OverlaySpec } from './overlay';
 import type { PlanetFieldArray } from './planet/planetData';
 import type { PlanetGrid } from './planetGrid';
@@ -110,7 +111,8 @@ const PLANT_REACH_M = 25;
 
 /**
  * Whether a change of `edits` can change the mesh of chunk `id` (M4-04): its cap, widened by the
- * neighbour vertices its normals and curvature shading read and by the plants' reach, touches one.
+ * neighbour vertices its normals and curvature shading read and by the reach of the plants and, where
+ * the chunk carries it, of the ambient occlusion (M3-32), touches one.
  */
 export function chunkTouchesEdits(
   id: ChunkId,
@@ -119,7 +121,8 @@ export function chunkTouchesEdits(
 ): boolean {
   if (edits.length === 0) return false;
   const { cx, cy, cz, angle } = nodeBounds(id);
-  const margin = 2 * chunkVertexSpacing(id.lod, resolution) + PLANT_REACH_M / PLANET_RADIUS_M;
+  const reachM = id.lod >= OCCLUSION_MIN_LOD ? OCCLUSION_REACH_M : PLANT_REACH_M;
+  const margin = 2 * chunkVertexSpacing(id.lod, resolution) + reachM / PLANET_RADIUS_M;
   return edits.some(({ center: c, radius }) => {
     const chord = Math.hypot(c.x - cx, c.y - cy, c.z - cz);
     return 2 * Math.asin(Math.min(1, chord / 2)) < angle + radius + margin;
@@ -254,6 +257,11 @@ export function createTerrainChunkBuild(
       temperatureFn: temperatureFn === noClimate ? null : temperatureFn,
     });
   }
+  // Ambient occlusion (M3-32): the finer lods, planet-aware, not under overlays.
+  const occlusionFn =
+    isPlanetTerrain(terrain) && !extras.overlay
+      ? createOcclusion((x, y, z) => terrain.heightAt(x, y, z))
+      : undefined;
   return (id) => {
     const { colorFn, waterFn, ribbonFn, shoreFn, prepare, curvatureShade } = hooksFor(id.lod);
     prepare?.(id);
@@ -268,6 +276,7 @@ export function createTerrainChunkBuild(
       ...(shoreFn ? { shoreFn } : {}),
       ...(curvatureShade ? { curvatureShade } : {}),
       ...(vegetationFn ? { vegetationFn } : {}),
+      ...(occlusionFn && id.lod >= OCCLUSION_MIN_LOD ? { occlusionFn } : {}),
       temperatureFn,
     });
     const plants = scatter?.chunk(id);

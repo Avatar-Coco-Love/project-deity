@@ -16,12 +16,14 @@ import { SETTLEMENT_MODELS } from '../shared/models/settlement';
 import { type Effigy, STRAW_LEVEL } from '../sim/effigies';
 import { LAYOUT_PARAMS } from '../sim/settlements';
 import { ATMOSPHERE_GLSL, glslFloat as f } from './atmosphere';
-import { InstancePool } from './instancing';
+import { type InstanceAttributeSpec, InstancePool } from './instancing';
 import { modelGeometry } from './models';
 import { CLOUD_SHADOW_GLSL } from './cloudField';
 import { FOG_GLSL } from './fog';
 import { type PlanetUniforms, cloudFieldUniforms } from './planetMaterials';
 import { QUALITY_DEFINE } from './quality';
+import { SHADOW_DEFINE, SHADOW_GLSL, SHADOW_PLACE_GLSL } from './shadowFormulas';
+import { type ShadowCaster, drawnCaster, shadowUniforms } from './shadows';
 import { type InTheWay, type StructureSight, structureShare } from './sight';
 
 /** Height of the flame above the ground (metres); trees reach 25 m, rainforest 40 m. */
@@ -95,6 +97,8 @@ export interface EffigyMark {
 
 export interface EffigyLayer {
   readonly object: THREE.Group;
+  /** What of it throws shadows (M3-32). */
+  readonly casters: readonly ShadowCaster[];
   setEffigies(effigies: readonly Effigy[]): void;
   /** Where people live (unit directions), a new array whenever it changes. */
   setHomes(homes: readonly Vec3[]): void;
@@ -164,6 +168,11 @@ export function effigyGeometry(): THREE.BufferGeometry {
   return out;
 }
 
+const STATUE_ATTRIBUTES: readonly InstanceAttributeSpec[] = [
+  { name: 'iPos', itemSize: 4, type: 'float32' },
+  { name: 'iSeen', itemSize: 1, type: 'float32' },
+];
+
 const STATUE_VERTEX = /* glsl */ `
 uniform float uPlanetRadius;
 uniform float uFlicker;
@@ -181,6 +190,10 @@ varying mediump float vCloudShade;
 ${FOG_GLSL}
 ${CLOUD_SHADOW_GLSL}
 #endif
+#ifdef ${SHADOW_DEFINE}
+${FOG_GLSL}
+${SHADOW_PLACE_GLSL}
+#endif
 void main() {
   float toWorld = uPlanetRadius / ${f(PLANET_RADIUS_M)};
   vec3 up = normalize(cameraPosition + iPos.xyz * toWorld);
@@ -190,6 +203,10 @@ void main() {
   // The flame flickers; a new statue rises out of its plinth.
   if (tint.a > 0.5) p.y += (p.y - ${f(EFFIGY_FLAME_M)}) * uFlicker;
   if (p.y > 0.0) p.y *= iPos.w;
+#ifdef ${SHADOW_DEFINE}
+  // Fire throws none.
+  if (tint.a > 0.5) p = vec3(0.0);
+#endif
   vec3 off = x * p.x + up * p.y + cross(x, up) * p.z;
   vOffset = off;
   vUp = up;
@@ -200,8 +217,12 @@ void main() {
 #ifdef ${QUALITY_DEFINE}
   vCloudShade = cloudShade(cameraPosition + iPos.xyz * toWorld);
 #endif
+#ifdef ${SHADOW_DEFINE}
+  castShadow(vWorld, vSeen * fogLife(fogValue(up)));
+#else
   // Camera-relative: no float jitter however close.
   gl_Position = projectionMatrix * vec4(mat3(viewMatrix) * (iPos.xyz + off) * toWorld, 1.0);
+#endif
 }
 `;
 
@@ -216,6 +237,7 @@ varying highp vec3 vWorld;
 ${ATMOSPHERE_GLSL}
 #ifdef ${QUALITY_DEFINE}
 varying mediump float vCloudShade;
+${SHADOW_GLSL}
 #endif
 void main() {
   // Fades are a fine dither, as the animals'.
@@ -231,6 +253,7 @@ void main() {
   mediump vec3 sun = sunlightColor(cosSun);
 #ifdef ${QUALITY_DEFINE}
   sun *= 1.0 - vCloudShade;
+  sun = sun * (1.0 - modelShadow(vWorld, n));
 #endif
   mediump vec3 col = vTint.rgb * (sun * max(dot(n, uSunDir), 0.0) +
     ambientColor(cosSun) * (0.75 + 0.25 * dot(n, up)));
@@ -386,21 +409,35 @@ export function createEffigyLayer(options: EffigyLayerOptions): EffigyLayer {
             uFogOn: shared.uFogOn,
             uFogMix: shared.uFogMix,
             ...cloudFieldUniforms(uniforms),
+            ...shadowUniforms(uniforms),
           },
           vertexShader: STATUE_VERTEX,
           fragmentShader: STATUE_FRAGMENT,
           side: THREE.DoubleSide,
         }),
       ),
-      attributes: [
-        { name: 'iPos', itemSize: 4, type: 'float32' },
-        { name: 'iSeen', itemSize: 1, type: 'float32' },
-      ],
+      attributes: STATUE_ATTRIBUTES,
       capacity: EFFIGY_MAX_STATUES,
     });
   const geometries = [effigyGeometry()];
   const statues = statuePool(geometries[0] as THREE.BufferGeometry);
   let straw: InstancePool | null = null;
+  const casters: ShadowCaster[] = [];
+  const cast = (pool: InstancePool, geometry: THREE.BufferGeometry, wideM: number): void => {
+    casters.push(
+      drawnCaster(
+        {
+          ...{ name: 'effigies-shadow', from: [pool], geometry, attributes: STATUE_ATTRIBUTES },
+          material: pool.mesh.material as THREE.ShaderMaterial,
+          isShown: () => pool.mesh.visible,
+          blobM: () => 0.7 * wideM,
+          whole: { name: 'iSeen', itemSize: 1, at: 0 },
+        },
+        radius,
+      ),
+    );
+  };
+  cast(statues, geometries[0] as THREE.BufferGeometry, STATUE_WIDE_M);
   const quad = new THREE.BufferGeometry();
   quad.setAttribute(
     'position',
@@ -452,6 +489,7 @@ export function createEffigyLayer(options: EffigyLayerOptions): EffigyLayer {
 
   return {
     object,
+    casters,
     setEffigies(effigies) {
       if (effigies === source) return;
       source = effigies;
@@ -461,6 +499,7 @@ export function createEffigyLayer(options: EffigyLayerOptions): EffigyLayer {
         geometries.push(geometry);
         straw = statuePool(geometry);
         straw.mesh.visible = false;
+        cast(straw, geometry, STRAW_LOOK.wideM);
         object.add(straw.mesh);
       }
       const old = new Map(placed.map((p) => [p.effigy.id, p]));

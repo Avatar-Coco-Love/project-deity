@@ -21,6 +21,7 @@ import {
   createSurfaceSample,
 } from '../../world/chunkSurface';
 import type { HeightFn } from '../../world/faceMesh';
+import { type ShadowCaster, drawnCaster } from '../shadows';
 import { InstancePool, approach } from '../instancing';
 import type { PlanetUniforms } from '../planetMaterials';
 import { freshIceCover, seaIceCover } from '../seasons';
@@ -223,6 +224,8 @@ export interface ShownHerd {
 
 export interface WildlifeLayer {
   readonly object: THREE.Group;
+  /** What of it throws shadows (M3-32). */
+  readonly casters: readonly ShadowCaster[];
   /** Once per frame, after the camera and the terrain cover are up to date. */
   update(frame: WildlifeFrame): WildlifeLayerStats;
   /** Buildings and effigies (M5-68): animals go round them. Kept until the next call. */
@@ -334,6 +337,23 @@ export function createWildlifeLayer(options: WildlifeLayerOptions): WildlifeLaye
         attributes: ANIMAL_ATTRIBUTES,
         capacity: 128,
       }),
+  );
+  // Fish swim under water, where nothing is lit so sharply.
+  const casters = BODY_PLANS.flatMap((plan, i) =>
+    plan === 'fish'
+      ? []
+      : drawnCaster(
+          {
+            name: `wildlife-${plan}-shadow`,
+            from: [pools[i] as InstancePool],
+            geometry: geometries[i] as THREE.BufferGeometry,
+            material: (pools[i] as InstancePool).mesh.material as THREE.ShaderMaterial,
+            attributes: ANIMAL_ATTRIBUTES,
+            isShown: () => group.visible,
+            blobM: (p, k) => (plan === 'bird' ? 0 : 0.35 * (p.array('iPos')[4 * k + 3] as number)),
+          },
+          radius,
+        ),
   );
   const dotGeometry = markerGeometry();
   const dots = new InstancePool({
@@ -1206,6 +1226,7 @@ export function createWildlifeLayer(options: WildlifeLayerOptions): WildlifeLaye
 
   return {
     object: group,
+    casters,
     get stats() {
       return stats;
     },

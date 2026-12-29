@@ -40,8 +40,10 @@ import { CANOPY_SHADE, CANOPY_TINT } from './canopy';
 import { BRUSH_GLSL, type BrushUniforms, createBrushUniforms } from './brushRing';
 import { CLOUD_SHADOW_GLSL } from './cloudField';
 import { FOG_GLSL, FOG_SURFACE_GLSL } from './fog';
+import { OCCLUSION_GLSL, OCCLUSION_SKY, OCCLUSION_SUN } from './groundOcclusion';
 import { QUALITY_DEFINE, type QualitySwitch, createQualitySwitch } from './quality';
 import { RIPPLE_FRESH, RIPPLE_GLSL } from './ripples';
+import { SHADOW_GLSL } from './shadowFormulas';
 import { SHINE_GLSL, WET_SAND_DARKER } from './shine';
 
 /** Uniform values shared by the terrain and sky materials. */
@@ -111,6 +113,15 @@ export interface PlanetUniforms {
     readonly uBlend: THREE.IUniform<number>;
     readonly uKeep: THREE.IUniform<THREE.Vector2>;
     readonly uDrift: THREE.IUniform<number>;
+    /**
+     * Close-up shadows (M3-32), set by `createShadowLayer`: the depths toward the sun (null = none
+     * drawn yet), the middle of the map (world units), from there into it, and strength, the
+     * distances between which they fade and a texel (metres).
+     */
+    readonly uShadowMap: THREE.IUniform<THREE.DepthTexture | null>;
+    readonly uShadowAt: THREE.IUniform<THREE.Vector3>;
+    readonly uShadowView: THREE.IUniform<THREE.Matrix4>;
+    readonly uShadow: THREE.IUniform<THREE.Vector4>;
   };
   /** The quality setting (M3-31): every material with effects of its own is added to it. */
   readonly quality: QualitySwitch;
@@ -159,6 +170,10 @@ export function createPlanetUniforms(radius: number, sun: Vec3): PlanetUniforms 
     uBlend: { value: 1 },
     uKeep: { value: new THREE.Vector2(1, 1) },
     uDrift: { value: 0 },
+    uShadowMap: { value: null as THREE.DepthTexture | null },
+    uShadowAt: { value: new THREE.Vector3() },
+    uShadowView: { value: new THREE.Matrix4() },
+    uShadow: { value: new THREE.Vector4(0, 0, 1, 0) },
     ...createBrushUniforms(),
   };
   return {
@@ -250,6 +265,9 @@ ${FOG_GLSL}
 // Share of the direct sunlight the clouds take (M3-31).
 varying mediump float vCloudShade;
 ${CLOUD_SHADOW_GLSL}
+// Ambient occlusion (M3-32): how much of the sky the land around takes.
+attribute float occlusion;
+varying mediump float vOcclusion;
 #endif
 void main() {
   float tMax = max(max(seasonT.x, seasonT.y), max(seasonT.z, seasonT.w));
@@ -267,6 +285,7 @@ void main() {
   }
 #ifdef ${QUALITY_DEFINE}
   vCloudShade = uOverlay > 0.5 ? 0.0 : cloudShade(wp.xyz);
+  vOcclusion = occlusion;
 #endif
   // Hidden relief (M4-01) is flattened to sea level (skirts still hang below it), so no silhouette
   // or parallax shows through; everything else keeps describing the true ground.
@@ -348,8 +367,11 @@ ${FOG_SURFACE_GLSL}
 ${BRUSH_GLSL}
 #ifdef ${QUALITY_DEFINE}
 varying mediump float vCloudShade;
+varying mediump float vOcclusion;
 ${RIPPLE_GLSL}
 ${SHINE_GLSL}
+${SHADOW_GLSL}
+${OCCLUSION_GLSL}
 #endif
 void main() {
   // Skirts (M3-10) are shaded as the chunk edge above them (M3-11: lake depth; M3-21: everything):
@@ -442,6 +464,11 @@ void main() {
     highp float localR = fragR + waterDepth;
     // Seasons (M2-08): autumn / winter vegetation and snow above sea level (not under water).
     mediump float land = local ? 0.0 : dryTop ? 1.0 : step(uPlanetRadius, fragR);
+#ifdef ${QUALITY_DEFINE}
+    // Close-up shadows (M3-32) on the ground, or on the water over it. They take the sun's light only.
+    highp float over = dryTop ? 0.0 : oceanPath(cameraPosition, rd, tFrag, local ? localR : uPlanetRadius);
+    sun = sun * (1.0 - groundShadow(over > 0.0 ? cameraPosition + rd * oceanEntry : worldPos));
+#endif
     // Relief accent (M3-01a): bare rock on steep land (true slope), then the seasons; lit with a
     // lighting normal tilted more from orbit so mountain belts read (shading only).
     mediump float nUp = dot(n, up);
@@ -456,7 +483,8 @@ void main() {
     // Canopy (M3-05): forests read darker by their tree cover where no trees are drawn; where this
     // chunk's tree instances are drawn the tint fades out as they fade in (same distance band).
     mediump float plantsVis = uPlantsHere * (1.0 - smoothstep(uPlantFade.x, uPlantFade.y, tFrag));
-    base = mix(base, base * ${v3(CANOPY_SHADE)}, vCanopy * ${f(CANOPY_TINT)} * land * (1.0 - plantsVis));
+    mediump float canopyTint = vCanopy * ${f(CANOPY_TINT)} * land * (1.0 - plantsVis);
+    base = mix(base, base * ${v3(CANOPY_SHADE)}, canopyTint);
     mediump vec3 albedo = seasonalAlbedo(base, vClimate, nUp, land);
 #ifdef ${QUALITY_DEFINE}
     // Wet sand (M3-31): the first metre above the sea or a lake, where little grows.
@@ -466,7 +494,14 @@ void main() {
     albedo *= 1.0 - ${f(WET_SAND_DARKER)} * wet;
 #endif
     mediump vec3 nl = tiltNormal(n, up, reliefTilt(camDist, dot(up, V)));
-    col = albedo * (sun * max(dot(nl, uSunDir), 0.0) + ambient * (0.75 + 0.25 * dot(nl, up)));
+    mediump vec2 open = vec2(1.0);
+#ifdef ${QUALITY_DEFINE}
+    // Valleys and gullies see less of the sky (M3-32).
+    open -= vec2(${f(OCCLUSION_SUN)}, ${f(OCCLUSION_SKY)}) *
+      drawnOcclusion(vOcclusion, tFrag * (PLANET_RADIUS_M / uPlanetRadius), canopyTint);
+#endif
+    col = albedo * (sun * (open.x * max(dot(nl, uSunDir), 0.0)) +
+      ambient * (open.y * (0.75 + 0.25 * dot(nl, up))));
 #ifdef ${QUALITY_DEFINE}
     if (land > 0.0) {
       mediump float cosHalf = dot(n, toSun);

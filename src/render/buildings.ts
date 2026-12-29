@@ -15,10 +15,12 @@ import { type SeasonWeights, type SurfaceSample, createSurfaceSample } from '../
 import { ATMOSPHERE_GLSL, glslFloat as f } from './atmosphere';
 import { CLOUD_SHADOW_GLSL } from './cloudField';
 import { FOG_GLSL } from './fog';
-import { InstancePool } from './instancing';
+import { type InstanceAttributeSpec, InstancePool } from './instancing';
 import { decodeModel } from './models';
 import { type PlanetUniforms, cloudFieldUniforms } from './planetMaterials';
 import { QUALITY_DEFINE } from './quality';
+import { SHADOW_DEFINE, SHADOW_GLSL, SHADOW_PLACE_GLSL } from './shadowFormulas';
+import { type ShadowCaster, drawnCaster, shadowUniforms } from './shadows';
 import { type InTheWay, type StructureSight, structureShare } from './sight';
 import { animalGeometry } from './wildlife/materials';
 
@@ -110,6 +112,8 @@ export interface ShownBuilding {
 
 export interface BuildingLayer {
   readonly object: THREE.Group;
+  /** What of it throws shadows (M3-32). */
+  readonly casters: readonly ShadowCaster[];
   readonly stats: BuildingStats;
   /** What the others have to leave: what is near enough to be drawn, in view or not. */
   readonly reservedTriangles: number;
@@ -194,6 +198,9 @@ ${FOG_GLSL}
 varying mediump float vCloudShade;
 ${CLOUD_SHADOW_GLSL}
 #endif
+#ifdef ${SHADOW_DEFINE}
+${SHADOW_PLACE_GLSL}
+#endif
 void main() {
   int row = int(iBuild.x + 0.5);
   int column = int(vertexId + 0.5);
@@ -204,6 +211,10 @@ void main() {
   p.y -= a.w * iBuild.y;
   // Flames: none without wood (no way to the fire), else they flicker.
   if (tint.a > 0.5) p.y *= iBuild.z < 0.0 ? 0.0 : 1.0 + uFlicker;
+#ifdef ${SHADOW_DEFINE}
+  // Fire throws none.
+  if (tint.a > 0.5) p = vec3(0.0);
+#endif
   float toWorld = uPlanetRadius / ${f(PLANET_RADIUS_M)};
   vec3 center = cameraPosition + iPos.xyz * toWorld;
   vec3 up = normalize(center);
@@ -221,8 +232,12 @@ void main() {
 #ifdef ${QUALITY_DEFINE}
   vCloudShade = cloudShade(center);
 #endif
+#ifdef ${SHADOW_DEFINE}
+  castShadow(vWorld, vFade);
+#else
   // Camera-relative: no float jitter however close.
   gl_Position = projectionMatrix * vec4(mat3(viewMatrix) * (iPos.xyz + off) * toWorld, 1.0);
+#endif
 }
 `;
 
@@ -239,6 +254,7 @@ ${ATMOSPHERE_GLSL}
 ${NIGHT_GLSL}
 #ifdef ${QUALITY_DEFINE}
 varying mediump float vCloudShade;
+${SHADOW_GLSL}
 #endif
 void main() {
   // Fades are a fine dither, as the animals'.
@@ -254,6 +270,7 @@ void main() {
   mediump vec3 sun = sunlightColor(cosSun);
 #ifdef ${QUALITY_DEFINE}
   sun *= 1.0 - vCloudShade;
+  sun = sun * (1.0 - modelShadow(vWorld, n));
 #endif
   mediump vec3 light = sun * max(dot(n, uSunDir), 0.0) +
     ambientColor(cosSun) * (0.75 + 0.25 * dot(n, up));
@@ -462,6 +479,14 @@ function standingIn(village: VillageLayout): Standing[] {
   ];
 }
 
+const BUILDING_ATTRIBUTES: readonly InstanceAttributeSpec[] = [
+  { name: 'iPos', itemSize: 4, type: 'float32' },
+  { name: 'iFacing', itemSize: 4, type: 'float32' },
+  { name: 'iBuild', itemSize: 4, type: 'float32' },
+  { name: 'iSoot', itemSize: 1, type: 'float32' },
+];
+const BLOB_ROWS: readonly number[] = [HUT, STORE, FIRE];
+
 const NO_STATS: BuildingStats = { buildings: 0, fires: 0, triangles: 0 };
 
 export function createBuildingLayer(options: BuildingLayerOptions): BuildingLayer {
@@ -495,20 +520,31 @@ export function createBuildingLayer(options: BuildingLayerOptions): BuildingLaye
           uFlicker: flicker,
           ...fog,
           ...cloudFieldUniforms(uniforms),
+          ...shadowUniforms(uniforms),
         },
         vertexShader: VERTEX,
         fragmentShader: FRAGMENT,
         side: THREE.DoubleSide,
       }),
     ),
-    attributes: [
-      { name: 'iPos', itemSize: 4, type: 'float32' },
-      { name: 'iFacing', itemSize: 4, type: 'float32' },
-      { name: 'iBuild', itemSize: 4, type: 'float32' },
-      { name: 'iSoot', itemSize: 1, type: 'float32' },
-    ],
+    attributes: BUILDING_ATTRIBUTES,
     capacity: 16,
   });
+  const caster = drawnCaster(
+    {
+      ...{ name: 'buildings-shadow', from: [pool], geometry: animalGeometry(meshes.vertexCount) },
+      material: pool.mesh.material as THREE.ShaderMaterial,
+      attributes: BUILDING_ATTRIBUTES,
+      isShown: () => object.visible && pool.mesh.visible,
+      blobM: (p, i) =>
+        LAYOUT_PARAMS.scale *
+        ([0.5 * LAYOUT_PARAMS.hutM, 0.5 * LAYOUT_PARAMS.storeM, 0.8][
+          BLOB_ROWS.indexOf(p.array('iBuild')[4 * i] as number)
+        ] ?? 0),
+      whole: { name: 'iFacing', itemSize: 4, at: 3 },
+    },
+    radius,
+  );
   const quad = new THREE.BufferGeometry();
   quad.setAttribute(
     'position',
@@ -640,6 +676,7 @@ export function createBuildingLayer(options: BuildingLayerOptions): BuildingLaye
 
   return {
     object,
+    casters: [caster],
     get stats() {
       return stats;
     },

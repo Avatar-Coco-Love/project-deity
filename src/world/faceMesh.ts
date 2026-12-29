@@ -85,6 +85,17 @@ export type VegetationFn = (
   offset: number,
 ) => void;
 
+/**
+ * Occlusion hook (M3-32, `world/occlusion.ts`): per grid vertex, row by row, how much of the sky the
+ * land around takes (0..1), given the heights (planet radii) the mesh has already worked out. The
+ * same for a place in every chunk and lod it is asked for.
+ */
+export type OcclusionFn = (
+  id: ChunkId,
+  resolution: number,
+  heightAt: (i: number, j: number) => number,
+) => Float32Array;
+
 /** Fixed-point scale of {@link ChunkMeshData.temperatures}: stored value = round(C * 100). */
 export const TEMPERATURE_SCALE = 100;
 
@@ -106,6 +117,8 @@ export interface ChunkMeshOptions {
   readonly shoreFn?: ShoreFn;
   /** Vegetation hook (M3-04). When set, {@link ChunkMeshData.vegetation} is filled. */
   readonly vegetationFn?: VegetationFn;
+  /** Ambient occlusion hook (M3-32). When set (with a height hook), {@link ChunkMeshData.occlusion} is filled. */
+  readonly occlusionFn?: OcclusionFn;
   /** Seasonal temperature hook. When set, {@link ChunkMeshData.temperatures} is filled. */
   readonly temperatureFn?: TemperatureFn;
   /**
@@ -165,6 +178,11 @@ export interface ChunkMeshData {
    * normalized), present only when a `vegetationFn` was given.
    */
   readonly vegetation?: Uint8Array;
+  /**
+   * Ambient occlusion per vertex (M3-32): how much of the sky the land around takes, 1 byte (0..255
+   * for 0..1, read as normalized), present only when an `occlusionFn` was given.
+   */
+  readonly occlusion?: Uint8Array;
   /**
    * Plant instances of the chunk (M3-04, `world/vegetation` scatter; only at the finest lods),
    * present only on planet-aware chunks that carry plants.
@@ -300,6 +318,7 @@ export function buildChunkMesh(id: ChunkId, options: ChunkMeshOptions = {}): Chu
   const shore = shoreFn ? new Uint8Array(vertexCount * 2) : undefined;
   const vegetationFn = options.vegetationFn;
   const vegetation = vegetationFn ? new Uint8Array(vertexCount * 2) : undefined;
+  const occlusion = options.occlusionFn && heightFn ? new Uint8Array(vertexCount) : undefined;
   const last = res - 1;
   // Float64 grid positions with a one-vertex ring around the chunk (M3-10): normals are central
   // differences over the chunk's own vertex spacing, so they match the drawn geometry at every lod.
@@ -362,6 +381,16 @@ export function buildChunkMesh(id: ChunkId, options: ChunkMeshOptions = {}): Chu
     if (colors && shade !== 0) {
       writeCurvatureShade(uMin, uMax, vMin, vMax, res, ext, colors, shade);
     }
+    if (occlusion && options.occlusionFn) {
+      options
+        .occlusionFn(id, res, (i, j) => {
+          const e = ((j + 1) * extRow + i + 1) * 3;
+          return (
+            Math.hypot(ext[e] as number, ext[e + 1] as number, ext[e + 2] as number) / radius - 1
+          );
+        })
+        .forEach((v, k) => (occlusion[k] = quantizeUnit(v)));
+    }
   }
 
   const indexCount = chunkIndexCount(res) + (skirt ? skirtIndexCount(res) : 0);
@@ -400,6 +429,7 @@ export function buildChunkMesh(id: ChunkId, options: ChunkMeshOptions = {}): Chu
       ribbon,
       shore,
       vegetation,
+      occlusion,
       indices,
       cellCount * 6,
     );
@@ -416,6 +446,7 @@ export function buildChunkMesh(id: ChunkId, options: ChunkMeshOptions = {}): Chu
     ...(ribbon ? { ribbon } : {}),
     ...(shore ? { shore } : {}),
     ...(vegetation ? { vegetation } : {}),
+    ...(occlusion ? { occlusion } : {}),
     indices,
   };
 }
@@ -572,6 +603,7 @@ function writeSkirt(
   ribbon: Uint8Array | undefined,
   shore: Uint8Array | undefined,
   vegetation: Uint8Array | undefined,
+  occlusion: Uint8Array | undefined,
   indices: Uint16Array | Uint32Array,
   firstIndex: number,
 ): void {
@@ -631,6 +663,7 @@ function writeSkirt(
         vegetation[next * 2] = vegetation[vs] as number;
         vegetation[next * 2 + 1] = vegetation[vs + 1] as number;
       }
+      if (occlusion) occlusion[next] = occlusion[src / 3] as number;
       next++;
     }
     for (let k = 0; k < last; k++) {
