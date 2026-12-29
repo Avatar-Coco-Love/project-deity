@@ -144,9 +144,20 @@ export function wayToOpen(
     effort.left -= costs.walk;
     // Most fail at this one, so it comes first.
     const changed = after(world, dab);
-    const opened = waterWay(createWalkGround(changed, home), changed, true);
+    let land: Pick<World, 'standingWaterAt' | 'elevationM'> = changed;
+    const ground = createWalkGround(
+      {
+        standingWaterAt: (x, y, z) => world.standingWaterAt(x, y, z),
+        elevationM: (x, y, z) => land.elevationM(x, y, z),
+      },
+      home,
+    );
+    const opened = waterWay(ground, changed, true);
     if (!opened || isCutOff(opened)) return null;
-    const way = waterWay(createWalkGround(world, home), world);
+    // The same ground without the dab: only what lies under it is looked at again.
+    land = world;
+    ground.changed(dab.center, SHAPE_LAND.radiusM);
+    const way = waterWay(ground, world);
     return way && isCutOff(way) ? { way, dab } : null;
   }
   return null;
@@ -170,6 +181,8 @@ function findCutOff({ world, sites, tick }: StartSearch): StartPlace | null {
   const { slope: flat, mostWaterM, aboveM, trees } = homeM;
   const effort = { left: most };
   for (const site of sites()) {
+    // Nothing more is looked at then (below).
+    if (effort.left <= 0) return null;
     let here: number = perSite;
     const { at } = localPlane(site);
     for (let i = -steps; i <= steps; i++) {
@@ -177,7 +190,9 @@ function findCutOff({ world, sites, tick }: StartSearch): StartPlace | null {
         const q = at(i * spreadM, j * spreadM);
         const toWater = world.freshWaterDistanceM(q.x, q.y, q.z);
         if (toWater < waterM[0] || toWater > waterM[1]) continue;
+        // Counted for every place, so that the outcome does not hang on what is skipped here.
         effort.left -= costs.slope;
+        if (here <= 0) continue;
         const steep = world.slopeAt(q.x, q.y, q.z);
         if (steep < slope[0] || steep > slope[1]) continue;
         const height = world.elevationM(q.x, q.y, q.z);

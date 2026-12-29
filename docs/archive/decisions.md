@@ -402,9 +402,13 @@ Record decisions here as they are made. Format: `YYYY-MM-DD - decision - reason`
 - 2026-12-29 - M5-40 only love and awe drive the doubt out - or fear, which spreads fastest, would feed itself.
 - 2026-12-29 - M5-40 the summer stays dry around the first village for 6.5 days, in the weather itself - real rain ended the need on the first days of many worlds, and with it the way of love.
 - 2026-12-29 - M5-40 the believer prays every morning at the effigy while the village does not believe - three days between two prayers were half the time of the opening.
-- 2026-12-29 - M5-40 the cut-off way is looked for first and is still rare (11 of 100 seeds) - places where steep ground bars the water and one dab opens it are few; more search costs loading time.
+- 2026-12-29 - M5-40 the cut-off way is looked for first and is still rare (9 of 100 seeds) - places where steep ground bars the water and one dab opens it are few; more search costs loading time.
 - 2026-12-29 - M5-40 a village is cut off only if it begins so, not by land raised later - that would need the way of every village after every dab, and a design of its own.
 - 2026-12-29 - M5-40 open country before woods for the first village - in rainforest neither effigy nor village can be seen from as low as a whisper is.
 - 2026-12-29 - M5-40 no village rank before a second worship in a village that did not believe - the first answered prayer opened it after 7 minutes.
 - 2026-12-29 - M5-40 while the god can raise no effigy the faith readout fills toward a shower - it named the price of something that cannot be had.
 - 2026-12-29 - M5-40 an effigy of straw is level 0, with no flame and a smaller look through the fog - an effigy of the god's own is to be something more.
+- 2026-12-29 - M5-40 blow upon blow of one kind within half a day counts against wrath in a village that does not believe - a bolt into a hut every four minutes won all of 24 villages, 18 of them in under 40 minutes.
+- 2026-12-29 - M5-40 at most a fifth of the grown-ups of the first village doubt by nature - with a quarter and more hardly any way won it, and the player cannot know why.
+- 2026-12-29 - M5-40 balance is tuned on some seeds and shown on others that are played once - the first table was of the seeds it was tuned on, and fresh ones were clearly worse.
+- 2026-12-29 - M5-40 whoever prays at the effigy lets meals wait - in a village without water the believer missed the one hour of the day that counts.

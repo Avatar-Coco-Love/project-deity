@@ -191,22 +191,25 @@ So a deed by day is the talk of the village within hours; one at night waits for
 - are only so sure of what they take for the god's doing: 0.55 of the usual certainty for mercy, 0.58 for wrath, all of it for a wonder; and trust a story of it half as much. Love and awe drive this doubt out, from 60 devotion on nothing is left of it; **who is only afraid goes on doubting**;
 - give 22 points to mercy when what somebody of the village prayed for comes: everyone had heard of the prayer (`ReadingReason.Heard`);
 - learn (`readBefore`): 18 points per earlier mercy, at most three, but **only for something that was prayed for**; 18 per *other* kind of wonder seen before, and 0.7 of that *against* one of the same kind (raised and lowered land are one kind). The same again is soon only how things are here;
-- have among them one who prays every morning while the need lasts, instead of every third day.
+- have among them one who prays every morning while the need lasts, instead of every third day;
+- take blow upon blow for a thunderstorm: 45 points against wrath for another event of the same kind less than half a day ago, whatever they made of it, falling evenly to none at half a day (`DOUBT.soon`). Two bolts a day lose nothing by it;
+- are few enough who doubt by nature: at most a fifth of the adults of this village has the trait (`OPENING.mostDoubting`). As it comes, a village can have a third, and those with more than a quarter were nearly never won.
 
-**Can a village be won?** Played by a script with the real rules, planet, ground and weather, seeds 1 to 24, 120 minutes at 1x (`WIN_SEEDS=24 npx vitest run tests/sim/opening/winning` prints it as failures; two small planets are played in every test run):
+**Can a village be won?** Played by a script with the real rules, planet, ground and weather, for 120 minutes at 1x (`WIN_SEEDS=49-72 npx vitest run tests/sim/opening/winning` prints it as failures; two small planets are played in every test run). **The numbers were tuned on seeds 1 to 48. Seeds 49 to 72 were played once, when the rules were final, and nothing was tuned after them**; go by that column. (An earlier look at worlds that are cut off used 51 and 55, too.) Whoever changes these rules needs fresh seeds for the next such column.
 
-| Play | Won, of 24 | Minutes at 1x (median) |
-|---|---|---|
-| Love: a shower whenever somebody prays for it, first the way to the water where it is cut off | 23 | 44-95 (52) |
-| Fear: two bolts a day, each into another hut | 21 | 40-106 (57) |
-| Awe: in turn a bolt that hits nobody and up to 16 dabs of land, nine hours apart | 17 | 70-116 (90) |
-| Only showers, two a day, whoever prays or not | 1 | 118 |
-| Only bolts beside the village, two a day | 0 | highest devotion 56 |
-| Only land, as much as faith allows | 0 | highest 57 |
-| Nothing | 0 | highest 41, by the weather alone |
+| Play | Held out, 49-72: won of 24 | Minutes (median) | Tuned, 1-48: won of 48 | Minutes (median) |
+|---|---|---|---|---|
+| Love: a shower whenever somebody prays for it, first the way to the water where it is cut off | 24 | 46-90 (63) | 48 | 35-111 (60) |
+| Fear: two bolts a day, each into another hut | 21 | 40-104 (72) | 41 | 40-104 (57) |
+| Awe: in turn a bolt that hits nobody and up to 16 dabs of land, nine hours apart | 18 | 58-117 (95) | 38 | 70-118 (94) |
+| Fury: a bolt into a hut every four minutes | 15 | 40-116 (58) | 36 | 36-118 (80) |
+| Only showers, two a day, whoever prays or not | 0 | highest devotion 50 | 0 | highest 58 |
+| Only bolts beside the village, two a day | 0 | highest 55 | 0 | highest 57 |
+| Only land, as much as faith allows | 0 | highest 35 | 0 | highest 59 |
+| Nothing | 0 | highest 28, by the weather alone | 0 | highest 38 |
 
-- The seeds that a way does not win in two hours end at 50 to 60, and each seed is won by at least one way but one (seed 11, highest 55-59). Mixing ways is faster.
-- Faster than wished: a bolt into a hut *every four minutes* wins in 23 to 36 minutes. It costs all the faith there is.
+- Fear and awe do not win every village within two hours; most of the others end at 50 to 60. Each of the 72 is won by love.
+- Fury wins less often than two bolts a day, for all the faith there is. It wins sooner than that on some seeds.
 - `VillageWon` therefore comes on the third to eighth day.
 
 Afterwards, without new deeds: love still 40 after ten more days, fear 38 after three. That is the character the three have in DESIGN.md. Income allows it: one believer's day of worship pays for one rain or two bolts ("Faith" in [god-powers](god-powers.md)). A shower adds about 0.2 to `wetness`, so a dry spell takes several. A played village mixes all three.
