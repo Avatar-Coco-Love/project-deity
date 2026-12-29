@@ -270,7 +270,7 @@ describe('the buildings of a settlement', () => {
       // a view depth of at least 0.72 of it.
       expect(0.72 * poolAt).toBeGreaterThan(0.45);
       expect(haloAt).toBeGreaterThan(0.45);
-      // Together no brighter than the halo alone from afar.
+      // Both weaker close up, so that flame and stones stay readable (chosen by eye).
       expect(pool + halo).toBeLessThan(0.8);
       const far = glows(120);
       expect(far[0]).toBeCloseTo(1, 2);
