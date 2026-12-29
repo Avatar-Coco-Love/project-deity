@@ -37,7 +37,13 @@ import {
   campSignShare,
   createBuildingLayer,
 } from './buildings';
-import { CAMP_TAP_PX, EFFIGY_CLEARING_M, type EffigyMark, createEffigyLayer } from './effigies';
+import {
+  CAMP_TAP_PX,
+  EFFIGY_CLEARING_M,
+  type EffigyMark,
+  STATUE_WIDE_M,
+  createEffigyLayer,
+} from './effigies';
 import type { OpenPrayer } from '../sim/worship';
 import type { Effigy } from '../sim/effigies';
 import type { Scorch, Shower } from '../sim/miracles';
@@ -897,6 +903,7 @@ export function createPlanetScene(
       renderTick,
       nowS: now / 1000,
       dt: Math.min(dt, 0.25),
+      people: people.places,
       budget: wildlifeBudget(FRAME_TRIANGLE_BUDGET, VEGETATION_TRIANGLE_RESERVE, terrainTriangles),
       ground: orbit.groundBlend(),
       show: !on ? 'none' : !overlayOn ? 'all' : wildlifeOverlayOn ? 'dots' : 'none',
@@ -1013,6 +1020,18 @@ export function createPlanetScene(
   scene.add(effigies.object);
   renderer.compile(effigies.object, camera, scene);
   let effigiesShown: readonly Effigy[] = [];
+  let layoutsShown: readonly VillageLayout[] = [];
+  /** Tells the animals what stands in their way (M5-68). */
+  const updateFeet = (): void => {
+    wildlife.setFeet([
+      ...effigiesShown.map(({ position }) => ({ at: position, radiusM: STATUE_WIDE_M })),
+      ...layoutsShown.flatMap(({ fire, fireRadiusM, store, huts }) => [
+        { at: fire, radiusM: fireRadiusM },
+        ...(store ? [store] : []),
+        ...huts,
+      ]),
+    ]);
+  };
   let homesShown: readonly Vec3[] = [];
   let scorchesShown: readonly Scorch[] = [];
   const clearPlants = (): void =>
@@ -1283,6 +1302,7 @@ export function createPlanetScene(
       if (next === effigiesShown) return;
       effigiesShown = next;
       effigies.setEffigies(next);
+      updateFeet();
       clearPlants();
     },
     setHomes(next) {
@@ -1292,6 +1312,10 @@ export function createPlanetScene(
       clearPlants();
     },
     setVillages(layouts, burns) {
+      if (layouts !== layoutsShown) {
+        layoutsShown = layouts;
+        updateFeet();
+      }
       buildings.setVillages(layouts);
       buildings.setBurning(burns);
     },

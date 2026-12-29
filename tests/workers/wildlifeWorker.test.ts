@@ -82,6 +82,59 @@ describe('wildlife worker handler (in-process)', () => {
     }
   });
 
+  it('takes the settlements at their step, whenever the message comes', () => {
+    const home = { x: 0.5, y: 0.6, z: Math.sqrt(1 - 0.61) };
+    const villages = [{ step: 0, homes: [home] }];
+    const change = { step: START / TEST_PARAMS.stepTicks + 40, homes: [] };
+    const model = createWildlifeModel({
+      seed: 'deity',
+      planet: wildlifePlanetInputs(gridN, fields),
+      startStep: START / TEST_PARAMS.stepTicks,
+      params: TEST_PARAMS,
+      villages: [...villages, change],
+    });
+    while (model.tick < TARGET) model.advance();
+    // At once, or just before the target that needs it, with the worker slow or fast.
+    for (const [ms, before] of [
+      [1, START],
+      [9, START + 3_900],
+    ] as const) {
+      const out: WildlifeWorkerResponse[] = [];
+      const { handle, drain } = fakeWorker(ms, (m) => out.push(m));
+      handle({ type: 'fields', fields });
+      const init = { seed: 'deity', startTick: START, gridN, params: TEST_PARAMS, villages };
+      handle({ type: 'init', ...init });
+      handle({ type: 'advance', tick: before });
+      drain();
+      handle({ type: 'villages', change });
+      handle({ type: 'advance', tick: TARGET });
+      drain();
+      expect(updates(out).pop()?.herds).toEqual(herdSnapshotOf(model));
+    }
+  });
+
+  it('what is known at the start tick counts from the start, told before or after `init`', () => {
+    const change = { step: 0, homes: [{ x: 0.5, y: 0.6, z: Math.sqrt(1 - 0.61) }] };
+    const init = { seed: 'deity', startTick: START, gridN, params: TEST_PARAMS };
+    const last = (early: boolean): WildlifeUpdateMessage | undefined => {
+      const out: WildlifeWorkerResponse[] = [];
+      const { handle, drain } = fakeWorker(1, (m) => out.push(m));
+      handle({ type: 'fields', fields });
+      handle({ type: 'init', ...init, ...(early ? { villages: [change] } : {}) });
+      if (!early) {
+        drain(1);
+        handle({ type: 'villages', change });
+      }
+      handle({ type: 'advance', tick: TARGET });
+      drain();
+      expect(out.filter((m) => m.type !== 'update')).toHaveLength(1);
+      return updates(out).pop();
+    };
+    const [a, b] = [last(true), last(false)];
+    expect(b?.step).toBe(TARGET / TEST_PARAMS.stepTicks);
+    expect(b?.herds).toEqual(a?.herds);
+  });
+
   it('never goes back to an earlier target', () => {
     const out: WildlifeWorkerResponse[] = [];
     const { handle, drain } = fakeWorker(1, (m) => out.push(m));
@@ -156,5 +209,40 @@ describe('wildlife client', () => {
     expect(client.stats.lagSteps).toBe(0);
     client.dispose();
     expect(terminate).toHaveBeenCalled();
+  });
+
+  it('sends the settlements with `init`, later ones on their own', () => {
+    const later: (() => void)[] = [];
+    const sent: WildlifeWorkerRequest[] = [];
+    const worker: WildlifeWorkerLike = {
+      onmessage: null,
+      onerror: null,
+      postMessage: (m) => void sent.push(m),
+      terminate: () => undefined,
+    };
+    const client = createWildlifeClient({
+      seed: 'deity',
+      startTick: START,
+      params: TEST_PARAMS,
+      createWorker: () => worker,
+      defer: (task) => later.push(task),
+    });
+    const a = { x: 1, y: 0, z: 0 };
+    const b = { x: 0, y: 1, z: 0 };
+    client.setVillages(START, [a]);
+    client.setPlanet({ gridN, fields } as unknown as PlanetData);
+    client.setVillages(START + 100, [a, b]);
+    while (later.length > 0) later.shift()?.();
+    const step = START / TEST_PARAMS.stepTicks;
+    expect(sent.at(-1)).toMatchObject({
+      type: 'init',
+      villages: [
+        { step: 0, homes: [a] },
+        { step: step + 2, homes: [a, b] },
+      ],
+    });
+    // Not for a step that may have been computed already.
+    client.setVillages(START + 250, []);
+    expect(sent.at(-1)).toEqual({ type: 'villages', change: { step: step + 3, homes: [] } });
   });
 });

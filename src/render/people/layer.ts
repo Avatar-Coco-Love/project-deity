@@ -175,6 +175,11 @@ export interface PickedPerson extends Picked {
 export interface PeopleLayer {
   readonly object: THREE.Group;
   readonly stats: PeopleStats;
+  /**
+   * Where those drawn last frame stand (M5-68): `count` unit directions, xyz interleaved. Without
+   * whom the god's hand has. The same object, written anew every frame.
+   */
+  readonly places: { readonly count: number; readonly at: Float64Array };
   /** What the animals and plants have to leave: what those in range can use, in view or not. */
   readonly reservedTriangles: number;
   update(frame: PeopleFrame): void;
@@ -309,6 +314,7 @@ export function createPeopleLayer(options: PeopleLayerOptions): PeopleLayer {
   let seenPeople: People | null = null;
   let seenPlaces: readonly Whereabouts[] | null = null;
   const seen: Figure[] = [];
+  const places = { count: 0, at: new Float64Array(3 * 256) };
   const pose = createWalkPose();
   const sample = createSurfaceSample();
   const frustum = new THREE.Frustum();
@@ -589,6 +595,7 @@ export function createPeopleLayer(options: PeopleLayerOptions): PeopleLayer {
     get stats() {
       return stats;
     },
+    places,
     get reservedTriangles() {
       return reserved;
     },
@@ -601,6 +608,7 @@ export function createPeopleLayer(options: PeopleLayerOptions): PeopleLayer {
       frame++;
       reserved = 0;
       seen.length = 0;
+      places.count = 0;
       const { camera, people, whereabouts, renderTick, dt } = f;
       const passed = Math.max(0, renderTick - lastTick) || 0;
       const rate = dt > 0 ? passed / (dt * SIM_TICKS_PER_SECOND) : 0;
@@ -658,6 +666,12 @@ export function createPeopleLayer(options: PeopleLayerOptions): PeopleLayer {
       for (let i = 0; i < n; i++) {
         const c = seen[i] as Figure;
         if (c.walk > 0.5) walking++;
+        if (c.air === 0 && 3 * places.count < places.at.length) {
+          const at = 3 * places.count++;
+          places.at[at] = c.x;
+          places.at[at + 1] = c.y;
+          places.at[at + 2] = c.z;
+        }
         pack(i < most && c.px >= FULL_PX ? full.pool : far.pool, c, f);
       }
       for (const p of pools) p.end();

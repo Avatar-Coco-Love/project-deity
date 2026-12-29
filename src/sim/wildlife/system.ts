@@ -5,7 +5,9 @@
  * (`workers/wildlifeClient.ts`). Both compute the same steps.
  */
 
+import type { Vec3 } from '../../shared/math';
 import type { Tick } from '../../shared/types';
+import { villageStepAt } from './keepOut';
 import type { WildlifeModel } from './model';
 import { type WildlifeSnapshot, type WildlifeView, herdSnapshotOf, populationsOf } from './view';
 
@@ -21,6 +23,11 @@ export interface WildlifeStats {
 export interface WildlifeSystem {
   /** Requests every step whose tick is <= `tick`. */
   advanceTo(tick: Tick): void;
+  /**
+   * Where people live (the middles of all settlements) as of `tick` (M5-68), in force from the first
+   * step after it. Called when it changes, with ticks that never go back.
+   */
+  setVillages(tick: Tick, homes: readonly Vec3[]): void;
   /** The latest snapshots (a new object whenever they change), or null before the first. */
   getView(): WildlifeView | null;
   readonly stats: WildlifeStats;
@@ -43,6 +50,9 @@ export function createInProcessWildlife(model: WildlifeModel): WildlifeSystem {
     advanceTo(tick) {
       const target = Math.floor(tick / model.params.stepTicks);
       while (model.step < target) model.advance();
+    },
+    setVillages(tick, homes) {
+      model.setVillages({ step: villageStepAt(tick, model.params.stepTicks), homes });
     },
     getView() {
       if (current.step !== model.step || version !== model.populationVersion) {

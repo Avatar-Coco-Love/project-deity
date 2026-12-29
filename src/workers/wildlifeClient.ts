@@ -7,6 +7,7 @@
 
 import type { Tick } from '../shared/types';
 import { WILDLIFE_PLANET_FIELDS, type WildlifePlanetFields } from '../sim/wildlife/habitat';
+import { type VillageChange, villageStepAt } from '../sim/wildlife/keepOut';
 import { DEFAULT_WILDLIFE_PARAMS, type WildlifeParams } from '../sim/wildlife/params';
 import type { WildlifeStats, WildlifeSystem } from '../sim/wildlife/system';
 import type { WildlifeView } from '../sim/wildlife/view';
@@ -55,6 +56,8 @@ export function createWildlifeClient(options: WildlifeClientOptions): WildlifeCl
   let initMs = Number.NaN;
   let view: WildlifeView | null = null;
   let targetStep = -1;
+  /** Changes of the settlements until the worker has its `init`, which takes them along. */
+  let early: VillageChange[] | null = [];
   let stepMs = Number.NaN;
   let stepMaxMs = Number.NaN;
 
@@ -95,7 +98,15 @@ export function createWildlifeClient(options: WildlifeClientOptions): WildlifeCl
         }
         const { seed, startTick, params } = options;
         const { gridN } = data;
-        w.postMessage({ type: 'init', seed, startTick, gridN, ...(params ? { params } : {}) });
+        w.postMessage({
+          type: 'init',
+          seed,
+          startTick,
+          gridN,
+          ...(params ? { params } : {}),
+          ...(early && early.length > 0 ? { villages: early } : {}),
+        });
+        early = null;
       };
       defer(send);
       if (targetStep >= 0) w.postMessage({ type: 'advance', tick: targetStep * stepTicks });
@@ -105,6 +116,13 @@ export function createWildlifeClient(options: WildlifeClientOptions): WildlifeCl
       if (step <= targetStep) return;
       targetStep = step;
       worker?.postMessage({ type: 'advance', tick });
+    },
+    setVillages(tick, homes) {
+      // What is known at the start is there from the first moment: nothing was computed yet.
+      const step = tick <= options.startTick ? 0 : villageStepAt(tick, stepTicks);
+      const change = { step, homes: homes.map(({ x, y, z }) => ({ x, y, z })) };
+      if (early) early.push(change);
+      else worker?.postMessage({ type: 'villages', change });
     },
     getView: () => view,
     get stats(): WildlifeStats {

@@ -21,6 +21,7 @@ function viewOf(densities: Record<string, number>, species: string, size: number
     sizes: Float32Array.of(size),
     positions: Float32Array.of(0, 0, 1),
     headings: Float32Array.of(1, 0, 0),
+    states: new Uint8Array(1),
   };
   const current = { step: 1, tick: 100, populations, herds };
   return { grid, previous: current, current };
@@ -87,6 +88,7 @@ describe('wildlifeRows', () => {
           sizes: Float32Array.of(23.4, 5),
           positions: Float32Array.of(0, 0, 1, 0, 0.1, 0.995),
           headings: Float32Array.of(1, 0, 0, 1, 0, 0),
+          states: new Uint8Array(2),
         },
       },
     };

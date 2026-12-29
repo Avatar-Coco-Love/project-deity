@@ -80,8 +80,16 @@ export interface SpeciesInfo {
   /** At most this many groups exist; the largest then exceed the range. */
   readonly maxGroups: number;
   readonly groupName: string;
-  /** Travel speed, m/s of sim time. */
+  /**
+   * Travel speed over a long way, m/s of sim time. Land animals, that also rest and sleep, go
+   * faster while they are on it (`TRAVEL_PACE` in `rest.ts`).
+   */
   readonly speedMps: number;
+  /**
+   * When its groups sleep (M5-68); they also rest for stretches in between. Null: always on the
+   * move, as flocks in the air and shoals are drawn.
+   */
+  readonly sleeps: 'night' | 'day' | null;
   /** `prey` species: keys of the species hunted. */
   readonly prey?: readonly string[];
   /** `prey` species: standing prey (kg) that supports one animal. */
@@ -115,6 +123,7 @@ export const SPECIES: readonly SpeciesInfo[] = [
     maxGroups: 40,
     groupName: 'herd',
     speedMps: 0.8,
+    sleeps: 'night',
   },
   {
     key: 'bison',
@@ -138,6 +147,7 @@ export const SPECIES: readonly SpeciesInfo[] = [
     maxGroups: 32,
     groupName: 'herd',
     speedMps: 2,
+    sleeps: 'night',
   },
   {
     key: 'antelope',
@@ -161,6 +171,7 @@ export const SPECIES: readonly SpeciesInfo[] = [
     maxGroups: 40,
     groupName: 'herd',
     speedMps: 2.2,
+    sleeps: 'night',
   },
   {
     key: 'reindeer',
@@ -184,6 +195,7 @@ export const SPECIES: readonly SpeciesInfo[] = [
     maxGroups: 32,
     groupName: 'herd',
     speedMps: 2.2,
+    sleeps: 'night',
   },
   {
     key: 'goat',
@@ -207,6 +219,7 @@ export const SPECIES: readonly SpeciesInfo[] = [
     maxGroups: 24,
     groupName: 'herd',
     speedMps: 0.6,
+    sleeps: 'night',
   },
   {
     key: 'tapir',
@@ -230,6 +243,7 @@ export const SPECIES: readonly SpeciesInfo[] = [
     maxGroups: 24,
     groupName: 'herd',
     speedMps: 0.6,
+    sleeps: 'night',
   },
   {
     key: 'wolf',
@@ -259,6 +273,7 @@ export const SPECIES: readonly SpeciesInfo[] = [
     maxGroups: 24,
     groupName: 'pack',
     speedMps: 1.5,
+    sleeps: 'day',
     prey: ['deer', 'bison', 'reindeer', 'goat'],
     preyKg: 2500,
   },
@@ -284,6 +299,7 @@ export const SPECIES: readonly SpeciesInfo[] = [
     maxGroups: 20,
     groupName: 'pride',
     speedMps: 1.3,
+    sleeps: 'day',
     prey: ['antelope', 'bison', 'tapir'],
     preyKg: 1500,
   },
@@ -309,6 +325,7 @@ export const SPECIES: readonly SpeciesInfo[] = [
     maxGroups: 16,
     groupName: 'group',
     speedMps: 1,
+    sleeps: 'day',
     prey: ['tapir', 'antelope'],
     preyKg: 1200,
   },
@@ -340,6 +357,7 @@ export const SPECIES: readonly SpeciesInfo[] = [
     maxGroups: 32,
     groupName: 'flock',
     speedMps: 6,
+    sleeps: null,
   },
   {
     key: 'gull',
@@ -364,6 +382,7 @@ export const SPECIES: readonly SpeciesInfo[] = [
     maxGroups: 40,
     groupName: 'flock',
     speedMps: 4,
+    sleeps: null,
   },
   {
     key: 'parrot',
@@ -387,6 +406,7 @@ export const SPECIES: readonly SpeciesInfo[] = [
     maxGroups: 24,
     groupName: 'flock',
     speedMps: 4,
+    sleeps: null,
   },
   {
     key: 'starling',
@@ -410,6 +430,7 @@ export const SPECIES: readonly SpeciesInfo[] = [
     maxGroups: 32,
     groupName: 'flock',
     speedMps: 5,
+    sleeps: null,
   },
   {
     key: 'herring',
@@ -429,6 +450,7 @@ export const SPECIES: readonly SpeciesInfo[] = [
     maxGroups: 40,
     groupName: 'shoal',
     speedMps: 1.2,
+    sleeps: null,
   },
   {
     key: 'tuna',
@@ -448,6 +470,7 @@ export const SPECIES: readonly SpeciesInfo[] = [
     maxGroups: 32,
     groupName: 'shoal',
     speedMps: 2.5,
+    sleeps: null,
   },
   {
     key: 'reef-fish',
@@ -467,6 +490,7 @@ export const SPECIES: readonly SpeciesInfo[] = [
     maxGroups: 32,
     groupName: 'shoal',
     speedMps: 0.5,
+    sleeps: null,
   },
   {
     key: 'trout',
@@ -486,6 +510,7 @@ export const SPECIES: readonly SpeciesInfo[] = [
     maxGroups: 24,
     groupName: 'shoal',
     speedMps: 0.6,
+    sleeps: null,
   },
 ];
 

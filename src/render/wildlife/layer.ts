@@ -11,6 +11,8 @@ import * as THREE from 'three';
 import { hashToUnit } from '../../shared/rng';
 import { PLANET_RADIUS_M } from '../../shared/scale';
 import type { Tick } from '../../shared/types';
+import type { Vec3 } from '../../shared/math';
+import { HerdState } from '../../sim/wildlife/rest';
 import { SPECIES, type SpeciesInfo } from '../../sim/wildlife/species';
 import { hexToLinearRgb } from '../../world/biomes';
 import {
@@ -34,6 +36,7 @@ import {
 } from './materials';
 import { type MeshTable, buildMeshTable, meshExtent } from './meshes';
 import { type PickView, type Picked, addPickPoint, createPickPoints, pickNearest } from './pick';
+import { FOOT, type Spot, stepAside } from './push';
 import { type HerdTrack, HerdTracks, type HerdsView } from './tracks';
 
 /** Most triangles the animals may draw (docs/ARCHITECTURE.md, "Performance budgets"). */
@@ -76,15 +79,42 @@ const WARM_UP_SLICE_MS = 6;
 /** How far toward the group's centre a member moves when its place is in water. */
 const PULLS = [1, 0.7, 0.4, 0.15] as const;
 const FLOOR_PROBES = 9;
+/** Feet one group can meet at a time: the buildings first, then the people. */
+const MAX_FEET = 96;
+/** A person's, metres, and how near (m) a group must be for its animals to make way for people. */
+const PERSON_FOOT_M = 0.7;
+const PEOPLE_RANGE_M = 250;
+/** Up to this time speed: faster, people are a blur that animals would only twitch at. */
+const PEOPLE_SPEED = 6;
+/** Body lengths kept between the middle of an animal and a foot, and the most metres of it. */
+const MARGIN = 0.42;
+const MAX_MARGIN_M = 3;
+/** Speed (m/s at 1x) at which an animal steps aside at most, and goes back to its place. */
+const ASIDE_MPS = 4;
+const BACK_MPS = 1.2;
+/** A group is not moved off the water to a place nearer than this (m) to a building. */
+const SHIFT_CLEAR_M = 60;
+/** Own time of the members while they rest: grazers go on picking, hunters lie still. */
+const GRAZING_PACE = 0.6;
+/** Share of the members that lie down: asleep, and of the hunters at rest. */
+const LIE_ASLEEP = 0.85;
+const LIE_RESTING = 0.6;
+/** How far a lying body comes down, in lengths of its legs. */
+const LIE_DOWN = 0.72;
 
-/** Per member: luck (4), facing a, b, slope a, b, pull, pull target, visibility, bank. */
+/**
+ * Per member: luck (4), facing a, b, slope a, b, pull, pull target, visibility, bank, steps aside
+ * a, b (m), lying.
+ */
 const M_LUCK = 0;
 const M_FACE = MEMBER_LUCK;
 const M_SLOPE = M_FACE + 2;
 const M_PULL = M_SLOPE + 2;
 const M_VISIBLE = M_PULL + 2;
 const M_BANK = M_VISIBLE + 1;
-const M_STRIDE = M_BANK + 1;
+const M_ASIDE = M_BANK + 1;
+const M_LIE = M_ASIDE + 2;
+const M_STRIDE = M_LIE + 1;
 
 /** Render state of a group next to its track. */
 interface Stage {
@@ -99,6 +129,9 @@ interface Stage {
   /** Camera distance (m) this frame. */
   distance: number;
   phase: number;
+  /** The members' own time (s): the animation clock at `pace`, 0 while they sleep. */
+  clock: number;
+  pace: number;
   /** Members drawn, easing toward what the size and the budget allow. */
   count: number;
   allowed: number;
@@ -146,6 +179,12 @@ export interface WildlifeLayerOptions {
   readonly species?: readonly SpeciesInfo[];
 }
 
+/** Something animals do not walk through: the middle (unit direction) and radius of its foot. */
+export interface Foot {
+  readonly at: Vec3;
+  readonly radiusM: number;
+}
+
 export interface WildlifeFrame {
   readonly camera: THREE.PerspectiveCamera;
   /** Viewport in CSS pixels. */
@@ -166,6 +205,8 @@ export interface WildlifeFrame {
   readonly ground: number;
   /** `all`; `dots` = no animals (over a wildlife overlay); `none` = hidden, tracks keep going. */
   readonly show: 'all' | 'dots' | 'none';
+  /** The people as drawn this frame: `count` unit directions, xyz interleaved (M5-68). */
+  readonly people?: { readonly count: number; readonly at: Float64Array };
 }
 
 /** A group on screen, for debugging and tests. */
@@ -184,6 +225,8 @@ export interface WildlifeLayer {
   readonly object: THREE.Group;
   /** Once per frame, after the camera and the terrain cover are up to date. */
   update(frame: WildlifeFrame): WildlifeLayerStats;
+  /** Buildings and effigies (M5-68): animals go round them. Kept until the next call. */
+  setFeet(feet: readonly Foot[]): void;
   readonly stats: WildlifeLayerStats;
   /** Triangles to take off the vegetation's budget this frame (rounded up). */
   readonly reservedTriangles: number;
@@ -360,6 +403,8 @@ export function createWildlifeLayer(options: WildlifeLayerOptions): WildlifeLaye
       ground: Number.NaN,
       distance: Infinity,
       phase: 2 * Math.PI * hashToUnit(track.id, 7),
+      clock: tracks.animation,
+      pace: Number.NaN,
       count: Number.NaN,
       allowed: 0,
       shiftA: 0,
@@ -429,6 +474,64 @@ export function createWildlifeLayer(options: WildlifeLayerOptions): WildlifeLaye
   const qualityAt = (medium: SpeciesInfo['medium']): number =>
     sampleAt(dx, dy, dz) ? placeQuality(medium, sample) : -1;
 
+  /** Every foot, xyz and radius (m) interleaved; and those the group being drawn can meet. */
+  let allFeet = new Float64Array(0);
+  const feet = new Float64Array(FOOT * MAX_FEET);
+  let feetCount = 0;
+  const spot: Spot = { a: 0, b: 0 };
+  /** Adds a foot to `feet` if it is within `reach` of the middle of the group. */
+  const offerFoot = (
+    t: HerdTrack,
+    x: number,
+    y: number,
+    z: number,
+    r: number,
+    reach: number,
+  ): void => {
+    const px = (x - t.x) * M;
+    const py = (y - t.y) * M;
+    const pz = (z - t.z) * M;
+    if (feetCount === MAX_FEET || px * px + py * py + pz * pz > (reach + r) ** 2) return;
+    feet[FOOT * feetCount] = px * ax + py * ay + pz * az;
+    feet[FOOT * feetCount + 1] = px * bx + py * by + pz * bz;
+    feet[FOOT * feetCount + 2] = r;
+    feetCount++;
+  };
+  const findFeet = (s: Stage, f: WildlifeFrame, reach: number): void => {
+    const t = s.track;
+    feetCount = 0;
+    for (let i = 0; i < allFeet.length; i += 4) {
+      const x = allFeet[i] as number;
+      const y = allFeet[i + 1] as number;
+      offerFoot(t, x, y, allFeet[i + 2] as number, allFeet[i + 3] as number, reach);
+    }
+    // The buildings have the last word in `stepAside`, so the people go before them.
+    const buildings = feetCount;
+    if (!f.people || s.distance > PEOPLE_RANGE_M || tracks.speed > PEOPLE_SPEED) return;
+    const { count, at } = f.people;
+    for (let i = 0; i < 3 * count; i += 3) {
+      offerFoot(t, at[i] as number, at[i + 1] as number, at[i + 2] as number, PERSON_FOOT_M, reach);
+    }
+    for (let i = 0, j = feetCount - 1; i < buildings && j > i; i++, j--) {
+      for (let k = 0; k < FOOT; k++) {
+        const v = feet[FOOT * i + k] as number;
+        feet[FOOT * i + k] = feet[FOOT * j + k] as number;
+        feet[FOOT * j + k] = v;
+      }
+    }
+  };
+  /** Whether a point is too near to a building to move a group there. */
+  const isBuilt = (): boolean => {
+    for (let i = 0; i < allFeet.length; i += 4) {
+      const x = dx - (allFeet[i] as number);
+      const y = dy - (allFeet[i + 1] as number);
+      const z = dz - (allFeet[i + 2] as number);
+      const d2 = x * x + y * y + z * z;
+      if (d2 < ((SHIFT_CLEAR_M + (allFeet[i + 3] as number)) / M) ** 2) return true;
+    }
+    return false;
+  };
+
   /** Finds dry ground (or water, for fish) near a centre that has none. */
   const recentre = (s: Stage, medium: SpeciesInfo['medium']): void => {
     locate(s.track, 0, 0);
@@ -444,7 +547,7 @@ export function createWildlifeLayer(options: WildlifeLayerOptions): WildlifeLaye
         const a = r * Math.cos((k * Math.PI) / 4);
         const b = r * Math.sin((k * Math.PI) / 4);
         locate(s.track, a, b);
-        if (qualityAt(medium) < 0.99) continue;
+        if (qualityAt(medium) < 0.99 || (medium === 'land' && isBuilt())) continue;
         s.shiftToA = a;
         s.shiftToB = b;
         return;
@@ -490,8 +593,13 @@ export function createWildlifeLayer(options: WildlifeLayerOptions): WildlifeLaye
     if (bird) updateLevel(s, dt);
     else if ((frame + t.id) % 24 === 0 || ready[0] === 0) recentre(s, medium);
     const first = ready[0] === 0;
+    const shiftedA = s.shiftA;
+    const shiftedB = s.shiftB;
     s.shiftA = first ? s.shiftToA : approach(s.shiftA, s.shiftToA, dt, 0.8);
     s.shiftB = first ? s.shiftToB : approach(s.shiftB, s.shiftToB, dt, 0.8);
+
+    /** How far the whole group was moved this frame, off the water. */
+    const swept = Math.hypot(s.shiftA - shiftedA, s.shiftB - shiftedB);
 
     const px = focal / Math.max(s.distance, 1);
     const boost = Math.min(
@@ -509,10 +617,35 @@ export function createWildlifeLayer(options: WildlifeLayerOptions): WildlifeLaye
     const speed = Math.sqrt(va * va + vb * vb);
     const life = Math.min(1, tracks.rate);
     const { shape } = look;
+    // Rest and sleep: the members' own time slows down and stops.
+    const land = medium === 'land';
+    const restless = shape.plan === 'quadruped' && shape.grazes;
+    const still = !land || t.state === HerdState.Moving ? 1 : 0;
+    const paceTo = still || (t.state === HerdState.Resting && restless ? GRAZING_PACE : 0);
+    s.pace = s.pace === s.pace ? approach(s.pace, paceTo, tracks.paused ? 0 : dt, 1.2) : paceTo;
+    const ownRate = tracks.rate * s.pace;
+    s.clock += ownRate * dt;
+    const lying =
+      !land || speed > 0.1 || s.pace > 0.15
+        ? 0
+        : t.state === HerdState.Sleeping
+          ? LIE_ASLEEP
+          : t.state === HerdState.Resting
+            ? LIE_RESTING
+            : 0;
+    feetCount = 0;
+    if (land) {
+      const reach = formationRadius(look.formation, cap, spacing) * spread;
+      const shifted = Math.sqrt(s.shiftA * s.shiftA + s.shiftB * s.shiftB);
+      findFeet(s, f, reach + shifted + 2 * MAX_MARGIN_M);
+    }
+    const margin = Math.min(MAX_MARGIN_M, MARGIN * size);
+    const aside = (ASIDE_MPS * Math.max(1, tracks.speed) + 2 * speed) * dt;
+    const back = tracks.paused ? 0 : (BACK_MPS * Math.max(1, tracks.rate) + 0.5 * speed) * dt;
     if (shape.plan === 'quadruped') {
       // One stride covers about twice the leg; never faster than a brisk trot, whatever the speed.
       const stride = 2.6 * shape.leg[0] * size;
-      s.phase += 2 * Math.PI * dt * Math.min(1.9, (speed + 0.25 * tracks.rate) / stride);
+      s.phase += 2 * Math.PI * dt * Math.min(1.9, (speed + 0.25 * ownRate) / stride);
     } else if (shape.plan === 'bird') {
       s.phase += 2 * Math.PI * dt * shape.beat * (0.55 + 0.45 * life);
     } else s.phase += 2 * Math.PI * dt * (0.35 + 0.75 * life);
@@ -535,9 +668,12 @@ export function createWildlifeLayer(options: WildlifeLayerOptions): WildlifeLaye
         members[m + M_PULL] = 1;
         members[m + M_PULL + 1] = 1;
         members[m + M_VISIBLE] = 0;
+        members[m + M_ASIDE] = 0;
+        members[m + M_ASIDE + 1] = 0;
+        members[m + M_LIE] = (members[m + M_LUCK] as number) < lying ? 1 : 0;
       }
-      memberPlace(look.formation, k, spacing, members, m, tracks.animation, place);
-      memberPlace(look.formation, k, spacing, members, m, tracks.animation + 0.1, later);
+      memberPlace(look.formation, k, spacing, members, m, s.clock, place);
+      memberPlace(look.formation, k, spacing, members, m, s.clock + 0.1, later);
       // Own movement, m/s of animation time.
       const oa = (later.a - place.a) * 10 * spread;
       const ob = (later.b - place.b) * 10 * spread;
@@ -549,8 +685,10 @@ export function createWildlifeLayer(options: WildlifeLayerOptions): WildlifeLaye
       let quality = 1;
       if (!bird && (fresh || (frame + k) % RECHECK === 0)) {
         let to = 1;
+        const asideA = members[m + M_ASIDE] as number;
+        const asideB = members[m + M_ASIDE + 1] as number;
         for (const pull of PULLS) {
-          locate(t, s.shiftA + place.a * pull, s.shiftB + place.b * pull);
+          locate(t, s.shiftA + place.a * pull + asideA, s.shiftB + place.b * pull + asideB);
           const q = qualityAt(medium);
           if (q < 0) break;
           if (q < 0.9) continue;
@@ -560,13 +698,53 @@ export function createWildlifeLayer(options: WildlifeLayerOptions): WildlifeLaye
         members[m + M_PULL + 1] = to;
         if (fresh) members[m + M_PULL] = to;
       }
+      const pulled = members[m + M_PULL] as number;
       const pull = (members[m + M_PULL] = approach(
         members[m + M_PULL] as number,
         members[m + M_PULL + 1] as number,
         dt,
         0.7,
       ));
-      locate(t, s.shiftA + place.a * pull, s.shiftB + place.b * pull);
+      const wantA = s.shiftA + place.a * pull;
+      const wantB = s.shiftB + place.b * pull;
+      // Aside for what is in the way: from where it was drawn, never faster than it could run, so
+      // it goes round and does not jump. Its speed on that way (m/s of real time):
+      let goA = 0;
+      let goB = 0;
+      const wasA = members[m + M_ASIDE] as number;
+      const wasB = members[m + M_ASIDE + 1] as number;
+      if (feetCount > 0 || wasA !== 0 || wasB !== 0) {
+        const off = Math.sqrt(wasA * wasA + wasB * wasB);
+        const left = off > back ? 1 - back / off : 0;
+        const fromA = wantA + wasA * left;
+        const fromB = wantB + wasB * left;
+        spot.a = fromA;
+        spot.b = fromB;
+        const side = (members[m + M_LUCK + 1] as number) < 0.5 ? 1 : -1;
+        stepAside(spot, feet, feetCount, margin, wantA, wantB, side);
+        const ma = spot.a - fromA;
+        const mb = spot.b - fromB;
+        const far = Math.sqrt(ma * ma + mb * mb);
+        // Whoever is swept off the water goes round as fast.
+        const most =
+          aside +
+          swept +
+          Math.abs(pull - pulled) * Math.sqrt(place.a * place.a + place.b * place.b);
+        const share = fresh || far <= most ? 1 : most / far;
+        const isA = fromA + ma * share - wantA;
+        const isB = fromB + mb * share - wantB;
+        members[m + M_ASIDE] = isA;
+        members[m + M_ASIDE + 1] = isB;
+        if (!fresh && dt > 0) {
+          goA = (isA - wasA) / dt;
+          goB = (isB - wasB) / dt;
+        }
+      }
+      locate(
+        t,
+        wantA + (members[m + M_ASIDE] as number),
+        wantB + (members[m + M_ASIDE + 1] as number),
+      );
       const onScreen = sampleAt(dx, dy, dz);
       if (!onScreen && !bird) continue;
       if (onScreen) quality = placeQuality(medium, sample);
@@ -574,9 +752,9 @@ export function createWildlifeLayer(options: WildlifeLayerOptions): WildlifeLaye
       // Facing: the way it moves, turning smoothly; kept while paused.
       if (!tracks.paused || fresh) {
         const rate = Math.max(tracks.rate, 0.05);
-        const own = fresh ? 1 : rate;
-        let wa = va + oa * own;
-        let wb = vb + ob * own;
+        const own = fresh ? 1 : rate * s.pace;
+        let wa = va + oa * own + goA;
+        let wb = vb + ob * own + goB;
         if (fresh && speed < 0.05 && look.formation !== 'circle' && look.formation !== 'swarm') {
           wa += t.fx * ax + t.fy * ay + t.fz * az;
           wb += t.fx * bx + t.fy * by + t.fz * bz;
@@ -636,6 +814,13 @@ export function createWildlifeLayer(options: WildlifeLayerOptions): WildlifeLaye
           depth = Math.min(0.35 + 0.9 * place.up, 0.45 * water);
           r += (water - depth) / M;
         } else {
+          const lie = (members[m + M_LIE] = approach(
+            members[m + M_LIE] as number,
+            (members[m + M_LUCK] as number) < lying ? 1 : 0,
+            tracks.paused ? 0 : dt,
+            lying > 0 ? 0.9 : 0.35,
+          ));
+          if (shape.plan === 'quadruped') r -= (LIE_DOWN * lie * shape.leg[0] * size) / M;
           const up = Math.max(0.3, sample.nx * dx + sample.ny * dy + sample.nz * dz);
           const ga = -(sample.nx * ax + sample.ny * ay + sample.nz * az) / up;
           const gb = -(sample.nx * bx + sample.ny * by + sample.nz * bz) / up;
@@ -654,8 +839,8 @@ export function createWildlifeLayer(options: WildlifeLayerOptions): WildlifeLaye
       const fade = fadeAll * visible * Math.min(1, s.count - k) * smooth(1.2 * size, 3 * size, eye);
       if (fade <= 0.01) continue;
 
-      const wa = va + oa * tracks.rate;
-      const wb = vb + ob * tracks.rate;
+      const wa = va + oa * ownRate + goA;
+      const wb = vb + ob * ownRate + goB;
       const walk = Math.sqrt(wa * wa + wb * wb);
       const l0 = members[m + M_LUCK] as number;
       const l1 = members[m + M_LUCK + 1] as number;
@@ -669,6 +854,7 @@ export function createWildlifeLayer(options: WildlifeLayerOptions): WildlifeLaye
           const hungry = smooth(-0.3, 0.1, Math.sin(f.nowS * (0.12 + 0.1 * l1) + 6.3 * l3) + 0.35);
           low = hungry * (1 - smooth(0.25, 0.9, walk));
         }
+        low *= 1 - (members[m + M_LIE] as number);
       } else if (shape.plan === 'bird') {
         const flap = Math.sin(f.nowS * (0.5 + 0.3 * l1) + 6.3 * l3) * 0.5 + 0.5;
         stride =
@@ -949,6 +1135,7 @@ export function createWildlifeLayer(options: WildlifeLayerOptions): WildlifeLaye
         sizes: new Float32Array(count).fill(20),
         positions: new Float32Array(3 * count),
         headings: new Float32Array(3 * count),
+        states: new Uint8Array(count),
       };
       for (let i = 0; i < count; i++) {
         up.clone()
@@ -1026,6 +1213,9 @@ export function createWildlifeLayer(options: WildlifeLayerOptions): WildlifeLaye
       return reserved;
     },
     update,
+    setFeet(next) {
+      allFeet = Float64Array.from(next.flatMap(({ at, radiusM }) => [at.x, at.y, at.z, radiusM]));
+    },
     warmUp,
     stopWarmUp,
     pick(x, y, maxDistance, visible) {

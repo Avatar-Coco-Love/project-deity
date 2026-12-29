@@ -70,6 +70,7 @@ Open tasks that are not next, moved out of [ROADMAP.md](../ROADMAP.md) to keep i
   Goal: people choose sensible work.
   Acceptance: activity registry (forage, hunt, fish, cut wood, collect water, haul first) with yields, capacities used, skill, depletion and regrowth; job scoring by urgency, priority, skill, capacities and distance; one urgent target; `WildlifeModel.adjust` through a worker message applied at a fixed step. What was taken (animals, fish, wood) is saved: today wildlife starts again from the seed at every load, so hunted herds would be back after a reload. Tests: depletion survives save and resume, no idle worker while reachable work exists, reduced capacity changes output and job choice, determinism. Job choice is a request to the `Thinker`; people budget.
   Notes: left by M5-01: how much of the fish can be caught (their masses are those of the thin M3-07 numbers, richest in deep water). Left by M5-03: what people gather is not yet taken from the land, nor does the land limit it. Left by M5-05: `Act.Work` and `Act.Haul` only look like work (out and back by turns); jobs replace them in `actForBlock`. Whoever can reach the store only by a detour longer than the path window (`PATH.marginCells`), such as around a river gap that an effigy has closed, finds no way and is visibly starving (1 of 273 cases): search again in a wider window, or let them move.
+  Owner, 2026-12-29: cutting wood is seen: a tree is felled, cut up and hauled.
   Depends on: M5-05, M5-42.
 
 - [ ] **M5-49 - Goods have a place**
@@ -83,6 +84,7 @@ Open tasks that are not next, moved out of [ROADMAP.md](../ROADMAP.md) to keep i
   Goal: people build and live in houses.
   Acceptance: building registry (footprint, cost, era, needs, effects) with shelter, storage, water collector and woodcutter's camp; player placement with refusal reasons, by the rules of effigies (`check` before the command, fog before the ground, cost last); no shaping under buildings; construction as an activity; families assigned to homes, by default and by the player; home quality computed; buildings replace the simple huts of M5-05. A building has a fixed place, blocks paths and is built piece by piece ("A grounded world" in DESIGN.md) from goods carried to it; the state of every piece is saved (2 bits each) from the start; storage buildings hold the goods of M5-49. Drawn instanced, the piece states as instance data, so an unfinished or damaged building costs no extra draw call. Tests: placement rules, assignment, cost accounting (what went into the pieces is what left the stores), paths around buildings.
   Notes: house children with their parents (`parents`), not by the name of their house: after a second marriage 4% live with no parent of their own house, and 3% are orphans. Left by M5-05: `layoutVillage` is worked out anew when a house dies out or is founded, so huts may move then; built houses stay.
+  Owner, 2026-12-29: the player and the people can also take a building down on purpose, and get part of its material back.
   Depends on: M5-31, M5-49.
 
 - [ ] **M5-50 - Damage, collapse, salvage and repair**
@@ -101,13 +103,8 @@ Open tasks that are not next, moved out of [ROADMAP.md](../ROADMAP.md) to keep i
 - [ ] **M5-08 - Zones, presets and settlement controls**
   Goal: rule a settlement with one thumb.
   Acceptance: painted zones (farming, woodcutting, grazing, storage, no-go) respected by job choice; schedule and priority presets with overrides per person; controls shown by zoom level; every action works by touch at 412 x 860. Tests: zone rules, presets, a settlement whose menus are never opened stays fed in a normal year.
+  Owner, 2026-12-29: zones are drawn (pen, wood, field) and then worked, as in Necesse. The overrides per person are the callings of M5-78; no grid of persons and jobs.
   Depends on: M5-07.
-
-- [ ] **M5-09 - Person sheet and history**
-  Goal: tap anyone and read their life.
-  Acceptance: the card of M5-35 also shows the job; swipe up for the full sheet described in DESIGN.md, with all beliefs, the history and where each feeling comes from; events turned into sentences only when shown; names are links; favourites. Tests: sentence for every event kind, readable on a phone.
-  Notes: picking, the small card and the chain of who told whom are done (M5-35, `ui/personCard.ts`; `STORIES` in `ui/storyText.ts` has a sentence for every event kind). Left by M5-35: a mark in the world on whom the open card is about, and a way to bring the camera to them.
-  Depends on: M5-35; shows more as later tasks land.
 
 - [ ] **M5-10 - Farming, herding, mining and weather**
   Goal: the remaining livelihoods exist and weather matters to people.
@@ -165,8 +162,9 @@ Open tasks that are not next, moved out of [ROADMAP.md](../ROADMAP.md) to keep i
 
 - [ ] **M5-13 - Mood, stress and relationships**
   Goal: people care about each other.
-  Acceptance: mood from the listed sources with reasons; stress outbreaks by trait; friendships, grudges, births, deaths and grief; all shown in the sheet. Tests: every like and dislike has a measurable effect, no runaway stress spiral in a well-run settlement; a dead person and an event that only name each other both go, and over 100 game years the numbers of the dead and of events level off.
+  Acceptance: mood from the listed sources with reasons; stress outbreaks by trait; friendships, grudges, deaths and grief; all shown in the sheet. Tests: every like and dislike has a measurable effect, no runaway stress spiral in a well-run settlement; a dead person and an event that only name each other both go, and over 100 game years the numbers of the dead and of events level off.
   Notes: keep to what `readPeople` requires (parents 16 or older, marriages mutual among the living, caps). The dead have to be forgotten, or a long game grows without end, by the sweep in "Forgetting" on the chronicle page: marked from the living, never from the dead themselves; a parent is forgotten only together with the other (`parents` is both or none). A death closes the open prayer of the dead (M5-38), if M5-12 has not done it.
+  Owner, 2026-12-29: courtship, births and growing up are M5-73.
   Depends on: M5-11.
 
 - [ ] **M5-63 - The bond passes on**
@@ -228,13 +226,70 @@ Open tasks that are not next, moved out of [ROADMAP.md](../ROADMAP.md) to keep i
   Goal: a deed can change who someone is.
   Acceptance: as in "Memories, inner life and dreams" on the chronicle page: about eight values, each with its effect on readings; turning points that change a trait, as events with a cause; one dream per person that leads to prayers and can come true or be lost; all on the person sheet; saved people get theirs from seed and id. Tests: every value changes a reading, a rescued child can turn devout and never holds opposites, limits per life, migration.
   Cost: within the people budget; ~40 bytes per person.
+  Owner, 2026-12-29: people learn from what the god does, as in Black & White.
   Depends on: M5-09, M5-13, M5-38.
 
 - [ ] **M5-44 - Legends and customs**
   Goal: old deeds become what a village is.
   Acceptance: legends as in "Legends, prayers and notices" on the chronicle page, told in the wording most people hold, also when it is wrong; children grow up with them; at least one custom that follows from a legend (a yearly feast that costs a day's work and gives faith); a list on the settlement's card, each with the truth beside it. Tests: threshold, cap, beliefs replaced without a jump in feelings, custom tied to its legend.
   Cost: within the people budget, once per season; < 1 KB per settlement.
+  Owner, 2026-12-29: art shows real events of the chronicle, as in Dwarf Fortress.
   Depends on: M5-13, M5-15.
+
+### Animals, effigies and borrowed ideas (2026-12-29)
+Design: "Animals, effigies and what we borrow" in DESIGN.md. The order against the phases above is set when Phase A is reviewed.
+
+- [ ] **M5-69 - Herds that react**
+  Goal: animals notice what happens near them.
+  Acceptance: scares (lightning, hunters, predators, the hand) reach the worker as messages applied at a fixed step; the herd flees from them and calms down; herds visit water; each herd grows bolder or shyer by how it is treated. Tests: flight away from the scare, calming, determinism, village radius still kept.
+  Left by M5-68: `HerdState` (`sim/wildlife/rest.ts`) is where a new state goes, it reaches the drawing in `HerdSnapshot.states`; what the player or people do reaches the worker as the `villages` message does, in force from the step after the tick. Birds at rest on the ground are not drawn.
+  Depends on: M5-68 (done).
+
+- [ ] **M5-70 - Animals in the hand**
+  Goal: lift one animal, and it is that one.
+  Acceptance: a hold on an animal lifts the one under the finger, by the rules of M5-58; it becomes a saved, capped individual only while held, kept, named or in a story; the herd is one smaller (`WildlifeModel.adjust`), also after a load; set free near its kind it joins the herd again; a named animal has a history. Tests: identity, counts, caps, saves, determinism.
+  Depends on: M5-69, M5-06 (saved `adjust`).
+
+- [ ] **M5-71 - Pens, butcher and offerings**
+  Goal: where an animal is set down gives it a meaning.
+  Acceptance: pen (livestock, bred and fed), butcher (food in the store) and altar (an animal offering: faith with diminishing returns, less than a human one); set down at a hungry home it is a gift; prayers may ask for an offering; witnesses read each by who they are. Tests: each target, goods counted once, reactions.
+  Depends on: M5-70, M5-07, M5-10 (herding), M5-19 (shares its altar; whichever comes first builds it).
+
+- [ ] **M5-72 - Design your effigy**
+  Goal: the effigy looks like the god the player wants to be.
+  Acceptance: registry of parts by category (body, head, pose, material, what it holds, aura); a screen with a turning preview, usable with one thumb; some parts free, others unlocked by deeds, with the reason shown; saved; no effect on powers; raised effigies take the design. Tests: registry, unlocks, saves without a design, triangle and draw budgets.
+  Depends on: M4-02. Could come early; M5-16 adds god or goddess.
+
+- [ ] **M5-73 - Courtship and families**
+  Goal: people find a mate and raise children.
+  Acceptance: courtship from bonds, likes and closeness over days, seen in the world; marriage as an event; no close kin (`closeKin`), nobody under age, no marriage across a feud without a story; pregnancy, birth and growing up; the group neither dies out nor explodes. Tests: rules, population over 100 game years.
+  Depends on: M5-13, M5-07.
+
+- [ ] **M5-74 - Overlays of life, and why**
+  Goal: the player understands land and people at a glance.
+  Acceptance: overlays for warmth, water, food, belief and fear, one at a time, with a legend; every problem of a person or settlement leads by tap to its cause. Tests: values against the sim, legend, readable on a phone.
+  Depends on: M5-06.
+
+- [ ] **M5-75 - Newcomers and rare nights**
+  Goal: the unexpected comes when conditions are right.
+  Acceptance: a registry of visitors with conditions (room, food, reputation) who may stay; a registry of rare nights that change a rule until dawn, announced by the sky. Tests: conditions, seeded determinism, caps.
+  Depends on: M5-11.
+
+- [ ] **M5-76 - Glimpses at the edge of the fog**
+  Goal: a reason to push the fog back.
+  Acceptance: now and then something of worth shows as a glint or shape just beyond the reach, true to what lies there. Tests: only real things, spacing, determinism.
+  Depends on: M5-11.
+
+- [ ] **M5-77 - Barren land turns green**
+  Goal: the player sees the land change through them.
+  Acceptance: rain and care over time move barren ground through visible stages of growth, saved within a cap; neglect lets it fall back. Tests: stages, caps, saves, chunk budgets.
+  Depends on: M5-10, M4-07.
+
+- [ ] **M5-78 - Callings and commandments**
+  Goal: rule by faith, not by menus.
+  Acceptance: a calling or a forbidden job given to a person from their sheet, weighed in job choice; a registry of commandments (food, work, worship, fasting), at most three at a time; obedience by devotion; who breaks one has a reason that is shown, and guilt; keeping and breaking are events that others witness and judge; saved. Tests: obedience at low and high devotion, hunger breaks a food rule, no village starves by a commandment without warning, cap, saves, determinism.
+  Notes: "Callings and commandments" in DESIGN.md. Look at real jobs in play (M5-06) before deciding on more control.
+  Depends on: M5-08, M5-15.
 
 ### Phase C: settlements that run themselves
 

@@ -518,6 +518,13 @@ Design: "Fog of war" and "Save system" in ARCHITECTURE.md; followers do not exis
   Depends on: M5-40 (done).
   Done (2026-12-29): a hold on somebody lifts them, the finger carries them over the ground, the edge of the screen moves the camera on, and letting go sets them down or puts them back ("The hand" in [god-powers](../systems/god-powers.md)). Being carried is one small event that people read; "someone lost" is the third need a world can begin with (42 of 100 seeds), solved for no faith, with its own lines and marks. Save version 13. Lifting alone wins no village ("Can a village be won?" in [chronicle](../systems/chronicle.md)).
 
+- [x] **M5-68 - Believable herds**
+  Goal: herds look alive and respect the village.
+  Acceptance: herds rest for stretches and sleep at night (day animals); they keep out of a radius round every settlement, choose no goal inside it, and one that is already inside walks out; no drawn animal stands in or passes through a hut, store, fire or effigy, nor through a person near the camera; members never vanish or jump because of it. Movement stays deterministic, and settlements reach the wildlife worker as a message applied at a fixed step. Tests: share of time at rest, night, no centre inside a village over many days, a herd that starts inside, footprints, determinism.
+  Cost: within the budgets of the wildlife page; nothing per animal in the sim.
+  Notes: found on 2026-12-29 by reading the code: `walk` in `sim/wildlife/herds.ts` has no speed of zero; only the centre is tested, against water and ice; the worker is not told of settlements; `placeQuality` in `render/wildlife/layer.ts` pulls toward the centre only, so a push out of a circle must be radial.
+  Done (2026-12-29): rest and sleep (`sim/wildlife/rest.ts`), the ground of villages (`keepOut.ts`), the `villages` message, and members that step aside (`render/wildlife/push.ts`); see "Rest and sleep", "Herds and villages" and "Round huts and people" on the wildlife page. Left to the phone test (M5-41): how it looks and costs there. Reactions are M5-69.
+
 ## Design tasks
 
 - [x] **M5-57 - Slower faith**

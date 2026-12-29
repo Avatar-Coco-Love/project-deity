@@ -21,6 +21,7 @@ import {
   nearestHerd,
   populationsOf,
   speciesId,
+  travelMps,
   wildlifeAt,
   wildlifeDensityAt,
   wildlifeOverlayChoices,
@@ -330,8 +331,8 @@ describe('herds', () => {
       expect(from.id).toBe(p.id);
       const metres = (q: typeof p): number =>
         Math.hypot(q.x - from.x, q.y - from.y, q.z - from.z) * 6371;
-      const { speedMps } = SPECIES[p.species] as SpeciesInfo;
-      expect(metres(p)).toBeLessThanOrEqual(speedMps * 10 * 1.02 + 0.01);
+      const speed = travelMps(SPECIES[p.species] as SpeciesInfo);
+      expect(metres(p)).toBeLessThanOrEqual(speed * 10 * 1.02 + 0.01);
       expect(metres(half)).toBeCloseTo(metres(p) / 2, 1);
       expect(Math.abs(p.x * p.hx + p.y * p.hy + p.z * p.hz)).toBeLessThan(1e-3);
     });

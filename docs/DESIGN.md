@@ -147,7 +147,7 @@ The systems meet in one question: *who does this job next, and how well?* A floo
 - Persons can be marked as **favourites**, which raises notices about them.
 
 ### The person sheet
-A tap on a person opens a small card (name, age, job, what they are doing and why). Swiping it up opens the full sheet: body, mood, traits, skills, likes and dislikes, family and relationships, feelings about the god with the facts behind each, and the history.
+A tap on a person opens a small card (name, age, job, what they are doing and why). Swiping it up opens the full sheet, in tabs (2026-12-29): **Now, Body, Mind, Family, Faith, Life**. They hold body, mood, traits, skills, likes and dislikes, family and relationships, feelings about the god with the facts behind each, and the history.
 
 ### The god: love, fear and awe
 - At the start the player picks a name and **god, goddess or neither**. It changes effigies, forms of address, prayers and legends, never powers.
@@ -291,6 +291,43 @@ Faith came too fast for what there is to spend it on (owner): one effigy paid fo
 
 ### Developer mode
 One switch, off by default (owner's idea). Off, only the game is seen. On, the tools appear: performance figures, raw values and coordinates, the map overlays that are no help in playing, 10x and 100x (M5-48), later "make it rain" or "give faith". It changes what is shown and offered, never the rules. (M5-56.)
+
+## Animals, effigies and what we borrow (owner discussion 2026-12-29)
+Ideas of the owner; the owner accepted the recommendations below as a whole.
+
+### Herds and single animals
+- **Believable first** (M5-68): herds rest, sleep at night, keep clear of villages and walk around huts. **Then they react** (M5-69): they flee lightning, hunters, predators and the hand, gather at water, and grow bold or shy by how they are treated.
+- **An animal can be lifted** (M5-70). Herds stay one point in the sim; an animal becomes a saved individual only when it matters: held, kept, named or part of a story. One set free joins its herd again and is forgotten.
+- **Where it is set down gives it its meaning** (M5-71): a pen makes livestock, a butcher food, an altar an offering, a hungry family's door a miracle they talk about. An offering may answer a prayer or come unasked; those who saw it decide what it meant. It is the gentler step before human sacrifice (M5-19).
+- Animals can be named and have histories, such as the wolf that killed three people.
+
+### The effigy is yours
+The player designs it by category: body, head, pose, material, what it holds, aura (M5-72). Some parts are free from the start, others are earned through deeds, so a feared god is offered other parts than a loved one. Looks never change powers.
+
+### Control
+The god has full say over their own choices and the land. People keep their will: they can be guided, not steered like units.
+
+### Callings and commandments (owner, 2026-12-29)
+How much of Oxygen Not Included's management we take: enough to rule, never a job of its own.
+- **For the village**: a few priorities (food, wood, building, worship), presets for the day, one target marked urgent.
+- **A calling** is for one person: "you are my fisher", or a job they may not do. Everyone else chooses by skill and liking.
+- **A commandment** is for all: "no one eats deer", "fast before the holy day". At most three hold at a time (a starting value). It replaces food rules per person.
+- **Obedience follows devotion.** The devoted obey; those who barely believe ignore both. Hunger, grief or love can break a commandment, always with the reason shown; it leaves guilt, and some resent the rule, such as a hunter. One kept for long can become a custom (M5-44).
+- **A village that is never managed does fine.** Control makes it the player's own; it does not keep it alive.
+- Left out: a grid of persons and jobs, and food settings per person.
+
+### Borrowed from other games
+| Game | Taken | Where |
+|---|---|---|
+| Black & White | people learn from what the god does; the world shows what kind of god it is | M5-43, M5-61 |
+| Dwarf Fortress | named animals with histories; art that shows real events | M5-70, M5-44 |
+| Oxygen Not Included | overlays (warmth, water, food, belief, fear); a "why" behind every problem; priorities and schedules in a light form | M5-74, M5-08, M5-78 |
+| Necesse | zones that are drawn and then worked | M5-08 |
+| Terraria | people arrive when conditions are right; rare nights change the rules | M5-75 |
+| Core Keeper | something of worth glimpsed at the edge of the fog | M5-76 |
+| The Planet Crafter | visible stages as barren land turns green through the god | M5-77 |
+
+Left out: hero combat, crafting menus and the hunt for gear, because the player has no body in the world.
 
 ## Decisions made for the owner (2026-12-22)
 The owner delegated these; the owner can change any of them, best before the milestone named.
