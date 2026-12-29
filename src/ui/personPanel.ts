@@ -194,8 +194,9 @@ export function createPersonPanel(
       maxHeight: 'none',
       borderRadius: isWide ? SHEET_STYLE.borderRadius : '16px 16px 0 0',
       background: 'rgb(13, 15, 26)',
-      // Over the controls where it covers them, else under what they open.
-      zIndex: isWide && !low.matches ? SHEET_STYLE.zIndex : '30',
+      // Over the controls where it covers them (on its side also the faith), else under what they
+      // open.
+      zIndex: !isWide ? '30' : low.matches ? '33' : SHEET_STYLE.zIndex,
       paddingBottom: isWide ? '0' : 'env(safe-area-inset-bottom, 0px)',
     };
     Object.assign(root.style, isFull ? full : small);

@@ -32,13 +32,13 @@ export interface Room {
 
 /**
  * What the card of a person covers (M5-09; sizes as in `personPanel.ts`); null: all there is, as the
- * full sheet does on a phone held upright.
+ * full sheet does on a phone held upright. From the left inset on, so that an arrow just clears it.
  */
 export function cardRoom(isFull: boolean, width: number, height: number): Room | null {
   if (width <= 600) return isFull ? null : { width, height: 0.38 * height };
   return isFull
-    ? { width: 460, height: Infinity, isAside: true }
-    : { width: 400, height: Math.max(0.38 * height, Math.min(280, height - 90)), isAside: true };
+    ? { width: 444, height: Infinity, isAside: true }
+    : { width: 384, height: Math.max(0.38 * height, Math.min(280, height - 90)), isAside: true };
 }
 
 /** So far over the head of a person, clear of the drop of a prayer (CSS px). */
