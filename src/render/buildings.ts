@@ -35,6 +35,18 @@ const THERE_PX = 6.5;
 const GLOW_M = 3.2;
 const GLOW_PX = 7;
 const POOL_M = 14;
+/**
+ * How far before its place each is drawn: metres, and the least share of the distance. The halo has to
+ * clear the ground before the fire in a low view downhill, but not the huts; the light on the ground
+ * only uneven ground and people, and it must stay beyond the near plane where it is seen at 8 m.
+ */
+const HALO_LIFT = { m: 8, least: 0.5 };
+const POOL_LIFT = { m: 4, least: 0.85 };
+/** Strength from afar and close up, where both cover the flame and the stones; between (metres). */
+const HALO_LIGHT = { far: 0.8, near: 0.45 };
+const POOL_LIGHT = { far: 1, near: 0.22 };
+const GLOW_NEAR_M = 20;
+const GLOW_FAR_M = 110;
 /** The smoke of a fire (M5-39): it is seen over the trees from the effigy. Metres. */
 const SMOKE = { fromM: 2, heightM: 60, leanM: 22, widthM: [2, 12] } as const;
 /** The ground under a fire is looked at so far from its middle (metres). */
@@ -261,6 +273,17 @@ void main() {
 }
 `;
 
+/**
+ * Where a corner of a glow goes: `c`, its place in clip space, `px` further on the screen, with the
+ * depth of the same place at `lift` of its distance (`lifted` in clip space). `w` stays the view
+ * depth: the light on the ground reaches behind the camera, and the graphics card cuts it there.
+ */
+export const GLOW_PLACE_GLSL = /* glsl */ `
+vec4 glowPlace(vec4 c, vec4 lifted, float lift, vec2 px) {
+  return vec4(c.xy + px / uHalfViewport * c.w, lifted.z / lift, c.w);
+}
+`;
+
 const GLOW_VERTEX = /* glsl */ `
 uniform float uPlanetRadius;
 uniform vec3 uSunDir;
@@ -275,6 +298,7 @@ varying mediump vec2 vAt;
 varying mediump float vStrength;
 ${FOG_GLSL}
 ${NIGHT_GLSL}
+${GLOW_PLACE_GLSL}
 void main() {
   float toWorld = uPlanetRadius / ${f(PLANET_RADIUS_M)};
   mat3 V = mat3(viewMatrix);
@@ -282,13 +306,13 @@ void main() {
   vec4 c = projectionMatrix * vec4(V * at * toWorld, 1.0);
   vec3 up = normalize(cameraPosition + iPos.xyz * toWorld);
   vStrength = iGlow.x * nightAt(dot(up, uSunDir)) * fogLife(fogValue(up));
-  if (c.w <= 0.0 || vStrength <= 0.0) {
+  if (vStrength <= 0.0) {
     gl_Position = vec4(2.0, 2.0, 2.0, 1.0);
     return;
   }
   vAt = position.xy;
-  vec4 near = projectionMatrix * vec4(V * at * toWorld * iGlow.y, 1.0);
-  gl_Position = vec4(c.xy / c.w + position.xy * iPos.w / uHalfViewport, near.z / near.w, 1.0);
+  vec4 lifted = projectionMatrix * vec4(V * at * toWorld * iGlow.y, 1.0);
+  gl_Position = glowPlace(c, lifted, iGlow.y, position.xy * iPos.w);
 }
 `;
 
@@ -684,15 +708,18 @@ export function createBuildingLayer(options: BuildingLayerOptions): BuildingLaye
         smoke.array('iPos').set([...at, fade], 4 * smoke.reserve(1));
         const up = [b.at.x, b.at.y, b.at.z];
         const px = Math.max(GLOW_PX, (GLOW_M * focal) / b.distance);
+        const away = smooth(GLOW_NEAR_M, GLOW_FAR_M, b.distance);
         const glow = (
           axes: readonly [number[], number[]],
-          strength: number,
+          light: { readonly far: number; readonly near: number },
+          lift: { readonly m: number; readonly least: number },
           size: number,
         ): void => {
           const g = glows.reserve(1);
           glows.array('iPos').set([...up.map((v, j) => 0.8 * v + (at[j] as number)), size], 4 * g);
-          // In front of uneven ground and the people round it, not of the huts.
-          glows.array('iGlow').set([strength * fade, Math.max(0.5, 1 - 4 / b.distance)], 2 * g);
+          const strength = light.near + (light.far - light.near) * away;
+          const depth = Math.max(lift.least, 1 - lift.m / b.distance);
+          glows.array('iGlow').set([strength * fade, depth], 2 * g);
           glows.array('iEast').set(axes[0], 3 * g);
           glows.array('iNorth').set(axes[1], 3 * g);
         };
@@ -700,9 +727,9 @@ export function createBuildingLayer(options: BuildingLayerOptions): BuildingLaye
         const side = [y * b.at.z - z * b.at.y, z * b.at.x - x * b.at.z, x * b.at.y - y * b.at.x];
         const along = (axis: number[], rise: number): number[] =>
           axis.map((v, j) => POOL_M * (v + rise * (up[j] as number)));
-        glow([along([x, y, z], b.slope[0]), along(side, b.slope[1])], 1, 0);
+        glow([along([x, y, z], b.slope[0]), along(side, b.slope[1])], POOL_LIGHT, POOL_LIFT, 0);
         const none = [0, 0, 0];
-        glow([none, none], 0.8, px);
+        glow([none, none], HALO_LIGHT, HALO_LIFT, px);
       });
       pool.end();
       glows.end();

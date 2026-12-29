@@ -2,6 +2,7 @@ import * as THREE from 'three';
 import { describe, expect, it } from 'vitest';
 import {
   BUILDING_TRIANGLES,
+  GLOW_PLACE_GLSL,
   buildingMeshes,
   campSignShare,
   createBuildingLayer,
@@ -14,6 +15,7 @@ import { SETTLEMENT_MODELS } from '../../src/shared/models/settlement';
 import { PLANET_RADIUS_M } from '../../src/shared/scale';
 import type { EntityId } from '../../src/shared/types';
 import { type VillageLayout, layoutVillage } from '../../src/sim/settlements';
+import { glslFunction } from './glslEval';
 
 const M = PLANET_RADIUS_M;
 const home = { x: 0, y: 0, z: 1 };
@@ -180,6 +182,102 @@ describe('the buildings of a settlement', () => {
     const cut = /if \(a <= ([\d.]+)\) discard;/.exec(fragmentShader)?.[1];
     const { r } = new THREE.Color(Number(cut), 0, 0).convertLinearToSRGB();
     expect(255 * r).toBeLessThan(0.5);
+  });
+
+  describe('light round a fire', () => {
+    const half = [206, 430] as const;
+    const place = glslFunction(GLOW_PLACE_GLSL, 'glowPlace', { uHalfViewport: half });
+    /** A camera (metres) that looks at the fire, in the origin with z up, 60 degrees from above. */
+    const looking = (d: number) => {
+      const camera = new THREE.PerspectiveCamera(88, 0.48, 0.2 * d, 1000);
+      camera.up.set(0, 0, 1);
+      camera.position.set(0, -d * Math.sin(Math.PI / 3), d * Math.cos(Math.PI / 3));
+      camera.lookAt(0, 0, 0);
+      camera.updateMatrixWorld();
+      const corner = (at: number[], lift: number, px: number[]): number[] => {
+        const v = new THREE.Vector3(...at).applyMatrix4(camera.matrixWorldInverse);
+        const clip = (k: number): number[] =>
+          new THREE.Vector4(v.x * k, v.y * k, v.z * k, 1)
+            .applyMatrix4(camera.projectionMatrix)
+            .toArray();
+        return place(clip(1), clip(lift), lift, px) as number[];
+      };
+      return { camera, corner };
+    };
+    const corners = [-1, 1].flatMap((x) => [-1, 1].map((y) => [x, y] as const));
+
+    it.each([35, 16, 8])('lies flat on the ground in a tilted view from %i m', (d) => {
+      const { camera, corner } = looking(d);
+      const lift = 0.85;
+      const clip = corners.map(([x, y]) => corner([14 * x, 14 * y, 0], lift, [0, 0]));
+      corners.forEach(([x, y], i) => {
+        const depth = -new THREE.Vector3(14 * x, 14 * y, 0).applyMatrix4(camera.matrixWorldInverse)
+          .z;
+        expect(clip[i]?.[3]).toBeCloseTo(depth, 6);
+      });
+      // From near by the light reaches behind the camera; those corners must say so.
+      expect(clip.some((c) => (c[3] as number) < 0)).toBe(d < 14);
+      // What the graphics card makes of the corners is what is seen there: the fire in the middle...
+      const between = (u: number, v: number): number[] =>
+        [0, 1, 2, 3].map((j) =>
+          corners.reduce(
+            (sum, [x, y], i) => sum + ((1 + u * x) * (1 + v * y) * (clip[i]?.[j] as number)) / 4,
+            0,
+          ),
+        );
+      for (const [u, v] of [
+        [0, 0],
+        [0.3, 0.2],
+        [-0.4, 0.5],
+      ] as const) {
+        const [x, y, z, w] = between(u, v) as [number, number, number, number];
+        const at = new THREE.Vector3(14 * u, 14 * v, 0);
+        const seen = at.clone().project(camera);
+        expect(x / w).toBeCloseTo(seen.x, 6);
+        expect(y / w).toBeCloseTo(seen.y, 6);
+        // ... and as deep as at the share of the distance.
+        const lifted = at.lerp(camera.position, 1 - lift).project(camera);
+        expect(z / w).toBeCloseTo(lifted.z, 6);
+      }
+    });
+
+    it('keeps the halo as large on the screen as asked, whatever the distance', () => {
+      for (const d of [120, 8]) {
+        const [x, y, , w] = looking(d).corner([0, 0, 0], 0.5, [20, -10]) as [
+          number,
+          number,
+          number,
+          number,
+        ];
+        expect((x / w) * half[0]).toBeCloseTo(20, 6);
+        expect((y / w) * half[1]).toBeCloseTo(-10, 6);
+      }
+    });
+
+    it('is drawn before the ground, beyond the near plane, and weaker close up', () => {
+      const { layer, frame, array } = setup();
+      layer.setVillages([town(1)]);
+      // The first frame finds how high the ground is.
+      frame();
+      /** Strength and share of the distance: of the light on the ground, then of the halo. */
+      const glows = (up: number): number[] => {
+        frame({ up });
+        expect(layer.stats.fires).toBe(1);
+        return [...array(1, 'iGlow').slice(0, 4)];
+      };
+      const [pool, poolAt, halo, haloAt] = glows(8) as [number, number, number, number];
+      // The near plane is at 0.4 of the camera's height; ground at the lower edge of the screen has
+      // a view depth of at least 0.72 of it.
+      expect(0.72 * poolAt).toBeGreaterThan(0.45);
+      expect(haloAt).toBeGreaterThan(0.45);
+      // Both weaker close up, so that flame and stones stay readable (chosen by eye).
+      expect(pool + halo).toBeLessThan(0.8);
+      const far = glows(120);
+      expect(far[0]).toBeCloseTo(1, 2);
+      expect(far[2]).toBeCloseTo(0.8, 2);
+      // With 4 m the ground cut the halo in low views downhill, at 16-24 m.
+      expect(24 * (1 - (glows(24)[3] as number))).toBeGreaterThan(7);
+    });
   });
 
   it('let go of everything on the graphics card', () => {

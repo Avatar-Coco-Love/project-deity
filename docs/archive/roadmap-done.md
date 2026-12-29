@@ -542,6 +542,13 @@ Design: "Fog of war" and "Save system" in ARCHITECTURE.md; followers do not exis
   Notes: found on 2026-12-29 by reading the code: `walk` in `sim/wildlife/herds.ts` has no speed of zero; only the centre is tested, against water and ice; the worker is not told of settlements; `placeQuality` in `render/wildlife/layer.ts` pulls toward the centre only, so a push out of a circle must be radial.
   Done (2026-12-29): rest and sleep (`sim/wildlife/rest.ts`), the ground of villages (`keepOut.ts`), the `villages` message, and members that step aside (`render/wildlife/push.ts`); see "Rest and sleep", "Herds and villages" and "Round huts and people" on the wildlife page. Left to the phone test (M5-41): how it looks and costs there. Reactions are M5-69.
 
+- [x] **M5-79 - The camp fire's light up close**
+  Goal: zooming in and out on a fire at night looks right.
+  Acceptance: the pool of light stays round the fire from 120 m to the nearest view, at any tilt and heading, with no hard edge; flame and stones stay readable close up; the halo is not cut by the ground. Tests: the projection as a GLSL function run by `tests/render/glslEval.ts` for a tilted camera at 35, 16 and 8 m (`w` is the view depth, corners behind the camera keep `w < 0`).
+  Notes: seen by the owner on a phone, reproduced 2026-12-29. Cause: `GLOW_VERTEX` in `src/render/buildings.ts` divides by `c.w` itself and outputs `w = 1`, and moves corners behind the camera to (2,2,2); right for a flat sprite, wrong for the tilted 14 m pool, which slides off below 35 m and is gone below about 14 m. Fix: `gl_Position = vec4(c.xy + position.xy * iPos.w / uHalfViewport * c.w, near.z / iGlow.y, c.w)` without the `c.w <= 0.0` test. Tried: it holds from 120 to 8 m, but then the depth lift `max(0.5, 1 - 4/d)` meets the near plane at 8 m (a floor of 0.85 for the pool helped), and pool and halo together are too bright below 25 m. The halo cut at 16-24 m is a second fault, probably that same lift. The beacon of an effigy uses a flat sprite and should be fine (not looked at).
+  Depends on: M5-31.
+  Done (2026-12-29): the shader keeps the view depth in `w`, so the graphics card cuts the light behind the camera; the halo is lifted 8 m instead of 4 (the lift was the second fault: seen in low views downhill), the light on the ground keeps 85% of its distance; both are weaker close up ("Buildings" in [people](../systems/people.md)). The beacon of an effigy has a shader of its own; looked at from 8 m to 5 km, it is fine.
+
 ## Design tasks
 
 - [x] **M5-57 - Slower faith**
