@@ -436,3 +436,6 @@ Record decisions here as they are made. Format: `YYYY-MM-DD - decision - reason`
 - 2026-12-29 - M5-58 set down within 55 m is home, by themselves only within 45 m - the band between is wider than they stray, so what the hand nearly did is never told as chance.
 - 2026-12-29 - M5-58 the village, its sign and the sky over it count as home for whoever is lost - from where they are found home is some 20 px high, and the line says "Let go" before it counts.
 - 2026-12-29 - M5-58 each need has a mark of its own over who prays - a drop told players to make it rain.
+- 2026-12-29 - Owner: herds first rest and keep clear of villages, then react; an animal is a saved individual only when it matters - lighter on a phone, and the ones players care about are kept.
+- 2026-12-29 - Owner: effigies are designed by parts, some free, some earned through deeds; looks never change powers - the effigy tells what kind of god it is.
+- 2026-12-29 - Owner: the god controls their own choices and the land, people keep their will; no hero combat, crafting menus or gear - otherwise they become units and the stories disappear.
