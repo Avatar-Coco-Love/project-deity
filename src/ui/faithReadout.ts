@@ -1,15 +1,16 @@
 /**
- * Faith (M4-03, M5-54), top left: the amount held, in a ring that fills until the next effigy can be
- * paid. A tap tells where it comes from (M5-38), and what the next effigy costs and when it can be
- * raised (M4-08). The amount is gold while people pray and it grows.
+ * Faith (M4-03, M5-54), top left: the amount held, in a ring that fills until what it is gathered for
+ * can be paid (`faithGoal`). A tap tells where it comes from (M5-38), and what that costs and when
+ * there is enough (M4-08). The amount is gold while people pray and it grows.
  * Thin DOM; written only when something changes.
  */
 
 import type { TimeSpeed } from '../shared/commands';
 import type { FaithView } from '../sim/sim';
 import {
-  effigyOffer,
-  effigyPercent,
+  type FaithGoal,
+  faithOffer,
+  goalPercent,
   formatFaith,
   formatFaithRate,
   nextPrayerText,
@@ -34,7 +35,7 @@ export interface FaithReadout {
    * Shows `faith` at the time speed that is on, or hides (null: the player is not in the game yet).
    * `nowMs` = frame time.
    */
-  update(faith: FaithView | null, speed: TimeSpeed, nowMs: number): void;
+  update(faith: FaithView | null, goal: FaithGoal, speed: TimeSpeed, nowMs: number): void;
   dispose(): void;
 }
 
@@ -142,7 +143,7 @@ export function createFaithReadout(parent: HTMLElement = document.body): FaithRe
   let shownWhen = '';
   let lastText = -Infinity;
   return {
-    update(faith, speed, nowMs) {
+    update(faith, goal, speed, nowMs) {
       if ((faith !== null) !== visible) {
         visible = faith !== null;
         root.style.display = visible ? 'block' : 'none';
@@ -173,19 +174,16 @@ export function createFaithReadout(parent: HTMLElement = document.body): FaithRe
       const text = formatFaith(faith.amount);
       if (text !== shownAmount) {
         amount.textContent = shownAmount = text;
-        button.setAttribute(
-          'aria-label',
-          `${text} faith: where it comes from, and the next effigy`,
-        );
+        button.setAttribute('aria-label', `${text} faith: where it comes from, and what for`);
       }
-      const percent = effigyPercent(faith);
+      const percent = goalPercent(faith, goal);
       if (percent !== shownPercent) {
         shownPercent = percent;
         share.setAttribute('stroke-dasharray', `${percent} 100`);
-        // Lit once an effigy can be raised.
+        // Lit once there is enough.
         flame.style.opacity = percent === 100 ? '1' : '0.45';
       }
-      const offer = effigyOffer(faith, speed);
+      const offer = faithOffer(faith, goal, speed);
       if (offer.cost !== shownCost) cost.textContent = shownCost = offer.cost;
       if (offer.when !== shownWhen) {
         shownWhen = offer.when;

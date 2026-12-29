@@ -52,6 +52,10 @@ export const EventKind = {
   Prayed: 19,
   /** A day went by, and nothing came of a prayer (M5-38). */
   PrayerUnanswered: 20,
+  /** Steep ground lies on the way from a village to its water (M5-40). */
+  WayCut: 21,
+  /** That way can be gone again, whoever moved the land (M5-40). */
+  WayOpened: 22,
 } as const;
 export type EventKind = (typeof EventKind)[keyof typeof EventKind];
 

@@ -24,11 +24,27 @@ export interface Settlement {
   readonly stocks: readonly number[];
   /** How dry it has been, and what the sky does (M5-36). */
   readonly sky: Sky;
+  /** Until then hardly any rain falls there (M5-40); null: it falls as ever. */
+  readonly dryUntil: Tick | null;
+  /** Since when they are the god's: the first time they believed enough (M5-40). Null: not yet. */
+  readonly won: Tick | null;
+  /** Steep ground on their way to the water (M5-40); null: they go it without trouble. */
+  readonly cutOff: CutOff | null;
+}
+
+/** Plain data, saved. */
+export interface CutOff {
+  readonly since: Tick;
+  /** What they still bring home of the water, in percent of an ordinary day. */
+  readonly brought: number;
+  /** The steepest place on the direct way, and the bank it leads to. */
+  readonly at: SurfacePoint;
+  readonly to: SurfacePoint;
 }
 
 /** A settlement as render and UI read it. */
 export interface SettlementView extends Settlement {
-  /** The player rules it. Until belief decides (M5-15) every settlement is. */
+  /** The player rules it: `won` is not null. */
   readonly controlled: boolean;
   /** Its stocks with what comes and goes, by `Resource`. */
   readonly stores: readonly Store[];
@@ -37,6 +53,7 @@ export interface SettlementView extends Settlement {
 /** Far more than fit on the planet, and than any store can hold. */
 const MAX_SETTLEMENTS = 10_000;
 const MAX_STOCK = 1e13;
+const MAX_TICK = Number.MAX_SAFE_INTEGER;
 
 function fail(what: string): never {
   throw new RangeError(what);
@@ -61,6 +78,19 @@ function readHome(x: unknown): SurfacePoint | null {
     typeof c === 'number' &&
     Math.abs(Math.hypot(a, b, c) - 1) < 1e-6;
   return ok ? Object.freeze({ x: a, y: b, z: c }) : fail('home');
+}
+
+function readCutOff(x: unknown, now: Tick): CutOff | null {
+  if (x === null) return null;
+  if (typeof x !== 'object') return fail('way');
+  const { since, brought, at, to } = x as Record<string, unknown>;
+  const place = (p: unknown): SurfacePoint => readHome(p) ?? fail('way');
+  return Object.freeze({
+    since: whole(since, 0, now, 'way'),
+    brought: whole(brought, 0, 100, 'way'),
+    at: place(at),
+    to: place(to),
+  });
 }
 
 /**
@@ -93,6 +123,9 @@ export function readSettlements(raw: unknown, people: People, now: Tick): readon
       members: Object.freeze(members),
       stocks: Object.freeze(stocks),
       sky: readSky(s['sky'], now),
+      dryUntil: s['dryUntil'] === null ? null : whole(s['dryUntil'], 0, MAX_TICK, 'summer'),
+      won: s['won'] === null ? null : whole(s['won'], 0, now, 'won'),
+      cutOff: readCutOff(s['cutOff'], now),
     });
   });
   return living.size === 0 ? Object.freeze(settlements) : fail('people without a settlement');

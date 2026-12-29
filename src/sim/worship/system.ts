@@ -9,7 +9,7 @@ import { Author, type ChronicleEvent, type EventId, EventKind } from '../../shar
 import type { EntityId, Tick } from '../../shared/types';
 import { type ChronicleStore, eventFinder, eventInfo } from '../chronicle';
 import { dayOf } from '../clock';
-import type { Need } from '../daily';
+import { Plea } from '../daily';
 import type { FaithStore } from '../faith';
 import { type MovementSystem, arrivalTick, isAsleep } from '../movement';
 import { type Person, devotion, feelingsOf, isAdult, remember } from '../people';
@@ -25,6 +25,8 @@ export interface WorshipSystem {
   readonly prayers: readonly OpenPrayer[];
   /** At every tick the clock reaches, after everyone has moved. */
   advance(tick: Tick): void;
+  /** Somebody prays for it now, whatever keeps others from it (the opening, M5-40). */
+  ask(id: EntityId, need: Plea, tick: Tick): void;
   /**
    * The first open prayer of a settlement that an event of this kind answers, the cause of that event;
    * null: nobody has prayed for it.
@@ -37,10 +39,12 @@ export interface WorshipSystem {
 export interface WorshipSystemOptions {
   readonly faith: Pick<FaithStore, 'gain'>;
   readonly settlements: Pick<SettlementSystem, 'people' | 'settlements' | 'change'>;
-  readonly movement: Pick<MovementSystem, 'turnsAt' | 'whereIs' | 'isWorshipping'>;
+  readonly movement: Pick<MovementSystem, 'turnsAt' | 'whereIs' | 'isWorshipping' | 'isVisiting'>;
   readonly chronicle: Pick<ChronicleStore, 'chronicle' | 'record'>;
   /** Whether a miracle can reach a settlement at all. */
   readonly isInReach: (s: SettlementView) => boolean;
+  /** Who holds on to the god for all of them (M5-40): they ask, however little they feel. */
+  readonly isLast?: (id: EntityId, settlement: EntityId) => boolean;
   /** Of a saved world. Default: none. */
   readonly worships?: readonly Worship[] | undefined;
   readonly prayers?: readonly OpenPrayer[] | undefined;
@@ -57,17 +61,21 @@ export function createWorshipSystem(options: WorshipSystemOptions): WorshipSyste
       p.settlement === settlement && p.need === need;
   };
 
-  /** What brought the need about, if it is told: the dry spell. */
-  const causeOf = ({ id, sky }: SettlementView): EventId | null =>
-    chronicle.chronicle.events.find(
-      (e) => e.kind === EventKind.DrySpell && e.who[0] === id && e.tick === sky.dry,
-    )?.id ?? null;
+  /** What brought the need about, if it is told: the dry spell, the steep ground. */
+  const causeOf = ({ id, sky, cutOff }: SettlementView, need: Plea): EventId | null => {
+    const [kind, since] =
+      need === Plea.Way ? [EventKind.WayCut, cutOff?.since ?? null] : [EventKind.DrySpell, sky.dry];
+    return (
+      chronicle.chronicle.events.find((e) => e.kind === kind && e.who[0] === id && e.tick === since)
+        ?.id ?? null
+    );
+  };
 
   /**
    * Whether they have no reason to ask, or no heart to: help came so lately that more of it would be
    * the same event, or a prayer has just gone unanswered.
    */
-  const isQuiet = (s: SettlementView, need: Need, tick: Tick): boolean =>
+  const isQuiet = (s: SettlementView, need: Plea, tick: Tick): boolean =>
     chronicle.chronicle.events.some(({ kind, who, numbers, tick: then }) => {
       if (kind === EventKind.PrayerUnanswered) {
         return who[1] === s.id && numbers[0] === need && tick - then < PRAYER.quietTicks;
@@ -77,20 +85,24 @@ export function createWorshipSystem(options: WorshipSystemOptions): WorshipSyste
     });
 
   /** Whether they have asked for it in the last days. */
-  const hasAsked = ({ history }: Person, need: Need, tick: Tick, find: Find): boolean =>
+  const hasAsked = (
+    { history }: Person,
+    need: Plea,
+    within: number,
+    tick: Tick,
+    find: Find,
+  ): boolean =>
     history.some((id) => {
       const e = find(id);
-      return (
-        e?.kind === EventKind.Prayed && e.numbers[0] === need && tick - e.tick < PRAYER.againTicks
-      );
+      return e?.kind === EventKind.Prayed && e.numbers[0] === need && tick - e.tick < within;
     });
 
   type Find = (id: EventId) => ChronicleEvent | undefined;
 
-  const pray = (person: Person, s: SettlementView, need: Need, tick: Tick): void => {
+  const pray = (person: Person, s: SettlementView, need: Plea, tick: Tick): void => {
     const event = chronicle.record({
       ...{ tick, kind: EventKind.Prayed, by: Author.People, at: s.home },
-      ...{ who: [person.id, s.id], numbers: [need], cause: causeOf(s) },
+      ...{ who: [person.id, s.id], numbers: [need], cause: causeOf(s, need) },
     });
     const open = openPrayerOf(event);
     if (open) prayers = Object.freeze([...prayers, open]);
@@ -112,7 +124,8 @@ export function createWorshipSystem(options: WorshipSystemOptions): WorshipSyste
     if (!where || !s?.home || isAsleep(where, tick)) return;
     // Cheap questions first: in a dry spell this is asked for everybody.
     if (!PRAYED_FOR.some((p) => p.isOpen(s)) || !options.isInReach(s)) return;
-    const isThere = worships && tick >= arrivalTick(where.walk);
+    // Who has gone to the effigy asks there, though the hour may be over.
+    const isThere = movement.isVisiting(id, tick) || (worships && tick >= arrivalTick(where.walk));
     for (const { need, isOpen, isShort, isDire } of PRAYED_FOR) {
       if (!isOpen(s)) continue;
       const person = settlements.people.persons.find((p) => p.id === id);
@@ -120,8 +133,10 @@ export function createWorshipSystem(options: WorshipSystemOptions): WorshipSyste
       if (!(isThere && isShort(s)) && !isDire(s, where.needs, isAdult(person, tick))) continue;
       if (prayers.filter((p) => p.settlement === s.id).length >= PRAYER.most) return;
       const find = eventFinder(chronicle.chronicle);
-      if (isQuiet(s, need, tick) || hasAsked(person, need, tick, find)) continue;
-      if (devotion(feelingsOf(person, find, dayOf(tick))) < PRAYER.devotion) return;
+      const again = s.won === null ? PRAYER.aloneTicks : PRAYER.againTicks;
+      if (isQuiet(s, need, tick) || hasAsked(person, need, again, tick, find)) continue;
+      const felt = devotion(feelingsOf(person, find, dayOf(tick)));
+      if (felt < PRAYER.devotion && !options.isLast?.(id, s.id)) return;
       pray(person, s, need, tick);
       return;
     }
@@ -161,6 +176,11 @@ export function createWorshipSystem(options: WorshipSystemOptions): WorshipSyste
         }
         turnToGod(id, isWorshipping, tick);
       }
+    },
+    ask(id, need, tick) {
+      const person = settlements.people.persons.find((p) => p.id === id);
+      const s = settlements.settlements.find((x) => x.members.includes(id));
+      if (person && s) pray(person, s, need, tick);
     },
     askedFor(settlement, kind) {
       const isOf = answers(kind);

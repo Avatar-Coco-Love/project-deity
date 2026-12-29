@@ -6,9 +6,9 @@
 
 import type { MiracleKind } from '../../shared/commands';
 import { type ChronicleEvent, EventKind, type EventId } from '../../shared/chronicle';
-import type { EntityId, Tick } from '../../shared/types';
+import type { EntityId, SurfacePoint, Tick } from '../../shared/types';
 import { type Chronicle, findEvent } from '../chronicle';
-import { NEEDS, Need, type Needs } from '../daily';
+import { NEEDS, Need, type Needs, Plea } from '../daily';
 import { Resource, type SettlementView } from '../settlements';
 import { mealUnits } from '../settlements/resources';
 import { PRAYER } from './params';
@@ -22,7 +22,7 @@ export interface OpenPrayer {
   /** Of the event: whose prayer it is, where they live and what they lack. */
   readonly person: EntityId;
   readonly settlement: EntityId;
-  readonly need: Need;
+  readonly need: Plea;
 }
 
 /** What a save holds of it; the rest is in the event. */
@@ -30,13 +30,15 @@ export type SavedPrayer = Pick<OpenPrayer, 'event' | 'until'>;
 
 /** A need people pray about, because the god has a power for it. */
 export interface PrayedFor {
-  readonly need: Need;
-  /** The power that eases it. */
-  readonly miracle: MiracleKind;
+  readonly need: Plea;
+  /** The powers that ease it, the best first. */
+  readonly miracles: readonly MiracleKind[];
+  /** Where they would (M5-40); null: nowhere now. */
+  readonly place: (s: Pick<SettlementView, 'home' | 'cutOff'>) => SurfacePoint | null;
   /** Whether help can come and is not coming already. */
-  readonly isOpen: (s: Pick<SettlementView, 'sky'>) => boolean;
+  readonly isOpen: (s: Pick<SettlementView, 'sky' | 'cutOff'>) => boolean;
   /** All of them are running short: they ask for it when they pray. */
-  readonly isShort: (s: Pick<SettlementView, 'stores'>) => boolean;
+  readonly isShort: (s: Pick<SettlementView, 'stores' | 'cutOff' | 'won'>) => boolean;
   /** One of them can do nothing about it any more, though it is urgent: they ask at any hour. */
   readonly isDire: (s: Pick<SettlementView, 'stocks'>, needs: Needs, adult: boolean) => boolean;
 }
@@ -47,18 +49,31 @@ export interface PrayedFor {
  */
 export const PRAYED_FOR: readonly PrayedFor[] = [
   {
-    need: Need.Thirst,
-    miracle: 'rain',
+    need: Plea.Water,
+    miracles: ['rain'],
+    place: ({ home }) => home,
     isOpen: ({ sky }) => sky.dry !== null && sky.rain === null && sky.storm === null,
-    isShort: ({ stores }) => (stores[Resource.Water]?.days ?? Infinity) < PRAYER.waterDays,
+    // Whoever prays alone asks for it as long as the spell lasts (M5-40).
+    isShort: ({ stores, won }) =>
+      won === null || (stores[Resource.Water]?.days ?? Infinity) < PRAYER.waterDays,
     isDire: ({ stocks }, needs, adult) =>
       (needs[Need.Thirst] ?? 0) >= (NEEDS[Need.Thirst]?.urgent ?? Infinity) &&
       (stocks[Resource.Water] ?? 0) < mealUnits(Resource.Water, adult),
   },
+  {
+    need: Plea.Way,
+    miracles: ['lowerLand', 'raiseLand'],
+    place: ({ cutOff }) => cutOff?.at ?? null,
+    isOpen: ({ cutOff }) => cutOff !== null,
+    // As long as it lasts, whatever is in the store: every jar costs them an hour.
+    isShort: () => true,
+    // It does not bring water at once.
+    isDire: () => false,
+  },
 ];
 
 /** The entry of a need, if there is a power for it. */
-export const prayedFor = (need: Need): PrayedFor | undefined =>
+export const prayedFor = (need: Plea): PrayedFor | undefined =>
   PRAYED_FOR.find((p) => p.need === need);
 
 /** The open prayer that `event` stands for; null: it is none. */
@@ -70,7 +85,7 @@ export function openPrayerOf(
   if (kind !== EventKind.Prayed || !person || !settlement) return null;
   return Object.freeze({
     ...{ event: id, until, person, settlement },
-    need: numbers[0] as Need,
+    need: numbers[0] as Plea,
   });
 }
 

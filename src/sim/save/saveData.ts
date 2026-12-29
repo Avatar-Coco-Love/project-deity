@@ -5,7 +5,7 @@
 
 import { type TimeSpeed, isTimeSpeed } from '../../shared/commands';
 import { MAX_SEED_LENGTH } from '../../shared/seed';
-import type { Tick } from '../../shared/types';
+import { type EntityId, type Tick, entityId } from '../../shared/types';
 import { PLANET_GEN_VERSION, PLANET_GROUND_VERSION } from '../../world/planet';
 import {
   TERRAIN_EDIT_STRIDE,
@@ -95,6 +95,11 @@ export interface SaveData {
   /** Since version 10 (M5-39): the highest rank reached, and what the world was made with. */
   readonly rank: Rank;
   readonly rules: WorldRules;
+  /**
+   * Since version 11 (M5-40): `SimView.believer`; with it `Settlement.won` and `cutOff`, and effigies of
+   * level 0, which are of straw.
+   */
+  readonly believer: EntityId | null;
   readonly camera?: SavedCamera;
 }
 
@@ -122,6 +127,7 @@ export function sameSave(a: SaveSource, b: SaveSource): boolean {
     v.prayers === w.prayers &&
     v.rank === w.rank &&
     v.rules === w.rules &&
+    v.believer === w.believer &&
     v.people === w.people &&
     v.settlements === w.settlements &&
     v.weatherMemory === w.weatherMemory &&
@@ -161,6 +167,7 @@ export function captureSave({ view, camera }: SaveSource): SaveData {
     prayers: view.prayers.map(({ event, until }) => ({ event, until })),
     rank: view.rank,
     rules: view.rules,
+    believer: view.believer,
     ...(camera ? { camera } : {}),
   };
 }
@@ -209,6 +216,7 @@ export function savedSimOptions(save: SaveData): SimOptions {
     prayers: save.prayers,
     rank: save.rank,
     rules: save.rules,
+    believer: save.believer,
   };
 }
 
@@ -390,6 +398,10 @@ export function readSave(raw: unknown): SaveReading {
         })),
         rank: isRank(s['rank']) ? s['rank'] : fail('rank'),
         rules: readRules(s['rules']),
+        believer:
+          s['believer'] === null
+            ? null
+            : entityId(whole(s['believer'], 1, nextIds.person - 1, 'believer')),
         ...(camera ? { camera } : {}),
       },
     };

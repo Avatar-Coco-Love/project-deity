@@ -51,6 +51,7 @@ import { saveV5 } from './v5';
 import { saveV6 } from './v6';
 import { saveV7 } from './v7';
 import { saveV8 } from './v8';
+import { saveV10 } from './v10';
 import { saveV9 } from './v9';
 import { sharedPlanet } from '../../support/sharedPlanet';
 
@@ -86,12 +87,24 @@ const noBeliefs = new Int32Array(0);
 const noRanks = { rank: 'village', rules: { isZoomWhole: true, startsWithEffigy: false } };
 const noWorship = { worships: [], prayers: [], ...noRanks };
 const noMiracles = { showers: [], scorches: [], ...noWorship };
+/** What a settlement gets from before version 11 (M5-40): it has always been the god's. */
+const theirs = (settlement: object) => ({
+  dryUntil: null,
+  won: (settlement as { founded: number }).founded,
+  cutOff: null,
+});
+const underGod = (save: Record<string, unknown>) => ({
+  settlements: (save['settlements'] as object[]).map((s) => ({ ...s, ...theirs(s) })),
+  believer: null,
+});
 /** What a save from before version 7 gets (M5-36). */
 const underSky = (save: Record<string, unknown>) => ({
   settlements: (save['settlements'] as object[]).map((s) => ({
     ...s,
     sky: { since: save['tick'], wetness: 1, dry: null, storm: null, rain: null },
+    ...theirs(s),
   })),
+  believer: null,
   weather: null,
   ...noMiracles,
 });
@@ -349,6 +362,7 @@ describe('versions', () => {
       beliefs: noBeliefs,
       weather: null,
       ...noMiracles,
+      believer: null,
     });
     const view = resume(save).getView();
     expect(view).toMatchObject({ seed: 'atlantis', tick: 34567, timeSpeed: 10 });
@@ -555,7 +569,7 @@ describe('versions', () => {
   it('keeps everything in a save of version 7, a dry spell and the weather included (M5-37)', () => {
     const v7 = saveV7();
     const save = stored(v7);
-    expect(save).toEqual({ ...v7, ...noMiracles, version: SAVE_VERSION });
+    expect(save).toEqual({ ...v7, ...noMiracles, ...underGod(v7), version: SAVE_VERSION });
     expect(save.weather?.cells).toHaveLength(2 * 6 * 32 * 32);
     const sim = resume(save);
     const [home] = sim.getView().settlements;
@@ -573,7 +587,7 @@ describe('versions', () => {
   it('keeps everything in a save of version 8, rain in a dry spell included (M5-38)', () => {
     const v8 = saveV8();
     const save = stored(v8);
-    expect(save).toEqual({ ...v8, ...noWorship, version: SAVE_VERSION });
+    expect(save).toEqual({ ...v8, ...noWorship, ...underGod(v8), version: SAVE_VERSION });
     expect([save.showers.length, save.scorches.length]).toEqual([1, 1]);
     const sim = resume(save);
     const before = sim.getView();
@@ -596,7 +610,7 @@ describe('versions', () => {
   it('keeps everything in a save of version 9, and the whole zoom (M5-39)', () => {
     const v9 = saveV9();
     const save = stored(v9);
-    expect(save).toEqual({ ...v9, ...noRanks, version: SAVE_VERSION });
+    expect(save).toEqual({ ...v9, ...noRanks, ...underGod(v9), version: SAVE_VERSION });
     expect([save.worships.length, save.prayers.length]).toEqual([1, 1]);
     const sim = resume(save);
     const rises: unknown[] = [];
@@ -606,6 +620,21 @@ describe('versions', () => {
     // Nothing opens that was never closed.
     expect(rises).toEqual([]);
     expect(sim.getView()).toMatchObject({ ...noRanks, canRaiseEffigies: true });
+  });
+
+  it("keeps everything in a save of version 10; its village is the god's as before (M5-40)", () => {
+    const v10 = saveV10();
+    const save = stored(v10);
+    expect(save).toEqual({ ...v10, ...underGod(v10), version: SAVE_VERSION });
+    const sim = resume(save);
+    expect(sim.getView().settlements).toMatchObject([{ controlled: true, cutOff: null }]);
+    expect(sim.getView().believer).toBeNull();
+    const news: string[] = [];
+    sim.on('VillageWon', (e) => news.push(e.type));
+    for (let i = 0; i < 1000; i++) sim.tick();
+    expect(news).toEqual([]);
+    const again = resume(stored(captureSave({ view: sim.getView(), camera })));
+    expect(state(again.getView())).toEqual(state(sim.getView()));
   });
 
   it('a world of version 9 that nobody has opened yet begins like a new one (M5-39)', () => {
@@ -731,7 +760,7 @@ describe('data that is not a sound save', () => {
     ['an effigy in the sky', { effigies: [{ ...effigy, position: { x: 0, y: 0, z: 2 } }] }],
     ['effigies of one name', { effigies: [effigy, effigy] }],
     ['an effigy of a huge name', { effigies: [{ ...effigy, id: Number.MAX_SAFE_INTEGER }] }],
-    ['an effigy of level 0', { effigies: [{ ...effigy, level: 0 }] }],
+    ['an effigy of level -1', { effigies: [{ ...effigy, level: -1 }] }],
     ['an effigy of a huge level', { effigies: [{ ...effigy, level: 1e9 }] }],
     ['an effigy from the future', { effigies: [{ ...effigy, tick: 1e6 }] }],
     ['no fog', { fog: null }],
@@ -773,6 +802,10 @@ describe('data that is not a sound save', () => {
     ['a stock that is no number', (s) => (s['settlements'][0].stocks[1] = NaN)],
     ['part of a unit', (s) => (s['settlements'][0].stocks[1] = 0.5)],
     ['no sky (M5-36)', (s) => delete s['settlements'][0].sky],
+    ['won in the future (M5-40)', (s) => (s['settlements'][0].won = 1e9)],
+    ['no word on whether it was won (M5-40)', (s) => delete s['settlements'][0].won],
+    ['a summer without an end (M5-40)', (s) => (s['settlements'][0].dryUntil = Infinity)],
+    ['a way cut off by nothing (M5-40)', (s) => (s['settlements'][0].cutOff = {})],
     ['a storm still to come (M5-36)', (s) => (s['settlements'][0].sky.storm = s['tick'] + 1)],
     ['a missing stock', (s) => s['settlements'][0].stocks.pop()],
     ['settlements in text', (s) => (s['settlements'] = 'none')],

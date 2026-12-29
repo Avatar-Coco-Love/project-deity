@@ -48,6 +48,13 @@ export interface RankRoseEvent {
   readonly tick: Tick;
 }
 
+/** A village believes in the god for the first time (M5-40): it is theirs from now on. */
+export interface VillageWonEvent {
+  readonly type: 'VillageWon';
+  readonly settlementId: EntityId;
+  readonly tick: Tick;
+}
+
 /** The god raised or lowered land (M4-04): one dab of the brush. */
 export interface TerrainEditedEvent {
   readonly type: 'TerrainEdited';
@@ -219,6 +226,7 @@ export type GameEvent =
   | FogRevealedEvent
   | PeopleSettledEvent
   | RankRoseEvent
+  | VillageWonEvent
   | TerrainEditedEvent
   | LightningStruckEvent
   | EventRecordedEvent

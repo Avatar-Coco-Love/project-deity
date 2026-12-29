@@ -78,6 +78,8 @@ export const PLACES = {
   /** To pray: behind the fire as seen from the effigy, within this angle (radians) to each side. */
   worship: [5, 12] as Range,
   worshipSpread: 1.3,
+  /** To pray at the effigy itself (M5-40): around it, facing it, clear of its foot. */
+  visit: [16, 22] as Range,
   /** Around the store, beyond its foot. */
   byStore: [0.6, 4.5] as Range,
   /** About the settlement. */

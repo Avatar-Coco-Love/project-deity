@@ -33,6 +33,8 @@ export const PRAYER = {
   most: 2,
   /** Nobody asks for the same thing again so soon. */
   againTicks: 3 * TICKS_PER_DAY,
+  /** While the village does not believe (M5-40) whoever does asks again every morning. */
+  aloneTicks: 0.75 * TICKS_PER_DAY,
   /** After a prayer went unanswered nobody there asks for the same for so long. */
   quietTicks: TICKS_PER_DAY,
   /** Who feels less for the god than this (devotion) asks for nothing. */

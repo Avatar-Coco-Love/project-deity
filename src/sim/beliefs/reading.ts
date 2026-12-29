@@ -5,6 +5,7 @@
  */
 
 import { EventKind, Reading, type SeenEvent } from '../../shared/chronicle';
+import { clamp } from '../../shared/math';
 import { hashToUnit } from '../../shared/rng';
 import type { EntityId } from '../../shared/types';
 import { EVENTS, type EventKindInfo, eventInfo } from '../chronicle';
@@ -15,8 +16,9 @@ import {
   type Person,
   ReadingReason,
   TRAITS,
+  devotion,
 } from '../people';
-import { READING } from './params';
+import { DOUBT, READING } from './params';
 
 /** That an event helped or harmed them, or somebody they love or hate. */
 export interface Touch {
@@ -35,6 +37,10 @@ export interface Reader extends Pick<Person, 'id' | 'traits'> {
   readonly eased?: number;
   /** `isAnswerTo`. Default: they had not prayed for it. */
   readonly prayed?: boolean;
+  /** `isAnswerNear`, for whoever does not believe yet. Default: no. */
+  readonly heard?: boolean;
+  /** Of whoever does not believe yet: how many things they have read each way. Default: they do. */
+  readonly before?: Readonly<Partial<Record<Reading, number>>>;
 }
 
 export interface Judgement {
@@ -115,7 +121,16 @@ export function readEvent(
 ): Judgement | null {
   const choices = CHOICES[event.kind];
   if (!choices) return null;
-  const { id, traits, feelings, touch, eased = 0, prayed = false } = reader;
+  const {
+    id,
+    traits,
+    feelings,
+    touch,
+    eased = 0,
+    prayed = false,
+    heard = false,
+    before = {},
+  } = reader;
   const [pull, touchReason] = touch ? TOUCHED[touch.how][touch.whom] : UNTOUCHED;
   let reading: Reading = Reading.Chance;
   let why: ReadingReason = ReadingReason.Common;
@@ -139,8 +154,11 @@ export function readEvent(
     if (r === Reading.Mercy) {
       add(READING.eased * eased, ReadingReason.Eased);
       if (prayed) add(READING.prayed, ReadingReason.Prayed);
+      else if (heard) add(DOUBT.heard, ReadingReason.Heard);
     }
     if (told === r) add(READING.told, ReadingReason.Told);
+    if (r !== Reading.Chance)
+      score += DOUBT.again * clamp(before[r] ?? 0, -DOUBT.atMost, DOUBT.atMost);
     if (score > best) {
       second = best;
       best = score;
@@ -194,6 +212,59 @@ export function isAnswerTo(
       own.numbers[0] === first.numbers[0]
     );
   });
+}
+
+/** Whether it may have answered a prayer. */
+const isAnswer = ({ cause, kind }: SeenEvent): boolean =>
+  cause !== null && eventInfo(kind).answers !== undefined;
+
+/** Raised or lowered, it is the same wonder. */
+const wonderOf = (kind: EventKind): EventKind =>
+  kind === EventKind.LandLowered ? EventKind.LandRaised : kind;
+
+/**
+ * `Reader.before` of somebody who hears of `event`: every mercy counts, if somebody had prayed for this
+ * one, or whatever a god did would soon be kind. Wonders of other kinds count
+ * for this one, but the same again counts against it: soon it is only how things are here. Fear needs
+ * no such proof.
+ */
+export function readBefore(
+  { beliefs }: Pick<Person, 'beliefs'>,
+  event: SeenEvent,
+  find: FindSeen,
+): Partial<Record<Reading, number>> {
+  const others = new Set<EventKind>();
+  const own = wonderOf(event.kind);
+  let [mercies, same] = [0, 0];
+  for (const { reading, event: id } of beliefs) {
+    if (reading === Reading.Mercy) mercies++;
+    const seen = reading === Reading.Wonder && id !== event.id ? find(id) : undefined;
+    if (!seen) continue;
+    if (wonderOf(seen.kind) === own) same++;
+    else others.add(wonderOf(seen.kind));
+  }
+  return {
+    [Reading.Mercy]: isAnswer(event) ? mercies : 0,
+    [Reading.Wonder]: others.size - DOUBT.same * same,
+  };
+}
+
+/**
+ * What doubt leaves of a certainty or a trust, `least` to 1. Love and awe drive it out; whoever is
+ * only afraid still looks for another reason.
+ */
+export const inDoubt = (least: number, { love, awe }: Feelings): number =>
+  Math.min(1, least + ((1 - least) * devotion({ love, fear: 0, awe })) / DOUBT.goneAt);
+
+/** Whether it answered a prayer of somebody in the settlement they live in (M5-40). */
+export function isAnswerNear(
+  event: SeenEvent,
+  person: EntityId,
+  find: FindSeen,
+  livesIn: LivesIn,
+): boolean {
+  const prayer = isAnswer(event) && event.cause !== null ? find(event.cause) : undefined;
+  return prayer?.kind === EventKind.Prayed && prayer.who[1] === livesIn(person);
 }
 
 /** Whom of the living it helped or harmed: `EventPart.touched`. */

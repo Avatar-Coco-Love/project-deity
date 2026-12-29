@@ -1,8 +1,8 @@
 /** What everyone feels for the god now (M5-33), worked out from their beliefs, never stored. */
 
-import type { EntityId } from '../../shared/types';
+import type { EntityId, Tick } from '../../shared/types';
 import { type Chronicle, eventFinder } from '../chronicle';
-import { type Feelings, type People, devotion, feelingsOf } from '../people';
+import { type Feelings, type People, devotion, feelingsOf, isAdult } from '../people';
 
 /** What a living person feels today. */
 export interface Felt extends Feelings {
@@ -36,4 +36,18 @@ export function createFelt(): FeltBy {
     known = { args, felt };
     return felt;
   };
+}
+
+/** Mean devotion of the adults among `members` (M5-40); `felt`: of each of `people.persons`, in that order. */
+export function devotionOf(
+  { persons }: People,
+  felt: readonly Felt[],
+  tick: Tick,
+  members: ReadonlySet<EntityId>,
+): number {
+  const adults = felt.filter((f, i) => {
+    const p = persons[i];
+    return p !== undefined && members.has(f.id) && isAdult(p, tick);
+  });
+  return adults.reduce((sum, f) => sum + f.devotion, 0) / Math.max(1, adults.length);
 }

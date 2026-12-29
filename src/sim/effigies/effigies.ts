@@ -21,13 +21,18 @@ export const EFFIGY_MAX_SLOPE = 0.4;
 export const EFFIGY_MIN_SPACING_M = 80;
 /** Fog-lifting radius of a level 1 effigy (radians; ~1 km). */
 const EFFIGY_REVEAL_RAD = 0.16;
+/** Of the straw effigy, level 0 (M5-40; ~570 m): the one village beside it, and little more. */
+const STRAW_REVEAL_RAD = 0.09;
 
 /** Highest level a saved effigy may claim (all are level 1 so far). */
 const EFFIGY_MAX_LEVEL = 100;
 
-/** Great-circle radius (radians) an effigy of `level` (>= 1) reveals; the area grows with it. */
+/** Level of the straw effigy that the first believer has made (M5-40). */
+export const STRAW_LEVEL = 0;
+
+/** Great-circle radius (radians) an effigy of `level` reveals; from 1 on the area grows with it. */
 export function effigyRevealRadius(level: number): number {
-  return EFFIGY_REVEAL_RAD * Math.sqrt(Math.max(1, level));
+  return level === STRAW_LEVEL ? STRAW_REVEAL_RAD : EFFIGY_REVEAL_RAD * Math.sqrt(level);
 }
 
 /** One effigy, plain data. */
@@ -35,6 +40,7 @@ export interface Effigy {
   readonly id: EntityId;
   /** Unit direction. */
   readonly position: SurfacePoint;
+  /** 0: of straw, made by people (M5-40); the god's own begin at 1. */
   readonly level: number;
   /** Tick it was raised at. */
   readonly tick: Tick;
@@ -55,6 +61,8 @@ export interface EffigySystem {
    * the fog.
    */
   place(position: SurfacePoint, tick: Tick): Effigy | CommandRejectionReason;
+  /** One that people have made themselves (M5-40): of straw, for nothing, and not news. */
+  found(position: SurfacePoint, tick: Tick): Effigy;
   /**
    * For a saved world whose planet was generated anew by other code (M4-05): takes away the
    * effigies that now stand in water and gives their price back, so whoever loses them all can pay
@@ -76,7 +84,7 @@ export function effigyList(effigies: readonly Effigy[]): readonly Effigy[] {
         !ids.has(id) &&
         Math.abs(Math.hypot(x, y, z) - 1) < 1e-6 &&
         Number.isInteger(level) &&
-        level >= 1 &&
+        level >= STRAW_LEVEL &&
         level <= EFFIGY_MAX_LEVEL &&
         Number.isSafeInteger(tick) &&
         tick >= 0;
@@ -159,6 +167,14 @@ export function createEffigySystem(options: EffigySystemOptions): EffigySystem {
         who: [effigy.id],
         numbers: [],
       });
+      return effigy;
+    },
+    found(position, tick) {
+      const effigy: Effigy = Object.freeze({
+        ...{ id: ids.take('effigy'), position: Object.freeze({ ...position }) },
+        ...{ level: STRAW_LEVEL, tick },
+      });
+      effigies = Object.freeze([...effigies, effigy]);
       return effigy;
     },
     recheck() {

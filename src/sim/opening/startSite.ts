@@ -67,13 +67,14 @@ export function effigyReach(points: readonly SurfacePoint[]): number[] {
 }
 
 /**
- * Where the game opens: gentle, habitable land with land around it, a river near if possible, and
+ * Places where the game can open, the best first: gentle, habitable land with land around it, a river near if possible, and
  * on the morning side of the planet at the default start tick (so the first look is not at night),
  * and not on an island that effigies cannot leave (M4-06).
- * Null only on a planet with no ground for an effigy. `world` should have the detailed terrain;
- * candidates are compared on the planet fields alone (~20-45 ms) and only the best are checked on it.
+ * Every one can carry an effigy; there are none only on a planet without such ground. `world` should
+ * have the detailed terrain; candidates are compared on the planet fields alone (~20-45 ms) and only
+ * the best are checked on it.
  */
-export function findStartSite(world: World): SurfacePoint | null {
+export function findStartSites(world: World, count: number): readonly SurfacePoint[] {
   const coarse = createWorld(world.view);
   const sun = sunDirection(DEFAULT_START_TICK);
   const EN = [0, 0, 0, 0, 0, 0];
@@ -131,13 +132,21 @@ export function findStartSite(world: World): SurfacePoint | null {
   }
   // Ties keep the order of the spread (the sort is stable).
   ranked.sort((a, b) => b.score - a.score);
-  const gentle = ranked.find(
-    ({ p }) => groundRefusal(world, p) === null && world.slopeAt(p.x, p.y, p.z) <= START_MAX_SLOPE,
-  );
-  if (gentle) return gentle.p;
+  const sites: SurfacePoint[] = [];
+  for (const { p } of ranked) {
+    if (sites.length >= count) break;
+    if (groundRefusal(world, p) === null && world.slopeAt(p.x, p.y, p.z) <= START_MAX_SLOPE) {
+      sites.push(p);
+    }
+  }
+  if (sites.length > 0) return sites;
   const any = ranked.find(({ p }) => groundRefusal(world, p) === null);
-  if (any) return any.p;
+  if (any) return [any.p];
   for (let i = 0; i < CANDIDATES; i++)
-    if (groundRefusal(world, spread(i)) === null) return spread(i);
-  return null;
+    if (groundRefusal(world, spread(i)) === null) return [spread(i)];
+  return [];
 }
+
+/** The best of {@link findStartSites}. */
+export const findStartSite = (world: World): SurfacePoint | null =>
+  findStartSites(world, 1)[0] ?? null;

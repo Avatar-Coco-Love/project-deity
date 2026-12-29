@@ -11,6 +11,18 @@ import type { Wet } from './shelter';
 export const Need = { Hunger: 0, Thirst: 1, Rest: 2, Warmth: 3, Company: 4 } as const;
 export type Need = (typeof Need)[keyof typeof Need];
 
+/**
+ * What people can pray for: a need of the body, or something else that a village lacks (M5-40), from
+ * 16 up. Saved in events: append only, at most {@link MAX_PLEA}.
+ */
+export const Plea = {
+  Water: Need.Thirst,
+  /** A way to the water that somebody with full jars can go. */
+  Way: 16,
+} as const;
+export type Plea = (typeof Plea)[keyof typeof Plea];
+export const MAX_PLEA = 63;
+
 /** By {@link Need}, each from 0 to `NEEDS[need].full`. */
 export type Needs = readonly number[];
 

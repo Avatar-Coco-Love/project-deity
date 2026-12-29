@@ -70,7 +70,7 @@ Source comments and other docs name sections by title, like `ARCHITECTURE.md, "F
 
 | Page | Covers | Source | Sections (exact titles) |
 |---|---|---|---|
-| [simulation](systems/simulation.md) | fixed timestep, driver, day and year length, time speeds, sun and seasons, where people think | `src/sim/sim.ts`, `loop.ts`, `clock/`, `src/shared/scale.ts` | Simulation loop; Scale and world clock (`src/shared/scale.ts`, `src/sim/clock/`); Day/night and seasons (M2-08, `src/sim/`, `src/render/seasons.ts`, `src/world/seasonalTemperature.ts`, `src/ui/time*.ts`); Where people think |
+| [simulation](systems/simulation.md) | fixed timestep, driver, day and year length, time speeds, sun and seasons, where people think, how a new world begins | `src/sim/sim.ts`, `loop.ts`, `clock/`, `opening/`, `src/shared/scale.ts` | Simulation loop; Scale and world clock (`src/shared/scale.ts`, `src/sim/clock/`); Day/night and seasons (M2-08, `src/sim/`, `src/render/seasons.ts`, `src/world/seasonalTemperature.ts`, `src/ui/time*.ts`); The opening (M5-40, `src/sim/opening/`); Where people think |
 | [shared](systems/shared.md) | RNG, math, cube-sphere, coordinates, ids, commands and events | `src/shared` | Shared module (`src/shared`) / within: Coordinate conventions; RNG rules; Commands and events |
 | [planet-generation](systems/planet-generation.md) | stage pipeline, planet worker, planet cache, timings | `src/world/planet/`, `src/workers/planet*.ts` | Living planet (overview); Planet generation (`src/world/planet/`, `src/workers/planet*.ts`) / within: Planet cache (M2-13) |
 | [planet-grid](systems/planet-grid.md) | the coarse grid: cells, neighbours, sampling | `src/world/planetGrid.ts` | Planet grid (`src/world/planetGrid.ts`) |

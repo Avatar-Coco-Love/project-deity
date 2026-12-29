@@ -7,4 +7,5 @@ export * from './rounds';
 export * from './system';
 export * from './thinker';
 export * from './walk';
+export * from './waterWay';
 export * from './whereabouts';

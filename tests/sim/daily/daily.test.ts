@@ -217,7 +217,7 @@ describe('needs', () => {
     expect(readDoing({ act: 2, block: 1, why: 0 })).toEqual({ act: 2, block: 1, why: 0 });
     for (const bad of [
       null,
-      { act: 9, block: 1, why: null },
+      { act: 10, block: 1, why: null },
       { act: 1, block: 4, why: null },
       { act: 1, block: 1, why: 5 },
     ]) {

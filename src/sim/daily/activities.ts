@@ -30,6 +30,8 @@ export const Act = {
   Worship: 7,
   /** In their hut, awake, until the weather is better or they are warm again (M5-36). */
   Shelter: 8,
+  /** To the effigy, to pray there: what believers do while their village does not worship (M5-40). */
+  Visit: 9,
 } as const;
 export type Act = (typeof Act)[keyof typeof Act];
 
@@ -67,6 +69,8 @@ export const ACTS: readonly ActInfo[] = [
     company: -2,
     eases: [Need.Warmth, Need.Company],
   },
+  // Farther than an hour of worship is long: they stay when they get there.
+  { name: 'praying at the effigy', stay: [400, 800], company: 0, eases: [], finishes: true },
 ];
 
 /** What somebody is doing, or on the way to do. */
@@ -120,9 +124,12 @@ export const remedyOf = (need: Need, wet: Wet = null): Act =>
 /** Whether it is done in one's hut: from one to the other nobody has to go anywhere. */
 export const isAtHome = (act: Act): boolean => act === Act.Sleep || act === Act.Shelter;
 
+/** What an hour of worship is for somebody (M5-40): see `MovementSystemOptions.prays`. */
+export type Prays = 'fire' | 'effigy' | null;
+
 /**
  * What to do in an hour, decided at `tick` by who did `last` so far, if the weather does not keep them
- * in (`keepsIn`).
+ * in (`keepsIn`). `prays`: where they worship; null: they do not, and the hour is free.
  */
 export function actForBlock(
   person: Person,
@@ -131,12 +138,15 @@ export function actForBlock(
   last: Act,
   tick: Tick,
   seed: number,
+  prays: Prays = 'fire',
 ): Act {
   if (block === Block.Sleep) return Act.Sleep;
   const age = ageAt(person, tick);
   const group = ageGroup(age);
   const luck = hashToUnit(seed, person.id, Use.Kind, tick);
-  if (block === Block.Worship && age > SMALL_CHILD_AGE) return Act.Worship;
+  if (block === Block.Worship && age > SMALL_CHILD_AGE && prays) {
+    return prays === 'fire' ? Act.Worship : Act.Visit;
+  }
   if (block === Block.Work && group === 'adult') return last === Act.Work ? Act.Haul : Act.Work;
   if (block === Block.Work) {
     const { byFire, store } = PASTIME.day;
@@ -190,6 +200,9 @@ export function chooseGoal(id: number, act: Act, tick: Tick, place: GoalPlace): 
     range = PLACES.worship;
     towards = Math.PI + bearing(localPlane(fire), effigy);
     spread = PLACES.worshipSpread;
+  } else if (act === Act.Visit && effigy) {
+    middle = faces = effigy;
+    range = PLACES.visit;
   } else if (store && (act === Act.Eat || act === Act.Drink || act === Act.Haul)) {
     middle = faces = store.at;
     const [near, far] = PLACES.byStore;

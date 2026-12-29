@@ -98,7 +98,7 @@ function clear(g: GroundWindow, x0: number, y0: number, x1: number, y1: number):
 }
 
 /** Cells by their cost so far plus the least still to come; ties by cell, so always the same. */
-class Queue {
+export class Queue {
   readonly #cells: number[] = [];
   readonly #keys: number[] = [];
 

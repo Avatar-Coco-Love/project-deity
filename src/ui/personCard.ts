@@ -12,7 +12,17 @@ import { type EntityId, type SurfacePoint, assertNever } from '../shared/types';
 import { isAnswerTo } from '../sim/beliefs';
 import { findEvent } from '../sim/chronicle';
 import { TICKS_PER_DAY, YEAR_LENGTH_DAYS, dayOf } from '../sim/clock';
-import { ACTS, Act, Block, type Doing, NEEDS, Need, SMALL_CHILD_AGE, ageGroup } from '../sim/daily';
+import {
+  ACTS,
+  Act,
+  Block,
+  type Doing,
+  NEEDS,
+  Need,
+  Plea,
+  SMALL_CHILD_AGE,
+  ageGroup,
+} from '../sim/daily';
 import { isRevealedIn } from '../sim/fog';
 import {
   arrivalTick,
@@ -128,6 +138,7 @@ const GOING: Readonly<Record<Act, string>> = {
   [Act.Haul]: 'bringing something to the store',
   [Act.Worship]: 'going to pray',
   [Act.Shelter]: 'going to the hut for shelter',
+  [Act.Visit]: 'going to your effigy to pray',
 };
 
 /**
@@ -147,6 +158,8 @@ function hourText({ act, block }: Doing, age: number): string {
       return 'it is a free hour';
     case Block.Worship:
       if (act === Act.Worship) return 'it is the hour of prayer';
+      // The others of a village that does not believe (M5-40).
+      if (act === Act.Visit) return 'nobody else believes in you yet';
       return age <= SMALL_CHILD_AGE
         ? 'the smallest need not pray'
         : 'there is no way to the prayer';
@@ -284,12 +297,18 @@ export function truthText(
   return `${facts.filter((x) => x !== null).join(' ')}\n${place}.`;
 }
 
+/** What the god can do about it. */
+const HELP: Readonly<Record<Plea, string>> = {
+  [Plea.Water]: 'Rain over the village',
+  [Plea.Way]: 'Lowering or raising the land where the path is too steep',
+};
+
 /** The power that would answer a prayer and its price: `Rain over the village (20 faith) would help.` */
-function helpText(need: Need): string {
-  const power = POWERS.find((p) => p.id === prayedFor(need)?.miracle);
+function helpText(need: Plea): string {
+  const power = POWERS.find((p) => p.id === prayedFor(need)?.miracles[0]);
   // No miracle costs what an effigy does.
   const cost = power?.cost?.({ effigyCost: 0 });
-  return power ? ` ${power.name} over the village (${cost} faith) would help.` : '';
+  return power ? ` ${HELP[need]} (${cost} faith) would help.` : '';
 }
 
 /** How long a prayer is spoken of on the card of whoever said it. */
@@ -305,9 +324,9 @@ export function prayerNotice(
 ): SaveNotice | null {
   const nameOf = ({ who }: ChronicleEvent): string =>
     findKin(people, who[0] as EntityId)?.name ?? 'Someone';
-  const wordFor = ({ numbers }: ChronicleEvent): string => ASKS_FOR[numbers[0] as Need] ?? 'help';
+  const wordFor = ({ numbers }: ChronicleEvent): string => ASKS_FOR[numbers[0] as Plea] ?? 'help';
   if (event.kind === EventKind.Prayed) {
-    const need = event.numbers[0] as Need;
+    const need = event.numbers[0] as Plea;
     const isFirst = !prayers.some(
       (p) => p.event < event.id && p.settlement === event.who[1] && p.need === need,
     );
@@ -328,7 +347,7 @@ function prayerLine(person: Person, { chronicle, prayers, tick }: CardView): Car
     .map(find)
     .find((e) => e?.kind === EventKind.Prayed && e.who[0] === person.id);
   if (!own || tick - own.tick > PRAYER_TOLD_TICKS) return null;
-  const need = own.numbers[0] as Need;
+  const need = own.numbers[0] as Plea;
   const what = ASKS_FOR[need] ?? 'help';
   const line = (text: string): CardLine => ({ label: '', mark: PRAYER_SIGN, text });
   if (prayers.some((p) => p.event === own.id)) {

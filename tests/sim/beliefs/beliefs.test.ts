@@ -52,7 +52,9 @@ import {
   moveGroup,
   readBeliefs,
   packBeliefs,
+  readBefore,
   readEvent,
+  inDoubt,
   readPeople,
   rememberedEvents,
   standing,
@@ -168,6 +170,8 @@ describe('the registries', () => {
       'lightning',
       'end of a dry spell',
       'unanswered prayer',
+      'way cut off',
+      'way opened',
     ]);
   });
 });
@@ -892,5 +896,55 @@ describe('beliefs in a save', () => {
 
   it('know whole days', () => {
     expect([-1, 0, TICKS_PER_DAY - 1, TICKS_PER_DAY].map(dayOf)).toEqual([-1, 0, 0, 1]);
+  });
+});
+
+describe('people of a village that does not believe (M5-40)', () => {
+  const events = [
+    land(1),
+    land(2, { kind: EventKind.LandLowered }),
+    land(3, { kind: EventKind.Lightning }),
+    land(4, { kind: EventKind.Rain, by: Author.God, cause: id(9), numbers: [1] }),
+    land(5, { kind: EventKind.Rain, by: Author.God, numbers: [1] }),
+  ] as const;
+  const find = finder(events);
+  const after =
+    (...beliefs: Belief[]) =>
+    (event: ChronicleEvent) =>
+      readBefore({ beliefs }, event, find);
+
+  it('take the same wonder again for how things are, and another kind for one more', () => {
+    const seen = after(belief(1), belief(2));
+    expect(seen(events[0])[Wonder]).toBeLessThan(0);
+    expect(seen(events[2])[Wonder]).toBe(1);
+    // The event itself, of which they hear a second time, is no other.
+    expect(after(belief(3))(events[2])[Wonder]).toBe(0);
+  });
+
+  it('take a kindness for one more only if somebody had prayed for it', () => {
+    const helped = after(belief(4, { reading: Mercy }), belief(1, { reading: Mercy }));
+    expect(helped(events[3])[Mercy]).toBe(2);
+    expect(helped(events[4])[Mercy]).toBe(0);
+  });
+
+  it('doubt less the more they love or admire, and as much as ever while they only fear', () => {
+    expect(inDoubt(0.5, calm)).toBe(0.5);
+    const some = inDoubt(0.5, { love: 20, fear: 0, awe: 10 });
+    expect(some).toBeGreaterThan(0.5);
+    expect(inDoubt(0.5, { love: 70, fear: 0, awe: 0 })).toBe(1);
+    expect(inDoubt(0.5, { love: 0, fear: 100, awe: 0 })).toBe(0.5);
+  });
+
+  it('are less sure of a god in what they see than those who believe', () => {
+    const bolt = land(3, { kind: EventKind.Lightning });
+    const all = new Set(LARGE.persons.map((p) => p.id));
+    const scene = { seed: SEED, tick: NOW, whereabouts: places(LARGE), find };
+    const sure = (people: People, reading: Reading): number => {
+      const found = people.persons.flatMap((p) => p.beliefs).filter((b) => b.reading === reading);
+      return found.reduce((sum, b) => sum + b.certainty, 0) / found.length;
+    };
+    const none = { ...LARGE, persons: LARGE.persons.map((p) => ({ ...p, feelings: calm })) };
+    const doubting = witness(bolt, none, { ...scene, doubts: (p) => all.has(p) });
+    expect(sure(doubting, Wrath)).toBeLessThan(0.75 * sure(witness(bolt, none, scene), Wrath));
   });
 });

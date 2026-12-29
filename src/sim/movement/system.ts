@@ -24,6 +24,7 @@ import {
   type NeedInfo,
   type Needs,
   PLACES,
+  type Prays,
   type Schedule,
   SMALL_CHILD_AGE,
   appetite,
@@ -83,6 +84,12 @@ export interface MovementSystem {
    * when a storm keeps them in (M5-38). Eight steps a day at most.
    */
   isWorshipping(id: EntityId, tick: Tick): boolean;
+  /** Whether they pray at the effigy now, at whatever hour (M5-40). */
+  isVisiting(id: EntityId, tick: Tick): boolean;
+  /** They stand where they would do this, at it already (the opening, M5-40). */
+  put(id: EntityId, act: Act, block: Block, tick: Tick): void;
+  /** The ground around a settlement; null: it has no place, or there is no world yet. */
+  groundOf(settlement: EntityId): WalkGround | null;
   /** Whoever has no place yet gets one at once. */
   setWorld(world: WalkWorld | null, tick: Tick): void;
   /**
@@ -107,6 +114,11 @@ export interface MovementSystemOptions {
   readonly effigies: () => readonly Effigy[];
   /** Takes up to so many units out of the stores of a settlement; returns how many there were. */
   readonly take: (settlement: EntityId, resource: Resource, units: number) => number;
+  /**
+   * Where somebody worships (M5-40): by the fire with their village, at the effigy while it does not
+   * believe, or nowhere. Asked in the hour of worship only. Default: by the fire.
+   */
+  readonly prays?: ((id: EntityId, settlement: EntityId) => Prays) | undefined;
   /** Of a saved world; open thoughts are asked again. */
   readonly whereabouts?: readonly Whereabouts[] | undefined;
   /** Default: thinks in this thread. */
@@ -167,7 +179,7 @@ const isNear = (a: SurfacePoint, b: SurfacePoint): boolean => {
 };
 
 export function createMovementSystem(options: MovementSystemOptions): MovementSystem {
-  const { effigies } = options;
+  const { effigies, prays = (): Prays => 'fire' } = options;
   const { stepTicks, leadTicks, settleTicks } = THINK;
   const seed =
     typeof options.seed === 'string' ? hashString(options.seed) : Math.trunc(options.seed);
@@ -473,6 +485,7 @@ export function createMovementSystem(options: MovementSystemOptions): MovementSy
     const remedy = (need: Need): Act => remedyOf(need, wet);
     const possible = (need: Need): boolean => canEase(camp, person, need, tick);
     const block = blockAt(person, camp, due);
+    const worships = block === Block.Worship ? prays(w.id, camp.id) : null;
     // At night there is one thing to do, for whoever found no way to it before.
     const fits = block !== Block.Sleep || act === Act.Sleep;
     const done = due >= arrivalTick(walk) + stayTicks(act, w.id, walk.startTick, seed);
@@ -483,6 +496,8 @@ export function createMovementSystem(options: MovementSystemOptions): MovementSy
     // In a free hour of rain they still go for a meal; what they have begun they finish.
     const stays =
       keepsIn(camp.sky, block, due) &&
+      // The one who holds on to the god goes in the rain, too.
+      (camp.sky.storm !== null || worships !== 'effigy') &&
       (camp.sky.storm !== null || block !== Block.Free || appetite(needs) === null);
     if (why !== null && possible(why)) {
       // Seen to until it is well, so that two needs do not take turns.
@@ -501,7 +516,7 @@ export function createMovementSystem(options: MovementSystemOptions): MovementSy
       if (goesOn && !stays && !pointless && act !== Act.Shelter) return null;
     }
     if (stays) return shelter();
-    const next = actForBlock(person, block, needs, act, tick, seed);
+    const next = actForBlock(person, block, needs, act, tick, seed, worships);
     return next === Act.ByFire && wet !== null
       ? shelter()
       : Object.freeze({ act: next, block, why: null });
@@ -632,7 +647,11 @@ export function createMovementSystem(options: MovementSystemOptions): MovementSy
     isWorshipping(id, tick) {
       const doing = all.get(id)?.doing;
       if (doing?.block !== Block.Worship || doing.why !== null) return false;
-      if (doing.act !== Act.Worship && doing.act !== Act.Shelter) return false;
+      if (doing.act === Act.Shelter) {
+        // In their hut they pray as well, if they do at all.
+        const camp = campOf.get(id);
+        if (!camp || prays(id, camp.id) === null) return false;
+      } else if (doing.act !== Act.Worship && doing.act !== Act.Visit) return false;
       const person = persons.get(id);
       const camp = campOf.get(id);
       return (
@@ -642,6 +661,21 @@ export function createMovementSystem(options: MovementSystemOptions): MovementSy
         blockAt(person, camp, tick) === Block.Worship
       );
     },
+    isVisiting(id, tick) {
+      const w = all.get(id);
+      return w?.doing.act === Act.Visit && tick >= arrivalTick(w.walk);
+    },
+    put(id, act, block, tick) {
+      const camp = campOf.get(id);
+      const person = persons.get(id);
+      const w = all.get(id);
+      if (!camp?.ground || !camp.layout || !person || !w) return;
+      const goal = chooseGoal(id, act, tick, goalPlace(person, camp, camp.ground, camp.layout));
+      if (!goal || goal.into) return;
+      const doing = Object.freeze({ act, block, why: null });
+      set({ ...w, walk: standing(goal.to, tick), faces: goal.faces, indoors: false, doing });
+    },
+    groundOf: (settlement) => camps.get(settlement)?.ground ?? null,
     setWorld(next, tick) {
       world = next;
       for (const camp of camps.values()) camp.ground = null;

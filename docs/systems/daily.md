@@ -9,6 +9,8 @@ Part of the [architecture index](../ARCHITECTURE.md). A section named in quotes 
 - Choosing: `actForBlock(person, block, needs, last, tick, seed) -> Act`, `chooseGoal(id, act, tick, place) -> { to, faces, into } | null`, `shiftOf(id, seed)`, `stayTicks`
 
 ## Needs and the day (M5-05, `src/sim/daily/`)
+**`Act.Visit` (M5-40)**: in a village that does not believe the hour of worship is no hour by the fire. Whoever believes goes to the nearest effigy, stands 16 to 22 m before it for one to two hours and gives faith like anyone at worship; rain does not keep them in, a storm does. The others go on with their day. `actForBlock(..., prays)` is told which: `'fire'`, `'effigy'` or null.
+
 Pure rules without state; the movement system ("Movement") calls them at each person's own step, every 50 ticks. Numbers in `params.ts`. `Need`, `Block` and `Act` are saved ids: append only.
 
 **Five needs**, whole numbers from 0 (satisfied) up, one step at a time (a day has 192 steps, an hour 8), so they are the same at every speed:

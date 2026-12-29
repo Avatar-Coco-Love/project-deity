@@ -1,9 +1,11 @@
 import { describe, expect, it } from 'vitest';
+import type { TimeSpeed } from '../../src/shared/commands';
 import { TICKS_PER_DAY, type WorshipView } from '../../src/sim';
 import { FAITH_UNITS } from '../../src/sim/faith';
 import {
-  effigyOffer,
-  effigyPercent,
+  faithGoal,
+  faithOffer,
+  goalPercent,
   faithWait,
   formatFaith,
   formatFaithRate,
@@ -13,6 +15,14 @@ import {
   waitSentence,
   worshipText,
 } from '../../src/ui/faithFormat';
+
+/** What the readout shows while the god can raise effigies. */
+const effigyOffer = (
+  f: Parameters<typeof faithOffer>[0] & { effigyCost: number },
+  speed: TimeSpeed,
+) => faithOffer(f, faithGoal(true, f.effigyCost), speed);
+const effigyPercent = (f: { units: number; effigyCost: number }) =>
+  goalPercent(f, faithGoal(true, f.effigyCost));
 
 describe('faith text', () => {
   it.each([
@@ -156,5 +166,19 @@ describe('where faith comes from (M5-38)', () => {
     expect(effigyOffer({ ...fresh, effigyCost: 100 }, 1).when).toBe('too early to say when');
     expect(effigyOffer({ ...fresh, effigyCost: 60 }, 1).when).toBe('can be raised now');
     expect(effigyOffer({ ...fresh, effigyCost: 100 }, 0).when).toBe('waits while paused');
+  });
+});
+
+describe('what faith is gathered for (M5-40)', () => {
+  it('is a shower while the god can raise no effigy', () => {
+    const goal = faithGoal(false, 100);
+    const income = { units: 10 * FAITH_UNITS, perHour: 1 };
+    expect(faithOffer(income, goal, 1)).toMatchObject({ cost: 'Rain: 20 faith', ready: false });
+    expect(goalPercent(income, goal)).toBe(50);
+    expect(faithOffer({ ...income, units: 20 * FAITH_UNITS }, goal, 1)).toEqual({
+      cost: 'Rain: 20 faith',
+      when: 'can fall now',
+      ready: true,
+    });
   });
 });
