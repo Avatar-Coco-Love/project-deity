@@ -710,13 +710,27 @@ describe('vegetation layer', () => {
     update();
     expect(layer.stats.repacked).toBe(false);
 
-    // Laid down there: it lies, and still does not stand.
+    // Its chunk goes while it is carried; it lies with the look it had all the same.
+    layer.chunkDisposed(key, mesh);
     const [type = 0, size = 0, tint = 0, rotation = 0] = synthetic.attributes;
     const tree = { cell: 5000, at, type, size, tint, rotation };
     const moved = { taken: [5000], lying: [tree] };
-    layer.setTrees(moved);
+    const look = (): number[] => {
+      const g = loose.geometry as THREE.InstancedBufferGeometry;
+      return ['iClimate', 'iFoliage'].flatMap((name) => [
+        ...Array.from(g.getAttribute(name).array).slice(0, 4),
+      ]);
+    };
+    const held = look();
+    // The order of the frame in which the sim has set it down.
     layer.setHeldTree(null);
+    layer.setTrees(moved);
+    layer.update(camera, new Set(), 0, 20);
+    expect(attrs()).toHaveLength(4);
+    expect(look()).toEqual(held);
+    layer.chunkCreated(key, chunk, mesh);
     update();
+    // Laid down there: it lies, and still does not stand.
     expect(standing()).toBe(all - 1);
     expect(attrs()).toEqual([type + 128, size, tint, rotation]);
     // Also in a chunk that comes later, and in one built anew.

@@ -22,6 +22,8 @@ export const HAND = {
   stepTicks: 10,
   /** A tree set down so near to the store of a village (metres) is firewood (M5-59). */
   storeM: 14,
+  /** With less room than this (kg) their store is full: the tree goes back instead of being wasted. */
+  leastRoomKg: 10,
   /** Elsewhere it lies on ground no steeper than this (rise over run), so far from what stands there (metres). */
   treeSlope: 0.9,
   treeAsideM: 3,

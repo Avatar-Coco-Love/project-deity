@@ -103,6 +103,7 @@ const LAY_DOWN_TEXT: Partial<typeof TEXT> = {
   river: 'It would block the river.',
   steep: 'It would roll down from there.',
   occupied: 'There is no room for a tree.',
+  full: 'Their store is full of firewood.',
 };
 export const setDownTreeRejectionText = (
   reason: CommandRejectionReason,

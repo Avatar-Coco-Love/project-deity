@@ -267,9 +267,14 @@ export function easeBefore(
   find: FindSeen,
 ): Partial<Record<Reading, number>> {
   if (eventInfo(event.kind).readings?.[Reading.Ease] === undefined || isAnswer(event)) return {};
-  const before = beliefs.filter((b) => b.event !== event.id && find(b.event)?.kind === event.kind);
+  let gifts = 0;
+  for (const b of beliefs) {
+    const e = b.event === event.id ? undefined : find(b.event);
+    // Several at once are one event that has counted them.
+    if (e?.kind === event.kind) gifts += e.numbers[1] ?? 1;
+  }
   // One gift is no habit yet.
-  return { [Reading.Ease]: before.length / 2 };
+  return { [Reading.Ease]: gifts / 2 };
 }
 
 /**

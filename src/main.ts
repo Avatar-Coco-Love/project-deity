@@ -654,7 +654,11 @@ const lift = new LiftFlow({
     return layout ? woodPlaceOf(layout) : null;
   },
   isHome(what, at) {
-    if (what.kind === 'tree') return storeNear(sim.getView().layouts, at) !== undefined;
+    if (what.kind === 'tree') {
+      // Not a full one: the sim says so.
+      const isThere = storeNear(sim.getView().layouts, at) !== undefined;
+      return isThere && sim.check({ type: 'SetDownTree', position: at }) === null;
+    }
     const village = missing(what.id);
     return village !== undefined && isHomeAt(village, at);
   },

@@ -18,6 +18,7 @@ import {
   woodKg,
   woodPlaceOf,
 } from '../../../src/sim';
+import { HAND } from '../../../src/sim/hand';
 import { captureSave, readSave, savedSimOptions } from '../../../src/sim/save';
 import { Trait } from '../../../src/sim/people';
 import { isCleared, villageClearing } from '../../../src/world/vegetation/clearing';
@@ -129,6 +130,75 @@ describe('the hand and a tree (M5-59)', () => {
     // Nor after a reload, though the generated tree is still there.
     expect(world.treeAt(tree.cell)).not.toBeNull();
     expect(reopened(sim).check({ type: 'LiftTree', tree: tree.cell })).toBe('gone');
+  });
+
+  it('is firewood from a trunk that lies right beside the store, too', () => {
+    const sim = start();
+    const tree = standing(sim);
+    const plane = localPlane(store(sim));
+    // Just outside, and let go less than 4 m from there, inside.
+    const spots = Array.from({ length: 40 }, (_, k) => (d: number) => {
+      return plane.at(d * Math.cos(0.157 * k), d * Math.sin(0.157 * k));
+    });
+    lift(sim, tree.cell);
+    const spot = spots.find(
+      (p) => sim.check({ type: 'SetDownTree', position: p(HAND.storeM + 1) }) === null,
+    );
+    if (!spot) throw new Error('no place');
+    setDown(sim, spot(HAND.storeM + 1));
+    expect(sim.getView().trees.lying).toHaveLength(1);
+    lift(sim, tree.cell);
+    setDown(sim, spot(HAND.storeM - 2));
+    expect(sim.getView().trees.lying).toEqual([]);
+    expect(woodIn(sim)).toBeGreaterThan(0);
+  });
+
+  it('goes back when the store is full; what does not fit is lost', () => {
+    const sim = start();
+    const reasons = reasonsOf(sim);
+    const room = sim.getView().settlements[0]?.stores[2]?.roomKg ?? 0;
+    let given = 0;
+    for (const { cell } of near) {
+      if (sim.check({ type: 'LiftTree', tree: cell }) !== null) continue;
+      lift(sim, cell);
+      setDown(sim, store(sim));
+      expect(woodIn(sim)).toBeLessThanOrEqual(room);
+      if (reasons.length > 0) {
+        expect(reasons).toEqual(['full']);
+        expect(sim.getView().trees.taken).toHaveLength(given);
+        expect(sim.check({ type: 'LiftTree', tree: cell })).toBeNull();
+        break;
+      }
+      given++;
+    }
+    expect(reasons).toEqual(['full']);
+    expect(woodIn(sim)).toBeGreaterThan(room - HAND.leastRoomKg - 1);
+    // Few events tell of them (one more where somebody loved the tree), and how many they were.
+    const events = eventsOf(sim, EventKind.WoodGiven);
+    const sum = (k: number) => events.reduce((n, e) => n + (e.numbers[k] ?? 0), 0);
+    expect(events.length).toBeLessThan(given);
+    expect(sum(1)).toBe(given);
+    expect(sum(0)).toBeLessThanOrEqual(room);
+  });
+
+  it('never takes from a store that holds more than there is room for', () => {
+    const sim = start();
+    lift(sim, standing(sim).cell);
+    setDown(sim, store(sim));
+    const raw = structuredClone(captureSave({ view: sim.getView(), camera: null }));
+    const [village] = raw.settlements as unknown as { stocks: number[] }[];
+    if (!village) throw new Error('no village');
+    village.stocks[2] = (village.stocks[2] ?? 0) * 100;
+    const read = readSave(raw);
+    if (read.kind !== 'ok') throw new Error(read.kind);
+    const old = createSim(savedSimOptions(read.save));
+    old.setWorld(world);
+    const kg = woodIn(old);
+    lift(old, standing(old).cell);
+    expect(old.check({ type: 'SetDownTree', position: store(old) })).toBe('full');
+    setDown(old, store(old));
+    expect(woodIn(old)).toBeGreaterThan(kg - 5);
+    expect(old.getView().trees.taken).toHaveLength(1);
   });
 
   it('lies elsewhere, can be lifted again from there, and is still one tree', () => {
@@ -275,6 +345,28 @@ describe('no wood (M5-59)', () => {
     if (count(Trait.Lazy) > 0 && count(Trait.Diligent) > 0) {
       expect(lazy / count(Trait.Lazy)).toBeGreaterThan(diligent / count(Trait.Diligent));
     }
+  });
+});
+
+describe('gifts right after each other (M5-59)', () => {
+  it('are one event, but the next gift finds as many who leave the work to the god as if they were not', () => {
+    const easeAfter = (n: number): number => {
+      const sim = start();
+      for (let i = 0; i < n; i++) {
+        lift(sim, standing(sim).cell);
+        setDown(sim, store(sim));
+      }
+      for (let i = 0; i < TICKS_PER_DAY; i++) sim.tick();
+      lift(sim, standing(sim).cell);
+      setDown(sim, store(sim));
+      const { id } = eventsOf(sim, EventKind.WoodGiven).at(-1) ?? {};
+      const read = sim.getView().people.persons.flatMap((p) => {
+        const belief = p.beliefs.find((b) => b.event === id);
+        return belief ? [belief.reading] : [];
+      });
+      return read.filter((r) => r === Reading.Ease).length / read.length;
+    };
+    expect(easeAfter(5)).toBeGreaterThan(easeAfter(1) + 0.2);
   });
 });
 

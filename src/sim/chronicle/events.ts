@@ -421,7 +421,11 @@ export const EVENTS = [
       { role: 'place', is: 'settlement', touched: 'helped' },
       { role: 'who loved the tree', is: 'person', optional: true, touched: 'harmed' },
     ],
-    numbers: [{ what: 'kg', max: 1_000_000 }],
+    numbers: [
+      { what: 'kg', max: 1_000_000 },
+      // Soon after each other they are one event, but not one gift (`easeBefore`).
+      { what: 'trees', max: 1000 },
+    ],
     // Less than somebody who is home again: it is a tree.
     weight: { least: 12, most: 28, fullAt: 300 },
     seenFromM: 300,

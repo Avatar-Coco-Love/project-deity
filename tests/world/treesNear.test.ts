@@ -8,6 +8,7 @@ import { createPlanetTerrain, planetDetailFor } from '../../src/world/planetTerr
 import { createTerrain } from '../../src/world/terrain';
 import { createTerrainChunkBuild } from '../../src/world/terrainChunk';
 import { PLANT_TYPES, PlantKind } from '../../src/world/vegetation/palette';
+import { encodeSeaLevelTemperatures } from '../../src/world/seasonalTemperature';
 import { createWorld } from '../../src/world/worldQuery';
 import { planOf } from '../support/openingWorld';
 import { sharedPlanet } from '../support/sharedPlanet';
@@ -18,12 +19,21 @@ const base = createTerrain(SEED);
 const detail = planetDetailFor(view.grid, view.data.fields as never, base, SEED);
 if (!detail) throw new Error('no detail');
 const world = createWorld(view, { terrain: createPlanetTerrain(base, detail) });
+const SEASONS = [
+  'temperatureSpring',
+  'temperatureSummer',
+  'temperatureAutumn',
+  'temperatureWinter',
+] as const;
 /** As the chunk workers build it. */
 const build = createTerrainChunkBuild({ seed: SEED, radius: 1, resolution: 9 }, base, {
   grid: view.grid,
   detail,
   fields: view.data.fields as never,
-  seasonTemperature: detail.seasonTemperature ?? null,
+  seasonTemperature: encodeSeaLevelTemperatures(
+    view.data.fields.elevation as Float32Array,
+    SEASONS.map((s) => view.data.fields[s] as Float32Array),
+  ),
 });
 const { home } = planOf(world, SEED).place;
 const chunkAt = (p: Vec3, lod: number): ChunkId => {

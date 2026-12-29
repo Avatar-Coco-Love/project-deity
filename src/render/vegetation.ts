@@ -739,6 +739,7 @@ export function createVegetationLayer(options: VegetationLayerOptions): Vegetati
   /** Not drawn where they grew. */
   let hidden: ReadonlySet<number> = new Set();
   let held: HeldTree | null = null;
+  /** The one in the hand, or the last that was. */
   let heldTree: LooseTree | null = null;
   let lying: readonly LooseTree[] = [];
   const cameraAt = new THREE.Vector3();
@@ -828,9 +829,9 @@ export function createVegetationLayer(options: VegetationLayerOptions): Vegetati
       }
       held = next;
       if (!isOther) return;
+      // `heldTree` stays known: where it lies next, its own chunk may be gone.
       showLying();
       hide();
-      if (!next) heldTree = null;
     },
     pickTree(x, y, { camera, width, height }, isSeen) {
       const { iPos, iAttr, iBorn } = {

@@ -54,7 +54,7 @@ export interface TreeHandOptions {
   readonly now: () => Tick;
   readonly effigies: () => readonly Effigy[];
   readonly people: () => People;
-  readonly settlements: Pick<SettlementSystem, 'settlements' | 'homes' | 'giveWood'>;
+  readonly settlements: Pick<SettlementSystem, 'settlements' | 'homes' | 'giveWood' | 'woodRoomKg'>;
   readonly movement: Pick<MovementSystem, 'whereabouts' | 'layouts' | 'held'>;
   readonly record: RecordEvent;
   /** Of a saved world. */
@@ -108,7 +108,8 @@ export function createTreeHand(options: TreeHandOptions): TreeHand {
     return found ? reachRefusal(found.tree.at) : 'gone';
   };
 
-  type Landing = { readonly village: VillageLayout } | { readonly at: SurfacePoint };
+  /** `still`: it has not been moved, so nothing happens. */
+  type Landing = { readonly village: VillageLayout } | { readonly at: SurfacePoint } | 'still';
   /** Where it would come down, or why it cannot. */
   const landing = (target: SurfacePoint): Landing | CommandRejectionReason => {
     const world = options.world();
@@ -119,7 +120,11 @@ export function createTreeHand(options: TreeHandOptions): TreeHand {
     const refused = reachRefusal(at);
     if (refused) return refused;
     const village = storeNear(movement.layouts, at);
-    if (village) return { village };
+    if (village) {
+      return settlements.woodRoomKg(village.settlement) < HAND.leastRoomKg ? 'full' : { village };
+    }
+    // Let go where it was.
+    if (isWithin(held.tree.at, at, HAND.stillM)) return 'still';
     const water = world.standingWaterAt(at.x, at.y, at.z);
     if (water !== 'none') return water;
     // It would roll down the slope.
@@ -176,7 +181,7 @@ export function createTreeHand(options: TreeHandOptions): TreeHand {
     liftRefusal,
     setDownRefusal(at) {
       const where = landing(at);
-      return typeof where === 'string' ? where : null;
+      return typeof where !== 'string' || where === 'still' ? null : where;
     },
     lift(cell) {
       const refused = liftRefusal(cell);
@@ -187,9 +192,10 @@ export function createTreeHand(options: TreeHandOptions): TreeHand {
     setDown(at, tick) {
       if (held === null) return 'gone';
       const { tree, isLying } = held;
-      const where = at && !isWithin(tree.at, at, HAND.stillM) ? landing(at) : null;
+      const where = at ? landing(at) : 'still';
       held = null;
-      if (where === null || typeof where === 'string') return where;
+      if (where === 'still') return null;
+      if (typeof where === 'string') return where;
       // Whoever loved it grieved when it was pulled up, not each time it is moved.
       const lover = isLying ? null : loverOf(tree);
       if ('village' in where) {

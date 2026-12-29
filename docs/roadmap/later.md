@@ -215,7 +215,7 @@ Open tasks that are not next, moved out of [ROADMAP.md](../ROADMAP.md) to keep i
 - [ ] **M5-21 - Opening: the lone believer, complete**
   Goal: the small opening of M5-40 becomes the full one of "Openings" in DESIGN.md.
   Acceptance: the first minutes (M5-45: tap, prayer, miracle, rumour, time) also teach the hand, through the believer and without a separate tutorial; kin and people who mock are felt in what they do; the name and nature of the god (M5-16) are part of it; the village can be lost again and can turn on the god (M5-20); losing the last believer by death is recoverable; existing saves are untouched. Tests: the village can be won through love, fear or awe, no dead end after the believer dies, valid over many seeds.
-  Notes: registry, site, records, believer, dry spell and winning are M5-40, the hints M5-45. Left by M5-40: whoever doubts least takes the believer's place in prayer, but `SimView.believer` stays the first one.
+  Notes: registry, site, records, believer, dry spell and winning are M5-40, the hints M5-45. Left by M5-40: whoever doubts least takes the believer's place in prayer, but `SimView.believer` stays the first one. Found in M5-59 (older than it): at the first look of seed 8 the hour of worship is already over for the believer (`shiftOf`), who strolls instead of praying at the effigy; one of the seeds 1 to 40.
   Depends on: M5-16, M5-17, M5-18, M5-20, M5-45.
 
 - [ ] **M5-22 - Phase B review**

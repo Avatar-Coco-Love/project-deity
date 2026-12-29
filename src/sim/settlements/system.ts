@@ -102,14 +102,16 @@ export interface SettlementSystem {
   /** They are home, by the hand or on their own feet, and all tell of it. */
   endLost(id: EntityId, by: Author, tick: Tick): void;
   /**
-   * The hand has set down a tree at their store (M5-59): it is firewood at once, also more than they
-   * would store themselves, and all tell of it. `lover`: who loved that tree.
+   * The hand has set down a tree at their store (M5-59): it is firewood at once, as far as there is room
+   * (`woodRoomKg`), and all tell of it. `lover`: who loved that tree.
    */
   giveWood(
     id: EntityId,
     wood: { readonly kg: number; readonly at: SurfacePoint; readonly lover: EntityId | null },
     tick: Tick,
   ): void;
+  /** How much more firewood their store takes, in whole kg. */
+  woodRoomKg(id: EntityId): number;
   /** What the sky did over the settlements in an hour, which takes effect at `tick` (M5-36). */
   weathered(hour: HourReport, tick: Tick): void;
   /**
@@ -361,6 +363,11 @@ export function createSettlementSystem(options: SettlementSystemOptions): Settle
   };
 
   /** What it was that has them without wood, for the event that ends it. */
+  const woodRoomKg = (id: EntityId): number => {
+    const store = settlements.find((s) => s.id === id)?.stores[Resource.Wood];
+    return store ? Math.max(0, Math.floor(store.roomKg - store.kg)) : 0;
+  };
+
   const woodGone = ({ id, cold }: Settlement): EventId | null =>
     chronicle.chronicle.events.find(
       (e) => e.kind === EventKind.WoodGone && e.who[0] === id && e.tick === cold?.since,
@@ -495,16 +502,20 @@ export function createSettlementSystem(options: SettlementSystemOptions): Settle
         kind: by === Author.God ? EventKind.BroughtHome : EventKind.FoundHome,
       });
     },
-    giveWood(id, { kg, at, lover }, tick) {
+    woodRoomKg,
+    giveWood(id, gift, tick) {
       const s = settlements.find((x) => x.id === id);
       if (!s) return;
+      const { at, lover } = gift;
+      // What does not fit is lost.
+      const kg = Math.min(gift.kg, woodRoomKg(id));
       const stocks = s.stocks.map((u, i) =>
         i === Resource.Wood ? u + kg * STOCK_UNITS_PER_KG : u,
       );
       replace(id, (x) => ({ ...recordOf(x), stocks: Object.freeze(stocks), cold: null }), tick);
       tellAnswer(s, {
         ...{ tick, kind: EventKind.WoodGiven, by: Author.God, at, who: [id, lover] },
-        ...{ numbers: [kg], cause: woodGone(s) },
+        ...{ numbers: [kg, 1], cause: woodGone(s) },
       });
     },
     weathered(hour, tick) {

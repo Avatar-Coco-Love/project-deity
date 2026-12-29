@@ -241,6 +241,8 @@ So a deed by day is the talk of the village within hours; one at night waits for
 | Only lifting anybody, every minute | 0 | highest 25 |
 | Only bolts beside the village | 0 | highest 55 |
 
+After the review the store became full at its room, and trees given at once are counted. Played once more on fresh seeds, **169 to 192**, now used up: love 24 of 24 (45-79 minutes, median 62), a tree every minute 0 (highest 49), a tree a day 0 (highest 47). The other rows do not touch wood.
+
 - Fear and awe do not win every village within two hours; most of the others end at 50 to 60. Each of the 72 is won by love.
 - Fury wins less often than two bolts a day, for all the faith there is. It wins sooner than that on some seeds.
 - `VillageWon` therefore comes on the third to eighth day.
