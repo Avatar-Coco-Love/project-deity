@@ -362,7 +362,11 @@ function prayerLine(person: Person, { chronicle, prayers, tick }: CardView): Car
   if (!own || tick - own.tick > PRAYER_TOLD_TICKS) return null;
   const need = own.numbers[0] as Plea;
   const what = ASKS_FOR[need] ?? 'help';
-  const line = (text: string): CardLine => ({ label: '', mark: PRAYER_SIGN, text });
+  const line = (text: string): CardLine => ({
+    label: '',
+    mark: prayedFor(need)?.sign ?? PRAYER_SIGN,
+    text,
+  });
   if (prayers.some((p) => p.event === own.id)) {
     return line(`Prays to you for ${what}.${helpText(need)}`);
   }

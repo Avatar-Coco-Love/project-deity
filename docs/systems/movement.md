@@ -75,7 +75,7 @@ Stories are seen passing from one to the next. Drawing only: the sim knows nothi
 
 **The marks** (`src/shared/readingMarks.ts`) have a shape as well as a colour, on the dark ground of the cards by day and night, unlit: mercy a green heart, wrath a red bolt, wonder a yellow star, neglect a blue ring, chance a grey die (never told, so only on cards). The card of a person shows the same mark beside what they think; that is where the player learns them. A test holds that no two shapes are alike.
 
-**Prayers** (M5-38): over whoever prays for something (`setPrayers(SimView.prayers)`) a sixth mark, a light blue drop for rain (`PRAYER_SIGN` in `SIGN_MARKS`), in the same draw call and among the same 12. It stays for as long as the prayer is open, makes room for a talk of theirs and comes back after it, or when they come out of their hut. A tap on it opens their card.
+**Prayers** (M5-38): over whoever prays for something (`setPrayers(SimView.prayers)`) a mark for what they ask for (`PrayedFor.sign`, in `SIGN_MARKS`): a light blue drop for rain, two hills for a way to the water, a small figure for someone who is lost (M5-58), in the same draw call and among the same 12. It stays for as long as the prayer is open, makes room for a talk of theirs and comes back after it, or when they come out of their hut. A tap on it opens their card.
 
 **How long**: 5 s of real time from the talk, 0.3 s of fading at each end, at any time speed. While the world is paused they stay, so that there is time to read and tap. One sign per person: another talk of theirs shows nothing meanwhile, but a changed mind takes the place of what they told.
 

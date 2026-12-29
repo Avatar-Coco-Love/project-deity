@@ -6,6 +6,7 @@
 
 import type { MiracleKind } from '../../shared/commands';
 import { type ChronicleEvent, EventKind, type EventId } from '../../shared/chronicle';
+import { LOST_SIGN, PRAYER_SIGN, type SignMark, WAY_SIGN } from '../../shared/readingMarks';
 import type { EntityId, SurfacePoint, Tick } from '../../shared/types';
 import { type Chronicle, findEvent } from '../chronicle';
 import { NEEDS, Need, type Needs, Plea } from '../daily';
@@ -31,6 +32,8 @@ export type SavedPrayer = Pick<OpenPrayer, 'event' | 'until'>;
 /** A need people pray about, because the god has a power for it, or a hand (M5-58). */
 export interface PrayedFor {
   readonly need: Plea;
+  /** Over whoever prays for it, and on their card. */
+  readonly sign: SignMark;
   /** The powers that ease it, the best first; none: the hand itself does. */
   readonly miracles: readonly MiracleKind[];
   /** Where they would (M5-40); null: nowhere now. */
@@ -52,6 +55,7 @@ export interface PrayedFor {
 export const PRAYED_FOR: readonly PrayedFor[] = [
   {
     need: Plea.Water,
+    sign: PRAYER_SIGN,
     miracles: ['rain'],
     place: ({ home }) => home,
     isThere: ({ sky }) => sky.dry !== null,
@@ -65,6 +69,7 @@ export const PRAYED_FOR: readonly PrayedFor[] = [
   },
   {
     need: Plea.Way,
+    sign: WAY_SIGN,
     miracles: ['lowerLand', 'raiseLand'],
     place: ({ cutOff }) => cutOff?.at ?? null,
     isThere: ({ cutOff }) => cutOff !== null,
@@ -76,6 +81,7 @@ export const PRAYED_FOR: readonly PrayedFor[] = [
   },
   {
     need: Plea.Lost,
+    sign: LOST_SIGN,
     miracles: [],
     place: ({ lost }) => lost?.at ?? null,
     isThere: ({ lost }) => lost !== null,

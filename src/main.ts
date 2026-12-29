@@ -28,7 +28,7 @@ import { createHintControl, createHintSetting } from './ui/hintSetting';
 import { createBottomCorner, guardClicks, guardWorld, isWorldCovered } from './ui/hud';
 import { inspectionRows, resourceRows } from './ui/inspectorFormat';
 import { createInspectorPanel } from './ui/inspectorPanel';
-import { LiftFlow } from './ui/liftFlow';
+import { LIFT, LiftFlow, panLimitM } from './ui/liftFlow';
 import { createLiftMark } from './ui/liftMark';
 import { LimitNote } from './ui/limitNote';
 import { createMenu } from './ui/menu';
@@ -87,6 +87,7 @@ import {
   parseTimeSpeed,
   resumeSpeed,
   savedSimOptions,
+  isHomeAt,
 } from './sim';
 import {
   type Command,
@@ -621,6 +622,9 @@ const ringControl = createRingControl({
   onFocusLost: () => handControl.focus(),
 });
 
+/** The village that misses them, if one does. */
+const missing = (person: EntityId) =>
+  sim.getView().settlements.find((s) => s.lost?.person === person);
 // The hand itself (M5-58): with no power on, a hold on somebody lifts them, and the finger carries.
 const lift = new LiftFlow({
   under({ x, y }) {
@@ -632,7 +636,13 @@ const lift = new LiftFlow({
   },
   placeOf: (person) => onPage(person),
   groundAt: ({ x, y }) => scene.groundAt(x, y),
-  refusalAt: (position) => sim.check({ type: 'SetDownPerson', position }),
+  homeAt: (person, { x, y }) => (missing(person) ? scene.homeNear(x, y, LIFT.signPx) : null),
+  isHome(person, at) {
+    const village = missing(person);
+    return village !== undefined && isHomeAt(village, at);
+  },
+  refusalAt: (position) =>
+    sim.prepareSetDown(position) ? sim.check({ type: 'SetDownPerson', position }) : undefined,
   send: (command) => sim.enqueue(command),
 });
 const liftMark = createLiftMark();
@@ -658,9 +668,13 @@ const updateLift = (nowMs: number): void => {
   if (lift.carried && isWorldCovered()) cancelLift();
   const { innerWidth: width, innerHeight: height } = window;
   const screen = { width, height, cancel: liftMark.cancel };
-  const pan = lift.update(nowMs, (nowMs - liftFrameMs) / 1000, sim.getView().held, screen);
+  const dtS = (nowMs - liftFrameMs) / 1000;
+  const pan = lift.update(nowMs, dtS, sim.getView().held, screen);
   liftFrameMs = nowMs;
-  if (pan) scene.panCamera(pan.x, pan.y);
+  if (pan) {
+    const rangeM = (scene.cameraState.distance / PLANET_RADIUS - 1) * PLANET_RADIUS_M;
+    scene.panCamera(pan.x, pan.y, panLimitM(rangeM, dtS));
+  }
   scene.setInHand(lift.hanging);
   const who = lift.aim ?? lift.carried;
   liftMark.update(
@@ -669,6 +683,7 @@ const updateLift = (nowMs: number): void => {
       at: onPage(who.id),
       isCarried: lift.carried !== null,
       isOverCancel: lift.isOverCancel,
+      isHome: lift.isHome,
     },
   );
   liftStats.record(nowMs, performance.now() - t0);

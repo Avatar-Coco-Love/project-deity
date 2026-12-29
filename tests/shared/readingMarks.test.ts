@@ -1,9 +1,9 @@
 import { describe, expect, it } from 'vitest';
 import { Reading } from '../../src/shared/chronicle';
-import { MARK_GROUND, READING_MARKS, markPath } from '../../src/shared/readingMarks';
+import { MARK_GROUND, READING_MARKS, SIGN_MARKS, markPath } from '../../src/shared/readingMarks';
 import { markDistance } from '../../src/render/people/signs';
 
-const marks = Object.values(READING_MARKS);
+const marks = Object.values(SIGN_MARKS);
 
 const channels = (hex: number): number[] =>
   [16, 8, 0]
@@ -14,9 +14,9 @@ const luminance = (hex: number): number => {
   return 0.2126 * r + 0.7152 * g + 0.0722 * b;
 };
 
-describe('the marks of the readings', () => {
+describe('the marks of the readings and prayers', () => {
   it('are one for each, readable on their ground', () => {
-    expect(marks).toHaveLength(Object.values(Reading).length);
+    expect(Object.values(READING_MARKS)).toHaveLength(Object.values(Reading).length);
     for (const { color, shape } of marks) {
       expect((luminance(color) + 0.05) / (luminance(MARK_GROUND) + 0.05)).toBeGreaterThan(5);
       for (const [x, y] of shape.flat()) expect(Math.max(Math.abs(x), Math.abs(y))).toBeLessThan(1);

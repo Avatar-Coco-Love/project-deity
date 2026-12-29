@@ -52,6 +52,14 @@ export interface WalkGround {
   window(east0: number, north0: number, width: number, height: number): GroundWindow;
   /** Looks at up to `count` more cells near the middle; false once all are known. */
   prepare(count: number): boolean;
+  /** Looks at up to `count` more cells of such a window; whether all of it are known. */
+  prepareWindow(
+    east0: number,
+    north0: number,
+    width: number,
+    height: number,
+    count: number,
+  ): boolean;
   /** The ground within `metres` of a unit direction is not what it was. */
   changed(center: SurfacePoint, metres: number): void;
 }
@@ -157,6 +165,12 @@ export function createWalkGround(
     return tile[k] as number;
   };
 
+  const isKnown = (east: number, north: number): boolean => {
+    const [ti, tj] = [Math.floor(east / T), Math.floor(north / T)];
+    const tile = tiles.get(tileKey(ti, tj));
+    return tile !== undefined && tile[(north - tj * T) * T + (east - ti * T)] !== UNKNOWN;
+  };
+
   const valueAt = (p: SurfacePoint): number => {
     plane.locate(p, at);
     const [e, n] = at as [number, number];
@@ -184,13 +198,22 @@ export function createWalkGround(
     prepare(count) {
       for (let left = count; left > 0 && ready < READY.length; ready++) {
         const [i, j] = READY[ready] as readonly [number, number];
-        const tile = tiles.get(tileKey(Math.floor(i / T), Math.floor(j / T)));
-        const k = (j - Math.floor(j / T) * T) * T + (i - Math.floor(i / T) * T);
-        if (tile && tile[k] !== UNKNOWN) continue;
+        if (isKnown(i, j)) continue;
         cell(i, j);
         left--;
       }
       return ready < READY.length;
+    },
+    prepareWindow(east0, north0, width, height, count) {
+      let left = count;
+      for (let j = 0; j < height; j++) {
+        for (let i = 0; i < width; i++) {
+          if (isKnown(east0 + i, north0 + j)) continue;
+          if (left-- <= 0) return false;
+          cell(east0 + i, north0 + j);
+        }
+      }
+      return true;
     },
     changed(center, metres) {
       taken = null;

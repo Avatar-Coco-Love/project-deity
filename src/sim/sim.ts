@@ -322,6 +322,11 @@ export interface Sim {
    */
   check(command: Command): CommandRejectionReason | null;
   /**
+   * Looks a little ahead at the ground, a part at a time, so that {@link check} answers a
+   * `SetDownPerson` there without delay (M5-58). True once it does. Changes nothing either.
+   */
+  prepareSetDown(at: SurfacePoint): boolean;
+  /**
    * Gives the sim the generated planet (M4-02). Commands that need it are refused with `notReady`
    * until then, not kept: they never act on ground the player has not seen. The terrain edits are
    * applied to it at once and whenever they change (`World.setTerrainEdits`, M4-04).
@@ -847,6 +852,7 @@ export function createSim(options: SimOptions = {}): Sim {
     enqueue(command) {
       queue.push(command);
     },
+    prepareSetDown: (at) => hand.prepare(at),
     check(command) {
       if (command.type === 'PlaceEffigy') return effigies.refusal(command.position);
       if (command.type === 'CastMiracle' && isShapeLand(command.miracle)) {

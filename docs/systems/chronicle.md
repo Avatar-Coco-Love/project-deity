@@ -218,13 +218,13 @@ So a deed by day is the talk of the village within hours; one at night waits for
 | Awe | 19 | 71-118 (99) | 48 | 58-118 (98) |
 | Fury | 18 | 37-116 (54) | 50 | 36-117 (56) |
 | Only showers / only bolts beside / only land | 0 / 0 / 0 | highest devotion 50 / 60 / 50 | 0 / 0 / 0 | highest 58 / 56 / 59 |
-| Lifting only, the same person every minute | 0 | highest 29 | 0 of 24 (1-24) | highest 38 |
-| Lifting only, anybody every minute | 0 | highest 34 | 0 of 24 (1-24) | highest 39 |
+| Lifting only, the same person every minute | 0 (**seeds 121-144**) | highest 34 | 0 of 24 (1-24) | highest 38 |
+| Lifting only, anybody every minute | 0 (**seeds 121-144**) | highest 32 | 0 of 24 (1-24) | highest 39 |
 | Nothing | 0 | highest 34 | 0 | highest 38 |
 
 - Awe wins fewer of the seeds 1 to 72 than before (48; it was 56).
 - **Seeds 73 to 96 are used up.** They were to be the held-out ones and showed that bolts beside the village won two and land one: a village took it for a mercy when the lost one came home *alone* (`FoundHome`). Since then nobody asks that of it (no `readings`), and 97 to 120 were played instead.
-- The two rows of lifting on 97 to 120 were played twice. At first the player lifted the lost one too and by that carried them home, which answers a prayer; it won one village, seed 99 after 118 minutes. The player now leaves them alone; the rules are the same.
+- The held-out result of the two rows of lifting is that of the seeds 121 to 144, played once in the review of M5-58. On 97 to 120 they had been played twice (0 of 24 at last, highest 29 and 34): at first the player lifted the lost one too and by that carried them home, which answers a prayer, and won one village, seed 99 after 118 minutes. The player now leaves them alone. After the review only the distance at which the hand brings the lost one home changed (45 to 55 m), which no player here ever comes near.
 
 - Fear and awe do not win every village within two hours; most of the others end at 50 to 60. Each of the 72 is won by love.
 - Fury wins less often than two bolts a day, for all the faith there is. It wins sooner than that on some seeds.
@@ -266,7 +266,7 @@ All are readers; what they store is an id and little else.
   - **How many**: 2 open at a time in a settlement; the same person not again for 3 days; nobody for a day after a prayer went unanswered, nor while more rain would still be part of the last one. One person has at most one open prayer for a need.
   - **Answered** by any event whose kind `answers` the need, there, whoever sent it: `Rain`, or `DrySpellOver`, which is told after a rain too if somebody still prays. It closes all of them. Its cause is the *oldest* prayer, whose own cause is the dry spell, so the chain rain <- prayer <- dry spell stays whole; that it also answered the others is derived (`isAnswerTo`: their `Prayed` lies between that cause and the event), without a list of its own.
   - **Unanswered** after one day: `PrayerUnanswered`, seen by whoever prayed alone, read as neglect, seldom wrath, or chance, and told on like any story. Its `cause` is the prayer.
-  - **Seen**: a drop over who prays ("Signs of talk" in [movement](movement.md)); a line on their card and a row on that of the village, each with the power that would help and its price; a notice for the first prayer of several and one when they are answered. Under *In truth* an answer adds "Ana had prayed for it."; a prayer has no author to name.
+  - **Seen**: a sign over who prays, with a mark for what they ask for (`PrayedFor.sign`) ("Signs of talk" in [movement](movement.md)); a line on their card and a row on that of the village, each with the power that would help and its price; a notice for the first prayer of several and one when they are answered. Under *In truth* an answer adds "Ana had prayed for it."; a prayer has no author to name.
   - **How often**: 16 days (two years) on 8 planets with one effigy, where nobody helps: none on 4, where it always rained in time; on each of the others two people within an hour, once. Three pairs were answered by rain of nature, one went unanswered. That is one pair in 32 days, 0.4 prayers a week; a coarser map of the same worlds gave dry places up to 3.5 a week. In a second run over 12 other planets 9 had 2 to 8 prayers in 16 days. The lever for more is `PRAYER.waterDays`, 1 -> 1.5.
   - **Not yet**: nobody dies so far. Whoever adds death must close the open prayer of the dead, or it goes unanswered in the name of somebody who is gone. Where the god sends rain, one shower answers both.
   - **In a village that does not believe (M5-40)** whoever believes prays every day at the effigy as long as the need lasts, however full the store is; if nobody does, the one who doubts least (`isLast`). A way that is opened answers at once.

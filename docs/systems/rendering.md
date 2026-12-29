@@ -107,7 +107,7 @@ One line at a time tells a new player what they could do next, always about the 
 
 **Interfaces**
 - `GuideFlow` (`guideFlow.ts`, pure): `new GuideFlow(saved)`, `update(view, { nowMs, isOn, isLineShown, card, canSee })` every frame; to read `line { step, text, target, powers } | null` and `saved`; `finish(step)` for what the view cannot show (the speed), `covers(event, view, isOn)` for notices that would say the same, `storyOf(person, view)`, `wonSeen()`. `wonVillage(view, guidance)` is the settlement whose winning the player has not seen. All sentences are in `guideText.ts` (at most 120 characters).
-- `toScreen(place, radius, camera, out)` (`render/onScreen.ts`, pure): where a place is seen, whether it is (frame and horizon), and the way to it on the screen. `pointAt(place, area, width, height)` (`pointer.ts`, pure): mark or arrow, and where.
+- `toScreen(place, radius, camera, out)` (`render/onScreen.ts`, pure): where a place is seen, whether it is (frame and horizon; what a smooth planet would hide is held against the drawn ground, `isBehindGround`, M5-58: on so small a planet a village 3 m below the camera is beyond the horizon at 200 m, though the plain before it is lower), and the way to it on the screen. `pointAt(place, area, width, height)` (`pointer.ts`, pure): mark or arrow, and where.
 - `wayToBeliever(view, placeOf)`, `createHintSetting()`, `LimitNote`, `createWonCard`, `createBelieverButton`, `createPointer`.
 
 **The steps**, in the order they are asked for. Each is noted whenever it happens, also early or while hints are off, and is never asked for again.

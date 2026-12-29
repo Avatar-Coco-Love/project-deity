@@ -200,7 +200,7 @@ Open tasks that are not next, moved out of [ROADMAP.md](../ROADMAP.md) to keep i
 - [ ] **M5-18 - The hand: lift, place and throw**
   Goal: pick people up and decide what happens.
   Acceptance: hold on a person lifts, as described in DESIGN.md, and never conflicts with holding on land, which opens the ring of powers (M5-55; today a person counts as the ground they stand on); gentle set-down, job by workplace, throw with sim-computed flight and landing (damage, drowning, swimming home); children cannot be thrown; commands are plain data. Tests: gesture arbitration, deterministic flight, landing outcomes, child rule enforced in the sim.
-  Notes: lifting and setting down gently are M5-58, trees M5-59.
+  Notes: lifting and setting down gently are M5-58, trees M5-59. From M5-58: whoever adds a death that can meet somebody who is lost must end `Settlement.lost` with it, or `readLost` refuses the save. Somebody carried in or behind a hut is hidden by it.
   Depends on: M5-12, M5-15, M5-58.
 
 - [ ] **M5-19 - Altar and sacrifice**

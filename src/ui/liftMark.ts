@@ -15,6 +15,8 @@ export interface LiftMarkView {
   /** They are in the hand; else the finger only rests on them. */
   readonly isCarried: boolean;
   readonly isOverCancel: boolean;
+  /** To let go brings home whoever was lost. */
+  readonly isHome: boolean;
 }
 
 export interface LiftMark {
@@ -103,17 +105,19 @@ export function createLiftMark(parent: HTMLElement = document.body): LiftMark {
       const x = Math.round(view?.at?.x ?? 0);
       const y = Math.round(view?.at?.y ?? 0);
       const key = view
-        ? `${view.name}:${view.at ? `${x},${y}` : ''}:${view.isCarried}:${view.isOverCancel}`
+        ? `${view.name}:${view.at ? `${x},${y}` : ''}:${view.isCarried}:${view.isOverCancel}:${view.isHome}`
         : '';
       if (key === shown) return;
       shown = key;
-      const { at = null, isCarried = false, isOverCancel = false } = view ?? {};
+      const { at = null, isCarried = false, isOverCancel = false, isHome = false } = view ?? {};
       halo.style.display = at && !isCarried ? 'block' : 'none';
       name.style.display = at ? 'block' : 'none';
       cancel.style.display = isCarried ? 'flex' : 'none';
       if (!view) return;
       halo.style.transform = `translate(${x}px, ${y}px)`;
       if (name.textContent !== view.name) name.textContent = view.name;
+      name.style.background = isHome ? GOLD : GLASS_STYLE.background;
+      name.style.color = isHome ? '#1b1405' : GLASS_STYLE.color;
       const inside = Math.min(window.innerWidth - 50, Math.max(50, x));
       const over = Math.max(70, y - NAME_OVER_PX[isCarried ? 'carried' : 'aim']);
       name.style.transform = `translate(${inside}px, ${over}px) translate(-50%, -50%)`;

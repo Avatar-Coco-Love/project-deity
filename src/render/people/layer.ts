@@ -37,7 +37,7 @@ import { type PersonStyle, styleOf } from './looks';
 import { MARK_TRIANGLES, createPersonMarks, markStrength } from './marks';
 import { CYCLE_LEGS, PERSON_ATTRIBUTES, createPeopleMaterial } from './material';
 import { type PeopleMeshes, peopleMeshes } from './meshes';
-import { LEAST_S, type TalkSign, createTalkSigns, isTold } from './signs';
+import { LEAST_S, type SignedPrayer, type TalkSign, createTalkSigns, isTold } from './signs';
 
 /**
  * The most triangles kept for people ahead of the animals and plants: 150 in their far version, 40 of
@@ -181,7 +181,7 @@ export interface PeopleLayer {
   /** Two people talked; shown from the next `update` on if it was news to the listener. */
   talked(talk: StoryToldEvent): void;
   /** Whose prayers are open (M5-38): they have a sign over them. The same array: nothing changed. */
-  setPrayers(prayers: readonly { readonly person: EntityId; readonly event: EventId }[]): void;
+  setPrayers(prayers: readonly SignedPrayer[]): void;
   shown(): ShownPerson[];
   /** Where somebody drawn last frame will be drawn at `tick` (unit direction); null: is not drawn. */
   placeOf(id: EntityId, tick: number): Vec3 | null;

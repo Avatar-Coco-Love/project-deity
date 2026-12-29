@@ -27,13 +27,12 @@ const { cellM } = WALK_GROUND;
 const STRAIGHT = cellM;
 const DIAGONAL = cellM * Math.SQRT2;
 
-/** The request for a path, or null if the goal is too far for one. */
-export function pathRequest(
-  id: string,
+/** The part of the ground in which a way is looked for: from east, from north, width, height (cells). */
+export function windowOf(
   ground: WalkGround,
   from: SurfacePoint,
   to: SurfacePoint,
-): PathRequest | null {
+): [number, number, number, number] | null {
   const a = [0, 0];
   const b = [0, 0];
   ground.plane.locate(from, a);
@@ -46,7 +45,20 @@ export function pathRequest(
     Math.floor(Math.max(p, q) / cellM) + PATH.marginCells;
   const east0 = low(ae, be);
   const north0 = low(an, bn);
-  const window = ground.window(east0, north0, high(ae, be) - east0 + 1, high(an, bn) - north0 + 1);
+  return [east0, north0, high(ae, be) - east0 + 1, high(an, bn) - north0 + 1];
+}
+
+/** The request for a path, or null if the goal is too far for one. */
+export function pathRequest(
+  id: string,
+  ground: WalkGround,
+  from: SurfacePoint,
+  to: SurfacePoint,
+): PathRequest | null {
+  const part = windowOf(ground, from, to);
+  if (!part) return null;
+  const [east0, north0] = part;
+  const window = ground.window(...part);
   const inWindow = ({ east, north, radius }: Round): boolean => {
     const [e, n] = [east / cellM - east0, north / cellM - north0];
     const r = radius / cellM;
@@ -218,6 +230,46 @@ function search(g: GroundWindow, start: number, goal: number, climb: boolean): n
     });
   }
   return null;
+}
+
+/** As {@link reachOf}, for whole windows: 1 for every cell joined to `start`. */
+function floodOf(g: GroundWindow, start: number, climb: boolean): { at: Uint8Array; size: number } {
+  const at = new Uint8Array(g.cells.length);
+  const found = new Int32Array(g.cells.length);
+  let size = 1;
+  at[start] = 1;
+  found[0] = start;
+  for (let i = 0; i < size; i++) {
+    around(g, found[i] as number, climb, (next) => {
+      if (at[next] === 1) return;
+      at[next] = 1;
+      found[size++] = next;
+    });
+  }
+  return { at, size };
+}
+
+/**
+ * Whether {@link findPath} finds a way from an open cell, without looking for the best one. The answer
+ * is the same for all of the cell.
+ */
+export function hasPath({ from, to, ground: g }: PathRequest): boolean {
+  const plane = localPlane(g.middle);
+  const at: [number, number] = [0, 0];
+  const cellOf = (p: SurfacePoint): number => {
+    plane.locate(p, at);
+    const x = Math.floor(at[0] / cellM - g.east0);
+    const y = Math.floor(at[1] / cellM - g.north0);
+    return x >= 0 && y >= 0 && x < g.width && y < g.height ? y * g.width + x : -1;
+  };
+  const start = cellOf(from);
+  const goal = cellOf(to);
+  if (start < 0 || goal < 0) return false;
+  if (!isOpenCell(g.cells[start] as number) || !isOpenCell(g.cells[goal] as number)) return false;
+  const open = floodOf(g, goal, false);
+  if (open.at[start] === 1) return true;
+  if (open.size < PATH.pocketCells && open.size < floodOf(g, start, false).size) return false;
+  return floodOf(g, goal, true).at[start] === 1;
 }
 
 /** A way, and how it is gone if not over open ground alone (`Walk.by`). */

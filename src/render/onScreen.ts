@@ -16,6 +16,11 @@ export interface ScreenCamera {
   /** Of the screen (CSS px). */
   readonly width: number;
   readonly height: number;
+  /**
+   * How far the drawn ground at a unit direction is from the middle of the planet. Without it whatever
+   * lies beyond the horizon of a smooth planet is hidden.
+   */
+  readonly ground?: (x: number, y: number, z: number) => number;
 }
 
 /** One object, written anew by every call; nothing else outlives the call. */
@@ -43,6 +48,26 @@ function isBeyondHorizon(r: number, c: number, cos: number): boolean {
   return Math.acos(Math.min(1, cos)) > Math.acos(ground / r) + Math.acos(ground / c);
 }
 
+/** So many points of the line of sight are held against the ground. */
+const SIGHT_STEPS = 12;
+
+/** Whether the ground rises above the straight line between two points. */
+export function isBehindGround(
+  from: Vec3,
+  to: Vec3,
+  ground: (x: number, y: number, z: number) => number,
+): boolean {
+  for (let i = 1; i < SIGHT_STEPS; i++) {
+    const k = i / SIGHT_STEPS;
+    const x = from.x + (to.x - from.x) * k;
+    const y = from.y + (to.y - from.y) * k;
+    const z = from.z + (to.z - from.z) * k;
+    const r = Math.hypot(x, y, z);
+    if (r < ground(x / r, y / r, z / r)) return true;
+  }
+  return false;
+}
+
 /** Where the unit direction `place`, at `radius` from the middle of the planet, is seen. */
 export function toScreen(
   place: Vec3,
@@ -56,7 +81,12 @@ export function toScreen(
   const far = Math.hypot(p.x, p.y, p.z);
   const cos = (p.x * place.x + p.y * place.y + p.z * place.z) / far;
   out.isInSight = false;
-  if (depth > 0 && !isBeyondHorizon(radius, far, cos)) {
+  // A village a little higher than the plain before it is seen from low over that plain, though a planet
+  // as high as the village all around would hide it.
+  const isHidden = (): boolean =>
+    isBeyondHorizon(radius, far, cos) &&
+    (camera.ground === undefined || isBehindGround(p, { x, y, z }, camera.ground));
+  if (depth > 0 && !isHidden()) {
     const sx = (at(m, 0) * x + at(m, 4) * y + at(m, 8) * z + at(m, 12)) / depth;
     const sy = (at(m, 1) * x + at(m, 5) * y + at(m, 9) * z + at(m, 13)) / depth;
     out.x = ((1 + sx) * width) / 2;

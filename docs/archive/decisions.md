@@ -433,3 +433,6 @@ Record decisions here as they are made. Format: `YYYY-MM-DD - decision - reason`
 - 2026-12-29 - M5-58 at the edge of the screen the camera moves on under the finger - two fingers or a flight home would each need explaining, and one thumb has to do.
 - 2026-12-29 - M5-58 the way that is cut off weighs 8 of 10 in the draw of the first need - so few places have it that the two others would crowd it out.
 - 2026-12-29 - M5-58 whoever is lost goes home after a day if nobody helps, and the god gets no credit - no dead end, and not helping stays a choice.
+- 2026-12-29 - M5-58 set down within 55 m is home, by themselves only within 45 m - the band between is wider than they stray, so what the hand nearly did is never told as chance.
+- 2026-12-29 - M5-58 the village, its sign and the sky over it count as home for whoever is lost - from where they are found home is some 20 px high, and the line says "Let go" before it counts.
+- 2026-12-29 - M5-58 each need has a mark of its own over who prays - a drop told players to make it rain.

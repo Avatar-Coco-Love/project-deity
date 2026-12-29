@@ -20,14 +20,27 @@ export const LIFT = {
   edgePx: 56,
   /** At the edge itself, px per second. */
   panPxS: 560,
+  /** But no faster than this over the ground: so many times the height of the camera, or metres, per second. */
+  panRangesS: 0.6,
+  panLeastMS: 25,
+  /** So near to their village or its sign (px) whoever is lost is meant to go home. */
+  signPx: 30,
+  /** Not before the finger has gone this share of `settlesPx`. */
+  signFrom: 0.3,
   /** The place to let go on that puts them back: half its width, and how far a finger may miss it. */
   cancelPx: 28,
   missPx: 18,
   /** Whether one can stand there is asked again at most this often (ms): it looks for the way home. */
   askMs: 120,
+  /** While neither finger nor camera moves; somebody may have walked there. */
+  restMs: 1000,
   /** If the sim says nothing of it (ms). */
   patienceMs: 700,
 } as const;
+
+/** How far the camera may move on in a frame (metres), from `rangeM` over the ground. */
+export const panLimitM = (rangeM: number, dtS: number): number =>
+  Math.max(LIFT.panLeastMS, LIFT.panRangesS * rangeM) * Math.min(dtS, 0.1);
 
 export interface Someone {
   readonly id: EntityId;
@@ -39,10 +52,14 @@ export interface LiftOptions {
   readonly under: (at: Point) => Someone | null;
   /** Where somebody is on the page. */
   readonly placeOf: (person: EntityId) => Point | null;
-  /** The ground under a point of the page; null: the sky. */
+  /** The ground under a point of the page, or the farthest that way; null: there is none. */
   readonly groundAt: (at: Point) => SurfacePoint | null;
-  /** Why they cannot be set down there (`Sim.check`). */
-  readonly refusalAt: (at: SurfacePoint) => CommandRejectionReason | null;
+  /** Home, if they are lost and their village or its sign is there; else null. */
+  readonly homeAt: (person: EntityId, at: Point) => SurfacePoint | null;
+  /** Whether they are lost and to set them down there brings them home. */
+  readonly isHome: (person: EntityId, at: SurfacePoint) => boolean;
+  /** Why they cannot be set down there (`Sim.check`); undefined: not known yet. */
+  readonly refusalAt: (at: SurfacePoint) => CommandRejectionReason | null | undefined;
   readonly send: (command: LiftPersonCommand | SetDownPersonCommand) => void;
 }
 
@@ -72,6 +89,8 @@ export class LiftFlow {
   #spot: SurfacePoint | null = null;
   #refusal: CommandRejectionReason | null = null;
   #askedAt = -Infinity;
+  /** The place the last answer is about. */
+  #askedOf: SurfacePoint | null = null;
   /** The sim has them in its hand. */
   #isTaken = false;
   #news: { readonly text: string; readonly until: number } | null = null;
@@ -96,6 +115,13 @@ export class LiftFlow {
     const { cancel } = this.#screen;
     const { x, y } = this.#finger;
     return Math.hypot(x - cancel.x, y - cancel.y) <= LIFT.cancelPx + LIFT.missPx;
+  }
+
+  /** To let go now brings home whoever was lost. */
+  get isHome(): boolean {
+    const { landing, carried } = this;
+    if (!landing || landing.refused || !carried) return false;
+    return this.#options.isHome(carried.id, landing.at);
   }
 
   /** Who is drawn elsewhere than the sim has them, and over which ground. */
@@ -142,6 +168,7 @@ export class LiftFlow {
     this.#refusal = null;
     this.#isTaken = false;
     this.#askedAt = -Infinity;
+    this.#askedOf = null;
     this.#options.send({ type: 'LiftPerson', person: s.who.id });
     return true;
   }
@@ -202,9 +229,15 @@ export class LiftFlow {
     }
     this.#look();
     // The sim answers only for whom it holds.
-    if (this.#spot && isHeld && nowMs - this.#askedAt >= LIFT.askMs) {
-      this.#askedAt = nowMs;
-      this.#refusal = this.#options.refusalAt(this.#spot);
+    const waitMs = this.#spot === this.#askedOf ? LIFT.restMs : LIFT.askMs;
+    if (this.#spot && isHeld && nowMs - this.#askedAt >= waitMs) {
+      const answer = this.#options.refusalAt(this.#spot);
+      // Else in the next frame again.
+      if (answer !== undefined) {
+        this.#refusal = answer;
+        this.#askedAt = nowMs;
+        this.#askedOf = this.#spot;
+      }
     }
     return this.#pan(dtS);
   }
@@ -217,6 +250,7 @@ export class LiftFlow {
     if (this.isOverCancel) {
       return { kind: 'hint', text: `Let go to put ${who.name} back where you took hold.` };
     }
+    if (this.isHome) return { kind: 'hint', text: `Let go: ${who.name} is home.` };
     if (this.#refusal === null) return { kind: 'none' };
     return { kind: 'refusal', text: setDownRejectionText(who, this.#refusal, false) };
   }
@@ -239,8 +273,11 @@ export class LiftFlow {
       x: x + s.off.x * (1 - share),
       y: y + s.off.y * (1 - share) - LIFT.overPx * share,
     };
-    // Over the horizon they stay where the ground was last.
-    this.#spot = this.#options.groundAt(at) ?? this.#spot;
+    // A village far away is small: its sign counts, under the finger or under them.
+    const { homeAt, groundAt } = this.#options;
+    const home =
+      gone < LIFT.signFrom ? null : (homeAt(s.who.id, this.#finger) ?? homeAt(s.who.id, at));
+    this.#spot = home ?? groundAt(at) ?? this.#spot;
   }
 
   #pan(dtS: number): Point | null {

@@ -12,7 +12,13 @@ const { at } = localPlane(HERE);
 const M = 1 / PLANET_RADIUS_M;
 
 /** Seen from 100 m to the south and 80 m up; `turn`: radians to the east, `up`: metres. */
-function seen(place: SurfacePoint, turn = 0, up = 0, fov = 50) {
+function seen(
+  place: SurfacePoint,
+  turn = 0,
+  up = 0,
+  fov = 50,
+  ground?: (x: number, y: number, z: number) => number,
+) {
   const camera = new THREE.PerspectiveCamera(fov, WIDTH / HEIGHT, 1e-5, 10);
   const from = at(-100 * Math.sin(turn), -100 * Math.cos(turn));
   camera.position.set(from.x, from.y, from.z).multiplyScalar(1 + 80 * M);
@@ -26,7 +32,7 @@ function seen(place: SurfacePoint, turn = 0, up = 0, fov = 50) {
     1 + up * M,
     {
       ...{ position, world: matrixWorld.elements, clip: clip.elements, lookAt: HERE },
-      ...{ width: WIDTH, height: HEIGHT },
+      ...{ width: WIDTH, height: HEIGHT, ...(ground && { ground }) },
     },
     newScreenPlace(),
   );
@@ -71,5 +77,19 @@ describe('a place on the screen (M5-45)', () => {
     const under = seen({ x: 0, y: 0, z: -1 });
     expect(under.isInSight).toBe(false);
     expect(Math.hypot(under.dx, under.dy)).toBeCloseTo(1);
+  });
+
+  it('is in sight on a rise over lower ground, and hidden by a hill (M5-58)', () => {
+    // A village 78 m up, nearly as high as the camera, 300 m off: a planet as high as it would hide it.
+    const place = at(0, 200);
+    const land = (hill: number) => (x: number, y: number, z: number) => {
+      const north = Math.asin(y / Math.hypot(x, y, z)) * PLANET_RADIUS_M;
+      return 1 + (north > 190 ? 78 : north > 0 && north < 60 ? hill : 0) * M;
+    };
+    expect(seen(place, 0, 78, 100).isInSight).toBe(false);
+    expect(seen(place, 0, 78, 100, land(0)).isInSight).toBe(true);
+    expect(seen(place, 0, 78, 100, land(120)).isInSight).toBe(false);
+    // The other side of the planet stays there.
+    expect(seen({ x: 0, y: 0, z: -1 }, 0, 0, 100, land(0)).isInSight).toBe(false);
   });
 });

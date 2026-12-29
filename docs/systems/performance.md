@@ -78,6 +78,17 @@ Well over the 60 FPS target, but this is a flagship: it says nothing yet about t
 - `perfHud.ts` (thin DOM): `createPerfHud({ counters, developer, visible?, menu, parent? }) -> PerfHud { frame(startMs, workMs), setPlanetTiming(workerMs, totalMs, fromCache?), snapshot(), toggle(visible?), visible, dispose() }`. Every frame is recorded (also while hidden, so the windows are full when opened); the DOM is rewritten at most every `PERF_HUD_REFRESH_MS` 250 ms and only while visible, by updating fixed text spans (no element churn). In developer mode only (M5-56): without it neither the toggle nor the key does anything. Layout: "Performance figures" in the menu, the panel at the left below the faith readout (monospace, `pointer-events: none`, wraps within `100vw - 210px` so it never reaches the 180 px overlay legend at the top right) and clear of the inspector bottom sheet. Toggles: the button, the backquote key (desktop), `?perf=1` to start visible. Values over budget are red, below target yellow.
 - `main.ts` wires it: `onFrame -> hud.frame`, `counters: () => scene.perf`, planet timings from `requestPlanet`. **Debug hook**: with `?perf` only, `window.__deityPerf()` returns `hud.snapshot()` (read-only, a fresh object), for automated measurement (headless Playwright). M3-19 adds `window.__deityDebug` (also only with `?perf`): `orbit` (get/set the orbit state `{ yaw, pitch, distance, heading?, tilt? }`, to script rotations; heading / tilt M3-06), `camera()` (M3-06: `{ position, tilt, ground, clearanceM, near, far, leafCap }`) and `chunks() -> { stats, drawn, partial }` (the LOD stats and the keys drawn whole / in parts), through `PlanetScene.debug { orbitState, drawnChunkKeys(), partialChunkKeys() }`; nothing else is global. The Chunks row shows `+N parts` and `N holes` when non-zero (`PerfChunkStats.parts?`, `holes?`).
 
+## The hand (M5-58, 2026-12-29)
+"Can they stand here", node on the VM, seeds 1, 5, 6 and 10, a drag over 900 m in eight directions, a step of 6 m each time. While carrying it is asked at most eight times a second.
+
+| | Before | Now |
+|---|---|---|
+| First time over a piece of ground, mean / worst | 0.46-0.78 / 5-26 ms | 0.31-0.42 / 4-6 ms per frame, unknown ground 20 cells a frame |
+| Over ground already asked about, mean / worst | 0.20-0.37 / 1-2.6 ms | 0.01 / 0.5 ms |
+| Finger and camera at rest | every 120 ms, and one pick a frame | once a second, no pick |
+
+All the hand costs per frame in the app while somebody is carried (headless Chromium, 4 frames a second): 0.1 to 0.5 ms in the mean, at most 2.0.
+
 ## Milestone 4 review (M4-06, 2026-12-23)
 Played in headless Chromium (SwiftShader, 4-core VM, production build) at 412 x 860 with touch on five planets, and briefly at 1280 x 800 with a mouse. No real phone yet.
 

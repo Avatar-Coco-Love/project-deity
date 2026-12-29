@@ -22,6 +22,8 @@ import {
 import { captureSave, readSave, savedSimOptions } from '../../../src/sim/save';
 import type { World } from '../../../src/world/worldQuery';
 import { begun, planOf, worldOf } from '../../support/openingWorld';
+import { normalize } from '../../../src/shared/math';
+import { PLACES } from '../../../src/sim/daily/params';
 
 /** In seed 1 somebody is lost at the start (M5-58). */
 const SEED = 1;
@@ -351,6 +353,36 @@ describe('someone lost (M5-58)', () => {
     lift(sim, person);
     setDown(sim, home);
     expect(eventsOf(sim, EventKind.BroughtHome)).toHaveLength(1);
+  });
+
+  it('is the doing of the hand near home, and never becomes that of nature just short of it', () => {
+    for (const m of [44, 47, 50, 53, 56, 60]) {
+      const sim = start();
+      const { person, at, until } = lostIn(sim);
+      // On the way from home to where they are.
+      const far = metresBetween(home, at);
+      const k = m / far;
+      const spot = normalize({
+        x: home.x + (at.x - home.x) * k,
+        y: home.y + (at.y - home.y) * k,
+        z: home.z + (at.z - home.z) * k,
+      });
+      expect(metresBetween(home, spot)).toBeCloseTo(m, 0);
+      lift(sim, person);
+      setDown(sim, spot);
+      expect(refusals(sim)).toEqual([]);
+      const isHome = m < HAND.homeM;
+      expect(eventsOf(sim, EventKind.BroughtHome)).toHaveLength(isHome ? 1 : 0);
+      if (!isHome) {
+        const end = Math.min(until - 1, sim.getView().tick + 5 * TICKS_PER_HOUR);
+        while (sim.getView().tick < end) sim.tick();
+        expect(sim.getView().settlements[0]?.lost).not.toBeNull();
+      }
+      expect(eventsOf(sim, EventKind.FoundHome)).toEqual([]);
+    }
+    // Whoever looks around there never comes near enough to be home, wherever they are set down.
+    const [, most] = PLACES.astray;
+    expect(HAND.homeM - most).toBeGreaterThan(HAND.foundM);
   });
 
   it('ends by itself: the prayer goes unanswered, they find home, and nobody says it was the god', () => {

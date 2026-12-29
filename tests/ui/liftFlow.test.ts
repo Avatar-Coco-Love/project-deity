@@ -4,7 +4,7 @@ import type { CommandRejectionReason } from '../../src/shared/events';
 import type { EntityId, SurfacePoint } from '../../src/shared/types';
 import type { Point } from '../../src/ui/fanLayout';
 import { REFUSAL_MS } from '../../src/ui/effigyFlow';
-import { LIFT, LiftFlow, type LiftScreen } from '../../src/ui/liftFlow';
+import { LIFT, LiftFlow, type LiftScreen, panLimitM } from '../../src/ui/liftFlow';
 
 const BREN = { id: 7 as EntityId, name: 'Bren' };
 const SCREEN: LiftScreen = { width: 400, height: 800, cancel: { x: 200, y: 750 } };
@@ -14,16 +14,24 @@ const HER: Point = { x: 204, y: 396 };
 function page() {
   const sent: Command[] = [];
   let water = Infinity;
+  /** Bren is lost, and home is this far right of the page; its sign is at `sign`. */
+  let home = Infinity;
+  let sign: Point | null = null;
+  let isKnown = true;
   let asked = 0;
   let nowMs = 1000;
-  const refusalAt = (at: SurfacePoint): CommandRejectionReason | null => {
+  const refusalAt = (at: SurfacePoint): CommandRejectionReason | null | undefined => {
     asked++;
+    if (!isKnown) return undefined;
     return at.x > water ? 'lake' : null;
   };
   const flow = new LiftFlow({
     under: ({ x, y }) => (Math.hypot(x - HER.x, y - HER.y) < 24 ? BREN : null),
     placeOf: () => HER,
     groundAt: ({ x, y }) => (y < 100 ? null : { x, y, z: 0 }),
+    homeAt: (_, { x, y }) =>
+      sign && Math.hypot(x - sign.x, y - sign.y) <= LIFT.signPx ? { x: home, y: 0, z: 0 } : null,
+    isHome: (_, at) => at.x >= home,
     refusalAt,
     send: (c) => sent.push(c),
   });
@@ -32,6 +40,8 @@ function page() {
     sent,
     asked: () => asked,
     lake: (from: number) => (water = from),
+    lost: (from: number, at: Point | null = null) => ([home, sign] = [from, at]),
+    known: (is: boolean) => (isKnown = is),
     now: () => nowMs,
     /** A frame of a sixtieth of a second; `held`: what the sim says. */
     frame: (held: EntityId | null = BREN.id) => {
@@ -175,6 +185,72 @@ describe('the finger that lifts (M5-58)', () => {
     expect(at(200, 70).y).toBeGreaterThan(0);
     expect(at(60, 790).y).toBeLessThan(0);
     expect(at(395, 400).x).toBeGreaterThan(-LIFT.panPxS / 30);
+  });
+
+  it('says that whoever is lost is home, wherever that is (M5-58)', () => {
+    const { flow, lost, lake, frame, now, sent } = carrying();
+    lost(300);
+    flow.move({ x: 290, y: 500 });
+    frame();
+    expect(flow.isHome).toBe(false);
+    expect(flow.view).toEqual({ kind: 'none' });
+    flow.move({ x: 310, y: 500 });
+    frame();
+    expect(flow.isHome).toBe(true);
+    expect(flow.view).toEqual({ kind: 'hint', text: 'Let go: Bren is home.' });
+    // Never where they cannot stand.
+    lake(305);
+    for (let t = 0; t < LIFT.restMs + 50; t += 16) frame();
+    expect(flow.isHome).toBe(false);
+    expect(flow.view.kind).toBe('refusal');
+    // The sign of the village counts under the finger, and under them.
+    lake(Infinity);
+    lost(300, { x: 100, y: 300 });
+    for (const y of [300 + LIFT.signPx - 1, 300 + LIFT.overPx]) {
+      flow.move({ x: 100, y });
+      for (let i = 0; i < 12; i++) frame();
+      expect(flow.isHome).toBe(true);
+    }
+    flow.release(now());
+    expect(sent.at(-1)).toMatchObject({ position: { x: 300 } });
+  });
+
+  it('is not sent home by a village behind them while the finger only rests', () => {
+    const { flow, lost, frame } = carrying();
+    lost(300, { x: 200, y: 390 });
+    flow.move({ x: 205, y: 401 });
+    frame();
+    expect(flow.isHome).toBe(false);
+  });
+
+  it('asks again soon if the answer is not known yet, and hardly while nothing moves', () => {
+    const { flow, known, lake, asked, frame } = carrying();
+    flow.move({ x: 320, y: 420 });
+    lake(250);
+    known(false);
+    for (let i = 0; i < 12; i++) frame();
+    expect(flow.landing?.refused).toBe(false);
+    known(true);
+    frame();
+    expect(flow.landing?.refused).toBe(true);
+    // The scene hands out the same place as long as neither finger nor camera moves.
+    const same = { x: 1, y: 1, z: 0 };
+    const still = new LiftFlow({
+      ...{ under: () => BREN, placeOf: () => HER, groundAt: () => same, homeAt: () => null },
+      ...{ isHome: () => false, send: () => undefined },
+      refusalAt: () => (count++, null),
+    });
+    let count = 0;
+    still.lift({ x: 200, y: 400 });
+    for (let t = 1000; t < 2900; t += 16) still.update(t, 0.016, BREN.id, SCREEN);
+    expect(count).toBe(2);
+    expect(asked()).toBeGreaterThan(0);
+  });
+
+  it('moves the camera on no faster than one can follow, whatever a frame takes', () => {
+    expect(panLimitM(60, 1 / 60) * 60).toBeCloseTo(36);
+    expect(panLimitM(5, 1 / 60) * 60).toBeCloseTo(LIFT.panLeastMS);
+    expect(panLimitM(60, 3)).toBeCloseTo(3.6);
   });
 
   it('keeps them over the last ground when the finger points at the sky', () => {

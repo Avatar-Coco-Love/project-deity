@@ -61,6 +61,28 @@ const DROP: Outline = Array.from({ length: 28 }, (_, i) => {
   return [0.95 * Math.sin(t) * Math.sin(t / 2) ** 1.4, 0.95 * Math.cos(t)] as const;
 });
 
+/** Two hills. */
+const HILLS: Outline = [
+  [-0.98, -0.66],
+  [-0.3, 0.72],
+  [0.12, -0.08],
+  [0.4, 0.34],
+  [0.98, -0.66],
+];
+
+/** Head and body of somebody; between them it is empty. */
+const SOMEONE: readonly Outline[] = [
+  round(16, 0.33, 0, 0.62),
+  [
+    [-0.3, 0.2],
+    [0.3, 0.2],
+    [0.5, -0.02],
+    [0.5, -0.96],
+    [-0.5, -0.96],
+    [-0.5, -0.02],
+  ],
+];
+
 /** Complete by type: a new reading does not compile until it has its mark here. */
 export const READING_MARKS: Readonly<Record<Reading, ReadingMark>> = {
   /** A heart. */
@@ -78,12 +100,17 @@ export const READING_MARKS: Readonly<Record<Reading, ReadingMark>> = {
   },
 };
 
-/** Somebody asks the god for something (M5-38). */
+/** Somebody asks the god for something (M5-38): for rain, */
 export const PRAYER_SIGN = 'prayer';
+/** for a way over steep ground, or for the return of someone who is lost (M5-58). */
+export const WAY_SIGN = 'prayerWay';
+export const LOST_SIGN = 'prayerLost';
 /** All that can stand in a sign over somebody, or beside a line of a card. */
-export type SignMark = Reading | typeof PRAYER_SIGN;
+export type SignMark = Reading | typeof PRAYER_SIGN | typeof WAY_SIGN | typeof LOST_SIGN;
 export const SIGN_MARKS: Readonly<Record<SignMark, ReadingMark>> = {
   ...READING_MARKS,
-  /** What they ask for: until there is more to ask for, a drop of rain. */
+  /** What they ask for; which need has which is in `PRAYED_FOR`. */
   [PRAYER_SIGN]: { color: 0x9ad7ff, shape: [DROP] },
+  [WAY_SIGN]: { color: 0xe6bd8c, shape: [HILLS] },
+  [LOST_SIGN]: { color: 0xffb9d6, shape: SOMEONE },
 };

@@ -19,7 +19,9 @@ import {
   PATH,
   STEEP,
   type WalkGround,
-  findPath,
+  WALK_GROUND,
+  hasPath,
+  windowOf,
   isIndoors,
   isOpenCell,
   metresBetween,
@@ -36,6 +38,11 @@ export interface Hand {
   liftRefusal(person: EntityId): CommandRejectionReason | null;
   /** Why whom the hand holds cannot be set down there; null: they can. */
   setDownRefusal(at: SurfacePoint): CommandRejectionReason | null;
+  /**
+   * Looks at a little more of the ground between there and their home; whether it knows enough for
+   * {@link setDownRefusal} to answer at once. What people do does not depend on it.
+   */
+  prepare(at: SurfacePoint): boolean;
   /** Lifts them, or says why not. */
   lift(person: EntityId, tick: Tick): CommandRejectionReason | null;
   /** Sets them down, or puts them back and says why. `at` null: back, as the player wants it. */
@@ -56,6 +63,10 @@ export interface HandOptions {
   >;
   readonly record: RecordEvent;
 }
+
+/** Whether the hand brings whoever is lost home by setting them down there. */
+export const isHomeAt = (village: Pick<SettlementView, 'home'>, at: SurfacePoint): boolean =>
+  village.home !== null && isWithin(village.home, at, HAND.homeM);
 
 export function createHand(options: HandOptions): Hand {
   const { fog, settlements, movement } = options;
@@ -97,8 +108,32 @@ export function createHand(options: HandOptions): Hand {
     return null;
   };
 
+  /** By cell of the ground, whether a way leads home from it: asked many times while they are carried. */
+  const ways = new Map<string, boolean>();
+  const cellAt = [0, 0];
+  /** `isAsked`: only the player wants to know, and what was said before since the lift will do. */
+  const leadsHome = (
+    ground: WalkGround,
+    from: SurfacePoint,
+    home: SurfacePoint,
+    isAsked: boolean,
+  ): boolean => {
+    ground.plane.locate(from, cellAt);
+    const key = cellAt.map((m) => Math.floor(m / WALK_GROUND.cellM)).join();
+    let is = isAsked ? ways.get(key) : undefined;
+    if (is === undefined) {
+      const request = pathRequest('hand', ground, from, home);
+      is = request !== null && hasPath(request);
+      ways.set(key, is);
+    }
+    return is;
+  };
+
   /** Where they would stand, or why they cannot. */
-  const landing = (target: SurfacePoint): SurfacePoint | CommandRejectionReason => {
+  const landing = (
+    target: SurfacePoint,
+    isAsked = false,
+  ): SurfacePoint | CommandRejectionReason => {
     const { held } = movement;
     const world = options.world();
     if (!world) return 'notReady';
@@ -113,27 +148,35 @@ export function createHand(options: HandOptions): Hand {
     const ground = village && movement.groundOf(village.id);
     if (!village?.home || !ground) return 'notReady';
     // Farther away nobody finds home.
-    if (metresBetween(at, village.home) > PATH.maxM - HAND.homeM) return 'far';
+    if (metresBetween(at, village.home) > PATH.maxM - HAND.foundM) return 'far';
     const spot = spotNear(ground, at, held);
     // Closed is an effigy or the edge of water.
     if (!spot) return ground.at(at) === STEEP ? 'steep' : 'occupied';
     // No islet and no pit: they must be able to go home on their own feet. The land in the village
     // may have changed so much that nobody can go there from anywhere; that is no reason then.
     if (!isOpenCell(ground.at(village.home))) return spot;
-    const request = pathRequest('hand', ground, spot, village.home);
-    return request && findPath(request) ? spot : 'cutOff';
+    return leadsHome(ground, spot, village.home, isAsked) ? spot : 'cutOff';
   };
 
   return {
     liftRefusal,
     setDownRefusal(at) {
-      const spot = landing(at);
+      const spot = landing(at, true);
       return typeof spot === 'string' ? spot : null;
+    },
+    prepare(at) {
+      const village = movement.held === null ? undefined : villageOf(movement.held);
+      const ground = village && movement.groundOf(village.id);
+      if (!village?.home || !ground) return true;
+      const part = windowOf(ground, normalize(at), village.home);
+      return !part || ground.prepareWindow(...part, HAND.cellsAtOnce);
     },
     lift(person, tick) {
       const refused = liftRefusal(person);
-      if (refused === null) movement.lift(person, tick);
-      return refused;
+      if (refused !== null) return refused;
+      ways.clear();
+      movement.lift(person, tick);
+      return null;
     },
     setDown(at, tick) {
       const { held } = movement;
@@ -147,7 +190,8 @@ export function createHand(options: HandOptions): Hand {
       }
       const village = villageOf(held);
       const isLost = village?.lost?.person === held;
-      const isHome = isLost && village?.home != null && isWithin(village.home, spot, HAND.homeM);
+      // Meant for home is home, also if they stand a little beside it.
+      const isHome = isLost && at !== null && (isHomeAt(village, at) || isHomeAt(village, spot));
       if (isHome) settlements.endLost(village.id, Author.God, tick);
       else {
         if (isLost) settlements.moveLost(village.id, spot, tick);
@@ -164,7 +208,7 @@ export function createHand(options: HandOptions): Hand {
       for (const { id, home, lost } of settlements.settlements) {
         if (!lost || !home || lost.person === movement.held) continue;
         const w = movement.whereIs(lost.person);
-        if (w && isWithin(home, walkPose(w.walk, tick, pose), HAND.homeM)) {
+        if (w && isWithin(home, walkPose(w.walk, tick, pose), HAND.foundM)) {
           settlements.endLost(id, Author.People, tick);
         }
       }
