@@ -87,7 +87,7 @@ Well over the 60 FPS target, but this is a flagship: it says nothing yet about t
 | Over ground already asked about, mean / worst | 0.20-0.37 / 1-2.6 ms | 0.01 / 0.5 ms |
 | Finger and camera at rest | every 120 ms, and one pick a frame | once a second, no pick |
 
-All the hand costs per frame in the app while somebody is carried (headless Chromium, 4 frames a second): 0.1 to 0.5 ms in the mean, at most 2.0.
+All the hand costs per frame in the app while somebody is carried (headless Chromium, 4 frames a second): 0.1 to 0.5 ms in the mean, at most 2.0; a second run by the reviewer had 0.3 to 1.35 ms, at most 3.2. A phone that drops frames far from home: lower `HAND.cellsAtOnce`.
 
 ## Milestone 4 review (M4-06, 2026-12-23)
 Played in headless Chromium (SwiftShader, 4-core VM, production build) at 412 x 860 with touch on five planets, and briefly at 1280 x 800 with a mouse. No real phone yet.
