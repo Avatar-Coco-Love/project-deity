@@ -6,7 +6,7 @@ Part of the [architecture index](../ARCHITECTURE.md). A section named in quotes 
 - Thinking: `Thinker { ask(request), answer(id) -> ThoughtAnswer | undefined, forget(id) }`, `createThinker(work?)` (in process), `think(request)` (pure); `SimOptions.thinker`, `SimOptions.peopleMeter` (a stopwatch for the HUD: the sim has no clock)
 - Ground: `createWalkGround(world, middle, obstacles?) -> WalkGround { cell, at, isOpen, window, prepare, changed, rounds }`, `pathRequest(id, ground, from, to)`, `findPath(request) -> { path, by? } | null`
 - Things smaller than a cell: `Round { east, north, radius }`, `bend(points, rounds, isOpen)`, `isClearOfRounds(ground, walk, tick, indoors)` (`rounds.ts`, `path.ts`)
-- `SimView.layouts: VillageLayout[]` comes from here (see "Settlements"); `MovementSystemOptions.take(settlement, resource, units)` is how meals reach the stores
+- `SimView.layouts: VillageLayout[]` comes from here (see "Settlements"); `MovementSystemOptions.take(settlement, resource, units)` is how meals reach the stores; `held`, `lift(id, tick)`, `setDown(at | null, tick)` are the hand of the god (M5-58, "The hand" in [god-powers](god-powers.md)), and `MovementSystemOptions.lost(id, tick)` says who does not find home, and where
 - Flat map: `localPlane(p) -> { at(east, north), locate(p, out) }` (`src/shared/localPlane.ts`)
 - Drawing (`src/render/people/`): `createPeopleLayer({ radius, uniforms, surfaceAt, surfaceHeight, lifeAt? }) -> PeopleLayer { object, stats, reservedTriangles, update(frame), talked(talk), shown(), pick(x, y, view, isSeen) -> { id, px, onSign, story } | null, dispose() }`, `PEOPLE_TRIANGLES`; `PlanetScene.setPeople(people, whereabouts)` every frame, `PlanetScene.showTalk(StoryToldEvent)` for every telling
 - For worship (M5-38): `Movement.whereIs(id)` and `isWorshipping(id, tick)`: it is their hour of worship and they spend it so, on the way too (saying a prayer needs them to be there)
@@ -63,6 +63,8 @@ Everyone in a settlement with a home has a place and walks about. The seven poin
 **Tapped** (M5-35, `pick`): whoever was drawn last frame at least 3.6 px high (`TAP_PERSON_PX`, up to ~200 m on a phone) and is nearest to the finger, within 24 px of their body. `isSeen` (the scene) refuses those under the fog, drawn or by cell, and those behind a hill (a ray to their middle that meets the ground earlier). Worked out at the tap only.
 
 **Cost**: 0.1-0.2 ms of main thread with 41 people in the app, 0.15 ms with 150 in node. Debug: `__deityDebug.people()` (with `?perf`).
+
+**In the hand** (M5-58): `PeopleFrame.inHand { person, at, isDown }` draws one figure over `at` instead of where the sim has them, 5% of the distance over the ground (1.2 to 6 m), kicking, also while paused. `isDown`: they sink to the ground. `airOf(id)` is that height, for the name over them. Whoever stands with nothing to look at faces somewhere by hash.
 
 ## Signs of talk (M5-47, `src/render/people/signs.ts`)
 Stories are seen passing from one to the next. Drawing only: the sim knows nothing of it, nothing is saved, and a new or loaded world starts without signs.

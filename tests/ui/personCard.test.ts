@@ -186,7 +186,12 @@ describe('the card of a person', () => {
                 const who = person(1, { birth: NOW - age * TICKS_PER_YEAR });
                 const whereabouts = [where(1, { doing, indoors, walk })];
                 const text = line(cardOf(tapped(1), viewOf([who], { whereabouts })), 'Now')?.text;
-                expect(text).toMatch(/^[A-Z][a-z ]+, because [a-z ]+\.$/);
+                // Nobody is lost because of the hour.
+                expect(text).toMatch(
+                  act === Act.Astray
+                    ? /^Lost, and looking for the way home( in the hut)?\.$/
+                    : /^[A-Z][a-z ]+, because [a-z ]+\.$/,
+                );
                 expect(text).not.toContain('undefined');
                 texts.add(text ?? '');
               }

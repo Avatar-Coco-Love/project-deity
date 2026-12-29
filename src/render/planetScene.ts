@@ -50,6 +50,7 @@ import { type Whereabouts, createWalkPose, walkPose } from '../sim/movement';
 import { NO_PEOPLE, type People } from '../sim/people';
 import {
   PEOPLE_TRIANGLES,
+  type PeopleFrame,
   type PeopleStats,
   type ShownPerson,
   createPeopleLayer,
@@ -283,6 +284,14 @@ export interface PlanetScene {
    * grows.
    */
   readonly heldBack: number;
+  /** Who a tap on that point of the page would mean (M5-58), or null. */
+  personAt(clientX: number, clientY: number): EntityId | null;
+  /** The ground drawn there (unit direction); null: none. */
+  groundAt(clientX: number, clientY: number): SurfacePoint | null;
+  /** Whom the god's hand has, and where they are drawn instead of where the sim has them (M5-58). */
+  setInHand(held: NonNullable<PeopleFrame['inHand']> | null): void;
+  /** Moves the ground by so many CSS px while the finger is busy with something else. */
+  panCamera(dx: number, dy: number): void;
   /** The press that is becoming a hold (`GestureTracker.press`), for feedback; null = none. */
   readonly press: { readonly x: number; readonly y: number; readonly progress: number } | null;
   /**
@@ -623,6 +632,20 @@ export function createPlanetScene(
     if (at) hit = hitAt(at);
     onTap?.(hit, animals.id, person, story);
   };
+  const personAt = (clientX: number, clientY: number): EntityId | null => {
+    const rect = canvas.getBoundingClientRect();
+    const [x, y] = [clientX - rect.left, clientY - rect.top];
+    const size = { camera, width: rect.width, height: rect.height };
+    const near = people.pick(x, y, size, isPersonSeen);
+    if (!near) return null;
+    const t = pick(clientX, clientY)?.t;
+    const animals = wildlife.pick(x, y, t, (dx, dy, dz) => isRevealedIn(fogView, dx, dy, dz));
+    const sign = effigies.signNear(x, y);
+    return meansPerson(near.px, sign?.px ?? null, animals?.px ?? null, CAMP_TAP_PX, near.onSign)
+      ? entityId(near.id)
+      : null;
+  };
+  let inHand: NonNullable<PeopleFrame['inHand']> | null = null;
   const place = createWalkPose();
   /** Where a person is at the moment drawn, or null: gone, or under the fog. */
   const placeOf = (person: EntityId): Vec3 | null => {
@@ -783,6 +806,7 @@ export function createPlanetScene(
       height: canvas.clientHeight,
       people: peopleView,
       whereabouts,
+      inHand,
       renderTick,
       dt: Math.min(dt, 0.25),
       budget: FRAME_TRIANGLE_BUDGET - VEGETATION_TRIANGLE_RESERVE - usedTriangles,
@@ -1174,7 +1198,8 @@ export function createPlanetScene(
       const isPerson = typeof target === 'number';
       const at = isPerson ? placeOf(target) : target;
       if (!at) return null;
-      const lift = isPerson ? (HEAD_M * PLANET_RADIUS) / PLANET_RADIUS_M : 0;
+      const over = isPerson ? HEAD_M + people.airOf(target) : 0;
+      const lift = (over * PLANET_RADIUS) / PLANET_RADIUS_M;
       const { pitch, yaw } = orbit.state;
       const radius = PLANET_RADIUS + drawnSurfaceFn(at.x, at.y, at.z) + lift;
       clipMatrix.multiplyMatrices(camera.projectionMatrix, camera.matrixWorldInverse);
@@ -1259,6 +1284,19 @@ export function createPlanetScene(
       input.controller.tracker.holdDrags = use === 'stroke';
     },
     setBrush: (mark) => brush.set(mark),
+    personAt,
+    groundAt(clientX, clientY) {
+      const hit = pick(clientX, clientY);
+      return hit && { x: hit.dirX, y: hit.dirY, z: hit.dirZ };
+    },
+    setInHand(held) {
+      inHand = held;
+    },
+    panCamera(dx, dy) {
+      const rect = canvas.getBoundingClientRect();
+      const [x, y] = [rect.left + rect.width / 2, rect.top + rect.height / 2];
+      input.controller.pan(x, y, dx, dy);
+    },
     setCameraStill(on) {
       input.controller.isStill = on;
     },

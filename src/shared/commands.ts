@@ -6,7 +6,7 @@
  * Skeletons only; fields will grow as systems are built.
  */
 
-import type { SurfacePoint } from './types';
+import type { EntityId, SurfacePoint } from './types';
 
 /** The miracles that shape the land (M4-04): one dab of a round brush at the target. */
 export type ShapeLandKind = 'raiseLand' | 'lowerLand';
@@ -67,8 +67,25 @@ export interface SetTimeSpeedCommand {
   readonly speed: TimeSpeed;
 }
 
+/** The god's hand takes hold of somebody (M5-58). Time stands still for them until they are set down. */
+export interface LiftPersonCommand {
+  readonly type: 'LiftPerson';
+  readonly person: EntityId;
+}
+
+/** The hand sets down whom it holds; `position` null: back where they were, as if nothing had been. */
+export interface SetDownPersonCommand {
+  readonly type: 'SetDownPerson';
+  readonly position: SurfacePoint | null;
+}
+
 /** Any command. */
-export type Command = PlaceEffigyCommand | CastMiracleCommand | SetTimeSpeedCommand;
+export type Command =
+  | PlaceEffigyCommand
+  | CastMiracleCommand
+  | SetTimeSpeedCommand
+  | LiftPersonCommand
+  | SetDownPersonCommand;
 
 /** The `type` tag of any command. */
 export type CommandType = Command['type'];

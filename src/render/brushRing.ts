@@ -101,8 +101,9 @@ export interface BrushRing {
 const SEGMENTS = 48;
 /** Inner edge of the ring, as a share of the radius. */
 const INNER = 0.92;
-/** Height over the ground (metres). */
+/** Height over the ground (metres), and of a small ring as a share of its radius: it would hover. */
 const LIFT_M = 1.5;
+const LIFT_SHARE = 0.1;
 const COLORS = { raiseLand: 0xffc35a, lowerLand: 0x6fc3ff, refused: 0xff3a2a } as const;
 /** Deeper than the ring: the gold of the ring would be lost on dry grass and sand. */
 const TINTS = { raiseLand: 0xff8c1a, lowerLand: 0x2f8dff, refused: 0xff2a1a } as const;
@@ -135,7 +136,6 @@ export function createBrushRing(
   object.renderOrder = 19;
   object.frustumCulled = false;
   object.visible = false;
-  const lift = (LIFT_M / PLANET_RADIUS_M) * radius;
   const e1 = new THREE.Vector3();
   const e2 = new THREE.Vector3();
   const up = new THREE.Vector3();
@@ -158,6 +158,7 @@ export function createBrushRing(
       e2.crossVectors(up, e1);
       // Vertices relative to the centre: exact in single precision however close the camera is.
       object.position.copy(up).multiplyScalar(radius);
+      const lift = (Math.min(LIFT_M, LIFT_SHARE * mark.radiusM) / PLANET_RADIUS_M) * radius;
       const reach = Math.tan(mark.radiusM / PLANET_RADIUS_M);
       for (let i = 0; i < SEGMENTS; i++) {
         const a = (2 * Math.PI * i) / SEGMENTS;

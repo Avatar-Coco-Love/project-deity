@@ -120,12 +120,6 @@ Open tasks that are not next, moved out of [ROADMAP.md](../ROADMAP.md) to keep i
   Acceptance: phone test by the owner, measured costs, tuning, tasks for phase B adjusted.
   Depends on: M5-09, M5-10, M5-51.
 
-- [ ] **M5-59 - Lift trees**
-  Goal: pull up a tree and make something of it.
-  Acceptance: a hold on a tree near the camera lifts it; set down at the store of a settlement it becomes wood there, elsewhere it lies or is put back; what was taken stays gone (a saved, capped list beside the generated plants, which never change); witnesses read it by who they are; a need "no wood" joins the registry of M5-40. Tests: picking a tree, wood gained once, caps, saves, determinism.
-  Notes: idea of the owner, 2026-12-27; "Touch what is there, call what is not" in DESIGN.md. Plants are drawn from chunk data and have no ids yet: find a stable one first. Rocks after trees. M5-49 later gives the wood a place, and M5-07 lets it speed up a building site.
-  Depends on: M5-58.
-
 - [ ] **M5-60 - The written guide**
   Goal: whoever wants to read up can.
   Acceptance: a page in the menu whose entries appear once discovered (powers, needs, signs, the three feelings), short and plain; never opens by itself; saved. Tests: what unlocks each entry, readable at 412 x 860.

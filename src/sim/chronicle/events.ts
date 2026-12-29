@@ -50,6 +50,11 @@ export interface EventKindInfo {
    */
   readonly mergeWithin?: { readonly ticks: Tick; readonly metres: number };
   /**
+   * Whoever has so many stories of this kind already makes nothing of another they only see (M5-58).
+   * Left out: every one counts, each less than the one before.
+   */
+  readonly enough?: number;
+  /**
    * How far off it can be seen (metres), and fewer notice it the farther they are; 0: only those in
    * `who` know.
    */
@@ -341,6 +346,64 @@ export const EVENTS = [
     // The ground itself made way: few take that for nothing.
     readings: { [Mercy]: 24, [Wonder]: 24, [Chance]: 38 },
     answers: Plea.Way,
+  },
+  {
+    name: 'carried by the hand',
+    major: false,
+    who: [{ role: 'who was lifted', is: 'person' }],
+    numbers: [],
+    // Strange, but it changed nothing for anybody: whoever does nothing else wins no village (the
+    // table in docs/systems/chronicle.md, `liftOne` and `liftAny`).
+    weight: 8,
+    // High in the air.
+    seenFromM: 300,
+    // What else should it have been? But it did nobody good or harm.
+    readings: { [Mercy]: 12, [Wrath]: 18, [Wonder]: 26, [Chance]: 46 },
+    // Who has seen it twice has seen it.
+    enough: 2,
+    // Up and down again within some minutes is one story.
+    mergeWithin: { ticks: 2400, metres: 600 },
+  },
+  {
+    name: 'did not come home',
+    major: false,
+    // Known to all from the start of a world, so nobody wonders about it.
+    who: [
+      { role: 'place', is: 'settlement' },
+      { role: 'who is missing', is: 'person', touched: 'harmed' },
+    ],
+    numbers: [],
+    weight: 40,
+    seenFromM: 0,
+  },
+  {
+    name: 'brought home by the hand',
+    major: true,
+    // All had missed them: nobody there does not hear of it.
+    who: [
+      { role: 'place', is: 'settlement', touched: 'helped' },
+      { role: 'who was missing', is: 'person', touched: 'helped' },
+    ],
+    numbers: [],
+    // As much as a way that is open again, less than rain that ends a thirst: it was one of them.
+    weight: 35,
+    seenFromM: 300,
+    readings: { [Mercy]: 26, [Wrath]: 8, [Wonder]: 30, [Chance]: 24 },
+    answers: Plea.Lost,
+  },
+  {
+    name: 'found the way home',
+    major: false,
+    who: [
+      { role: 'place', is: 'settlement', touched: 'helped' },
+      { role: 'who was missing', is: 'person', touched: 'helped' },
+    ],
+    numbers: [],
+    weight: 30,
+    seenFromM: 100,
+    // No readings: nobody did anything, so nobody asks. As a mercy to some of a whole village it was
+    // enough to let bolts beside the village win it.
+    answers: Plea.Lost,
   },
 ] as const satisfies Readonly<Record<EventKind, EventKindInfo>> & readonly EventKindInfo[];
 

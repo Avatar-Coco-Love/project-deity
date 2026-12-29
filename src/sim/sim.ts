@@ -39,6 +39,7 @@ import {
 import { type Chronicle, createChronicle, eventFinder } from './chronicle';
 import { type Effigy, type EffigyWorld, createEffigySystem, effigyRevealRadius } from './effigies';
 import { Act, Block, worshipOver } from './daily';
+import { createHand } from './hand';
 import { FAITH_UNITS, createFaithStore, effigyCost, effigyFaithPerHour } from './faith';
 import type { FogGrid, FogView } from './fog';
 import {
@@ -264,6 +265,11 @@ export interface SimView {
    * world from before.
    */
   readonly believer: EntityId | null;
+  /**
+   * Whom the god's hand holds (M5-58), or null. Not saved: in `whereabouts` they stand where they were
+   * lifted, and go on from there when the world is opened again.
+   */
+  readonly held: EntityId | null;
   /** The god's changes to the land (M4-04): a new array whenever they change. */
   readonly terrainEdits: readonly TerrainEdit[];
   /** The god's showers that fall now (M5-37): a new array whenever that changes. */
@@ -447,6 +453,10 @@ export function createSim(options: SimOptions = {}): Sim {
       if (!s || s.won !== null) return 'fire';
       return visitorsOf(s).has(id) ? 'effigy' : null;
     },
+    lost(id, at) {
+      const missing = settlements.settlements.find((s) => s.lost?.person === id)?.lost;
+      return missing ? (at < missing.until ? missing.at : 'home') : null;
+    },
     whereabouts: options.whereabouts,
     thinker: options.thinker ?? createThinker((r) => metered('thinking', () => think(r))),
     thinkNow: (r) => metered('thinking', () => think(r)),
@@ -464,6 +474,17 @@ export function createSim(options: SimOptions = {}): Sim {
     showers: options.showers,
     scorches: options.scorches,
   });
+  const hand = createHand({
+    ...{ fog, settlements, movement, record: chronicle.record },
+    world: () => world,
+    now: () => tick,
+    effigies: () => effigies.effigies,
+  });
+  /** Who is there to see and hear: whom the hand holds is not among them. */
+  const present = (): readonly Whereabouts[] => {
+    const { whereabouts, held } = movement;
+    return held === null ? whereabouts : whereabouts.filter((w) => w.id !== held);
+  };
   const worship = createWorshipSystem({
     ...{ faith, settlements, movement, chronicle },
     isInReach: ({ home }) =>
@@ -656,7 +677,7 @@ export function createSim(options: SimOptions = {}): Sim {
   function lookAround(): void {
     if (unseen.length === 0) return;
     const find = eventFinder(chronicle.chronicle);
-    const { whereabouts } = movement;
+    const whereabouts = present();
     for (const id of unseen.splice(0)) {
       const event = find(id);
       if (!event) continue;
@@ -672,7 +693,7 @@ export function createSim(options: SimOptions = {}): Sim {
     // Their turn is one of those at which they are stepped.
     const tellers = movement.turnsAt(tick).filter((id) => isTellingTick(id, tick));
     if (tellers.length === 0) return;
-    const { whereabouts } = movement;
+    const whereabouts = present();
     const find = eventFinder(chronicle.chronicle);
     settlements.change((people) => {
       const scene = { seed: hashSeed, tick, whereabouts, find, livesIn, doubts };
@@ -738,6 +759,18 @@ export function createSim(options: SimOptions = {}): Sim {
         view = null;
         return;
       }
+      case 'LiftPerson':
+      case 'SetDownPerson': {
+        const isLift = command.type === 'LiftPerson';
+        // Nobody is in the hand: there is nothing to put back.
+        if (!isLift && command.position === null && movement.held === null) return;
+        const reason = isLift
+          ? hand.lift(command.person, tick)
+          : hand.setDown(command.position, tick);
+        if (reason !== null) pending.push({ type: 'CommandRejected', command, reason, tick });
+        view = null;
+        return;
+      }
       default:
         assertNever(command);
     }
@@ -770,6 +803,7 @@ export function createSim(options: SimOptions = {}): Sim {
     }
     heaven.advance(tick).forEach(tellOfBolt);
     movement.advance(tick);
+    hand.advance(tick);
     worship.advance(tick);
     lookAround();
     talk();
@@ -821,6 +855,10 @@ export function createSim(options: SimOptions = {}): Sim {
       if (command.type === 'CastMiracle' && isSkyMiracle(command.miracle)) {
         return heaven.refusal(command.miracle, command.target);
       }
+      if (command.type === 'LiftPerson') return hand.liftRefusal(command.person);
+      if (command.type === 'SetDownPerson' && command.position) {
+        return hand.setDownRefusal(command.position);
+      }
       return null;
     },
     begin(plan) {
@@ -835,8 +873,13 @@ export function createSim(options: SimOptions = {}): Sim {
       fog?.reveal(raised.position, radius);
       // The names the group gets: the first ones, in this order.
       const before = ids.counters.person;
-      const village = settlements.begin({ ...place, group, founded });
-      const one = entityId(plan.believer + before - 1);
+      const named = (id: EntityId): EntityId => entityId(id + before - 1);
+      const lost =
+        plan.lost !== null && place.lost
+          ? Object.freeze({ ...place.lost, person: named(plan.lost) })
+          : null;
+      const village = settlements.begin({ ...place, group, founded, lost });
+      const one = named(plan.believer);
       believer = one;
       // Everyone has long made up their mind about what follows.
       chronicle.recall({
@@ -853,7 +896,17 @@ export function createSim(options: SimOptions = {}): Sim {
         const { since, at, brought } = cutOff;
         chronicle.recall({ ...past, tick: since, kind: EventKind.WayCut, at, numbers: [brought] });
       }
+      if (lost) {
+        const who = [village.id, lost.person];
+        const { since: then, at } = lost;
+        const kind = EventKind.WentMissing;
+        chronicle.recall({ ...past, tick: then, kind, at, who, numbers: [] });
+      }
       movement.resettle(tick);
+      if (lost) {
+        movement.lift(lost.person, tick);
+        movement.setDown(lost.at, tick);
+      }
       movement.put(one, Act.Visit, Block.Worship, tick);
       worship.ask(one, plan.plea, tick);
       unseen.length = 0;
@@ -951,6 +1004,7 @@ export function createSim(options: SimOptions = {}): Sim {
           rank,
           rules,
           believer,
+          held: movement.held,
           faith: Object.freeze({
             units: faith.units,
             amount: faith.units / FAITH_UNITS,

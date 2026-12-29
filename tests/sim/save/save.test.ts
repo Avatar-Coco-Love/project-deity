@@ -54,6 +54,7 @@ import { saveV7 } from './v7';
 import { saveV8 } from './v8';
 import { saveV10 } from './v10';
 import { saveV11 } from './v11';
+import { saveV12 } from './v12';
 import { saveV9 } from './v9';
 import { sharedPlanet } from '../../support/sharedPlanet';
 
@@ -91,11 +92,16 @@ const noBeliefs = new Int32Array(0);
 const noRanks = { rank: 'village', rules: { isZoomWhole: true, startsWithEffigy: false } };
 const noWorship = { worships: [], prayers: [], ...noRanks };
 const noMiracles = { showers: [], scorches: [], ...noWorship };
+/** Before version 13 nobody was missing (M5-58). */
+const allHome = (save: Record<string, unknown>) => ({
+  settlements: (save['settlements'] as object[]).map((s) => ({ ...s, lost: null })),
+});
 /** What a settlement gets from before version 11 (M5-40): it has always been the god's. */
 const theirs = (settlement: object) => ({
   dryUntil: null,
   won: (settlement as { founded: number }).founded,
   cutOff: null,
+  lost: null,
 });
 const underGod = (save: Record<string, unknown>) => ({
   settlements: (save['settlements'] as object[]).map((s) => ({ ...s, ...theirs(s) })),
@@ -655,7 +661,7 @@ describe('versions', () => {
     const v11 = saveV11();
     const save = stored(v11);
     const guidance = { done: GUIDE_STEPS, isWonSeen: false };
-    expect(save).toEqual({ ...v11, guidance, version: SAVE_VERSION });
+    expect(save).toEqual({ ...v11, ...allHome(v11), guidance, version: SAVE_VERSION });
     const sim = resume(save);
     expect(sim.getView().believer).toBe(59);
     for (let i = 0; i < 1000; i++) sim.tick();
@@ -670,6 +676,17 @@ describe('versions', () => {
     const now = Object.entries(newWorldSave(7));
     const unopened = Object.fromEntries(now.filter(([key]) => key !== 'guidance'));
     expect(stored({ ...unopened, version: 11 }).guidance).toEqual(NEW_GUIDANCE);
+  });
+
+  it('keeps everything in a save of version 12; nobody is missing in it (M5-58)', () => {
+    const v12 = saveV12();
+    const save = stored(v12);
+    expect(save).toEqual({ ...v12, ...allHome(v12), version: SAVE_VERSION });
+    const sim = resume(save);
+    expect(sim.getView().held).toBeNull();
+    for (let i = 0; i < 1000; i++) sim.tick();
+    const again = stored(captureSave({ view: sim.getView(), camera, guidance: save.guidance }));
+    expect(state(resume(again).getView())).toEqual(state(sim.getView()));
   });
 
   it('keeps what the player has done of the first minutes (M5-45)', () => {

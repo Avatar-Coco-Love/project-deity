@@ -87,6 +87,8 @@ export const PLACES = {
   about: [9, 31] as Range,
   /** Out at work. */
   out: [45, 110] as Range,
+  /** Around the place where they are lost (M5-58): they do not go far from it. */
+  astray: [1.5, 7] as Range,
   /** Nobody chooses a place nearer than this to where another stands or goes. */
   apartM: 1.5,
   /** Places tried before giving up until later. */

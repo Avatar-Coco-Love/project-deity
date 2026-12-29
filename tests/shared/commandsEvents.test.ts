@@ -20,6 +20,10 @@ function describeCommand(cmd: Command): string {
       return `miracle:${cmd.miracle}`;
     case 'SetTimeSpeed':
       return `speed:${cmd.speed}`;
+    case 'LiftPerson':
+      return `lift:${cmd.person}`;
+    case 'SetDownPerson':
+      return cmd.position ? 'set down' : 'put back';
     default:
       return assertNever(cmd);
   }
@@ -83,7 +87,9 @@ describe('commands', () => {
   });
 
   it('has the expected type-level shape', () => {
-    expectTypeOf<CommandType>().toEqualTypeOf<'PlaceEffigy' | 'CastMiracle' | 'SetTimeSpeed'>();
+    expectTypeOf<CommandType>().toEqualTypeOf<
+      'PlaceEffigy' | 'CastMiracle' | 'SetTimeSpeed' | 'LiftPerson' | 'SetDownPerson'
+    >();
     expectTypeOf<CommandOf<'SetTimeSpeed'>['speed']>().toEqualTypeOf<TimeSpeed>();
     expectTypeOf<MiracleKind>().toEqualTypeOf<'rain' | 'lightning' | 'raiseLand' | 'lowerLand'>();
     expectTypeOf<CommandOf<'CastMiracle'>['miracle']>().toEqualTypeOf<MiracleKind>();

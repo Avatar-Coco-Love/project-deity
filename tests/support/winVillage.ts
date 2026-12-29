@@ -12,7 +12,7 @@ import { begun, planOf } from './openingWorld';
 import { localPlane } from '../../src/shared/localPlane';
 import type { MiracleKind } from '../../src/shared/commands';
 import { SIM_TICKS_PER_SECOND } from '../../src/shared/constants';
-import type { SurfacePoint } from '../../src/shared/types';
+import type { EntityId, SurfacePoint } from '../../src/shared/types';
 import { type OpeningPlan, Plea, type Sim, type SimView, TICKS_PER_DAY } from '../../src/sim';
 import { devotionOf } from '../../src/sim/beliefs';
 
@@ -24,6 +24,8 @@ type Player = (god: God, view: SimView, tick: number) => void;
 interface God {
   readonly plan: OpeningPlan;
   cast(miracle: MiracleKind, target: SurfacePoint): boolean;
+  /** Lifts somebody and sets them down there a moment later, as a quick finger does. */
+  carry(person: EntityId, to: SurfacePoint): boolean;
   /** A place so many metres from the middle of the village. */
   around(metres: number, angle: number): SurfacePoint;
 }
@@ -48,15 +50,42 @@ const huts = (ticks: number): Player =>
   });
 
 /**
+ * The hand alone (M5-58): somebody from one side of the village to the other every minute, day and night.
+ * `isSame`: always whoever was the first. Whoever is lost is left alone: to carry them home answers a
+ * prayer, and is no longer the hand alone.
+ */
+const lifting = (isSame: boolean): Player => {
+  let first: EntityId | null = null;
+  return every(MINUTE, (god, { whereabouts, believer, settlements }, n) => {
+    const lost = settlements[0]?.lost?.person;
+    const others = whereabouts.filter(({ id }) => id !== believer && id !== lost);
+    const to = god.around(30, 2.4 * n);
+    if (isSame && first !== null) return god.carry(first, to);
+    // Who comes next, or after them whoever is out of the hut.
+    for (let i = 0; i < others.length; i++) {
+      const id = others[(7 * n + i) % others.length]?.id;
+      if (id !== undefined && god.carry(id, to)) {
+        first = id;
+        return true;
+      }
+    }
+    return false;
+  });
+};
+
+/**
  * Players of DESIGN.md, "Can a village be won?". `rain`, `beside` and `land` know one kind of wonder
  * and look at nobody.
  */
 export const PLAYERS = {
-  /** What they pray for: a shower, and first the way to their water. */
+  /** What they pray for: a shower, and first the way to their water or whoever is lost. */
   love: (): Player => (god, view) => {
     const { dab } = god.plan.place;
     const [village] = view.settlements;
-    if (village?.cutOff && dab) god.cast(dab.metres < 0 ? 'lowerLand' : 'raiseLand', dab.center);
+    const { home, lost } = god.plan.place;
+    if (village?.lost && lost) god.carry(village.lost.person, home);
+    else if (village?.cutOff && dab)
+      god.cast(dab.metres < 0 ? 'lowerLand' : 'raiseLand', dab.center);
     else if (view.prayers.some((p) => p.need === Plea.Water) && !village?.sky.rain)
       god.cast('rain', god.plan.place.home);
   },
@@ -85,6 +114,8 @@ export const PLAYERS = {
       god.cast(n % 3 === 0 ? 'lowerLand' : 'raiseLand', god.around(200, 0.7 * n));
       return true;
     }),
+  liftOne: () => lifting(true),
+  liftAny: () => lifting(false),
 } satisfies Record<string, () => Player>;
 
 export interface Played {
@@ -102,6 +133,12 @@ export function play(sim: Sim, plan: OpeningPlan, player: Player, minutes: numbe
   const { at } = localPlane(plan.place.home);
   const god: God = {
     plan,
+    carry(person, to) {
+      if (sim.check({ type: 'LiftPerson', person }) !== null) return false;
+      sim.enqueue({ type: 'LiftPerson', person });
+      sim.enqueue({ type: 'SetDownPerson', position: to });
+      return true;
+    },
     around: (metres, angle) => at(metres * Math.cos(angle), metres * Math.sin(angle)),
     cast(miracle, target) {
       const command = { type: 'CastMiracle', miracle, target } as const;

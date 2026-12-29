@@ -90,6 +90,12 @@ export interface MovementSystem {
   put(id: EntityId, act: Act, block: Block, tick: Tick): void;
   /** The ground around a settlement; null: it has no place, or there is no world yet. */
   groundOf(settlement: EntityId): WalkGround | null;
+  /** Whom the god's hand holds (M5-58): they stand where they were, need nothing and do nothing. */
+  readonly held: EntityId | null;
+  /** The hand takes hold of them. Set down without a place they go on from there, in a save as well. */
+  lift(id: EntityId, tick: Tick): void;
+  /** `at`: where they stand from now on; null: where they were. */
+  setDown(at: SurfacePoint | null, tick: Tick): void;
   /** Whoever has no place yet gets one at once. */
   setWorld(world: WalkWorld | null, tick: Tick): void;
   /**
@@ -119,6 +125,11 @@ export interface MovementSystemOptions {
    * believe, or nowhere. Asked in the hour of worship only. Default: by the fire.
    */
   readonly prays?: ((id: EntityId, settlement: EntityId) => Prays) | undefined;
+  /**
+   * Whether somebody does not find home (M5-58): where they look for the way, or, once they know it
+   * again, `home`. Default: nobody.
+   */
+  readonly lost?: ((id: EntityId, tick: Tick) => SurfacePoint | 'home' | null) | undefined;
   /** Of a saved world; open thoughts are asked again. */
   readonly whereabouts?: readonly Whereabouts[] | undefined;
   /** Default: thinks in this thread. */
@@ -143,6 +154,8 @@ interface Camp {
   /** Houses the layout was made for. */
   houses: readonly EntityId[];
   huts: Map<EntityId, Hut>;
+  /** Where whoever is lost looks for the way (M5-58), as of their last step. */
+  readonly astray: Map<EntityId, SurfacePoint>;
   /** Mean temperature by season (C). */
   seasonsC: readonly number[];
 }
@@ -169,6 +182,9 @@ const endOf = ({ path }: Walk): SurfacePoint => path[path.length - 1] as Surface
 /** Too little to go to the store's jar again for (steps). */
 const STILLED = 8;
 
+/** Whoever has stood somewhere for so long (ticks) is done with it and need not wait. */
+const LONG_AGO = 3 * THINK.settleTicks + (ACTS[Act.Stroll] as ActInfo).stay[1];
+
 const APART = (PLACES.apartM / PLANET_RADIUS_M) ** 2;
 /** Too near to stand beside; asked for everybody at every place tried. */
 const isNear = (a: SurfacePoint, b: SurfacePoint): boolean => {
@@ -179,7 +195,7 @@ const isNear = (a: SurfacePoint, b: SurfacePoint): boolean => {
 };
 
 export function createMovementSystem(options: MovementSystemOptions): MovementSystem {
-  const { effigies, prays = (): Prays => 'fire' } = options;
+  const { effigies, prays = (): Prays => 'fire', lost = () => null } = options;
   const { stepTicks, leadTicks, settleTicks } = THINK;
   const seed =
     typeof options.seed === 'string' ? hashString(options.seed) : Math.trunc(options.seed);
@@ -202,6 +218,7 @@ export function createMovementSystem(options: MovementSystemOptions): MovementSy
   let seenPeople: People | null = null;
   let seenSettlements: readonly SettlementView[] | null = null;
   let seenEffigies = effigies();
+  let held: EntityId | null = null;
 
   for (const w of options.whereabouts ?? []) {
     all.set(w.id, w);
@@ -219,6 +236,7 @@ export function createMovementSystem(options: MovementSystemOptions): MovementSy
     const before = all.get(id)?.thought;
     if (before) thinker.forget(before.request.id);
     if (all.delete(id)) list = null;
+    if (held === id) held = null;
   };
 
   /** Looks at the ground of a camp anew; its huts are still to be placed. */
@@ -286,6 +304,7 @@ export function createMovementSystem(options: MovementSystemOptions): MovementSy
     layout,
     effigy: effigies()[0]?.position ?? null,
     hut: camp.huts.get(person.house) ?? null,
+    astray: camp.astray.get(person.id) ?? null,
     isFree: isFree(camp, ground, person.id),
   });
 
@@ -372,7 +391,7 @@ export function createMovementSystem(options: MovementSystemOptions): MovementSy
       const camp: Camp = same ?? {
         ...{ id, home, founded, members, stocks, sky },
         ...{ schedule: createSchedule(home), ground: null, layout: null, houses: [] },
-        ...{ huts: new Map(), seasonsC: [] },
+        ...{ huts: new Map(), astray: new Map(), seasonsC: [] },
       };
       camp.members = members;
       camp.stocks = stocks;
@@ -485,6 +504,13 @@ export function createMovementSystem(options: MovementSystemOptions): MovementSy
     const remedy = (need: Need): Act => remedyOf(need, wet);
     const possible = (need: Need): boolean => canEase(camp, person, need, tick);
     const block = blockAt(person, camp, due);
+    const way = lost(w.id, tick);
+    if (way !== null) {
+      // They go for nothing else, neither before nor on the way home.
+      const next = way === 'home' ? Act.Stroll : Act.Astray;
+      const isDone = due >= arrivalTick(walk) + stayTicks(act, w.id, walk.startTick, seed);
+      return act === next && !isDone ? null : Object.freeze({ act: next, block, why: null });
+    }
     const worships = block === Block.Worship ? prays(w.id, camp.id) : null;
     // At night there is one thing to do, for whoever found no way to it before.
     const fits = block !== Block.Sleep || act === Act.Sleep;
@@ -565,13 +591,19 @@ export function createMovementSystem(options: MovementSystemOptions): MovementSy
   };
 
   const step = (id: EntityId, tick: Tick): void => {
+    if (id === held) return;
     const before = all.get(id);
     const camp = campOf.get(id);
     const person = persons.get(id);
     if (!before || !camp || !person) return;
     const { ground, layout } = camp;
     if (!ground || !layout) return;
-    let w: Whereabouts = { ...before, needs: live(before, person, camp, tick) };
+    const way = lost(id, tick);
+    if (way === null || way === 'home') camp.astray.delete(id);
+    else camp.astray.set(id, way);
+    // The wild gives whoever is lost what they need: nobody comes to harm out there.
+    const needs = way === null ? live(before, person, camp, tick) : before.needs;
+    let w: Whereabouts = { ...before, needs };
     const { thought } = w;
     if (thought && thought.due <= tick) {
       const answer = thinker.answer(thought.request.id);
@@ -609,6 +641,12 @@ export function createMovementSystem(options: MovementSystemOptions): MovementSy
     set(next ? { ...w, thought: next } : w);
   };
 
+  /** What somebody does whom the hand has taken from what they did. */
+  const idle = ({ id, doing: { block } }: Whereabouts, tick: Tick): Doing => {
+    const act = lost(id, tick) === null ? Act.Stroll : Act.Astray;
+    return Object.freeze({ act, block, why: null });
+  };
+
   /** The question for the way to what someone does next, or null if there is no place for it. */
   const thoughtOf = (
     w: Whereabouts,
@@ -644,7 +682,10 @@ export function createMovementSystem(options: MovementSystemOptions): MovementSy
     get layouts() {
       return layouts;
     },
-    turnsAt: (tick) => turns[tick % stepTicks] ?? [],
+    turnsAt(tick) {
+      const ids = turns[tick % stepTicks] ?? [];
+      return held !== null && ids.includes(held) ? ids.filter((id) => id !== held) : ids;
+    },
     whereIs: (id) => all.get(id),
     isWorshipping(id, tick) {
       const doing = all.get(id)?.doing;
@@ -678,6 +719,30 @@ export function createMovementSystem(options: MovementSystemOptions): MovementSy
       set({ ...w, walk: standing(goal.to, tick), faces: goal.faces, indoors: false, doing });
     },
     groundOf: (settlement) => camps.get(settlement)?.ground ?? null,
+    get held() {
+      return held;
+    },
+    lift(id, tick) {
+      const w = all.get(id);
+      if (!w || held !== null) return;
+      const { x, y, z, moving, hx, hy, hz } = walkPose(w.walk, tick, pose);
+      const here = Object.freeze({ x, y, z });
+      // Not as if they had just come: whoever is put back takes up their day at their next step.
+      const long = Math.max(0, tick - LONG_AGO);
+      set({
+        ...{ ...w, walk: standing(here, long), indoors: false, thought: null },
+        faces: moving ? ahead(here, hx, hy, hz) : w.faces,
+        doing: idle(w, tick),
+      });
+      held = id;
+    },
+    setDown(at, tick) {
+      const w = held === null ? undefined : all.get(held);
+      held = null;
+      if (!w || !at) return;
+      const walk = standing(Object.freeze({ ...at }), tick);
+      set({ ...w, walk, faces: null, doing: idle(w, tick) });
+    },
     setWorld(next, tick) {
       world = next;
       for (const camp of camps.values()) camp.ground = null;

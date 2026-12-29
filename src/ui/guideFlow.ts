@@ -10,7 +10,7 @@ import { Author, type ChronicleEvent, EventKind, type EventId } from '../shared/
 import { GUIDE_STEPS, type GuideStep, type Guidance } from '../shared/guidance';
 import type { EntityId, SurfacePoint } from '../shared/types';
 import { eventInfo, findEvent } from '../sim/chronicle';
-import type { Plea } from '../sim/daily';
+import { Plea } from '../sim/daily';
 import { isIndoors } from '../sim/movement';
 import type { Belief, Person } from '../sim/people';
 import type { SettlementView } from '../sim/settlements';
@@ -18,6 +18,8 @@ import type { SimView } from '../sim/sim';
 import { PRAYED_FOR, prayedFor } from '../sim/worship';
 import { hasFaithFor } from './faithFormat';
 import {
+  carryLine,
+  fetchLine,
   helpLine,
   lookLine,
   outcomeLine,
@@ -40,7 +42,7 @@ export const WORD_WAIT_MS = 20_000;
 /** What to say is worked out again at most this often (ms). */
 const REFRESH_MS = 250;
 
-export type GuideView = CardView & Pick<SimView, 'believer' | 'faith'>;
+export type GuideView = CardView & Pick<SimView, 'believer' | 'faith' | 'held'>;
 
 /** What a line is about: somebody, or a place on the ground. */
 export type GuideTarget = { readonly person: EntityId } | { readonly at: SurfacePoint };
@@ -88,7 +90,13 @@ type Plight =
     }
   /** Help is on its way, or it rains and the spell is not over. */
   | { readonly at: 'eased' }
-  | { readonly at: 'over'; readonly need: Plea | null; readonly byGod: boolean | null };
+  | {
+      readonly at: 'over';
+      readonly need: Plea | null;
+      readonly byGod: boolean | null;
+      /** Who came home, if that is what they prayed for (M5-58). */
+      readonly home?: EntityId | undefined;
+    };
 
 function plightOf(
   { chronicle, prayers }: Pick<GuideView, 'chronicle' | 'prayers'>,
@@ -110,7 +118,8 @@ function plightOf(
     if (need === undefined || e.who[0] !== village.id) continue;
     const prayer = asked.get(need);
     if (!prayer || e.id < prayer.id) continue;
-    return { at: 'over', need, byGod: isByGod(e) };
+    const home = need === Plea.Lost ? (e.who[1] as EntityId) : undefined;
+    return { at: 'over', need, byGod: isByGod(e), home };
   }
   const open = prayers.filter((p) => p.person === believer).at(-1);
   const need =
@@ -199,6 +208,8 @@ export class GuideFlow {
     const { believer, people, chronicle } = view;
     if (!isOn || believer === null || this.#has('help')) return false;
     if (!people.persons.some((p) => p.id === believer)) return false;
+    // They tell it whether or not somebody prays for it just then.
+    if (event.kind === EventKind.FoundHome) return true;
     const prayer =
       event.kind === EventKind.Prayed
         ? event
@@ -286,7 +297,9 @@ export class GuideFlow {
         // Nothing is left to be told of it.
         this.finish('prayer');
         if (screen.isOn && plight.need !== null) {
-          const text = outcomeLine(believer, plight.need, plight.byGod);
+          const { home } = plight;
+          const lost = home === undefined ? null : (findKin(view.people, home) ?? null);
+          const text = outcomeLine(believer, plight.need, plight.byGod, lost);
           this.#outcome = { text, need: plight.need, leftMs: READ_MS };
         }
       }
@@ -306,6 +319,22 @@ export class GuideFlow {
     if (step === 'prayer' || step === 'help') {
       if (plight?.at !== 'open') return null;
       const { need, isAsked } = plight;
+      const { home, lost } = village;
+      const missing = lost && view.people.persons.find((p) => p.id === lost.person);
+      if (need === Plea.Lost && missing) {
+        const isHeld = view.held === missing.id;
+        const text = isHeld
+          ? carryLine(missing)
+          : step === 'prayer'
+            ? prayerLine(believer, need, missing)
+            : fetchLine(missing);
+        return {
+          step,
+          text,
+          target: isHeld ? home && { at: home } : { person: missing.id },
+          powers: [],
+        };
+      }
       const entry = prayedFor(need);
       const at = entry?.place(village) ?? null;
       const powers = powersFor(need);

@@ -70,7 +70,8 @@ import {
 export type CardView = Pick<
   SimView,
   'people' | 'chronicle' | 'whereabouts' | 'settlements' | 'fog' | 'tick' | 'prayers'
->;
+> &
+  Partial<Pick<SimView, 'held'>>;
 
 /** What can be open. */
 export type Step =
@@ -139,6 +140,7 @@ const GOING: Readonly<Record<Act, string>> = {
   [Act.Worship]: 'going to pray',
   [Act.Shelter]: 'going to the hut for shelter',
   [Act.Visit]: 'going to your effigy to pray',
+  [Act.Astray]: 'lost, and looking for the way home',
 };
 
 /**
@@ -188,6 +190,7 @@ function actText(w: Whereabouts | undefined, view: CardView): string {
   if (!w) return 'looking for a place to live';
   if (isOutOfSight(w, view)) return 'out of your sight';
   const { act } = w.doing;
+  if (view.held === w.id) return 'in your hand';
   if (view.tick < arrivalTick(w.walk)) return GOING[act];
   const there = ACTS[act]?.name ?? '';
   return isIndoors(w, view.tick) ? `${there} in the hut` : there;
@@ -200,7 +203,9 @@ export function doingText(
   view: CardView,
 ): string {
   const text = capital(actText(w, view));
-  if (!w || isOutOfSight(w, view)) return `${text}.`;
+  // Nobody chose to be lost, or in the hand of a god.
+  const isChosen = w?.doing.act !== Act.Astray && view.held !== w?.id;
+  if (!w || !isChosen || isOutOfSight(w, view)) return `${text}.`;
   const { why } = w.doing;
   if (why !== null) return `${text}, because of ${NEEDS[why]?.name ?? ''}.`;
   return `${text}, because ${hourText(w.doing, ageAt(person, view.tick))}.`;
@@ -301,10 +306,13 @@ export function truthText(
 const HELP: Readonly<Record<Plea, string>> = {
   [Plea.Water]: 'Rain over the village',
   [Plea.Way]: 'Lowering or raising the land where the path is too steep',
+  [Plea.Lost]: 'Your hand can carry them home',
 };
 
 /** The power that would answer a prayer and its price: `Rain over the village (20 faith) would help.` */
 function helpText(need: Plea): string {
+  // The hand itself needs no power and no faith.
+  if (prayedFor(need)?.miracles.length === 0) return ` ${HELP[need]}.`;
   const power = POWERS.find((p) => p.id === prayedFor(need)?.miracles[0]);
   // No miracle costs what an effigy does.
   const cost = power?.cost?.({ effigyCost: 0 });
@@ -332,6 +340,11 @@ export function prayerNotice(
     );
     const text = `${nameOf(event)} prays for ${wordFor(event)}.${helpText(need)}`;
     return isFirst ? { text, reload: false } : null;
+  }
+  if (event.kind === EventKind.FoundHome) {
+    // Also when whoever prayed for it has given up. It was not the god who answered.
+    const name = findKin(people, event.who[1] as EntityId)?.name ?? 'Someone';
+    return { text: `${name} was lost and has found the way home.`, reload: false };
   }
   const cause = event.cause === null ? undefined : findEvent(chronicle, event.cause);
   if (cause?.kind !== EventKind.Prayed || event.kind === EventKind.PrayerUnanswered) return null;

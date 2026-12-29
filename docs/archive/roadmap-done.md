@@ -510,6 +510,14 @@ Design: "Fog of war" and "Save system" in ARCHITECTURE.md; followers do not exis
   Done (2026-12-29): "The first minutes" in [rendering](../systems/rendering.md); save version 12. Played in headless Chromium at 412 x 860 from the first line to the last in a dry summer (seed `deity`) and with a way cut off (seed 1), with a reload in the middle; the won village from a save made by a script shortly before.
   Left over: powers are lit and the place is marked only in the step about help, a later prayer has its notice and the drop as before; what a further rank opens is not said at the limit of the village height; whether it all is understood (M5-41); hints that go on after the first minutes (M5-60, M5-21).
 
+- [x] **M5-58 - The hand, first form: lift and set down**
+  Goal: touch the world, not only command it.
+  Acceptance: a hold on a person inside the reach lifts them, moving carries, letting go sets them down gently on ground where one can stand, else back where they were; a hold on empty ground still opens the ring; a highlight before the lift and a clear way to cancel; being lifted and set down is an event that people witness and read; a need "someone lost" that carrying home solves joins the registry of M5-40 (`START_NEEDS`, `Plea`, `PRAYED_FOR`). Children too. No throwing, no harm. Commands are plain data. Tests: person against ground under the finger, where one can be set down, event and readings, a save while someone is held.
+  Notes: split from M5-18, which keeps throwing, jobs and landings; "The hand" and "Touch what is there, call what is not" in DESIGN.md. Left by M5-45: a new need also wants its sentences in `src/ui/guideText.ts` (`prayerLine`, `helpLine`, `outcomeLine`) and an `isThere` in `PRAYED_FOR`; the hints know only powers that can be lit in the hand, and lifting is none.
+  Cost: nothing measurable per frame beyond one highlighted person.
+  Depends on: M5-40 (done).
+  Done (2026-12-29): a hold on somebody lifts them, the finger carries them over the ground, the edge of the screen moves the camera on, and letting go sets them down or puts them back ("The hand" in [god-powers](../systems/god-powers.md)). Being carried is one small event that people read; "someone lost" is the third need a world can begin with (42 of 100 seeds), solved for no faith, with its own lines and marks. Save version 13. Lifting alone wins no village ("Can a village be won?" in [chronicle](../systems/chronicle.md)).
+
 ## Design tasks
 
 - [x] **M5-57 - Slower faith**

@@ -13,8 +13,18 @@ import type { World } from '../../world/worldQuery';
 import { Plea } from '../daily';
 import { SHAPE_LAND } from '../miracles/params';
 import { createWalkGround } from '../movement/ground';
+import { findPath, pathRequest } from '../movement/path';
+import { metresBetween } from '../movement/walk';
 import { type WaterWay, isCutOff, waterBrought, waterWay } from '../movement/waterWay';
-import { type CutOff, type Sky, findSite, isSite, isWithin, newSky } from '../settlements';
+import {
+  type CutOff,
+  type Lost,
+  type Sky,
+  findSite,
+  isSite,
+  isWithin,
+  newSky,
+} from '../settlements';
 import { SITE_PARAMS } from '../settlements/params';
 import { OPENING } from './params';
 import { createRoughGround } from './roughGround';
@@ -33,6 +43,8 @@ export interface StartPlace {
   readonly sky: Sky;
   readonly dryUntil: Tick;
   readonly cutOff: CutOff | null;
+  /** Where somebody is lost (M5-58), since when, and until when they stay so if nobody helps. */
+  readonly lost: Omit<Lost, 'person'> | null;
   /** Days of need of water that are left in the store. */
   readonly waterDays: number;
   /** The dab that would open their way: nothing may stand near it. Null: no land is in the way. */
@@ -58,7 +70,15 @@ function findDrySpell({ world, sites, tick }: StartSearch): StartPlace | null {
     const home = findSite({ world, isRevealed: everywhere, effigies: [near], homes: [] }, near);
     if (!home) continue;
     const sky = Object.freeze({ ...newSky(0), wetness, dry: tick - drySince });
-    return { home, sky, dryUntil: tick + OPENING.dryTicks, cutOff: null, waterDays, dab: null };
+    return {
+      home,
+      sky,
+      dryUntil: tick + OPENING.dryTicks,
+      cutOff: null,
+      lost: null,
+      waterDays,
+      dab: null,
+    };
   }
   return null;
 }
@@ -221,6 +241,7 @@ function findCutOff({ world, sites, tick }: StartSearch): StartPlace | null {
               at: way.at,
               to: way.to,
             }),
+            lost: null,
             waterDays,
             dab,
           };
@@ -231,9 +252,52 @@ function findCutOff({ world, sites, tick }: StartSearch): StartPlace | null {
   return null;
 }
 
+/** One of them went out and does not find the way home: beyond the huts, but not far from them. */
+function findLost({ world, sites, tick }: StartSearch): StartPlace | null {
+  const { since, wetness, waterDays, away, directions, slope, trees, detour } = OPENING.lost;
+  for (const near of sites().slice(0, OPENING.sites)) {
+    const home = findSite({ world, isRevealed: everywhere, effigies: [near], homes: [] }, near);
+    if (!home) continue;
+    const ground = createWalkGround(world, home);
+    const { at } = localPlane(home);
+    for (const metres of away) {
+      for (let i = 0; i < directions; i++) {
+        const angle = (2 * Math.PI * i) / directions;
+        const p = Object.freeze(at(metres * Math.cos(angle), metres * Math.sin(angle)));
+        const { x, y, z } = p;
+        // Under trees nobody would see them.
+        if (world.slopeAt(x, y, z) > slope || world.vegetationAt(x, y, z).treeCover > trees)
+          continue;
+        if (!ground.isOpen(p)) continue;
+        const request = pathRequest('opening', ground, p, home);
+        const way = request && findPath(request);
+        if (!way || way.by || lengthOf(way.path) > metres * detour) continue;
+        return {
+          home,
+          sky: Object.freeze({ ...newSky(0), wetness }),
+          dryUntil: tick + OPENING.dryTicks,
+          cutOff: null,
+          lost: Object.freeze({
+            at: p,
+            since: tick - since,
+            until: tick + OPENING.lost.staysTicks,
+          }),
+          waterDays,
+          dab: null,
+        };
+      }
+    }
+  }
+  return null;
+}
+
+const lengthOf = (path: readonly SurfacePoint[]): number =>
+  path.slice(1).reduce((sum, p, i) => sum + metresBetween(path[i] as SurfacePoint, p), 0);
+
 /** What people pray for at the start. Append new ones; which one it is follows from the seed. */
 export const START_NEEDS: readonly StartNeed[] = [
   { plea: Plea.Water, share: 1, find: findDrySpell },
   // First where it is true at all, which is not often.
-  { plea: Plea.Way, share: 2, find: findCutOff },
+  { plea: Plea.Way, share: 8, find: findCutOff },
+  { plea: Plea.Lost, share: 1, find: findLost },
 ];

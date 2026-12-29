@@ -38,8 +38,8 @@ describe('the lone believer (M5-40)', () => {
       ),
     );
     expect(first.size).toBe(START_NEEDS.length);
-    const [way, dry] = [1, 2].map((seed) => checkOpening(worldOf(seed, 128), seed).plea);
-    expect([dry, way].sort()).toEqual(START_NEEDS.map((n) => n.plea).sort());
+    const met = [1, 3, 5].map((seed) => checkOpening(worldOf(seed, 128), seed).plea);
+    expect(met.sort()).toEqual(START_NEEDS.map((n) => n.plea).sort());
   });
 
   // At all three the effigy once stood in rainforest and hid behind it.

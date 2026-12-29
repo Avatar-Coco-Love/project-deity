@@ -10,7 +10,7 @@ import { FOG_HIDDEN } from '../fog';
 import { type NamedThings, idsAbove } from '../ids';
 
 /** Version of the saves this code writes. */
-export const SAVE_VERSION = 12;
+export const SAVE_VERSION = 13;
 
 /** A save as it comes from storage: nothing about its fields is known. */
 export type RawSave = Readonly<Record<string, unknown>>;
@@ -98,6 +98,11 @@ export const MIGRATIONS: MigrationTable = {
           done: GUIDE_STEPS,
           isWonSeen: (save['settlements'] as RawSave[]).some((s) => s['won'] !== null),
         },
+  }),
+  // M5-58: nobody was missing yet.
+  12: (save) => ({
+    ...save,
+    settlements: (save['settlements'] as RawSave[]).map((s) => ({ ...s, lost: null })),
   }),
 };
 

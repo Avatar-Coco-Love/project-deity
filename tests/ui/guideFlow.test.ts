@@ -12,12 +12,13 @@ import {
 } from '../../src/ui/guideFlow';
 import { HandRest, isPointing } from '../../src/ui/guideHand';
 import { HandFlow } from '../../src/ui/handFlow';
+import { prayerNotice } from '../../src/ui/personCard';
 import { powerOffers } from '../../src/ui/powers';
 import { begun, planOf, worldOf } from '../support/openingWorld';
 
-const world = worldOf('deity', 64);
-const plan = planOf(world, 'deity');
-const newGame = (): Sim => begun(world, 'deity', plan);
+const world = worldOf(3, 64);
+const plan = planOf(world, 3);
+const newGame = (): Sim => begun(world, 3, plan);
 const start = newGame().getView();
 const oda = start.believer as NonNullable<SimView['believer']>;
 const village = start.settlements[0] as SimView['settlements'][number];
@@ -66,6 +67,53 @@ const withEvent = (view: SimView, e: ChronicleEvent, more: Partial<SimView> = {}
   ...view,
   chronicle: { ...view.chronicle, events: [...view.chronicle.events, e] },
   ...more,
+});
+
+describe('somebody who is lost (M5-58)', () => {
+  const world = worldOf(1, 64);
+  const plan = planOf(world, 1);
+  const sim = begun(world, 1, plan);
+  const start = sim.getView();
+  const lost = start.settlements[0]?.lost;
+  const person = start.people.persons.find((p) => p.id === lost?.person);
+  if (!lost || !person) throw new Error('nobody is lost');
+  const { believer } = start;
+
+  it('is named and pointed at; in the hand the mark is at home; at last the answer is told', () => {
+    const { guide, frame, frames } = player();
+    frame(start, { card: { person: believer as typeof oda, story: null } });
+    expect(frames(300, start)).toContain(`prays for ${person.name}, who`);
+    expect(guide.line).toMatchObject({ target: { person: person.id }, powers: [] });
+    expect(frames(READ_MS + 300, start)).toMatch(new RegExp(`Find ${person.name}. Hold h`));
+    expect(guide.line).toMatchObject({ target: { person: person.id }, powers: [] });
+    sim.enqueue({ type: 'LiftPerson', person: person.id });
+    sim.tick();
+    expect(frames(300, sim.getView())).toContain(`Carry ${person.name} to the huts`);
+    expect(guide.line).toMatchObject({ target: { at: plan.place.home } });
+    // Let go too early: they are still to be brought home.
+    sim.enqueue({ type: 'SetDownPerson', position: null });
+    sim.tick();
+    expect(frames(300, sim.getView())).toContain('Find');
+    sim.enqueue({ type: 'LiftPerson', person: person.id });
+    sim.enqueue({ type: 'SetDownPerson', position: plan.place.home });
+    sim.tick();
+    expect(frames(300, sim.getView())).toContain(`You carried ${person.name} home`);
+    expect(guide.line).toMatchObject({ target: null });
+    expect(guide.saved.done).toContain('help');
+  });
+
+  it('who found home alone is told so, also when nobody prays for it any more', () => {
+    const sim = begun(world, 1, plan);
+    const { frame, frames } = player();
+    const notices: (string | undefined)[] = [];
+    sim.on('EventRecorded', ({ event }) => {
+      notices.push(prayerNotice(event, sim.getView())?.text);
+    });
+    frame(sim.getView(), { card: { person: believer as typeof oda, story: null } });
+    while (sim.getView().settlements[0]?.lost) sim.tick();
+    expect(frames(300, sim.getView())).toContain('found home alone, it was not your doing');
+    expect(notices).toContain(`${person.name} was lost and has found the way home.`);
+  });
 });
 
 describe('the first minutes (M5-45)', () => {

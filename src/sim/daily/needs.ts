@@ -19,6 +19,8 @@ export const Plea = {
   Water: Need.Thirst,
   /** A way to the water that somebody with full jars can go. */
   Way: 16,
+  /** Somebody of theirs who is out in the wild and does not find home (M5-58). */
+  Lost: 17,
 } as const;
 export type Plea = (typeof Plea)[keyof typeof Plea];
 export const MAX_PLEA = 63;

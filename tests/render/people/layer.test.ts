@@ -3,6 +3,7 @@ import { describe, expect, it } from 'vitest';
 import {
   PEOPLE_TRIANGLES,
   TAP_PERSON_PX,
+  type PeopleFrame,
   createPeopleLayer,
   focalPx,
   personPx,
@@ -48,6 +49,12 @@ const stand = (id: Whereabouts['id'], east: number, north: number): Whereabouts 
 /** Everyone in rows, 3 m apart. */
 const crowd = people.persons.map((p, i) => stand(p.id, 3 * (i % 15) - 21, 3 * Math.floor(i / 15)));
 
+interface FrameOptions extends Partial<Pick<PeopleFrame, 'inHand' | 'dt' | 'budget' | 'show'>> {
+  readonly up?: number;
+  readonly rate?: number;
+  readonly north?: number;
+}
+
 /** Ground 100 m high that rises by `slope` to the east. */
 function setup(slope = 0) {
   const drawnAt = (x: number, z: number): number => 1 + (100 + slope * Math.atan2(x, z) * M) / M;
@@ -69,7 +76,15 @@ function setup(slope = 0) {
   /** `rate` times real time, the camera `up` metres over the ground at (0, 0), looking down. */
   const frame = (
     whereabouts: readonly Whereabouts[],
-    { up = 60, dt = 1 / 60, rate = 1, budget = 1e6, show = true, north = 0 } = {},
+    {
+      up = 60,
+      dt = 1 / 60,
+      rate = 1,
+      budget = 1e6,
+      show = true,
+      north = 0,
+      ...more
+    }: FrameOptions = {},
   ): void => {
     tick += dt * 10 * rate;
     const c = at(0, north);
@@ -88,6 +103,7 @@ function setup(slope = 0) {
       dt,
       budget,
       show,
+      ...more,
     });
   };
   const array = (pool: number, name: string): Float32Array =>
@@ -349,6 +365,64 @@ describe('sizes on screen', () => {
     expect(Math.atan2(p.x, p.z) * M).toBeCloseTo(2, 3);
     frame([{ ...w, indoors: true, walk: { ...walk, path: [at(0)] } }], { up: 25 });
     expect(layer.placeOf(first.id, 20)).toBeNull();
+  });
+});
+
+describe('in the hand of the god (M5-58)', () => {
+  const w = stand(first.id, 0, 0);
+  const eastOf = ({ layer }: ReturnType<typeof setup>): number => {
+    const p = layer.placeOf(first.id, 0) as { x: number; z: number };
+    return Math.atan2(p.x, p.z) * M;
+  };
+  const held = (east: number, isDown = false) => ({
+    inHand: { person: first.id, at: at(east), isDown },
+    up: 60,
+    // Also while the world stands still.
+    rate: 0,
+  });
+
+  it('hangs over where the finger is, kicks, and comes down gently', () => {
+    const s = setup();
+    for (let i = 0; i < 60; i++) s.frame([w], { up: 60 });
+    expect(s.layer.airOf(first.id)).toBe(0);
+    s.frame([w], held(4));
+    expect(s.layer.airOf(first.id)).toBeLessThan(1);
+    for (let i = 0; i < 60; i++) s.frame([w], held(20));
+    expect(eastOf(s)).toBeCloseTo(20, 2);
+    const air = s.layer.airOf(first.id);
+    expect(air).toBeGreaterThan(1);
+    expect(air).toBeLessThan(7);
+    const phase = s.array(0, 'iMotion')[0] ?? s.array(1, 'iMotion')[0];
+    s.frame([w], held(20));
+    expect(s.array(0, 'iMotion')[0]).not.toBe(phase);
+    // Set down: a little lower with every frame, never at once.
+    let before = air;
+    for (let i = 0; i < 60; i++) {
+      s.frame([stand(first.id, 20, 0)], i < 10 ? held(20, true) : { rate: 0 });
+      const now = s.layer.airOf(first.id);
+      expect(now).toBeLessThanOrEqual(before);
+      expect(before - now).toBeLessThan(1.2);
+      before = now;
+    }
+    expect(before).toBe(0);
+  });
+
+  it('is seen although there is nothing they look at', () => {
+    const s = setup();
+    for (let i = 0; i < 60; i++) s.frame([{ ...w, faces: null }], { up: 60 });
+    const [x = 0, y = 0, z = 0] = s.array(0, 'iFacing');
+    expect(Math.hypot(x, y, z)).toBeCloseTo(1, 5);
+  });
+
+  it('put back far away fades in there, and nobody else is touched', () => {
+    const s = setup();
+    const other = stand(people.persons[1]?.id as Whereabouts['id'], 2, 0);
+    for (let i = 0; i < 60; i++) s.frame([w, other], { up: 60 });
+    for (let i = 0; i < 60; i++) s.frame([w, other], held(30));
+    s.frame([w, other], { rate: 0 });
+    expect(eastOf(s)).toBeCloseTo(0, 3);
+    expect(s.layer.airOf(first.id)).toBe(0);
+    expect(s.layer.airOf(other.id)).toBe(0);
   });
 });
 
