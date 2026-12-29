@@ -7,6 +7,8 @@ export const OPENING = {
   /** Start sites a village is looked for at; so many for a need that is hard to find. */
   sites: 24,
   sitesKnown: 200,
+  /** The sun stands at least so high there (sine), at the first look and so many ticks later. */
+  sun: { least: 0.3, ticks: 2 * TICKS_PER_HOUR },
   /** The village has always been there: since tick 0, days before the first look. */
   founded: 0,
   /** What everyone but the believer feels for a god they do not believe in. */

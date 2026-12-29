@@ -9,6 +9,7 @@ import { type Rng, createRng } from '../../shared/rng';
 import type { EntityId, SurfacePoint, Tick } from '../../shared/types';
 import { Biome } from '../../world/biomes';
 import type { World } from '../../world/worldQuery';
+import { sunDirection } from '../clock';
 import type { Plea } from '../daily';
 import { groundRefusal } from '../effigies';
 import { createWalkGround } from '../movement/ground';
@@ -70,6 +71,14 @@ const WOODS: readonly number[] = [Biome.Forest, Biome.Rainforest, Biome.Taiga];
 function openFirst(world: World, sites: readonly SurfacePoint[]): readonly SurfacePoint[] {
   const isWood = ({ x, y, z }: SurfacePoint): boolean => WOODS.includes(world.biomeAt(x, y, z));
   return [...sites.filter((p) => !isWood(p)), ...sites.filter(isWood)];
+}
+
+/** Where it is day and stays so for a while: a world does not open in the dark. All, if none is. */
+function byDay(sites: readonly SurfacePoint[], tick: Tick): readonly SurfacePoint[] {
+  const { least, ticks } = OPENING.sun;
+  const suns = [tick, tick + ticks].map(sunDirection);
+  const lit = sites.filter((p) => suns.every((s) => p.x * s.x + p.y * s.y + p.z * s.z >= least));
+  return lit.length > 0 ? lit : sites;
 }
 
 /** Where the effigy can stand at a village, the best of what a few looks find. */
@@ -197,7 +206,8 @@ export function needsInOrder(rng: Rng, needs: readonly StartNeed[] = START_NEEDS
 function planLoneBeliever({ world, seed, tick }: OpeningOptions): OpeningPlan | null {
   const rng = createRng(seed).fork('opening');
   let known: readonly SurfacePoint[] | null = null;
-  const sites = () => (known ??= openFirst(world, findStartSites(world, OPENING.sitesKnown)));
+  const sites = () =>
+    (known ??= openFirst(world, byDay(findStartSites(world, OPENING.sitesKnown), tick)));
   for (const need of needsInOrder(rng.fork('need'))) {
     const place = need.find({ world, sites, tick });
     const position = place && placeEffigy(world, place, rng.fork('effigy'));

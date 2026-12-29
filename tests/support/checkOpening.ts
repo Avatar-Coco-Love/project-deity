@@ -10,6 +10,8 @@ import {
   STRAW_LEVEL,
   type Sim,
   TICKS_PER_HOUR,
+  DEFAULT_START_TICK,
+  sunDirection,
   effigyRevealRadius,
   groundRefusal,
   isAdult,
@@ -49,9 +51,15 @@ export function checkOpening(world: World, seed: number): OpeningPlan {
   const plan = planOf(world, seed);
   const { effigy, place, group, believer: planned, plea } = plan;
   const at = effigy.position;
+  const tick0 = DEFAULT_START_TICK;
   // The effigy stands on ground that can bear one, outside the village and in reach of its people.
   expect(groundRefusal(world, at)).toBeNull();
   expect(world.slopeAt(at.x, at.y, at.z)).toBeLessThanOrEqual(EFFIGY_MAX_SLOPE);
+  // It is day at the first look, and an hour later (sine of the height of the sun).
+  for (const t of [tick0, tick0 + TICKS_PER_HOUR]) {
+    const s = sunDirection(t);
+    expect(at.x * s.x + at.y * s.y + at.z * s.z).toBeGreaterThan(0.2);
+  }
   const away = metres(at, place.home);
   expect(away).toBeGreaterThan(75);
   expect(away).toBeLessThan(155);

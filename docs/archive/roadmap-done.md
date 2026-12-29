@@ -498,7 +498,7 @@ Design: "Fog of war" and "Save system" in ARCHITECTURE.md; followers do not exis
   Cost: people budget; triangles and draw calls of the start view within the split; loading < 0.3 s more on the VM.
   Depends on: M5-31, M5-35, M5-36, M5-39 (all done). First form of M5-21.
   Done (2026-12-29): `src/sim/opening/`, "The opening" in [simulation](../systems/simulation.md); a village that does not believe and the measured ways to win it in [chronicle](../systems/chronicle.md); "Won" and "The way to the water" in [people](../systems/people.md); a dry summer in [weather](../systems/weather.md); the effigy of straw in [god-powers](../systems/god-powers.md). Save version 11.
-  Measured on seeds 49 to 72, played once after the tuning on 1 to 48: scripts win by love on 24 of 24 (46-90 minutes at 1x), by fear on 21 (40-104), by awe on 18 (58-117); one kind of wonder that hits nobody, or doing nothing, never. Over seeds 1 to 100 every world has a place, 9 of them with the way cut off. The village rank comes after 16 minutes at the earliest, mostly after 30.
+  Measured on seeds 49 to 72, played once after the tuning on 1 to 48 (and before five of those villages moved into daylight): scripts win by love on 24 of 24 (46-90 minutes at 1x), by fear on 21 (40-104), by awe on 18 (58-117); one kind of wonder that hits nobody, or doing nothing, never. Over seeds 1 to 100 every world has a place in daylight, 5 of them with the way cut off. The village rank comes after 16 minutes at the earliest, mostly after 30.
   Left over: hints, the marked place, the moment of winning (M5-45); the pace by hand on a phone (M5-41); the way cut off by land raised later; losing a village again (M5-15).
 
 ## Design tasks

@@ -123,7 +123,7 @@ describe('what is there, and how long the rest takes (M5-54)', () => {
 describe('where faith comes from (M5-38)', () => {
   const worship = (over: Partial<WorshipView> = {}): { readonly worship: WorshipView } => ({
     worship: {
-      ...{ praying: 0, visiting: 0, units: 80 * FAITH_UNITS, isNew: false },
+      ...{ praying: 0, visiting: 0, units: 80 * FAITH_UNITS, isNew: false, hasPrayed: true },
       next: [{ ticks: 4000, units: 80 * FAITH_UNITS, daily: 80 * FAITH_UNITS }],
       ...over,
     },
@@ -138,7 +138,9 @@ describe('where faith comes from (M5-38)', () => {
       'Worship: 31 pray now, +42 so far',
     );
     expect(worshipText(worship())).toBe('Worship: +80 at the last prayer');
-    expect(worshipText(worship({ units: 0, next: [] }))).toBe('Worship: nobody prays to you yet');
+    expect(worshipText(worship({ units: 0, next: [], hasPrayed: false }))).toBe(
+      'Worship: nobody prays to you yet',
+    );
   });
 
   it('names a lone believer at the effigy, and no faith where none has come (M5-40)', () => {
@@ -148,6 +150,8 @@ describe('where faith comes from (M5-38)', () => {
     expect(worshipText(worship({ praying: 1, visiting: 1, units: 2 * FAITH_UNITS }))).toBe(
       'Worship: 2 pray now, +2 so far',
     );
+    // They have gone, and no worship is over yet.
+    expect(worshipText(worship(first))).toBe('Worship: nobody is praying right now');
     // Outside the hour the last worship is over.
     expect(worshipText(worship({ visiting: 1 }))).toBe('Worship: 1 prays now');
   });

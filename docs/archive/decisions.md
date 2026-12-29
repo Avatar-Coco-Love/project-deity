@@ -402,7 +402,7 @@ Record decisions here as they are made. Format: `YYYY-MM-DD - decision - reason`
 - 2026-12-29 - M5-40 only love and awe drive the doubt out - or fear, which spreads fastest, would feed itself.
 - 2026-12-29 - M5-40 the summer stays dry around the first village for 6.5 days, in the weather itself - real rain ended the need on the first days of many worlds, and with it the way of love.
 - 2026-12-29 - M5-40 the believer prays every morning at the effigy while the village does not believe - three days between two prayers were half the time of the opening.
-- 2026-12-29 - M5-40 the cut-off way is looked for first and is still rare (9 of 100 seeds) - places where steep ground bars the water and one dab opens it are few; more search costs loading time.
+- 2026-12-29 - M5-40 the cut-off way is looked for first and is still rare (5 of 100 seeds) - places where steep ground bars the water and one dab opens it are few; more search costs loading time.
 - 2026-12-29 - M5-40 a village is cut off only if it begins so, not by land raised later - that would need the way of every village after every dab, and a design of its own.
 - 2026-12-29 - M5-40 open country before woods for the first village - in rainforest neither effigy nor village can be seen from as low as a whisper is.
 - 2026-12-29 - M5-40 no village rank before a second worship in a village that did not believe - the first answered prayer opened it after 7 minutes.
@@ -412,3 +412,4 @@ Record decisions here as they are made. Format: `YYYY-MM-DD - decision - reason`
 - 2026-12-29 - M5-40 at most a fifth of the grown-ups of the first village doubt by nature - with a quarter and more hardly any way won it, and the player cannot know why.
 - 2026-12-29 - M5-40 balance is tuned on some seeds and shown on others that are played once - the first table was of the seeds it was tuned on, and fresh ones were clearly worse.
 - 2026-12-29 - M5-40 whoever prays at the effigy lets meals wait - in a village without water the believer missed the one hour of the day that counts.
+- 2026-12-29 - M5-40 a world opens only where it is day and stays so for two hours - three of 100 seeds began at night and more at dusk, as the search for a cut-off way went on to sites on the dark side.

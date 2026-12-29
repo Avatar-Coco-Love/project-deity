@@ -80,12 +80,13 @@ const PRAYER_TICKS = 880;
 
 /** What people give, in one line: `Worship: 31 pray now, +42 so far`; who only prays gives nothing. */
 export function worshipText({ worship }: Pick<FaithView, 'worship'>): string {
-  const { praying, visiting, units } = worship;
+  const { praying, visiting, units, hasPrayed } = worship;
   const all = praying + visiting;
   const who = `Worship: ${all} ${all === 1 ? 'prays' : 'pray'} now`;
   const amount = `+${formatFaith(units / FAITH_UNITS)}`;
   if (all > 0) return praying > 0 && units >= FAITH_UNITS ? `${who}, ${amount} so far` : who;
-  return units > 0 ? `Worship: ${amount} at the last prayer` : 'Worship: nobody prays to you yet';
+  if (units > 0) return `Worship: ${amount} at the last prayer`;
+  return hasPrayed ? 'Worship: nobody is praying right now' : 'Worship: nobody prays to you yet';
 }
 
 /** `Next prayer in about 9 min`; null: they pray now, never did, or time stands still. */

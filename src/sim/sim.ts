@@ -214,6 +214,8 @@ export interface WorshipView {
   readonly visiting: number;
   /** What the worship that goes on, or else the last one, has brought so far, in `FAITH_UNITS`ths. */
   readonly units: number;
+  /** Somebody has prayed to the god at some time: the first believer has, before the first look. */
+  readonly hasPrayed: boolean;
   /** People live there, but no worship is over that would tell what they give: `next` is empty. */
   readonly isNew: boolean;
   /**
@@ -570,6 +572,7 @@ export function createSim(options: SimOptions = {}): Sim {
       praying,
       visiting,
       units: worship.worships.reduce((sum, w) => sum + worshipUnits(w.points), 0),
+      hasPrayed: believer !== null || worship.worships.length > 0,
       isNew: places.length > 0 && next.length === 0,
       next: Object.freeze(next),
     });
