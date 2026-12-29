@@ -381,50 +381,81 @@ describe('Faith', () => {
     expect(textOf(lost)).toContain('Has forgotten the story you followed. The trail ends here.');
   });
 
-  it('tells of each prayer what came of it', () => {
-    const prayed = (n: number, days: number) =>
+  describe('prayers', () => {
+    const DAY = TICKS_PER_DAY;
+    /** So many days ago, for rain if nothing else is said. */
+    const prayed = (n: number, days: number, need: Plea = Plea.Water, village = 1) =>
       event(n, {
-        ...{ kind: EventKind.Prayed, by: Author.People, tick: NOW - days * TICKS_PER_DAY },
-        ...{ who: [pid(1), pid(1)], numbers: [Plea.Water] },
+        ...{ kind: EventKind.Prayed, by: Author.People, tick: NOW - days * DAY },
+        ...{ who: [pid(1), pid(village)], numbers: [need] },
       });
-    const rain = event(3, {
-      ...{ kind: EventKind.Rain, who: [pid(1)], numbers: [50], cause: eid(2) },
-    });
-    const p = person(1, { history: [eid(1), eid(2), eid(4)] });
-    const view = viewOf([p], {
-      events: [prayed(1, 9), prayed(2, 3), rain, prayed(4, 0)],
-      prayers: [
-        {
-          event: eid(4),
-          until: NOW + 1,
-          person: pid(1),
-          settlement: pid(1),
-          need: Plea.Water,
-          since: NOW,
-        },
-      ] as never,
-    });
-    const said = group(sheetOf(1, 'faith', view), 'Prayers for help')?.map((x) => x[0]);
-    expect(said?.[0]).toMatch(/^Prays to you for rain\. Rain over the village \(\d+ faith\)/);
-    expect(said?.[1]).toBe('Prayed to you for rain 3 days ago, and it came.');
-    // The rain came long after the first one, for the second.
-    expect(said?.[2]).toBe('Prayed to you for rain a year ago, and nothing came.');
-  });
+    const rain = (n: number, days: number, cause: number | null) =>
+      event(n, {
+        ...{ kind: EventKind.Rain, who: [pid(1)], numbers: [50], tick: NOW - days * DAY },
+        cause: cause === null ? null : eid(cause),
+      });
+    const unanswered = (n: number, days: number, cause: number, who = 1) =>
+      event(n, {
+        ...{ kind: EventKind.PrayerUnanswered, by: Author.Nature, tick: NOW - days * DAY },
+        ...{ who: [pid(who), pid(1)], numbers: [Plea.Water], cause: eid(cause) },
+      });
+    /** What is said of the prayers of 1, the first first: `-` if not what came of it. */
+    const ends = (events: readonly ChronicleEvent[], open: readonly number[] = []) => {
+      const own = events.filter((e) => e.kind === EventKind.Prayed && e.who[0] === 1);
+      const prayers = open.map((n) => ({ event: eid(n), until: NOW + 1 })) as never;
+      const p = person(1, { history: own.map((e) => e.id) });
+      const rows = group(sheetOf(1, 'faith', viewOf([p], { events, prayers })), 'Prayers for help');
+      return (rows ?? []).reverse().map(([text]) => {
+        if (/^Prays to you/.test(text ?? '')) return 'open';
+        const said = /^Prayed to you for \w+ [^,]*?(?:, and (it|nothing) came)?\.$/.exec(
+          text ?? '',
+        );
+        expect(said).not.toBeNull();
+        return said?.[1] ?? '-';
+      });
+    };
 
-  it('does not take the answer to one prayer for the answer to another', () => {
-    const prayed = (n: number, need: Plea) =>
-      event(n, {
-        ...{ kind: EventKind.Prayed, by: Author.People, tick: NOW - 3 * TICKS_PER_DAY },
-        ...{ who: [pid(1), pid(1)], numbers: [need] },
-      });
-    const rain = event(3, { kind: EventKind.Rain, who: [pid(1)], numbers: [50], cause: eid(1) });
-    const p = person(1, { history: [eid(1), eid(2)] });
-    const view = viewOf([p], { events: [prayed(1, Plea.Water), prayed(2, Plea.Wood), rain] });
-    const said = group(sheetOf(1, 'faith', view), 'Prayers for help')?.map((x) => x[0]);
-    expect(said).toEqual([
-      'Prayed to you for firewood 3 days ago, and nothing came.',
-      'Prayed to you for rain 3 days ago, and it came.',
-    ]);
+    it('tells that one is open, was answered or was not', () => {
+      expect(ends([prayed(1, 0)], [1])).toEqual(['open']);
+      expect(ends([prayed(1, 3), rain(2, 2.5, 1)])).toEqual(['it']);
+      expect(ends([prayed(1, 3), unanswered(2, 2, 1)])).toEqual(['nothing']);
+      const view = viewOf([person(1, { history: [eid(1)] })], { events: [prayed(1, 0)] });
+      const open = { ...view, prayers: [{ event: eid(1) }] as never };
+      const [text] = group(sheetOf(1, 'faith', open), 'Prayers for help')?.[0] ?? [];
+      expect(text).toMatch(/^Prays to you for rain\. Rain over the village \(\d+ faith\)/);
+    });
+
+    it('has one rain answer all that were open for it, though it names only the first', () => {
+      expect(ends([prayed(1, 3), prayed(2, 2.2), rain(3, 2.1, 1)])).toEqual(['it', 'it']);
+      // The first may be that of somebody else, or forgotten.
+      const other = { ...prayed(1, 3), who: [pid(2), pid(1)] };
+      expect(ends([other, prayed(2, 2.2), rain(3, 2.1, 1)])).toEqual(['it']);
+      expect(ends([prayed(2, 2.2), rain(3, 2.1, null)])).toEqual(['it']);
+    });
+
+    it('tells each of two apart: the day of one went by before help came to the other', () => {
+      const events = [prayed(1, 3), prayed(2, 2.2), unanswered(3, 2, 1), rain(4, 1.9, 2)];
+      expect(ends(events)).toEqual(['nothing', 'it']);
+      // Somebody else's went unanswered at the same time.
+      expect(ends([prayed(1, 3), prayed(2, 3), rain(4, 2.5, 1), unanswered(5, 1, 2, 2)])).toEqual([
+        ...['it', 'nothing'],
+      ]);
+    });
+
+    it('takes nothing for an answer that was for another need or another village', () => {
+      const both = [prayed(1, 3), prayed(2, 3, Plea.Wood), rain(3, 2.5, 1)];
+      expect(ends(both)).toEqual(['it', '-']);
+      expect(ends([prayed(1, 3, Plea.Water, 2), rain(3, 2.5, null)])).toEqual(['-']);
+    });
+
+    it('says only that they prayed if the records do not tell', () => {
+      expect(ends([prayed(1, 9)])).toEqual(['-']);
+      // The rain came long after its day was over.
+      expect(ends([prayed(1, 9), prayed(2, 3), rain(3, 2.9, 2)])).toEqual(['-', 'it']);
+      // At the very end of the day: before or after it was over?
+      expect(ends([prayed(1, 3), rain(3, 2, null)])).toEqual(['-']);
+      expect(ends([prayed(1, 3), rain(3, 2, 1)])).toEqual(['it']);
+    });
   });
 
   it('names no reason for a feeling they do not have', () => {

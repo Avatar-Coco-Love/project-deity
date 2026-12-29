@@ -512,7 +512,13 @@ describe('prayers (M5-38)', () => {
     expect(prayerOf({ events: [dry, prayed, rain] })).toMatch(
       /^Prayed to you for rain .*, and it came\.$/,
     );
-    expect(prayerOf({ events: [dry, prayed] })).toMatch(/, and nothing came\.$/);
+    const over = land(4, {
+      ...{ kind: EventKind.PrayerUnanswered, by: Author.Nature, at: null },
+      ...{ who: [pid(1), pid(1)], numbers: [Need.Thirst], cause: prayed.id },
+    });
+    expect(prayerOf({ events: [dry, prayed, over] })).toMatch(/, and nothing came\.$/);
+    // Nobody remembers what came of it.
+    expect(prayerOf({ events: [dry, prayed] })).toMatch(/^Prayed to you for rain [^,]*\.$/);
     const old = { ...prayed, tick: NOW - 4 * TICKS_PER_DAY };
     expect(prayerOf({ events: [dry, old] })).toBeUndefined();
   });

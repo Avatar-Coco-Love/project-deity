@@ -624,12 +624,8 @@ function faithTab(
       rows:
         prayers.length === 0
           ? [{ text: 'None that is remembered.' }]
-          : prayers.map((own, i) => {
-              const next = prayers
-                .slice(0, i)
-                .reverse()
-                .find((p) => p.numbers[0] === own.numbers[0]);
-              const { mark, text } = toldPrayer(own, person, view, next?.id ?? null);
+          : prayers.map((own) => {
+              const { mark, text } = toldPrayer(own, view);
               return { text, ...(mark !== undefined && { mark }) };
             }),
     },

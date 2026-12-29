@@ -9,7 +9,6 @@ import { type ChronicleEvent, type EventId, EventKind } from '../shared/chronicl
 import { localPlane } from '../shared/localPlane';
 import { PRAYER_SIGN, type SignMark } from '../shared/readingMarks';
 import { type EntityId, type SurfacePoint, type Tick, assertNever } from '../shared/types';
-import { isAnswerTo } from '../sim/beliefs';
 import { findEvent } from '../sim/chronicle';
 import { TICKS_PER_DAY, TICKS_PER_YEAR, dayOf } from '../sim/clock';
 import {
@@ -47,7 +46,7 @@ import {
 } from '../sim/people';
 import type { Settlement } from '../sim/settlements';
 import type { SimView } from '../sim/sim';
-import { prayedFor } from '../sim/worship';
+import { outcomeOf, prayedFor } from '../sim/worship';
 import type { InspectorRow } from './inspectorFormat';
 import { POWERS } from './powers';
 import type { SaveNotice } from './saveText';
@@ -388,43 +387,27 @@ export function prayersOf(
 /** What somebody prays for, or what came of their last prayer; null: nothing of late (M5-38). */
 function prayerLine(person: Person, view: CardView): CardLine | null {
   const [own] = prayersOf(person, view);
-  return own && view.tick - own.tick <= PRAYER_TOLD_TICKS ? toldPrayer(own, person, view) : null;
+  return own && view.tick - own.tick <= PRAYER_TOLD_TICKS ? toldPrayer(own, view) : null;
 }
 
-/** One of `prayersOf`: what for, and what would help or what came of it. */
+/** One of `prayersOf`: what for, and what would help or what came of it, as far as that is known. */
 export function toldPrayer(
   own: ChronicleEvent,
-  person: Person,
-  { chronicle, prayers, tick }: CardView,
-  /** Their next prayer for the same: what came after it answered that one. */
-  next: EventId | null = null,
+  { chronicle, prayers, tick }: Pick<CardView, 'chronicle' | 'prayers' | 'tick'>,
 ): CardLine {
-  const find = (id: EventId) => findEvent(chronicle, id);
   const need = own.numbers[0] as Plea;
   const what = ASKS_FOR[need] ?? 'help';
-  const line = (text: string): CardLine => ({
+  const outcome = outcomeOf(own, chronicle, prayers);
+  const end =
+    outcome === 'came' ? ', and it came' : outcome === 'nothing' ? ', and nothing came' : '';
+  return {
     label: '',
     mark: prayedFor(need)?.sign ?? PRAYER_SIGN,
-    text,
-  });
-  if (prayers.some((p) => p.event === own.id)) {
-    return line(`Prays to you for ${what}.${helpText(need)}`);
-  }
-  const when = agoText(own.tick, tick);
-  // An event names the first prayer it answered: one for the same need answers all of them.
-  const isForThis = (cause: EventId): boolean => {
-    const first = find(cause);
-    return first?.kind === EventKind.Prayed && first.numbers[0] === need;
+    text:
+      outcome === 'open'
+        ? `Prays to you for ${what}.${helpText(need)}`
+        : `Prayed to you for ${what} ${agoText(own.tick, tick)}${end}.`,
   };
-  const came = chronicle.events.some(
-    (e) =>
-      e.cause !== null &&
-      isForThis(e.cause) &&
-      e.id > own.id &&
-      (next === null || e.id < next) &&
-      isAnswerTo(e, person, find),
-  );
-  return line(`Prayed to you for ${what} ${when}, and ${came ? 'it came' : 'nothing came'}.`);
 }
 
 /** Who prays for what in a settlement, for its card (M5-38); empty: nobody does. */

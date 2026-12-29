@@ -14,7 +14,7 @@ import {
   WOOD_SIGN,
 } from '../../shared/readingMarks';
 import type { EntityId, SurfacePoint, Tick } from '../../shared/types';
-import { type Chronicle, findEvent } from '../chronicle';
+import { type Chronicle, eventInfo, findEvent } from '../chronicle';
 import { NEEDS, Need, type Needs, Plea } from '../daily';
 import { Resource, type SettlementView } from '../settlements';
 import { mealUnits } from '../settlements/resources';
@@ -147,4 +147,38 @@ export function readPrayers(raw: unknown, chronicle: Chronicle, now: Tick): read
       return openPrayerOf(event, until) ?? fail();
     }),
   );
+}
+
+/**
+ * What became of a prayer (M5-09). `came`: something that answers it has come, whoever sent it;
+ * `nothing`: its day went by. Null: the records do not tell any more.
+ */
+export type PrayerOutcome = 'open' | 'came' | 'nothing' | null;
+
+/**
+ * There are two ways for a prayer to close, both in `system.ts`. Any event that answers its need in
+ * its settlement closes all that are open there, though it names only the first of them as its cause;
+ * so it answered this one if it came within its day. Else that day ends with `PrayerUnanswered`, whose
+ * cause is this one. Nobody takes a prayer back, and a second one does not replace the first.
+ */
+export function outcomeOf(
+  own: ChronicleEvent,
+  { events }: Pick<Chronicle, 'events'>,
+  prayers: readonly Pick<OpenPrayer, 'event'>[],
+): PrayerOutcome {
+  if (prayers.some((p) => p.event === own.id)) return 'open';
+  const [settlement, need] = [own.who[1], own.numbers[0]];
+  const until = own.tick + PRAYER.openTicks;
+  let hasCome = false;
+  for (const e of events) {
+    if (e.id <= own.id) continue;
+    if (e.kind === EventKind.PrayerUnanswered) {
+      if (e.cause === own.id) return 'nothing';
+      continue;
+    }
+    if (eventInfo(e.kind).answers !== need || e.who[0] !== settlement) continue;
+    // In its last tick it may have been over already: then only its name on the answer is a proof.
+    hasCome ||= e.tick < until || e.cause === own.id;
+  }
+  return hasCome ? 'came' : null;
 }
