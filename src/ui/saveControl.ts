@@ -12,7 +12,13 @@ export interface SaveControl {
    * `playing`: there is a world to leave; `free`: nothing else needs the place of the card;
    * `notice`: what to tell, or null.
    */
-  update(playing: boolean, free: boolean, notice: SaveNotice | null): void;
+  update(
+    playing: boolean,
+    free: boolean,
+    notice: SaveNotice | null,
+    /** The card of a person that is open: the notice keeps clear of its buttons (M5-09). */
+    card?: 'small' | 'full' | null,
+  ): void;
   dispose(): void;
 }
 
@@ -24,6 +30,8 @@ export interface SaveControlOptions {
   /** After such a failure: a new world without saving. */
   readonly onPlayUnsaved: () => void;
   readonly onReload: () => void;
+  /** The player closed a notice. */
+  readonly onDismiss: (notice: string) => void;
   /** The player keeps this world: the question is gone. */
   readonly onCancel: () => void;
   /** Where the button goes. */
@@ -145,14 +153,11 @@ export function createSaveControl(
   note.setAttribute('role', 'status');
   Object.assign(note.style, {
     position: 'fixed',
-    left: 'calc(env(safe-area-inset-left, 0px) + 10px)',
-    width: 'min(calc(100vw - 20px), 380px)',
     boxSizing: 'border-box',
     alignItems: 'center',
     gap: '6px',
     padding: '4px 4px 4px 12px',
     borderRadius: '12px',
-    background: 'rgba(11, 13, 23, 0.82)',
     color: '#e8eaf6',
     font: `400 13px/1.3 ${FONT}`,
     // Over the perf panel.
@@ -172,6 +177,7 @@ export function createSaveControl(
   });
   const dismiss = button('\u00d7', 'save-dismiss', () => {
     closed = said.textContent;
+    options.onDismiss(closed);
   });
   dismiss.setAttribute('aria-label', 'Close');
   Object.assign(dismiss.style, { background: 'transparent', font: `400 22px/1 ${FONT}` });
@@ -181,18 +187,33 @@ export function createSaveControl(
 
   // Below the faith readout; held upright also below the legend of an overlay (top right).
   const upright = window.matchMedia('(max-width: 600px)');
+  let beside: 'small' | 'full' | null = null;
   const place = (): void => {
-    note.style.top = `calc(env(safe-area-inset-top, 0px) + ${upright.matches ? 144 : 60}px)`;
+    const inset = (side: string, px: number): string =>
+      `calc(env(safe-area-inset-${side}, 0px) + ${px}px)`;
+    // Upright over the tabs of the sheet, sideways on the right of what is open.
+    const isOverTabs = upright.matches && beside === 'full';
+    const leftPx = upright.matches || !beside ? 10 : beside === 'full' ? 460 : 400;
+    note.style.top = isOverTabs ? 'auto' : inset('top', upright.matches ? 144 : 60);
+    note.style.bottom = isOverTabs ? inset('bottom', 60) : 'auto';
+    // On the sheet it has to stand out from the text under it.
+    note.style.background = isOverTabs ? 'rgb(44, 48, 72)' : 'rgba(11, 13, 23, 0.82)';
+    note.style.left = inset('left', leftPx);
+    note.style.width = `min(calc(100vw - ${leftPx + 10}px), 380px)`;
   };
   place();
   upright.addEventListener('change', place);
 
   let shown = '';
   return {
-    update(playing, free, notice) {
+    update(playing, free, notice, card = null) {
+      if (card !== beside) {
+        beside = card;
+        place();
+      }
       const visible = playing && free;
       const told = notice && notice.text !== closed ? notice : null;
-      if (!notice) closed = null;
+      if (notice?.text !== closed) closed = null;
       const key = `${playing} ${visible} ${told?.text ?? ''}`;
       if (key === shown) return;
       shown = key;

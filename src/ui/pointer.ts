@@ -1,6 +1,7 @@
 /**
- * Points at what the guidance speaks of (M5-45), or at whom the open card is about (M5-09): a mark over it in the world, or while it is out of
- * view an arrow at the edge of the screen, which leads there with a tap. `pointAt` is pure and
+ * Points at what the guidance speaks of (M5-45), or at whom the open card is about (M5-09): a mark over
+ * it in the world, or while it is out of view an arrow at the edge of the screen, which leads there
+ * with a tap. `pointAt` is pure and
  * tested; the DOM is thin and written only when something moved.
  */
 
@@ -35,10 +36,29 @@ export interface Room {
  * full sheet does on a phone held upright. From the left inset on, so that an arrow just clears it.
  */
 export function cardRoom(isFull: boolean, width: number, height: number): Room | null {
-  if (width <= 600) return isFull ? null : { width, height: 0.38 * height };
+  const small = Math.max(0.38 * height, Math.min(280, height - CARD_BOTTOM_PX - 64));
+  if (width <= 600) return isFull ? null : { width, height: small };
   return isFull
     ? { width: 444, height: Infinity, isAside: true }
-    : { width: 384, height: Math.max(0.38 * height, Math.min(280, height - 90)), isAside: true };
+    : { width: 384, height: small, isAside: true };
+}
+
+/** Whoever is shown stands so far over the card, and has so much room beside it (CSS px). */
+const STAND_PX = 26;
+
+/**
+ * Where the camera shows whom the small card is about (-1 to 1, right and up); null: in the middle,
+ * where the card leaves them in view.
+ */
+export function clearSpot(width: number, height: number): Point | null {
+  const room = cardRoom(false, width, height);
+  if (!room) return null;
+  if (room.isAside) {
+    const edge = POINTER_INSETS.left - ARROW_PX / 2 + room.width;
+    return width / 2 >= edge + STAND_PX ? null : { x: edge / width, y: 0 };
+  }
+  const feet = height - CARD_BOTTOM_PX - room.height - STAND_PX;
+  return feet >= height / 2 - STAND_PX ? null : { x: 0, y: 1 - (2 * feet) / height };
 }
 
 /** So far over the head of a person, clear of the drop of a prayer (CSS px). */

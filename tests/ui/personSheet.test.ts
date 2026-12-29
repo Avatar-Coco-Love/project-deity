@@ -31,7 +31,7 @@ import {
   generateGroup,
   standing,
 } from '../../src/sim';
-import { type CardView, SHEET_TABS, type SheetTab } from '../../src/ui/personCard';
+import { type CardView, SHEET_TABS, type SheetTab, agoText } from '../../src/ui/personCard';
 import { type PersonSheet, type SheetOptions, openSheet } from '../../src/ui/personSheet';
 import { HIDDEN_STORY, HIDDEN_TRUTH, factText } from '../../src/ui/storyText';
 import { fastExpect } from '../support/fastExpect';
@@ -411,9 +411,74 @@ describe('Faith', () => {
     expect(said?.[2]).toBe('Prayed to you for rain a year ago, and nothing came.');
   });
 
+  it('does not take the answer to one prayer for the answer to another', () => {
+    const prayed = (n: number, need: Plea) =>
+      event(n, {
+        ...{ kind: EventKind.Prayed, by: Author.People, tick: NOW - 3 * TICKS_PER_DAY },
+        ...{ who: [pid(1), pid(1)], numbers: [need] },
+      });
+    const rain = event(3, { kind: EventKind.Rain, who: [pid(1)], numbers: [50], cause: eid(1) });
+    const p = person(1, { history: [eid(1), eid(2)] });
+    const view = viewOf([p], { events: [prayed(1, Plea.Water), prayed(2, Plea.Wood), rain] });
+    const said = group(sheetOf(1, 'faith', view), 'Prayers for help')?.map((x) => x[0]);
+    expect(said).toEqual([
+      'Prayed to you for firewood 3 days ago, and nothing came.',
+      'Prayed to you for rain 3 days ago, and it came.',
+    ]);
+  });
+
+  it('names no reason for a feeling they do not have', () => {
+    const p = person(1, { feelings: { love: 0, fear: 0, awe: 0.4 } });
+    const rows = rowsOf(sheetOf(1, 'faith', viewOf([p])));
+    expect(rows.slice(1, 4).every((r) => r.text === 'None' && r.note === undefined)).toBe(true);
+  });
+
   it('says of the small that they are too young', () => {
     const small = person(1, { birth: NOW - TICKS_PER_YEAR });
     expect(textOf(sheetOf(1, 'faith', viewOf([small])))).toContain('Too young to wonder');
+  });
+});
+
+describe('years', () => {
+  const YEARS = /(\d+|A|a) years? ago/;
+  const yearsIn = (text = ''): number => {
+    const found = YEARS.exec(text)?.[1];
+    return found === undefined ? 0 : /a/i.test(found) ? 1 : Number(found);
+  };
+
+  it('agree with every age, at any time of day', { timeout: 60_000 }, () => {
+    for (let seed = 0; seed < 12; seed++) {
+      const tick = NOW + Math.round((seed / 12) * TICKS_PER_DAY);
+      const { people, events } = generateGroup({ seed, tick });
+      const view: CardView = {
+        ...viewOf(people.persons),
+        ...{ tick, people, chronicle: { nextId: eid(5000), events } },
+      };
+      for (const p of [...people.persons, ...people.dead]) {
+        const rows = rowsOf(sheetOf(p.id, 'life', view));
+        const years = Math.floor((tick - p.birth) / TICKS_PER_YEAR);
+        fastExpect(yearsIn(rows.at(-1)?.note)).toBe(years);
+        for (const { note = '' } of rows) {
+          const age = Number(/at the age of (\d+)/.exec(note)?.[1] ?? 0);
+          fastExpect(age + yearsIn(note) <= years).toBe(true);
+        }
+        const children = people.persons.filter((c) => c.parents.some((id) => id === p.id));
+        for (const child of 'death' in p ? [] : children) {
+          const age = Math.floor((tick - child.birth) / TICKS_PER_YEAR);
+          const said = rows.filter((r) => r.text.endsWith(` ${child.name} was born.`));
+          fastExpect(said.some((r) => yearsIn(r.note) === age)).toBe(true);
+        }
+      }
+    }
+  });
+
+  it('are days by the calendar until a whole one has passed', () => {
+    const midnight = 40 * TICKS_PER_DAY;
+    expect(agoText(midnight - 1, midnight)).toBe('yesterday');
+    expect(agoText(midnight, midnight + TICKS_PER_DAY - 1)).toBe('today');
+    expect(agoText(midnight + 9 - TICKS_PER_YEAR, midnight)).toMatch(/^\d+ days ago$/);
+    expect(agoText(midnight - TICKS_PER_YEAR, midnight)).toBe('a year ago');
+    expect(agoText(midnight + 1 - 2 * TICKS_PER_YEAR, midnight)).toBe('a year ago');
   });
 });
 
@@ -539,5 +604,9 @@ describe('the fog', () => {
     expect(textOf(now)).not.toMatch(/hungry|cold/i);
     expect(textOf(sheetOf(1, 'body', view))).not.toMatch(/arm|Lost/);
     expect(textOf(sheetOf(1, 'mind', view))).toContain('Like most people.');
+    // Nor whether they have lost their way.
+    const lost = { ...away, doing: { act: Act.Astray, block: Block.Free, why: null } };
+    const astray = viewOf([hurt], { whereabouts: [lost], fog: FOG });
+    expect(textOf(sheetOf(1, 'now', astray))).toBe(textOf(now));
   });
 });

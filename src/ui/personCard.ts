@@ -8,10 +8,10 @@
 import { type ChronicleEvent, type EventId, EventKind } from '../shared/chronicle';
 import { localPlane } from '../shared/localPlane';
 import { PRAYER_SIGN, type SignMark } from '../shared/readingMarks';
-import { type EntityId, type SurfacePoint, assertNever } from '../shared/types';
+import { type EntityId, type SurfacePoint, type Tick, assertNever } from '../shared/types';
 import { isAnswerTo } from '../sim/beliefs';
 import { findEvent } from '../sim/chronicle';
-import { TICKS_PER_DAY, YEAR_LENGTH_DAYS, dayOf } from '../sim/clock';
+import { TICKS_PER_DAY, TICKS_PER_YEAR, dayOf } from '../sim/clock';
 import {
   ACTS,
   Act,
@@ -258,12 +258,16 @@ export function heaviestBelief(
   return heaviest;
 }
 
-export function agoText(days: number): string {
+/**
+ * Days by the calendar, but years as they passed, like ages: who is 33 was born 33 years ago.
+ */
+export function agoText(then: Tick, now: Tick): string {
+  const years = Math.floor((now - then) / TICKS_PER_YEAR);
+  if (years >= 1) return years === 1 ? 'a year ago' : `${years} years ago`;
+  const days = dayOf(now) - dayOf(then);
   if (days <= 0) return 'today';
   if (days === 1) return 'yesterday';
-  if (days < YEAR_LENGTH_DAYS) return `${days} days ago`;
-  const years = Math.floor(days / YEAR_LENGTH_DAYS);
-  return years === 1 ? 'a year ago' : `${years} years ago`;
+  return `${days} days ago`;
 }
 
 const WINDS = [
@@ -307,7 +311,7 @@ export function truthText(
   if (isEventHidden(event, view.fog)) return HIDDEN_TRUTH;
   const { at } = event;
   const where = at && home ? whereText({ x: at[0], y: at[1], z: at[2] }, home) : null;
-  const when = agoText(dayOf(view.tick) - dayOf(event.tick));
+  const when = agoText(event.tick, view.tick);
   const place = capital([where, when].filter((x) => x !== null).join(', '));
   const cause = event.cause === null ? undefined : findEvent(view.chronicle, event.cause);
   const asked =
@@ -406,10 +410,16 @@ export function toldPrayer(
   if (prayers.some((p) => p.event === own.id)) {
     return line(`Prays to you for ${what}.${helpText(need)}`);
   }
-  const when = agoText(dayOf(tick) - dayOf(own.tick));
+  const when = agoText(own.tick, tick);
+  // An event names the first prayer it answered: one for the same need answers all of them.
+  const isForThis = (cause: EventId): boolean => {
+    const first = find(cause);
+    return first?.kind === EventKind.Prayed && first.numbers[0] === need;
+  };
   const came = chronicle.events.some(
     (e) =>
       e.cause !== null &&
+      isForThis(e.cause) &&
       e.id > own.id &&
       (next === null || e.id < next) &&
       isAnswerTo(e, person, find),
@@ -509,7 +519,7 @@ function deadCard(dead: Dead, step: Step & { at: 'person' }, view: CardView): Pe
     lines: [
       {
         label: 'Died',
-        text: `At the age of ${ageAt(dead, dead.death)}, ${agoText(dayOf(view.tick) - dayOf(dead.death))}`,
+        text: `At the age of ${ageAt(dead, dead.death)}, ${agoText(dead.death, view.tick)}`,
       },
       { label: 'Cause', text: capital(DEATH_CAUSE_NAMES[dead.cause]) },
       { label: 'Believed', text: `Nobody can ask ${them} any more.${trail}` },
@@ -591,8 +601,8 @@ export function openCard(step: Step, view: CardView): OpenCard | null {
 
 /** Where `Back` leads: `Oda`, `people`. */
 export function stepName(step: Step, { people }: Pick<CardView, 'people'>): string {
-  if (step.at === 'favourites') return 'favourites';
-  return step.at === 'people' ? 'people' : (findKin(people, step.id)?.name ?? 'someone');
+  if (step.at === 'favourites') return 'Favourites';
+  return step.at === 'people' ? 'People' : (findKin(people, step.id)?.name ?? 'someone');
 }
 
 /** Stories on the card of a settlement: the heaviest. */
@@ -655,7 +665,7 @@ export function villageBeliefRows(
         .map(({ words, share }) => `${share === 0 ? 'under 1' : share}% ${words}`);
       const hidden = isEventHidden(event, fog);
       const story = hidden ? HIDDEN_STORY : toldText(event, 0, people);
-      const when = hidden ? '' : ` (${agoText(day - dayOf(event.tick))})`;
+      const when = hidden ? '' : ` (${agoText(event.tick, tick)})`;
       return {
         label: i === 0 ? label : '',
         value: `\u201c${story}\u201d${when}\n${parts.join(', ')}`,

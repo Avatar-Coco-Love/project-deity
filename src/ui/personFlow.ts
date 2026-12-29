@@ -27,6 +27,9 @@ export interface ShownCard {
   readonly turned: boolean;
 }
 
+/** So many cards lead back; older ones are forgotten. */
+const MAX_WAY_BACK = 50;
+
 export class PersonFlow {
   readonly #isDeveloper: () => boolean;
   #steps: Step[] = [];
@@ -120,7 +123,8 @@ export class PersonFlow {
     const left = from.at === 'person' && event !== null ? { ...from, event } : from;
     // From a sheet to a sheet, at the same tab.
     const tab = from.at === 'person' ? from.tab : undefined;
-    this.#go([...steps, left, step.at === 'person' && tab ? { tab, ...step } : step]);
+    const way = [...steps, left].slice(-MAX_WAY_BACK);
+    this.#go([...way, step.at === 'person' && tab ? { tab, ...step } : step]);
   }
 
   /** One step back; false if that closed the card. */

@@ -9,7 +9,7 @@ import { Author, type ChronicleEvent, type EventId, EventKind, Reading } from '.
 import type { SignMark } from '../shared/readingMarks';
 import type { EntityId, Tick } from '../shared/types';
 import { findEvent } from '../sim/chronicle';
-import { YEAR_LENGTH_DAYS, dayOf } from '../sim/clock';
+import { TICKS_PER_YEAR, dayOf } from '../sim/clock';
 import { Act, NEEDS, Need, SMALL_CHILD_AGE, ageGroup } from '../sim/daily';
 import type { Whereabouts } from '../sim/movement';
 import {
@@ -191,7 +191,10 @@ function nowTab(person: Person, view: CardView): readonly SheetGroup[] {
     title: `How ${pronounsOf(person).they} is`,
     rows: isOutOfSight(w, view) ? [{ text: unseenText(person) }] : needRows(w),
   };
-  return w.doing.act === Act.Astray ? [doing, needs] : [doing, needs, work];
+  // What is said of who cannot be seen must not tell that they are lost.
+  return w.doing.act === Act.Astray && !isOutOfSight(w, view)
+    ? [doing, needs]
+    : [doing, needs, work];
 }
 
 // Body
@@ -532,10 +535,14 @@ function feelingRows(person: Person, view: CardView): readonly SheetRow[] {
       if (of(i) <= -TOLD_SHARE && of(i) < of(least)) least = i;
     }
     const settled = person.feelings[f];
-    const [up, down] = [person.beliefs[most], person.beliefs[least]];
+    let up = person.beliefs[most];
+    const down = person.beliefs[least];
     const said: string[] = [];
+    // Whoever feels nothing needs no reason for it.
+    const isFelt = Math.round(felt[f]) >= 1;
+    if (!isFelt) up = undefined;
     if (up && of(most) >= settled) said.push(`Mostly because of this: ${quote(up)}`);
-    else if (settled >= TOLD_SHARE) {
+    else if (isFelt && settled >= TOLD_SHARE) {
       said.push('Mostly from earlier days.');
       if (up) said.push(`Of late also because of this: ${quote(up)}`);
     }
@@ -644,8 +651,7 @@ const DIED: Readonly<Record<DeathCause, string>> = {
   [DeathCause.Slain]: 'was killed',
 };
 
-const whenText = (at: Tick, { tick }: CardView): string =>
-  capital(agoText(dayOf(tick) - dayOf(at)));
+const whenText = (at: Tick, { tick }: CardView): string => capital(agoText(at, tick));
 
 /** What happened, with the way to whom it names besides `self`. */
 function eventRow(event: ChronicleEvent, self: EntityId, { people }: CardView): SheetRow {
@@ -677,7 +683,7 @@ function lifeTab(
   const noteAt = (tick: Tick, ...more: readonly (string | null)[]): string => {
     const age = ageAt(person, tick);
     // Of what is lately past the title tells the age, but not that of the dead.
-    const isLong = !isLiving(person) || dayOf(view.tick) - dayOf(tick) >= YEAR_LENGTH_DAYS;
+    const isLong = !isLiving(person) || view.tick - tick >= TICKS_PER_YEAR;
     const old = isLong && age >= 1 && `at the age of ${age}`;
     return [whenText(tick, view), old, ...more].filter(Boolean).join(', ');
   };

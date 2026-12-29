@@ -188,6 +188,20 @@ describe('the open card', () => {
     expect(written()).toContain('100 of 100');
   });
 
+  it('keeps a way back that does not grow without end', () => {
+    const flow = new PersonFlow();
+    const view = viewOf([]);
+    flow.openPerson(one.id);
+    for (let i = 0; i < 120; i++) {
+      flow.update(view, i);
+      const id = i % 2 === 0 ? two.id : one.id;
+      flow.follow({ at: 'person', id, event: null, via: null });
+    }
+    let steps = 0;
+    while (flow.back()) steps++;
+    expect(steps).toBe(50);
+  });
+
   it('lists the favourites, and leads on from there', () => {
     const flow = new PersonFlow();
     const [dead] = people.dead;
@@ -200,7 +214,7 @@ describe('the open card', () => {
     expect(card.rows[1]?.text).toMatch(/^Died at \d+$/);
     expect(card.rows.every((r) => r.isFavourite)).toBe(true);
     flow.follow({ at: 'person', id: two.id, event: null, via: null });
-    expect(shown(flow.update(view, 1))).toMatchObject({ back: 'favourites' });
+    expect(shown(flow.update(view, 1))).toMatchObject({ back: 'Favourites' });
     // It opens small, whatever was open before.
     expect(flow.isFull).toBe(false);
     flow.openFavourites();

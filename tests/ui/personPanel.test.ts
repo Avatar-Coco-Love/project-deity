@@ -68,6 +68,17 @@ describe('the panel of a person (M5-09)', () => {
     expect(page.find('person').style['transform']).toBe('');
   });
 
+  it('stands straight again if what the finger was on is gone (M5-09)', () => {
+    panel.show(sheet([{ text: 'Bor', go }]));
+    const line = page.find('sheet-link');
+    page.send('touchstart', line, { touches: [{ clientX: 100, clientY: 400 }] });
+    page.send('touchmove', line, { touches: [{ clientX: 100, clientY: 460 }] });
+    const root = page.find('person');
+    expect(root.style['transform']).toMatch(/translateY/);
+    panel.show({ ...sheet([{ text: 'Nobody.' }]), turned: false });
+    expect(root.style['transform']).toBe('');
+  });
+
   it('has tabs as a keyboard expects them, and only those of the person', () => {
     panel.show(sheet([{ text: 'Nobody.' }]));
     const attribute = (tab: SheetTab, name: string) =>

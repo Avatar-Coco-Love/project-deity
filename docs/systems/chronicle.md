@@ -275,16 +275,17 @@ Afterwards, without new deeds: love still 40 after ten more days, fear 38 after 
 | Body | health in a sentence, then the seven parts |
 | Mind | traits with what they do in the game today, likes and dislikes, skills from 20 up, friends and bad blood by regard, feuds of the house with the deed that began them |
 | Family | marriages (earlier ones too), children, parents, siblings and half-siblings, grandparents, grandchildren; each a link, living or dead |
-| Faith | love, fear and awe, each with the story that adds most and the one that takes most ("Mostly from earlier days" if the settled feeling is larger); prayers and what came of them; every belief as on the card, the followed one first |
+| Faith | love, fear and awe, each with the story that adds most and the one that takes most ("Mostly from earlier days" if the settled feeling is larger); prayers and what came of them (an event counts only for the need of the prayer it names); every belief as on the card, the followed one first |
 | Life | what they remember, with births and deaths in the family from the records, the latest first, their own birth last |
 
 - **The dead** have Family and Life. Their body and their mind are in no record.
-- **Links** go from sheet to sheet at the same tab, back to the tab it was left at. Whom an event names is linked if anybody is on record.
+- **Years** ("5 years ago") are whole ones that passed, like ages, so both agree; days are those of the calendar (`agoText`).
+- **Links** go from sheet to sheet at the same tab, back to the tab it was left at, at most 50 cards. Whom an event names is linked if anybody is on record.
 - **The fog** hides needs and body of who stands under it. Hidden events of a life are one line, "Some of it happened out of your sight.", without their number or time. A test compares the texts for different events.
 - **Bare numbers** (needs, regard, certainty, weight, settled feelings) only in developer mode.
 - **Cost**: written when opened and at most 4 times a second (`CARD_REFRESH_MS`), only what changed is touched; nothing while closed.
 - **Favourites**: the star on the card; the menu's "Your favourites" lists them ("Favourites" in [people](people.md)).
-- **Where they are**: a pale mark over the head of whom the card is about, or an arrow at the edge that leads there (`CARD_LOOK`, `cardRoom` in `pointer.ts`; the gold one is the guide's). It and the button Show bring the camera to them (`wayToPerson` in `believerFlow.ts`): 25 m away, within what the rank allows; to their village with a word if nobody sees them; if they are in a hut it says so; not for the dead.
+- **Where they are**: a pale mark over the head of whom the card is about, or an arrow at the edge that leads there (`CARD_LOOK`, `cardRoom` in `pointer.ts`; the gold one is the guide's). It and the button Show bring the camera to them (`wayToPerson` in `believerFlow.ts`): 25 m away, within what the rank allows; to their village with a word if nobody sees them. They are shown clear of the card, also while the camera follows them (`clearSpot`; the place to look at from `lookBeside` in `render/lookBeside.ts`), as large as in the middle; if they are in a hut it says so; not for the dead.
 - **Cost** (150 people, 16 beliefs each, 2,000 events, node): 0.02 ms to write a person's card, 0.08 the list, 0.27 the shares of a village. Cards are written at most four times a second and only if the world has moved, and only the text that changed; the shares only when beliefs, events, fog or the day have. In the app (headless Chromium, 34 people, 12 frames per second, so every third frame wrote): 0.04-0.07 ms per frame in the mean, up to 0.4 in a single frame that writes; layout and style as with the card closed; no draw call. Closed: one comparison.
 
 ## Memories, inner life and dreams

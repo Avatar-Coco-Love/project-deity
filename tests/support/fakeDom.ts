@@ -56,6 +56,7 @@ export class FakeElement extends FakeTarget {
     }
   }
   replaceChildren(...children: FakeElement[]): void {
+    for (const child of this.children) child.parent = null;
     this.children = [];
     this.append(...children);
   }

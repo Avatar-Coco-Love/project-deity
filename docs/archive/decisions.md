@@ -467,3 +467,5 @@ Record decisions here as they are made. Format: `YYYY-MM-DD - decision - reason`
 - 2026-12-29 - M5-09 the world goes on while the sheet is open - the small card does the same, and the clock can be stopped; asked again on the phone (M5-41).
 - 2026-12-29 - M5-09 bare numbers are for developer mode, but devotion stays "of 100" - it is what the player works for.
 - 2026-12-29 - M5-09 the mark over whom the card is about is pale and still - gold means that the guide wants something.
+- 2026-12-29 - M5-09 the camera looks beside a person to show them clear of the card, instead of shifting the picture - picking, gestures and detail by distance stay as they are.
+- 2026-12-29 - M5-09 "years ago" counts whole years that passed, not those of the calendar - else a birth was a year further back than the age.

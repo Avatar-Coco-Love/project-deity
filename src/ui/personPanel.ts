@@ -184,7 +184,7 @@ export function createPersonPanel(
       ...{ top: 'auto', borderRadius: SHEET_STYLE.borderRadius, zIndex: SHEET_STYLE.zIndex },
       ...{ background: SHEET_STYLE.background, paddingBottom: '0' },
       // The row of buttons on top of what other cards have.
-      maxHeight: `max(38vh, min(280px, 100dvh - ${CARD_BOTTOM_PX + 12}px))`,
+      maxHeight: `max(38vh, min(280px, 100dvh - ${CARD_BOTTOM_PX + 64}px))`,
     };
     const full = {
       left: isWide ? SHEET_STYLE.left : '0',
@@ -208,6 +208,8 @@ export function createPersonPanel(
   // A swipe up opens the sheet and one down closes it. Touch events, as those of the pointer end
   // where the browser begins to scroll.
   let from: SwipeStart | null = null;
+  /** What the finger is on: its events end there, also if that is no longer on the page. */
+  let touched: Node | null = null;
   const dragTo = (px: number): void => {
     root.style.transform = px === 0 ? '' : `translateY(${px}px)`;
   };
@@ -220,6 +222,7 @@ export function createPersonPanel(
       from = null;
       if (!touch || e.touches.length > 1 || !isCard) return;
       const target = e.target as Node;
+      touched = target;
       const open = isFull ? page : story;
       from = {
         ...{ x: touch.clientX, y: touch.clientY, isFull },
@@ -383,6 +386,10 @@ export function createPersonPanel(
       else showPerson(card);
       const open = isList ? list : isSheet ? page : story;
       if (open.lastChild !== end) open.append(end);
+      if (from && !root.contains(touched)) {
+        from = null;
+        dragTo(0);
+      }
       if (!turned && visible) return;
       const grows = isSheet && !isFull;
       visible = true;

@@ -41,7 +41,8 @@ import { PersonFlow } from './ui/personFlow';
 import { createPersonPanel } from './ui/personPanel';
 import { FULL_NOTICE, createFavouritesButton } from './ui/favouritesButton';
 import { placeCard, placeKind, unexploredCard } from './ui/placeCard';
-import { CARD_LOOK, cardRoom, createPointer } from './ui/pointer';
+import type { Point } from './ui/fanLayout';
+import { CARD_LOOK, cardRoom, clearSpot, createPointer } from './ui/pointer';
 import { type PowerId, powerOffers, powersIn } from './ui/powers';
 import {
   placeRejectionText,
@@ -192,12 +193,15 @@ const closePerson = (): void => {
   personFlow.close();
   personPanel.hide();
 };
+/** Where the camera shows whom the card is about: clear of it, in the middle if none is open. */
+const spotOfCard = (): Point | null =>
+  personFlow.person === null ? null : clearSpot(window.innerWidth, window.innerHeight);
 const personPanel = createPersonPanel({
   onFollow: (step) => personFlow.follow(step),
   onFollowCamera: () => {
     const { person } = personFlow;
     const follows = person !== scene.followed;
-    scene.follow(follows ? person : null);
+    scene.follow(follows ? person : null, spotOfCard);
     // The sheet covers whom the camera goes to.
     if (follows) personFlow.collapse();
   },
@@ -416,9 +420,9 @@ const pointer = createPointer(() => {
 const goTo = (way: WayBack | null): void => {
   if (!way) return;
   personFlow.collapse();
-  scene.flyTo(way);
+  scene.flyTo({ ...way, spot: spotOfCard() });
   const { notice } = way;
-  if (notice && !news.some((n) => n.notice.text === notice.text)) tell(notice);
+  if (notice) tell(notice);
 };
 const believerButton = createBelieverButton(() =>
   goTo(wayToBeliever(sim.getView(), (id) => scene.placeOf(id))),
@@ -942,6 +946,9 @@ const saveControl = createSaveControl({
   },
   onPlayUnsaved: playUnsaved,
   onReload: () => window.location.reload(),
+  onDismiss: (text) => {
+    if (news[0]?.notice.text === text) news.shift();
+  },
   onCancel: () => menu.focus(),
   menu: menu.groups.world,
 });
@@ -950,6 +957,8 @@ const NEWS_MS = 12_000;
 /** Shown one after the other; the time of the first runs once the player sees the world. */
 const news: { readonly notice: SaveNotice; until: number }[] = [];
 function tell(notice: SaveNotice): void {
+  // Once is enough, however often it comes to pass.
+  if (news.some((n) => n.notice.text === notice.text)) return;
   news.push({ notice, until: Infinity });
 }
 const noSiteNews = createNoSiteNews();
@@ -966,7 +975,9 @@ const updateSaving = (nowMs: number): void => {
     skyFlow.view.kind === 'none' &&
     !ring.mark &&
     shapeFlow.view(false).kind === 'none';
-  saveControl.update(playing, free, (slot && saveNotice(slot.state)) ?? news[0]?.notice ?? null);
+  const notice = (slot && saveNotice(slot.state)) ?? news[0]?.notice ?? null;
+  const card = personFlow.isFull ? 'full' : personFlow.isOpen ? 'small' : null;
+  saveControl.update(playing, free, notice, card);
 };
 
 // `?wildlife=0` keeps the wildlife off (perf comparisons, debugging).
