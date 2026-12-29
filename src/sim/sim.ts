@@ -629,7 +629,23 @@ export function createSim(options: SimOptions = {}): Sim {
       ),
     );
   }
-  watchSky();
+  /** Tells the wildlife where people live, when that has changed (M5-68). */
+  let homesTold: readonly SurfacePoint[] = [];
+  let homesOf: readonly SettlementView[] = [];
+  function tellHerds(): void {
+    const now = settlements.settlements;
+    if (!wildlife || now === homesOf) return;
+    homesOf = now;
+    const homes = now.flatMap(({ home }) => home ?? []);
+    if (homes.length === homesTold.length && homes.every((h, i) => h === homesTold[i])) return;
+    homesTold = homes;
+    wildlife.setVillages(tick, homes);
+  }
+  function watchSettlements(): void {
+    watchSky();
+    tellHerds();
+  }
+  watchSettlements();
   // One that goes on from before the start catches up; what happened then was told then.
   weather?.advanceTo(startTick);
 
@@ -916,7 +932,7 @@ export function createSim(options: SimOptions = {}): Sim {
       movement.put(one, Act.Visit, Block.Worship, tick);
       worship.ask(one, plan.plea, tick);
       unseen.length = 0;
-      watchSky();
+      watchSettlements();
       view = null;
     },
     setWorld(next) {
@@ -937,7 +953,7 @@ export function createSim(options: SimOptions = {}): Sim {
       const gone = settlements.recheck();
       if (gone.length > 0) {
         movement.resettle(tick);
-        watchSky();
+        watchSettlements();
         view = null;
       }
       return gone;
@@ -956,7 +972,7 @@ export function createSim(options: SimOptions = {}): Sim {
         const hour = hourAt(tick + 1);
         if (hour !== undefined) advance(hour);
       }
-      watchSky();
+      watchSettlements();
       if (weather) for (const e of weather.advanceTo(tick)) pending.push(e);
       wildlife?.advanceTo(tick);
       if (pending.length > 0) emit();

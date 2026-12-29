@@ -439,3 +439,9 @@ Record decisions here as they are made. Format: `YYYY-MM-DD - decision - reason`
 - 2026-12-29 - Owner: herds first rest and keep clear of villages, then react; an animal is a saved individual only when it matters - lighter on a phone, and the ones players care about are kept.
 - 2026-12-29 - Owner: effigies are designed by parts, some free, some earned through deeds; looks never change powers - the effigy tells what kind of god it is.
 - 2026-12-29 - Owner: the god controls their own choices and the land, people keep their will; no hero combat, crafting menus or gear - otherwise they become units and the stories disappear.
+- 2026-12-29 - M5-68 rest is a hash of seed, herd and 90 s stretch, sleep a function of the sun's hour and height - nothing to remember or save, no flicker, and nobody sleeps through the polar night.
+- 2026-12-29 - M5-68 grazers sleep at night, hunters at noon; flocks and shoals never stop - a flock that hangs still in the air looks broken, and birds that land are not drawn yet.
+- 2026-12-29 - M5-68 herds of land animals keep 120 m from the middle of a settlement; birds fly over - its 35 m of ground and the widest drawn herd fit in.
+- 2026-12-29 - M5-68 herds rest less on the way (20 %) than at their goal (65 %), and go on at once where a leg of the way ends - otherwise the few bison herds no longer follow the seasons.
+- 2026-12-29 - M5-68 a herd without a way out (an island that is all village) stays and goes about there - better than vanishing; its animals still go round the huts.
+- 2026-12-29 - M5-68 an animal steps aside from where it was drawn, at a limited speed, and slides round - a push that depends only on its place in the herd jumps from one side of a hut to the other.

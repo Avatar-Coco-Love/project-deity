@@ -47,13 +47,14 @@ export function createWildlifeWorkerHandler(
     }
     const herds = herdSnapshotOf(m);
     const populations = m.populationVersion === postedVersion ? null : populationsOf(m);
-    const { ids, species, sizes, positions, headings } = herds;
+    const { ids, species, sizes, positions, headings, states } = herds;
     const arrays = [
       ids,
       species,
       sizes,
       positions,
       headings,
+      states,
       ...(populations ? [populations] : []),
     ];
     post(
@@ -111,6 +112,7 @@ export function createWildlifeWorkerHandler(
           planet: wildlifePlanetInputs(req.gridN, fields as WildlifePlanetFields),
           startStep: Math.floor(req.startTick / params.stepTicks),
           params,
+          ...(req.villages ? { villages: req.villages } : {}),
         });
         // The model keeps its grid: the main thread gets copies.
         const g = model.grid.toBuffers();
@@ -129,6 +131,9 @@ export function createWildlifeWorkerHandler(
         ]);
         flush(model);
         wake();
+      } else if (req.type === 'villages') {
+        if (!model) throw new Error('villages before init');
+        model.setVillages(req.change);
       } else {
         targetTick = Math.max(targetTick, req.tick);
         wake();

@@ -255,7 +255,7 @@ describe('wildlife at the shipped resolution', () => {
 
   it('the few bison herds follow the seasons too', () => {
     // Bison alone (cheap), over several worlds of herds and both hemispheres: a handful of herds
-    // in a single year is mostly chance.
+    // in a single year is mostly chance, the more so since they rest (M5-68).
     const bison = SPECIES.filter((s) => s.key === 'bison');
     // [group or animals][summer or winter][hemisphere]: weight and weight x latitude.
     const sums = [0, 1].map(() => [0, 1].map(() => [0, 1].map(() => [0, 0] as [number, number])));
@@ -264,7 +264,7 @@ describe('wildlife at the shipped resolution', () => {
       sum[0] += n;
       sum[1] += n * Math.asin(y) * DEG;
     };
-    for (let seed = 0; seed < 6; seed++) {
+    for (let seed = 0; seed < 16; seed++) {
       const m = createWildlifeModel({ seed, planet, startStep: 0, species: bison });
       for (let k = 1; k <= 2 * STEPS_PER_YEAR; k++) {
         m.advance();
@@ -290,7 +290,7 @@ describe('wildlife at the shipped resolution', () => {
     expect(swing(1)).toBeGreaterThan(1);
     expect(swing(0)).toBeGreaterThan(swing(1) / 3);
     expect(swing(0)).toBeLessThan(2 * swing(1));
-    // 12 model years: ~2 s alone, more on a loaded machine.
+    // 32 model years: ~4 s alone, more on a loaded machine.
   }, 30_000);
 
   it('starts near the yearly balance', () => {

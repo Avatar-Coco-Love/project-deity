@@ -5,6 +5,7 @@
 
 import type { Tick } from '../shared/types';
 import type { WildlifePlanetFields } from '../sim/wildlife/habitat';
+import type { VillageChange } from '../sim/wildlife/keepOut';
 import type { WildlifeParams } from '../sim/wildlife/params';
 import type { HerdSnapshot } from '../sim/wildlife/view';
 import type { PlanetGridBuffers } from '../world/planetGrid';
@@ -22,6 +23,17 @@ export interface WildlifeInitMessage {
   readonly startTick: Tick;
   readonly gridN: number;
   readonly params?: WildlifeParams;
+  /** What is known of the settlements so far (M5-68), in order. */
+  readonly villages?: readonly VillageChange[];
+}
+
+/**
+ * Main -> worker, after `init`: which settlements there are from a step on. Sent before the
+ * `advance` that asks for that step, so when it arrives makes no difference.
+ */
+export interface WildlifeVillagesMessage {
+  readonly type: 'villages';
+  readonly change: VillageChange;
 }
 
 /** Main -> worker: compute the wildlife up to `tick` (targets only grow). */
@@ -56,6 +68,6 @@ export interface WildlifeErrorMessage {
 }
 
 export type WildlifeWorkerRequest =
-  WildlifeFieldsMessage | WildlifeInitMessage | WildlifeAdvanceMessage;
+  WildlifeFieldsMessage | WildlifeInitMessage | WildlifeVillagesMessage | WildlifeAdvanceMessage;
 export type WildlifeWorkerResponse =
   WildlifeReadyMessage | WildlifeUpdateMessage | WildlifeErrorMessage;

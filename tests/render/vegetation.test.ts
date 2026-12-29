@@ -88,6 +88,7 @@ function crowdAt(d: { x: number; y: number; z: number }): WildlifeView {
     sizes: new Float32Array(n).fill(500),
     positions,
     headings,
+    states: new Uint8Array(n),
   };
   const snapshot = { step: 1, tick: 100, populations: new Float32Array(0), herds };
   return { grid: createPlanetGrid(2), previous: snapshot, current: snapshot };

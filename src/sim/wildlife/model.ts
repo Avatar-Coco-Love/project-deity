@@ -1,7 +1,7 @@
 /**
  * The wildlife model (M3-07): region populations plus the groups derived from them, advanced in
  * fixed steps. The state after step `k` depends only on (seed, planet, params, start step, k) and
- * on the {@link WildlifeModel.adjust} calls made, never on batching, time speed or frame rate.
+ * on the {@link WildlifeModel.adjust} and {@link WildlifeModel.setVillages} calls made, never on batching, time speed or frame rate.
  * See docs/ARCHITECTURE.md, "Wildlife".
  */
 
@@ -9,9 +9,10 @@ import { SIM_TICKS_PER_SECOND } from '../../shared/constants';
 import { createRng, hashToUnit } from '../../shared/rng';
 import type { Tick } from '../../shared/types';
 import { PlanetGrid, createPlanetGrid } from '../../world/planetGrid';
-import { yearFraction } from '../clock';
+import { sunDirection, yearFraction } from '../clock';
 import { type WildlifePlanetInputs, buildHabitat } from './habitat';
 import { type Herd, type HerdKeeper, createHerdKeeper } from './herds';
+import { type VillageChange, createKeepOut } from './keepOut';
 import { createNavigation } from './navigation';
 import { DEFAULT_WILDLIFE_PARAMS, type WildlifeParams, populationStepYears } from './params';
 import { createPopulations } from './populations';
@@ -24,6 +25,8 @@ export interface WildlifeModelOptions {
   readonly startStep: number;
   readonly params?: WildlifeParams;
   readonly species?: readonly SpeciesInfo[];
+  /** As {@link WildlifeModel.setVillages}; those up to `startStep` are there from the beginning. */
+  readonly villages?: readonly VillageChange[];
 }
 
 export interface WildlifeModel {
@@ -56,6 +59,12 @@ export interface WildlifeModel {
    * must apply changes at a fixed step for the state to stay deterministic.
    */
   adjust(species: number, region: number, delta: number): number;
+  /**
+   * Which settlements there are from step `change.step` on (M5-68), the next step at the earliest:
+   * the state depends on that step, not on when the call was made. Land animals keep out of
+   * their ground, and herds already in it walk out. Changes are given in the order of their steps.
+   */
+  setVillages(change: VillageChange): void;
 }
 
 export function createWildlifeModel(options: WildlifeModelOptions): WildlifeModel {
@@ -68,11 +77,23 @@ export function createWildlifeModel(options: WildlifeModelOptions): WildlifeMode
   const seed = createRng(options.seed).fork('wildlife').seed;
   const habitat = buildHabitat(planet, grid, species);
   const nav = createNavigation(planet, params.regionN, grid.centers);
+  const keepOut = createKeepOut((x, y, z) => nav.canStand('land', x, y, z));
   let step = options.startStep;
   let version = 0;
   let ids = 0;
   const fraction = (): number => yearFraction(step * params.stepTicks);
 
+  /** Changes that are still to come. */
+  const changes = [...(options.villages ?? [])];
+  /** Takes over the changes up to step `now`; whether there were any. */
+  const settle = (now: number): boolean => {
+    let last: VillageChange | null = null;
+    while (changes[0] && changes[0].step <= now) last = changes.shift() as VillageChange;
+    if (last) keepOut.setHomes(last.homes);
+    return last !== null;
+  };
+
+  settle(step);
   nav.setSeason(fraction());
   const populations = createPopulations(
     habitat,
@@ -89,6 +110,7 @@ export function createWildlifeModel(options: WildlifeModelOptions): WildlifeMode
       counts: populations.counts[id] as Float64Array,
       grid,
       nav,
+      keepOut,
       seed,
       populationEvery: every,
       stepSeconds: seconds,
@@ -116,7 +138,9 @@ export function createWildlifeModel(options: WildlifeModelOptions): WildlifeMode
     },
     advance() {
       step++;
-      for (const k of keepers) k.move(step, seconds);
+      if (settle(step)) for (const k of keepers) k.villagesChanged(step);
+      const sun = sunDirection(step * params.stepTicks);
+      for (const k of keepers) k.move(step, seconds, sun);
       if (step % every !== 0) return;
       nav.setSeason(fraction());
       populations.step(fraction());
@@ -154,6 +178,9 @@ export function createWildlifeModel(options: WildlifeModelOptions): WildlifeMode
       if (herd) herd.size = Math.max(0, herd.size + after - before);
       version++;
       return after - before;
+    },
+    setVillages(change) {
+      changes.push(change);
     },
   };
 }

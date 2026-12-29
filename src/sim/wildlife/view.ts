@@ -23,6 +23,8 @@ export interface HerdSnapshot {
   readonly positions: Float32Array;
   /** Unit tangents of the direction of travel, xyz interleaved. */
   readonly headings: Float32Array;
+  /** What each does ({@link HerdState}) on its way from the snapshot before. */
+  readonly states: Uint8Array;
 }
 
 export interface WildlifeSnapshot {
@@ -51,9 +53,11 @@ export function herdSnapshotOf(model: WildlifeModel): HerdSnapshot {
     sizes: new Float32Array(n),
     positions: new Float32Array(3 * n),
     headings: new Float32Array(3 * n),
+    states: new Uint8Array(n),
   };
   herds.forEach((h, i) => {
     out.ids[i] = h.id;
+    out.states[i] = h.state;
     out.species[i] = h.species;
     out.sizes[i] = h.size;
     out.positions.set([h.x, h.y, h.z], 3 * i);

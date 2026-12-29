@@ -1,4 +1,4 @@
-import { SPECIES, speciesId, type WildlifeView } from '../../../src/sim/wildlife';
+import { HerdState, SPECIES, speciesId, type WildlifeView } from '../../../src/sim/wildlife';
 import type { HerdSnapshot } from '../../../src/sim/wildlife/view';
 import { PLANET_RADIUS_M } from '../../../src/shared/scale';
 import { createPlanetGrid } from '../../../src/world/planetGrid';
@@ -12,6 +12,7 @@ export interface TestHerd {
   /** Metres east and north of +Z. */
   readonly east?: number;
   readonly north?: number;
+  readonly state?: HerdState;
 }
 
 export function unitAt(east: number, north: number): [number, number, number] {
@@ -29,6 +30,7 @@ function herds(list: readonly TestHerd[]): HerdSnapshot {
     sizes: Float32Array.from(list, (h) => h.size),
     positions: Float32Array.from(list.flatMap((h) => unitAt(h.east ?? 0, h.north ?? 0))),
     headings: Float32Array.from(list.flatMap(() => [1, 0, 0])),
+    states: Uint8Array.from(list, (h) => h.state ?? HerdState.Moving),
   };
 }
 

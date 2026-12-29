@@ -13,9 +13,9 @@ import {
   type WildlifeLayer,
 } from '../../../src/render/wildlife/layer';
 import { PLANET_RADIUS_M } from '../../../src/shared/scale';
-import { MAX_HERDS, SPECIES, type WildlifeView } from '../../../src/sim/wildlife';
+import { HerdState, MAX_HERDS, SPECIES, type WildlifeView } from '../../../src/sim/wildlife';
 import { createSurfaceSample, type SurfaceSample } from '../../../src/world/chunkSurface';
-import { viewOf, type TestHerd } from './helpers';
+import { unitAt, viewOf, type TestHerd } from './helpers';
 
 const M = PLANET_RADIUS_M;
 const EMPTY_SAMPLE: Readonly<SurfaceSample> = createSurfaceSample();
@@ -314,6 +314,112 @@ describe('wildlife layer: far and between', () => {
     expect(h.layer.pick(240, 400, 1000 / M)).toBeNull();
     expect(h.layer.positionOf(9)?.z).toBeCloseTo(1, 6);
     expect(h.layer.positionOf(10)).toBeNull();
+  });
+});
+
+describe('wildlife layer: what stands in the way (M5-68)', () => {
+  type Drawn = { east: number; north: number; fade: number };
+  /** Members keep their order while all are drawn. */
+  const farthestStep = (a: readonly Drawn[], b: readonly Drawn[]): number =>
+    Math.max(
+      ...a.map((p, i) =>
+        Math.hypot(p.east - (b[i] as Drawn).east, p.north - (b[i] as Drawn).north),
+      ),
+    );
+  const at = (east: number, north: number) => {
+    const [x, y, z] = unitAt(east, north);
+    return { x, y, z };
+  };
+  const ring = [
+    { at: at(0, 0), radiusM: 1.4 },
+    ...Array.from({ length: 7 }, (_, i) => {
+      const a = (2 * Math.PI * i) / 7;
+      return { at: at(16 * Math.cos(a), 16 * Math.sin(a)), radiusM: 4.8 };
+    }),
+  ];
+  const nearest = (h: Harness): number =>
+    Math.min(
+      ...h.animals(0).flatMap((p) =>
+        ring.map(({ at: f, radiusM }) => {
+          return Math.hypot(p.east - (f.x / f.z) * M, p.north - (f.y / f.z) * M) - radiusM;
+        }),
+      ),
+    );
+
+  it.each([1, 4, 100])('a herd passes through a village without a hut or a jump: %ix', (rate) => {
+    const h = harness(() => ({}), 90);
+    h.layer.setFeet(ring);
+    // Antelopes at 2.2 m/s: 22 m a step, right through the middle.
+    const from = (k: number) => herd('antelope', 24, { east: -60 + 22 * k, north: 1 });
+    h.run(viewOf([from(0)]), 3, {}, 1 / 30, 0);
+    let tick = 100;
+    let before = h.animals(0);
+    expect(before).toHaveLength(24);
+    for (let k = 1; k <= 6; k++) {
+      const view = viewOf([from(k)], [from(k - 1)], tick);
+      tick += 100;
+      const dt = Math.min(1 / 30, 10 / rate / 4);
+      for (let s = 0; s < 10 / rate - 1e-9; s += dt) {
+        h.run(view, dt / 2, {}, dt, rate);
+        const now = h.animals(0);
+        expect(now).toHaveLength(24);
+        for (const a of now) expect(a.fade).toBe(1);
+        expect(nearest(h)).toBeGreaterThan(0);
+        // As fast as the herd at that speed, and some steps to the side.
+        expect(farthestStep(before, now)).toBeLessThan((4 + 5 * rate) * dt);
+        before = now;
+      }
+    }
+  });
+
+  it('a hut set down in a resting herd is left at a walk, and the way back is open', () => {
+    const h = harness(() => ({}), 60);
+    const view = viewOf([herd('deer', 14, { state: HerdState.Resting })]);
+    h.run(view, 3);
+    h.layer.setFeet([{ at: at(0, 0), radiusM: 5 }]);
+    let before = h.animals(0);
+    for (let k = 0; k < 90; k++) {
+      h.run(view, 1 / 60);
+      const now = h.animals(0);
+      expect(farthestStep(before, now)).toBeLessThan(6 / 30);
+      before = now;
+    }
+    for (const p of before) expect(Math.hypot(p.east, p.north)).toBeGreaterThan(5);
+    h.layer.setFeet([]);
+    h.run(view, 12);
+    expect(Math.min(...h.animals(0).map((p) => Math.hypot(p.east, p.north)))).toBeLessThan(4);
+  });
+
+  it('animals make way for people near the camera, not at a blur nor from afar', () => {
+    const view = viewOf([herd('deer', 14, { state: HerdState.Sleeping })]);
+    const closest = (range: number, rate: number): number => {
+      const h = harness(() => ({}), range);
+      h.run(view, 3);
+      const target = h.animals(0)[3] as Drawn;
+      const { x, y, z } = at(target.east, target.north);
+      const people = { count: 1, at: Float64Array.of(x, y, z) };
+      h.run(view, 2, { people }, 1 / 30, rate);
+      return Math.min(
+        ...h.animals(0).map((p) => Math.hypot(p.east - target.east, p.north - target.north)),
+      );
+    };
+    expect(closest(60, 1)).toBeGreaterThan(1.5);
+    expect(closest(60, 100)).toBeLessThan(0.2);
+    expect(closest(320, 1)).toBeLessThan(0.2);
+  });
+
+  it('a sleeping herd stands still and lies down; one that wakes gets up and goes', () => {
+    const h = harness(() => ({}), 60);
+    const asleep = viewOf([herd('deer', 14, { state: HerdState.Sleeping })]);
+    h.run(asleep, 6);
+    const a = h.animals(0);
+    h.run(asleep, 5);
+    expect(farthestStep(a, h.animals(0))).toBeLessThan(0.01);
+    const lying = h.animals(0).filter((p) => p.up < 4.5).length;
+    expect(lying).toBeGreaterThan(8);
+    h.run(viewOf([herd('deer', 14)]), 6);
+    expect(h.animals(0).filter((p) => p.up < 4.95)).toEqual([]);
+    expect(farthestStep(a, h.animals(0))).toBeGreaterThan(0.3);
   });
 });
 

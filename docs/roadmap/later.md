@@ -242,7 +242,8 @@ Design: "Animals, effigies and what we borrow" in DESIGN.md. The order against t
 - [ ] **M5-69 - Herds that react**
   Goal: animals notice what happens near them.
   Acceptance: scares (lightning, hunters, predators, the hand) reach the worker as messages applied at a fixed step; the herd flees from them and calms down; herds visit water; each herd grows bolder or shyer by how it is treated. Tests: flight away from the scare, calming, determinism, village radius still kept.
-  Depends on: M5-68.
+  Left by M5-68: `HerdState` (`sim/wildlife/rest.ts`) is where a new state goes, it reaches the drawing in `HerdSnapshot.states`; what the player or people do reaches the worker as the `villages` message does, in force from the step after the tick. Birds at rest on the ground are not drawn.
+  Depends on: M5-68 (done).
 
 - [ ] **M5-70 - Animals in the hand**
   Goal: lift one animal, and it is that one.

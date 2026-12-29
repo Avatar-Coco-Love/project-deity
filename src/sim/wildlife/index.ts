@@ -4,6 +4,8 @@ export * from './params';
 export * from './habitat';
 export * from './populations';
 export * from './navigation';
+export * from './keepOut';
+export * from './rest';
 export * from './herds';
 export * from './model';
 export * from './view';

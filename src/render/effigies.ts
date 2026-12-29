@@ -27,7 +27,7 @@ import { type InTheWay, type StructureSight, structureShare } from './sight';
 /** Height of the flame above the ground (metres); trees reach 25 m, rainforest 40 m. */
 const EFFIGY_FLAME_M = 40;
 /** Radius of the plinth (metres). */
-const STATUE_WIDE_M = 8;
+export const STATUE_WIDE_M = 8;
 /** The way that is kept clear ends so far (metres, level) short of the target: a statue there stays. */
 const BEHIND_M = 1.4 * STATUE_WIDE_M;
 /** What the statues look like: up to where, how wide, and so deep in the ground on a slope (metres). */

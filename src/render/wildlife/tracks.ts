@@ -9,6 +9,7 @@
 import { SIM_TICKS_PER_SECOND } from '../../shared/constants';
 import { PLANET_RADIUS_M } from '../../shared/scale';
 import type { Tick } from '../../shared/types';
+import type { HerdState } from '../../sim/wildlife/rest';
 import { type WildlifeSnapshot, type WildlifeView, wildlifeBlend } from '../../sim/wildlife/view';
 
 /** Seconds a group takes to fade in or out. */
@@ -66,6 +67,8 @@ export interface HerdTrack {
   fade: number;
   /** The sim no longer has it: fades out where it was last seen. */
   gone: boolean;
+  /** What it does on its way to the sim's latest position. */
+  state: HerdState;
 }
 
 interface Track extends HerdTrack {
@@ -95,6 +98,8 @@ export class HerdTracks {
   animation = 0;
   /** Its current rate; eases to 0 on pause. */
   rate = 0;
+  /** Sim time over real time in the last update, not capped. */
+  speed = 0;
   /** True if the sim's time did not move in the last update. */
   paused = true;
 
@@ -108,7 +113,8 @@ export class HerdTracks {
     this.#tick = renderTick;
     if (dt > 0) {
       this.paused = ticks === 0;
-      const rate = Math.min(MAX_ANIMATION_RATE, ticks / SIM_TICKS_PER_SECOND / dt);
+      this.speed = ticks / SIM_TICKS_PER_SECOND / dt;
+      const rate = Math.min(MAX_ANIMATION_RATE, this.speed);
       this.rate += (rate - this.rate) * ease(dt, 0.3);
       if (this.rate < 1e-3) this.rate = 0;
       this.animation += this.rate * dt;
@@ -186,6 +192,7 @@ export class HerdTracks {
           target: size,
           fade: 0,
           gone: false,
+          state: now.states[j] as HerdState,
           ax,
           ay,
           az,
@@ -204,6 +211,7 @@ export class HerdTracks {
       t.cy = now.positions[3 * j + 1] as number;
       t.cz = now.positions[3 * j + 2] as number;
       t.target = size;
+      t.state = now.states[j] as HerdState;
       t.seen = this.#syncs;
     }
     for (const t of this.list) if (t.seen !== this.#syncs) t.gone = true;
