@@ -542,6 +542,8 @@ export interface VegetationStats {
   readonly triangles: number;
   /** The budget the terrain left this frame. */
   readonly budget: number;
+  /** What they are planned to use once the fades have settled, at least {@link triangles}. */
+  readonly planned: number;
   /** Chunks with plants drawn whole and in the view; chunks whose plants are drawn. */
   readonly candidates: number;
   readonly chunks: number;
@@ -802,6 +804,7 @@ export function createVegetationLayer(options: VegetationLayerOptions): Vegetati
     instances: zero,
     triangles: 0,
     budget: 0,
+    planned: 0,
     candidates: 0,
     chunks: 0,
     fadeFarM: [...VEGETATION_FADE_FAR_M] as [number, number, number],
@@ -1213,6 +1216,7 @@ export function createVegetationLayer(options: VegetationLayerOptions): Vegetati
         instances: [pools[0]?.count ?? 0, pools[1]?.count ?? 0, pools[2]?.count ?? 0],
         triangles: pools.reduce((s, p) => s + p.triangles, loose.triangles),
         budget,
+        planned: plan.triangles + loose.triangles,
         candidates: candidates.length,
         chunks: candidates.filter((_, i) => (plan.include[i] as boolean[]).some(Boolean)).length,
         fadeFarM: fadeFar.map((d) => d / toWorld) as [number, number, number],

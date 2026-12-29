@@ -345,18 +345,27 @@ describe('vegetation layer', () => {
         });
       }
       const animals = wildlife?.reservedTriangles ?? 0;
+      layer.update(camera, planet.drawnKeys, used + animals, t0 + f * 0.25);
       const target = lookedAt(camera);
-      const shaded =
-        shadows?.begin({
-          target,
-          // The ray to the target can miss the sphere, high up.
-          rangeM:
-            Math.max(camera.position.distanceTo(target), camera.position.length() - 1) *
-            PLANET_RADIUS_M,
-          show: true,
-        }) ?? 0;
-      layer.update(camera, planet.drawnKeys, used + animals + shaded, t0 + f * 0.25);
-      shadows?.update(camera.position, 0.25);
+      shadows?.update({
+        target,
+        // The ray to the target can miss the sphere, high up.
+        rangeM:
+          Math.max(camera.position.distanceTo(target), camera.position.length() - 1) *
+          PLANET_RADIUS_M,
+        show: true,
+        camera: camera.position,
+        dt: 0.25,
+        left: () =>
+          FRAME_TRIANGLE_BUDGET -
+          VEGETATION_TRIANGLE_RESERVE -
+          terrain -
+          (ambient?.stats.triangles ?? 0) -
+          (buildings?.stats.triangles ?? 0) -
+          (people?.stats.triangles ?? 0) -
+          (wildlife ? wildlife.stats.triangles + wildlife.stats.dotTriangles : 0) -
+          layer.stats.planned,
+      });
       planet.setPlantChunks(layer.treeChunks);
     }
     const drawn = (pools: readonly THREE.Object3D[]): number =>
@@ -508,7 +517,8 @@ describe('vegetation layer', () => {
         // So do the shadows, which are only there up close and in quality `high`.
         const shaded = quality === 'high' && distance === MIN_DISTANCE_FACTOR;
         if (quality === 'low' || distance >= 1.07) expect(d.shade).toBe(0);
-        if (shaded) expect(d.shade).toBeGreaterThan(3000);
+        // There is always something left for them, also in a thick wood beside a town.
+        if (shaded) expect(d.shade).toBeGreaterThan(2000);
         expect(d.shade).toBeLessThanOrEqual(SHADOW_TRIANGLES);
         // So do the buildings and the people.
         expect(d.buildings).toBeLessThanOrEqual(buildings.reservedTriangles);
@@ -532,7 +542,6 @@ describe('vegetation layer', () => {
               AMBIENT_TRIANGLES -
               PEOPLE_TRIANGLES -
               BUILDING_TRIANGLES -
-              (d.shade > 0 ? SHADOW_TRIANGLES : 0) -
               cap * LOD_TRIANGLES_PER_CHUNK,
           ),
         );
@@ -573,6 +582,60 @@ describe('vegetation layer', () => {
         expect(groundPlants).toBeGreaterThan(500);
         if (quality === 'high') expect(groundShade).toBeGreaterThan(10_000);
       }
+    },
+  );
+
+  it.each([1.6, 2.1])(
+    'plants are the same with shadows as without, also where they fill the budget, aspect %f (M3-32)',
+    (aspect) => {
+      const none = [undefined, undefined, undefined, undefined] as const;
+      const run = (quality: 'low' | 'high'): { plants: string[]; cuts: number } => {
+        const camera = makeCamera(aspect);
+        const orbit = new OrbitCamera(camera, 1);
+        const uniforms = createPlanetUniforms(1, { x: 0, y: 0, z: 1 });
+        uniforms.quality.set(quality);
+        const layer = createVegetationLayer({ radius: 1, uniforms });
+        const planet = createPlanetLod({
+          ...{ radius: 1, maxHeight: 0.04, minHeight: -0.04 },
+          builder: createSyncChunkBuilder(buildWithPlants, { maxPerPoll: 64, budgetMs: 1e9 }),
+          material: new THREE.MeshBasicMaterial(),
+          onChunk: {
+            created: (key, data, mesh) => layer.chunkCreated(key, data, mesh),
+            disposed: (key, mesh) => layer.chunkDisposed(key, mesh),
+          },
+        });
+        const shadows = createShadowLayer({ radius: 1, uniforms, casters: () => layer.casters });
+        const plants: string[] = [];
+        let [cuts, t] = [0, 0];
+        // One path over the land, as the ground on screen depends a little on where one comes from.
+        for (const rangeM of [110, 180, 60, 300]) {
+          for (const heading of [5.4, 3.8, 0.7]) {
+            orbit.state = {
+              yaw: 0.6,
+              pitch: 0.05,
+              distance: 1 + rangeM / PLANET_RADIUS_M,
+              heading,
+            };
+            uniforms.setSunDirection(lookedAt(camera).normalize());
+            const cap = terrainLeafCap(orbit.groundBlend());
+            const d = settle(planet, layer, camera, (t += 10), cap, ...none, shadows);
+            const { instances, fadeFarM, cut } = layer.stats;
+            plants.push(JSON.stringify([rangeM, heading, instances, fadeFarM, d.plants]));
+            if (cut) cuts++;
+            expect(d.shade > 0).toBe(quality === 'high');
+            expect(
+              d.terrain + d.plants + d.shade + VEGETATION_TRIANGLE_RESERVE,
+            ).toBeLessThanOrEqual(FRAME_TRIANGLE_BUDGET);
+          }
+        }
+        shadows.dispose();
+        layer.dispose();
+        planet.dispose();
+        return { plants, cuts };
+      };
+      const low = run('low');
+      expect(low.cuts).toBeGreaterThan(3);
+      expect(run('high').plants).toEqual(low.plants);
     },
   );
 

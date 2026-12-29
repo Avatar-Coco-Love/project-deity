@@ -103,6 +103,25 @@ describe('occlusion of a place', () => {
     expect(valley).toBeGreaterThan(60);
   });
 
+  it('is smooth between the nodes of its lattice: no kink and no grid to see', () => {
+    // One pit, seen by a chunk with 8 vertices between two nodes (lod 6: 4 cells, 33 vertices).
+    const id = chunk(4, 6, 32, 32);
+    const { uMin, uMax, vMin, vMax } = chunkUvBounds(id);
+    const at = (i: number, j: number): Vec3 =>
+      faceUvToSphere(4, uMin + (i / 32) * (uMax - uMin), vMin + (j / 32) * (vMax - vMin));
+    const middle = at(16, 16);
+    const land = ({ x, y, z }: Vec3): number =>
+      0.01 + 0.4 * Math.hypot(x - middle.x, y - middle.y, z - middle.z);
+    const o = createOcclusion((x, y, z) => land({ x, y, z }))(id, N, (i, j) => land(at(i, j)));
+    const line = Array.from({ length: N }, (_, i) => o[16 * N + i] as number);
+    const steps = line.slice(1).map((v, i) => v - (line[i] as number));
+    const bends = steps.slice(1).map((v, i) => Math.abs(v - (steps[i] as number)));
+    const rise = Math.max(...line) - Math.min(...line);
+    expect(rise).toBeGreaterThan(0.1);
+    expect(Math.max(...steps.map(Math.abs))).toBeLessThan(0.1 * rise);
+    expect(Math.max(...bends)).toBeLessThan(0.025 * rise);
+  });
+
   it('takes the sea for level: the bed under it is no valley', () => {
     expect(on((e) => -200 + 0.3 * Math.abs(e - 200))).toBe(0);
   });

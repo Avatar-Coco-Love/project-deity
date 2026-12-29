@@ -16,12 +16,16 @@ export const SHADOW_DEFINE = 'SHADOW_PASS';
 export const SHADOW_MAP_SIZE = 1024;
 
 /**
- * Triangles of the frame's budget that the shadows may use, in the map and as soft blobs on the ground
- * ("Triangle budget split"): theirs while there are shadows, else 0.
+ * The most triangles the shadows use, in the map and as soft blobs on the ground, out of what everything
+ * on screen leaves of the frame's budget ("Triangle budget split"): no plant goes for a shadow.
  */
 export const SHADOW_TRIANGLES = 9_000;
-/** Of those, for the blobs of what stands too far off for the map. */
+/** The most of those for the blobs of what stands too far off for the map. */
 export const BLOB_TRIANGLES = 1_600;
+/** Share of the blobs where there is little to share. */
+const BLOB_SHARE = 0.4;
+/** So much more has to be left before the shadows take it: they do not follow every butterfly. */
+const SHADOW_SLACK = 500;
 
 /** Share of the direct sunlight a shadow takes. */
 export const SHADOW_STRENGTH = 0.85;
@@ -42,11 +46,17 @@ export function shadowStrength(cosSun: number, rangeM: number): number {
 }
 
 /**
- * Triangles for shadows of this strength: they come and go with them, so the plants, which have the
- * rest, do not jump when the first faint shadow shows.
+ * Triangles for the shadows where `left` are over, after `now` in the frame before (0 = there were
+ * none): never more than are left, and no more than before until clearly more are.
  */
-export function shadowBudget(strength: number): number {
-  return Math.floor(SHADOW_TRIANGLES * Math.min(1, (3 * strength) / SHADOW_STRENGTH));
+export function shadowBudget(left: number, now = 0): number {
+  const most = Math.min(SHADOW_TRIANGLES, Math.max(0, Math.floor(left)));
+  return now > 0 && most > now && most < now + SHADOW_SLACK && most < SHADOW_TRIANGLES ? now : most;
+}
+
+/** Of those, for the blobs. */
+export function blobBudget(budget: number): number {
+  return Math.min(BLOB_TRIANGLES, Math.floor(BLOB_SHARE * budget));
 }
 
 /** Half the side of the ground in the map (metres), in steps so that its texels keep their size. */

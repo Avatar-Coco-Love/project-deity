@@ -16,11 +16,11 @@ import { QUALITY_DEFINE } from './quality';
 import {
   BLOB_GLSL,
   BLOB_TRIANGLES,
+  blobBudget,
   SHADOW_CAST_FRAGMENT,
   SHADOW_DEFINE,
   SHADOW_MAP_SIZE,
   SHADOW_PLACE_GLSL,
-  SHADOW_TRIANGLES,
   blobDarkness,
   blobDrawn,
   lightAxes,
@@ -190,6 +190,8 @@ export interface ShadowStats {
   readonly triangles: number;
   readonly drawCalls: number;
   readonly blobs: number;
+  /** Triangles they may use, map and blobs together. */
+  readonly budget: number;
   /** How far from the target they reach, and half the side of the map (metres). */
   readonly reachM: number;
   readonly extentM: number;
@@ -198,25 +200,28 @@ export interface ShadowStats {
 
 const NO_STATS: ShadowStats = {
   ...{ strength: 0, casters: 0, triangles: 0, drawCalls: 0, blobs: 0 },
-  ...{ reachM: 0, extentM: 0, updateMs: 0 },
+  ...{ budget: 0, reachM: 0, extentM: 0, updateMs: 0 },
 };
 
-/** The view of a frame, for {@link ShadowLayer.begin}. */
+/** One frame, for {@link ShadowLayer.update}. */
 export interface ShadowFrame {
   /** What the camera looks at (world units), and how far it is from it (metres). */
   readonly target: Vec3;
   readonly rangeM: number;
   /** False: nothing that casts is on screen (an overlay, before the world is shown). */
   readonly show: boolean;
+  readonly camera: Vec3;
+  /** Seconds since the last frame. */
+  readonly dt: number;
+  /** Triangles that everything else leaves of the frame's budget; asked for only if there are shadows. */
+  readonly left: () => number;
 }
 
 export interface ShadowLayer {
   /** The blobs, for the scene. */
   readonly object: THREE.Object3D;
-  /** Triangles kept for the shadows of this frame, known before the plants are planned. */
-  begin(frame: ShadowFrame): number;
   /** Chooses what casts, once everything has its place for this frame. */
-  update(camera: Vec3, dt: number): void;
+  update(frame: ShadowFrame): void;
   /** Draws the map, or does nothing at all if there are no shadows now. */
   render(renderer: THREE.WebGLRenderer, camera: THREE.Camera): void;
   /** Compiles the shaders of the pass, if they are needed at this quality. */
@@ -298,7 +303,6 @@ export function createShadowLayer(options: {
   let reachM = NaN;
   let blobReachM = NaN;
   let centre: Vec3 | null = null;
-  let target: Vec3 = { x: 0, y: 0, z: 0 };
   let stats = NO_STATS;
   /** Distance of every thing from the middle (metres), per caster; kept from frame to frame. */
   const distances = new Map<ShadowCaster, Float64Array>();
@@ -329,6 +333,7 @@ export function createShadowLayer(options: {
     strength = shared.uShadow.value.x = 0;
     blobs.mesh.visible = false;
     centre = null;
+    budget = 0;
     reachM = blobReachM = NaN;
     stats = NO_STATS;
   };
@@ -341,34 +346,30 @@ export function createShadowLayer(options: {
     get stats() {
       return stats;
     },
-    begin({ target: at, rangeM, show }) {
+    update({ target, rangeM, show, camera, dt, left }) {
+      const t0 = performance.now();
       if (uniforms.quality.level !== 'high') {
         if (map) release();
         none();
-        return 0;
+        return;
       }
-      const l = Math.hypot(at.x, at.y, at.z) || 1;
+      const l = Math.hypot(target.x, target.y, target.z) || 1;
       const { x, y, z } = shared.uSunDir.value;
-      strength = show ? shadowStrength((at.x * x + at.y * y + at.z * z) / l, rangeM) : 0;
+      strength = show
+        ? shadowStrength((target.x * x + target.y * y + target.z * z) / l, rangeM)
+        : 0;
       if (strength === 0) {
         none();
-        return 0;
+        return;
       }
-      target = at;
       extentM = shadowExtent(rangeM, extentM);
-      budget = shadowBudget(strength);
-      return budget;
-    },
-    update(camera, dt) {
-      if (strength === 0) return;
-      const t0 = performance.now();
+      budget = shadowBudget(left(), budget);
       const all = casters();
       attach();
       const sun = shared.uSunDir.value;
       const texelM = (2 * extentM) / SHADOW_MAP_SIZE;
       centre = snapShadowCentre(centre, target, sun, texelM * toWorld);
       // What stands toward the sun throws its shadow this way: the choice is made a little that way.
-      const l = Math.hypot(target.x, target.y, target.z) || 1;
       const high = (target.x * sun.x + target.y * sun.y + target.z * sun.z) / l;
       const flat = Math.sqrt(Math.max(1e-6, 1 - high * high));
       const asideM = Math.min(0.25 * extentM, (8 * flat) / high);
@@ -379,7 +380,7 @@ export function createShadowLayer(options: {
         z: centre.z + k * (sun.z - (high * target.z) / l),
       };
       const farM = BLOB_REACH * extentM;
-      const blobBudget = (budget * BLOB_TRIANGLES) / SHADOW_TRIANGLES;
+      const forBlobs = blobBudget(budget);
       shadowRings.clear();
       const near = all.map((c) => {
         const count = c.gather(from, farM, camera);
@@ -397,7 +398,7 @@ export function createShadowLayer(options: {
         }
         return { c, count, awayM };
       });
-      const fitsM = extentM * shadowRings.reach(budget - blobBudget);
+      const fitsM = extentM * shadowRings.reach(budget - forBlobs);
       reachM = Number.isNaN(reachM) ? fitsM : approach(reachM, fitsM, dt, REACH_TAU_S);
       const endM = Math.max(1, Math.min(reachM, fitsM) - asideM);
       // Blobs begin where the map starts to fade.
@@ -409,7 +410,7 @@ export function createShadowLayer(options: {
           if (d >= startM) shadowRings.add(d / farM, blobs.trianglesPerInstance);
         }
       }
-      const blobsM = farM * shadowRings.reach(blobBudget);
+      const blobsM = farM * shadowRings.reach(forBlobs);
       blobReachM = Number.isNaN(blobReachM)
         ? blobsM
         : approach(blobReachM, blobsM, dt, REACH_TAU_S);
@@ -468,6 +469,7 @@ export function createShadowLayer(options: {
         triangles: all.reduce((sum, c) => sum + c.pool.triangles, 0),
         drawCalls: all.filter((c) => c.pool.count > 0).length,
         blobs: blobs.count,
+        budget,
         reachM: endM,
         extentM,
         updateMs: performance.now() - t0,

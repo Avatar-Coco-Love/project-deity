@@ -1276,14 +1276,26 @@ export function createPlanetScene(
     updatePeople(dt, built + buildings.reservedTriangles);
     const used = built + buildings.reservedTriangles + people.reservedTriangles;
     updateWildlife(dt, time, used);
-    // Out of the plants' share, before they are planned: the shadows (M3-32).
-    const shaded = shadows.begin({
+    updateVegetation(time, used + wildlife.reservedTriangles);
+    // Last, from what all that is drawn leaves over: the shadows (M3-32).
+    shadows.update({
       target: orbit.pose.target,
       rangeM: range * PLANET_RADIUS_M,
       show: peopleShown(),
+      camera: camera.position,
+      dt: Math.min(dt, 0.25),
+      left: () =>
+        FRAME_TRIANGLE_BUDGET -
+        VEGETATION_TRIANGLE_RESERVE -
+        terrainTriangles -
+        (ambient?.stats.triangles ?? 0) -
+        effigies.triangles -
+        buildings.stats.triangles -
+        people.stats.triangles -
+        wildlife.stats.triangles -
+        wildlife.stats.dotTriangles -
+        (vegetationStats?.planned ?? 0),
     });
-    updateVegetation(time, used + wildlife.reservedTriangles + shaded);
-    shadows.update(camera.position, Math.min(dt, 0.25));
     updateSkyCamera(uniforms, camera);
     if (arrows.object.visible) {
       arrows.setView(camera.position.length() / PLANET_RADIUS, camera.fov, canvas.clientHeight);

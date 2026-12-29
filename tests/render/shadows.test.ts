@@ -16,6 +16,7 @@ import { createPlanetUniforms, createTerrainMaterial } from '../../src/render/pl
 import { QUALITY_DEFINE } from '../../src/render/quality';
 import {
   BLOB_GLSL,
+  BLOB_TRIANGLES,
   SHADOW_CAST_FRAGMENT,
   SHADOW_DEFINE,
   SHADOW_GLSL,
@@ -24,6 +25,7 @@ import {
   SHADOW_RANGE_GONE_M,
   SHADOW_STRENGTH,
   SHADOW_TRIANGLES,
+  blobBudget,
   blobDarkness,
   blobDrawn,
   lightAxes,
@@ -80,10 +82,19 @@ describe('rules of the shadows', () => {
       expect(Math.max(s - bySun, byRange - r)).toBeLessThan(0.02);
       [bySun, byRange] = [s, r];
     }
-    // What they may cost comes and goes with them.
-    expect(shadowBudget(0)).toBe(0);
-    expect(shadowBudget(0.01)).toBeLessThan(0.05 * SHADOW_TRIANGLES);
-    expect(shadowBudget(SHADOW_STRENGTH)).toBe(SHADOW_TRIANGLES);
+  });
+
+  it('live on what is left, and do not follow every small change of it', () => {
+    expect([-300, 0, 2000, 50_000].map((left) => shadowBudget(left))).toEqual([
+      ...[0, 0, 2000, SHADOW_TRIANGLES],
+    ]);
+    let now = 0;
+    const kept = [3000, 3100, 2990, 3010, 3480, 3500, 8999, 60_000].map(
+      (left) => (now = shadowBudget(left, now)),
+    );
+    expect(kept).toEqual([3000, 3000, 2990, 2990, 2990, 3500, 8999, SHADOW_TRIANGLES]);
+    expect(blobBudget(SHADOW_TRIANGLES)).toBe(BLOB_TRIANGLES);
+    expect(blobBudget(1000)).toBe(400);
   });
 
   it('keep the size of the map until the camera is clearly nearer or farther', () => {
@@ -140,6 +151,34 @@ describe('rules of the shadows', () => {
     expect(drawnOcclusion(1, OCCLUSION_FAR_M, 0)).toBe(0);
     // Ground that is dark for its canopy already is not darkened again.
     expect(drawnOcclusion(1, 0, 1)).toBe(0);
+  });
+
+  it('look up each place in the map where it falls, with its own depth', () => {
+    const asked: (readonly number[])[] = [];
+    const place = [0.2, -0.4, 0.6, 1];
+    const globals = {
+      ...{ uShadow: [0.7, 40, 90, 0.2], uShadowMap: 0, uSunDir: 0, uPlanetRadius: 1 },
+      ...{ shadowAway: () => 10, shadowShare: () => 0.7, shadowPush: () => 0 },
+      ...{ shadowPlace: () => place, dot: () => 0.5, clamp: (x: unknown) => x as number },
+      vec3: (...v: unknown[]) => v as number[],
+      texture: (_map: unknown, at: unknown) => (asked.push(at as number[]), 0.25),
+    };
+    const world = [0, 0, 1];
+    const model = glslFunction(SHADOW_GLSL, 'modelShadow', globals)(world, [0, 0, 1]);
+    expect(model).toBeCloseTo(0.7 * 0.75, 9);
+    expect(asked).toHaveLength(1);
+    [0.6, 0.3, 0.8].forEach((v, k) => expect(asked[0]?.[k]).toBeCloseTo(v, 9));
+    asked.length = 0;
+    expect(glslFunction(SHADOW_GLSL, 'groundShadow', globals)(world)).toBeCloseTo(0.7 * 0.75, 9);
+    expect(asked).toHaveLength(4);
+    // Around the place, evenly, within a texel and a bit; the depth is the place's own.
+    [0.6, 0.3, 0.8].forEach((v, k) => {
+      const at = asked.map((a) => a[k] as number);
+      expect(at.reduce((sum, x) => sum + x, 0) / 4).toBeCloseTo(v, 9);
+      const off = Math.max(...at.map((x) => Math.abs(x - v)));
+      if (k === 2) expect(off).toBeLessThan(1e-9);
+      else expect(off).toBeCloseTo(0.9 / SHADOW_MAP_SIZE, 9);
+    });
   });
 
   it('blobs together are no darker than one, and lighter as the sun sinks', () => {
@@ -267,18 +306,19 @@ describe('shadow layer', () => {
     uniforms: ReturnType<typeof createPlanetUniforms>;
     layer: ShadowLayer;
     caster: ReturnType<typeof field>;
-    frame: (rangeM?: number, show?: boolean) => number;
+    frame: (rangeM?: number, show?: boolean, left?: number) => number;
     renders: () => number;
   } => {
     const uniforms = createPlanetUniforms(1, unit(SUN.x + 0.3, SUN.y, SUN.z));
     const caster = field(at, count);
     const layer = createShadowLayer({ radius: 1, uniforms, casters: () => [caster] });
     const { renderer, renders } = fakeRenderer();
-    const frame = (rangeM = 40, show = true): number => {
-      const share = layer.begin({ target: at, rangeM, show });
-      layer.update(camera.position, 0.02);
+    /** Returns the triangles they may use. */
+    const frame = (rangeM = 40, show = true, left = 50_000): number => {
+      const more = { camera: camera.position, dt: 0.02, left: () => left };
+      layer.update({ target: at, rangeM, show, ...more });
       layer.render(renderer, camera);
-      return share;
+      return layer.stats.budget;
     };
     return { uniforms, layer, caster, frame, renders };
   };
@@ -338,6 +378,18 @@ describe('shadow layer', () => {
     const { y: near, z: far } = uniforms.values.uShadow.value;
     expect(near).toBeLessThan(far);
     expect(far).toBeCloseTo(reachM, 9);
+    layer.dispose();
+  });
+
+  it('never uses more than is left, down to nothing', () => {
+    const { uniforms, layer, frame } = setUp(1600);
+    uniforms.quality.set('high');
+    for (const left of [50_000, 4000, 900, 0, -500, 2500]) {
+      frame(200, true, left);
+      const { triangles, blobs } = layer.stats;
+      expect(triangles + 2 * blobs).toBeLessThanOrEqual(Math.max(0, left));
+      if (left > 0) expect(Math.min(triangles, blobs)).toBeGreaterThan(0);
+    }
     layer.dispose();
   });
 
