@@ -307,8 +307,8 @@ describe('what the fog hides', () => {
       });
     }
     materials.push(createAmbientMaterial(AMBIENT_KINDS, u).material);
-    // Terrain 2, sky, clouds, 3 plant pools, 3 animal pools and the group markers, ambient life.
-    expect(materials).toHaveLength(12);
+    // Terrain 2, sky, clouds, 3 plant pools, the loose trees (M5-59), 3 animal pools and the group markers, ambient life.
+    expect(materials).toHaveLength(13);
     for (const m of materials) {
       expect(m.uniforms.uFogMap).toBe(uFogMap);
       expect(m.uniforms.uFogOn).toBe(uFogOn);

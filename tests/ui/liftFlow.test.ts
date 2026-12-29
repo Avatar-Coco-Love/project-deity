@@ -2,11 +2,13 @@ import { describe, expect, it } from 'vitest';
 import type { Command } from '../../src/shared/commands';
 import type { CommandRejectionReason } from '../../src/shared/events';
 import type { EntityId, SurfacePoint } from '../../src/shared/types';
+import type { Held } from '../../src/sim/hand';
 import type { Point } from '../../src/ui/fanLayout';
 import { REFUSAL_MS } from '../../src/ui/effigyFlow';
 import { LIFT, LiftFlow, type LiftScreen, panLimitM } from '../../src/ui/liftFlow';
 
-const BREN = { id: 7 as EntityId, name: 'Bren' };
+const BREN = { kind: 'person', id: 7 as EntityId, name: 'Bren' } as const;
+const HELD = { kind: 'person', person: BREN.id } as const;
 const SCREEN: LiftScreen = { width: 400, height: 800, cancel: { x: 200, y: 750 } };
 const HER: Point = { x: 204, y: 396 };
 
@@ -32,7 +34,7 @@ function page() {
     homeAt: (_, { x, y }) =>
       sign && Math.hypot(x - sign.x, y - sign.y) <= LIFT.signPx ? { x: home, y: 0, z: 0 } : null,
     isHome: (_, at) => at.x >= home,
-    refusalAt,
+    refusalAt: (_, at) => refusalAt(at),
     send: (c) => sent.push(c),
   });
   return {
@@ -44,7 +46,7 @@ function page() {
     known: (is: boolean) => (isKnown = is),
     now: () => nowMs,
     /** A frame of a sixtieth of a second; `held`: what the sim says. */
-    frame: (held: EntityId | null = BREN.id) => {
+    frame: (held: Held | null = HELD) => {
       nowMs += 1000 / 60;
       return flow.update(nowMs, 1 / 60, held, SCREEN);
     },
@@ -98,7 +100,7 @@ describe('the finger that lifts (M5-58)', () => {
   it('carries them over the finger, from where they stood', () => {
     const { flow, sent, frame, now } = carrying();
     // Nobody jumps because a finger is not quite on them.
-    expect(flow.hanging).toEqual({ person: 7, at: { ...HER, z: 0 }, isDown: false });
+    expect(flow.hanging).toEqual({ what: BREN, at: { ...HER, z: 0 }, isDown: false });
     flow.move({ x: 100, y: 300 });
     frame();
     const over = { x: 100, y: 300 - LIFT.overPx, z: 0 };
@@ -107,11 +109,43 @@ describe('the finger that lifts (M5-58)', () => {
     expect(sent.at(-1)).toEqual({ type: 'SetDownPerson', position: over });
     // They come down where they hang until the sim has them there.
     expect(flow.carried).toBeNull();
-    expect(flow.hanging).toEqual({ person: 7, at: over, isDown: true });
+    expect(flow.hanging).toEqual({ what: BREN, at: over, isDown: true });
     frame();
     expect(flow.hanging).not.toBeNull();
     frame(null);
     expect(flow.hanging).toBeNull();
+  });
+
+  it('carries a tree the same way, with the commands of trees (M5-59)', () => {
+    const FIR = { kind: 'tree', id: 70, name: 'Tree' } as const;
+    const sent: Command[] = [];
+    const asked: string[] = [];
+    const flow = new LiftFlow({
+      ...{ under: () => FIR, placeOf: () => HER, groundAt: ({ x, y }) => ({ x, y, z: 0 }) },
+      ...{ homeAt: () => null, isHome: ({ kind }, at) => kind === 'tree' && at.x > 300 },
+      refusalAt: ({ kind }) => (asked.push(kind), null),
+      send: (c) => sent.push(c),
+    });
+    const frame = (t: number) => flow.update(t, 0.016, { kind: 'tree', tree: 70 }, SCREEN);
+    expect(flow.lift({ x: 200, y: 400 })).toBe(true);
+    frame(1000);
+    flow.move({ x: 320, y: 400 });
+    frame(1016);
+    expect(flow.hanging?.what).toEqual(FIR);
+    flow.release(1032);
+    const position = { x: 320, y: 400 - LIFT.overPx, z: 0 };
+    expect(sent).toEqual([
+      { type: 'LiftTree', tree: 70 },
+      { type: 'SetDownTree', position },
+    ]);
+    expect(new Set(asked)).toEqual(new Set(['tree']));
+    // Let go on the way back it is put back.
+    flow.update(1048, 0.016, null, SCREEN);
+    flow.press(null, true);
+    flow.lift({ x: 200, y: 400 });
+    frame(1064);
+    flow.cancel();
+    expect(sent.at(-1)).toEqual({ type: 'SetDownTree', position: null });
   });
 
   it('goes on alone if both commands came in one tick', () => {
@@ -242,7 +276,7 @@ describe('the finger that lifts (M5-58)', () => {
     });
     let count = 0;
     still.lift({ x: 200, y: 400 });
-    for (let t = 1000; t < 2900; t += 16) still.update(t, 0.016, BREN.id, SCREEN);
+    for (let t = 1000; t < 2900; t += 16) still.update(t, 0.016, HELD, SCREEN);
     expect(count).toBe(2);
     expect(asked()).toBeGreaterThan(0);
   });

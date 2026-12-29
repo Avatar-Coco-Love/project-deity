@@ -89,6 +89,16 @@ Well over the 60 FPS target, but this is a flagship: it says nothing yet about t
 
 All the hand costs per frame in the app while somebody is carried (headless Chromium, 4 frames a second): 0.1 to 0.5 ms in the mean, at most 2.0; a second run by the reviewer had 0.3 to 1.35 ms, at most 3.2. A phone that drops frames far from home: lower `HAND.cellsAtOnce`.
 
+**Trees (M5-59)**: same view, seed 6, 412 x 860, headless Chromium on the VM, medians of 10 samples in 2 runs, builds taking turns.
+
+| | Before | Now | Now, 64 trees lying near |
+|---|---|---|---|
+| Main thread per frame, mean / worst | 2.6 / 4.5 ms | 2.5 / 3.8 ms | 2.4 / 3.5 ms |
+| Sim step | 0.46 ms | 0.46 ms | 0.45 ms |
+| Triangles / draw calls | 70,968 / 38 | 70,968 / 38 | 71,832 / 39 |
+
+A tree that is lifted, let go or put back fills the instance buffers of the plants again, in one frame: 0.9 to 2 ms with 3,800 plants (deity). Which tree is under the finger is asked once for a press: 2 ms.
+
 ## Milestone 4 review (M4-06, 2026-12-23)
 Played in headless Chromium (SwiftShader, 4-core VM, production build) at 412 x 860 with touch on five planets, and briefly at 1280 x 800 with a mouse. No real phone yet.
 

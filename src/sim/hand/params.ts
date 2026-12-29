@@ -20,4 +20,10 @@ export const HAND = {
   cellsAtOnce: 20,
   /** Whether whoever was missing has come home is looked at once in so many ticks. */
   stepTicks: 10,
+  /** A tree set down so near to the store of a village (metres) is firewood (M5-59). */
+  storeM: 14,
+  /** Elsewhere it lies on ground no steeper than this (rise over run), so far from what stands there (metres). */
+  treeSlope: 0.9,
+  treeAsideM: 3,
+  treeEffigyM: 8,
 } as const;

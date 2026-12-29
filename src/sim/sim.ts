@@ -39,7 +39,7 @@ import {
 import { type Chronicle, createChronicle, eventFinder } from './chronicle';
 import { type Effigy, type EffigyWorld, createEffigySystem, effigyRevealRadius } from './effigies';
 import { Act, Block, worshipOver } from './daily';
-import { createHand } from './hand';
+import { type Held, type TreeWorld, createHand, createTreeHand } from './hand';
 import { FAITH_UNITS, createFaithStore, effigyCost, effigyFaithPerHour } from './faith';
 import type { FogGrid, FogView } from './fog';
 import {
@@ -84,6 +84,7 @@ import {
   createSettlementSystem,
   isWithin,
 } from './settlements';
+import { NO_TREES, type Trees } from './trees';
 import {
   type OpenPrayer,
   PRAYER,
@@ -171,6 +172,8 @@ export interface SimOptions {
   /** People and settlements at the start, of a saved world (M5-03). Default: none; a group comes. */
   readonly people?: People;
   readonly settlements?: readonly Settlement[];
+  /** The trees the hand has pulled up (M5-59). Default: none. */
+  readonly trees?: Trees;
   /** What happened there (M5-32); histories and feuds of `people` speak of it. Default: nothing. */
   readonly chronicle?: Chronicle;
   /** What the next of each sort is called (M5-32). Default: one above the highest id there is. */
@@ -191,7 +194,7 @@ export interface PeopleMeter {
 }
 
 /** What the sim's rules read of the planet, and where it applies the terrain edits. */
-export type SimWorld = EffigyWorld & ShapeableWorld & SettlementWorld & WalkWorld;
+export type SimWorld = EffigyWorld & ShapeableWorld & SettlementWorld & WalkWorld & TreeWorld;
 
 /** The god's faith (M4-03). */
 export interface FaithView {
@@ -266,10 +269,13 @@ export interface SimView {
    */
   readonly believer: EntityId | null;
   /**
-   * Whom the god's hand holds (M5-58), or null. Not saved: in `whereabouts` they stand where they were
-   * lifted, and go on from there when the world is opened again.
+   * What the god's hand holds (M5-58), or null. Not saved: in `whereabouts` somebody stands where they
+   * were lifted, in `trees` a tree is where it was, and there they are when the world is opened again.
+   * A new object whenever it is another.
    */
-  readonly held: EntityId | null;
+  readonly held: Held | null;
+  /** The trees the hand has pulled up, and those that lie about (M5-59): a new object whenever that changes. */
+  readonly trees: Trees;
   /** The god's changes to the land (M4-04): a new array whenever they change. */
   readonly terrainEdits: readonly TerrainEdit[];
   /** The god's showers that fall now (M5-37): a new array whenever that changes. */
@@ -339,7 +345,8 @@ export interface Sim {
   begin(plan: OpeningPlan): void;
   /**
    * After `setWorld`, for a saved world whose planet other code generated (M4-05): takes away the
-   * effigies that no longer have dry ground, gives their price back and returns them.
+   * effigies that no longer have dry ground, gives their price back and returns them. Other trees
+   * grow there too, so none of them has been pulled up (M5-59).
    */
   recheckEffigies(): readonly Effigy[];
   /**
@@ -484,7 +491,20 @@ export function createSim(options: SimOptions = {}): Sim {
     world: () => world,
     now: () => tick,
     effigies: () => effigies.effigies,
+    isBusy: () => treeHand.held !== null,
   });
+  const treeHand = createTreeHand({
+    ...{ seed: hashSeed, fog, settlements, movement, record: chronicle.record },
+    world: () => world,
+    now: () => tick,
+    effigies: () => effigies.effigies,
+    people: () => settlements.people,
+    trees: options.trees ?? NO_TREES,
+  });
+  const heldNow = (): Held | null => {
+    if (movement.held !== null) return Object.freeze({ kind: 'person', person: movement.held });
+    return treeHand.held === null ? null : Object.freeze({ kind: 'tree', tree: treeHand.held });
+  };
   /** Who is there to see and hear: whom the hand holds is not among them. */
   const present = (): readonly Whereabouts[] => {
     const { whereabouts, held } = movement;
@@ -792,6 +812,17 @@ export function createSim(options: SimOptions = {}): Sim {
         view = null;
         return;
       }
+      case 'LiftTree':
+      case 'SetDownTree': {
+        const isLift = command.type === 'LiftTree';
+        if (!isLift && command.position === null && treeHand.held === null) return;
+        const reason = isLift
+          ? treeHand.lift(command.tree)
+          : treeHand.setDown(command.position, tick);
+        if (reason !== null) pending.push({ type: 'CommandRejected', command, reason, tick });
+        view = null;
+        return;
+      }
       default:
         assertNever(command);
     }
@@ -881,6 +912,10 @@ export function createSim(options: SimOptions = {}): Sim {
       if (command.type === 'SetDownPerson' && command.position) {
         return hand.setDownRefusal(command.position);
       }
+      if (command.type === 'LiftTree') return treeHand.liftRefusal(command.tree);
+      if (command.type === 'SetDownTree' && command.position) {
+        return treeHand.setDownRefusal(command.position);
+      }
       return null;
     },
     begin(plan) {
@@ -908,7 +943,7 @@ export function createSim(options: SimOptions = {}): Sim {
         ...{ tick: effigy.tick, kind: EventKind.EffigyRaised, by: Author.People },
         ...{ at: raised.position, who: [raised.id], numbers: [] },
       });
-      const { sky, cutOff, home } = place;
+      const { sky, cutOff, cold, home } = place;
       const past = { by: Author.Nature, who: [village.id] };
       if (sky.dry !== null) {
         const kind = EventKind.DrySpell;
@@ -917,6 +952,10 @@ export function createSim(options: SimOptions = {}): Sim {
       if (cutOff) {
         const { since, at, brought } = cutOff;
         chronicle.recall({ ...past, tick: since, kind: EventKind.WayCut, at, numbers: [brought] });
+      }
+      if (cold) {
+        const kind = EventKind.WoodGone;
+        chronicle.recall({ ...past, tick: cold.since, kind, at: home, numbers: [] });
       }
       if (lost) {
         const who = [village.id, lost.person];
@@ -946,7 +985,8 @@ export function createSim(options: SimOptions = {}): Sim {
     },
     recheckEffigies() {
       const lost = effigies.recheck();
-      if (lost.length > 0) view = null;
+      treeHand.forget();
+      view = null;
       return lost;
     },
     recheckSettlements() {
@@ -1026,7 +1066,8 @@ export function createSim(options: SimOptions = {}): Sim {
           rank,
           rules,
           believer,
-          held: movement.held,
+          held: heldNow(),
+          trees: treeHand.trees,
           faith: Object.freeze({
             units: faith.units,
             amount: faith.units / FAITH_UNITS,

@@ -6,7 +6,13 @@
 
 import type { MiracleKind } from '../../shared/commands';
 import { type ChronicleEvent, EventKind, type EventId } from '../../shared/chronicle';
-import { LOST_SIGN, PRAYER_SIGN, type SignMark, WAY_SIGN } from '../../shared/readingMarks';
+import {
+  LOST_SIGN,
+  PRAYER_SIGN,
+  type SignMark,
+  WAY_SIGN,
+  WOOD_SIGN,
+} from '../../shared/readingMarks';
 import type { EntityId, SurfacePoint, Tick } from '../../shared/types';
 import { type Chronicle, findEvent } from '../chronicle';
 import { NEEDS, Need, type Needs, Plea } from '../daily';
@@ -37,11 +43,13 @@ export interface PrayedFor {
   /** The powers that ease it, the best first; none: the hand itself does. */
   readonly miracles: readonly MiracleKind[];
   /** Where they would (M5-40); null: nowhere now. */
-  readonly place: (s: Pick<SettlementView, 'home' | 'cutOff' | 'lost'>) => SurfacePoint | null;
+  readonly place: (
+    s: Pick<SettlementView, 'home' | 'cutOff' | 'lost' | 'cold'>,
+  ) => SurfacePoint | null;
   /** Whether they lack it still, though help may be on its way (M5-45). */
-  readonly isThere: (s: Pick<SettlementView, 'sky' | 'cutOff' | 'lost'>) => boolean;
+  readonly isThere: (s: Pick<SettlementView, 'sky' | 'cutOff' | 'lost' | 'cold'>) => boolean;
   /** Whether help can come and is not coming already. */
-  readonly isOpen: (s: Pick<SettlementView, 'sky' | 'cutOff' | 'lost'>) => boolean;
+  readonly isOpen: (s: Pick<SettlementView, 'sky' | 'cutOff' | 'lost' | 'cold'>) => boolean;
   /** All of them are running short: they ask for it when they pray. */
   readonly isShort: (s: Pick<SettlementView, 'stores' | 'cutOff' | 'won'>) => boolean;
   /** One of them can do nothing about it any more, though it is urgent: they ask at any hour. */
@@ -87,6 +95,17 @@ export const PRAYED_FOR: readonly PrayedFor[] = [
     isThere: ({ lost }) => lost !== null,
     isOpen: ({ lost }) => lost !== null,
     // Until they are home.
+    isShort: () => true,
+    isDire: () => false,
+  },
+  {
+    need: Plea.Wood,
+    sign: WOOD_SIGN,
+    miracles: [],
+    place: ({ home }) => home,
+    isThere: ({ cold }) => cold !== null,
+    isOpen: ({ cold }) => cold !== null,
+    // Until a fire burns again.
     isShort: () => true,
     isDire: () => false,
   },

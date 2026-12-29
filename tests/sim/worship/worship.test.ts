@@ -296,6 +296,8 @@ describe('prayers', () => {
       [Plea.Way, ['lowerLand', 'raiseLand']],
       // The hand alone (M5-58).
       [Plea.Lost, []],
+      // And M5-59.
+      [Plea.Wood, []],
     ]);
   });
 

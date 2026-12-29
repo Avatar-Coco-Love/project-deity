@@ -79,13 +79,30 @@ export interface SetDownPersonCommand {
   readonly position: SurfacePoint | null;
 }
 
+/**
+ * The god's hand pulls up a tree, or lifts one that lies on the ground (M5-59). `tree`: its cell of the
+ * plant lattice (`World.treeAt`).
+ */
+export interface LiftTreeCommand {
+  readonly type: 'LiftTree';
+  readonly tree: number;
+}
+
+/** The hand sets the tree down: at the store of a village it is firewood. `position` as for a person. */
+export interface SetDownTreeCommand {
+  readonly type: 'SetDownTree';
+  readonly position: SurfacePoint | null;
+}
+
 /** Any command. */
 export type Command =
   | PlaceEffigyCommand
   | CastMiracleCommand
   | SetTimeSpeedCommand
   | LiftPersonCommand
-  | SetDownPersonCommand;
+  | SetDownPersonCommand
+  | LiftTreeCommand
+  | SetDownTreeCommand;
 
 /** The `type` tag of any command. */
 export type CommandType = Command['type'];

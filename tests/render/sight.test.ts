@@ -405,13 +405,13 @@ describe('plants', () => {
       layer.object.children.map((c) => (c as THREE.Mesh).material as THREE.ShaderMaterial);
     const isNear = (): boolean[] => materials().map((m) => 'NEAR_VIEW' in m.defines);
     layer.setSight({ ...ahead, clearM: 0 }, 300);
-    expect(isNear()).toEqual([false, false, false]);
+    expect(isNear()).toEqual([false, false, false, false]);
     layer.setSight({ ...ahead, clearM: 0 }, Infinity);
-    expect(isNear()).toEqual([false, false, false]);
+    expect(isNear()).toEqual([false, false, false, false]);
     layer.setSight({ ...ahead, clearM: 0 }, 20);
-    expect(isNear()).toEqual([true, true, true]);
+    expect(isNear()).toEqual([true, true, true, true]);
     layer.setSight(ahead, 100);
-    expect(isNear()).toEqual([true, true, true]);
+    expect(isNear()).toEqual([true, true, true, true]);
     for (const m of materials()) {
       expect(m.uniforms.uSight?.value).toMatchObject({ z: -1, w: 7 });
       expect(m.fragmentShader).toMatch(/#ifdef NEAR_VIEW[^#]*discard;\s*#endif/);

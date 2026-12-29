@@ -112,6 +112,7 @@ interface Belief {                        // at most one per person and event
 | wonder | the god showed its might | | +5 | +45 |
 | neglect | the god could have helped and did not | -30 | -5 | -15 |
 | chance | it was not the god's doing | | | |
+| ease (M5-59) | the god does our work | +5 | -10 | -20 |
 
 **Who saw it** (`witness.ts`). Decided once, in the tick in which the event is recorded: whoever is in `who`, wherever they are, and those who notice it, by hash of event and person. The chance is that of their state, falling evenly to 0 at `seenFromM`: 1 outdoors, 0.4 awake in a hut, 0.15 asleep if it is `loud`, else 0. The distance is needed because by day nearly everybody is outdoors: if all of them noticed, nobody would be left to tell. Land is seen from 1,000 m, about as far as an effigy reveals. In the app, of 41 people by day 14 saw land rise 600 m from the village, and 7-8 at 740 m; 300 m off it is more than half by day and fewer than half as many by night. Hills do not block the view: a line of sight costs terrain heights, and nobody would notice the difference. Whoever is in the god's hand sees nothing (M5-58). Witnesses are not listed anywhere: a belief with `from: null` says it.
 
@@ -126,6 +127,7 @@ Systems report in the middle of their step, so the sim looks for witnesses (`loo
 - *touched*: were they helped or harmed (32), or their spouse, parents, children or siblings (22), or someone they love or hate (up to 22 by the bond). Harm is read as wrath, or a little less as neglect, help as mercy; what happens to an enemy the other way round.
 - *eased* (M5-36): a need of theirs that it eased speaks for mercy, up to 30 points by how great it was (`numbers[0]`), for everyone in the settlement; as a reason: "it came when she needed it".
 - *prayed* (M5-38): to whoever prayed for it, what answers speaks for mercy with 24 points; as a reason: "because she had prayed for it". For the others it is a rain like any other. Whether god or nature sent it does not count.
+- *before*: gift after gift that nobody prayed for speaks for ease (M5-59, `easeBefore`, for everyone); of who does not believe see below (`readBefore`).
 - *feelings*: who loves the god sees mercy, who fears it wrath, who is in awe wonder. This lets villages drift apart, so its share is at most 25 points each. They are the feelings of the moment, without this event.
 - *told*: a listener's bonus for the teller's reading (12). Witnesses have none.
 - *noise*: 0-15 from `hashToUnit(seed, event, person, reading)`. No stream, so nothing depends on order.
@@ -225,6 +227,19 @@ So a deed by day is the talk of the village within hours; one at night waits for
 - Awe wins fewer of the seeds 1 to 72 than before (48; it was 56).
 - **Seeds 73 to 96 are used up.** They were to be the held-out ones and showed that bolts beside the village won two and land one: a village took it for a mercy when the lost one came home *alone* (`FoundHome`). Since then nobody asks that of it (no `readings`), and 97 to 120 were played instead.
 - The held-out result of the two rows of lifting is that of the seeds 121 to 144, played once in the review of M5-58. On 97 to 120 they had been played twice (0 of 24 at last, highest 29 and 34): at first the player lifted the lost one too and by that carried them home, which answers a prayer, and won one village, seed 99 after 118 minutes. The player now leaves them alone. After the review only the distance at which the hand brings the lost one home changed (45 to 55 m), which no player here ever comes near.
+
+**Again with M5-59**, in which half of the worlds begin with another need ("The opening" in [simulation](simulation.md)). Seeds 145 to 168, played once with the final numbers; 145 to 154 had been used to set the weight of a gift of wood (as first written, a tree every minute won 2 of those 10), 155 to 168 had not. All of 145 to 168 are used up.
+
+| Play | Seeds 145-168: won of 24 | Minutes (median) |
+|---|---|---|
+| Love, which also carries home whoever is lost and brings a tree to a cold hearth | 24 | 44-80 (61) |
+| Fear | 23 | 40-107 (72) |
+| Awe | 19 | 74-118 (105) |
+| Only trees to the store, one every minute | 0 | highest devotion 54 |
+| Only trees to the store, one a day | 0 | highest 40 |
+| Only trees pulled up and laid elsewhere, one every minute | 0 | highest 24 |
+| Only lifting anybody, every minute | 0 | highest 25 |
+| Only bolts beside the village | 0 | highest 55 |
 
 - Fear and awe do not win every village within two hours; most of the others end at 50 to 60. Each of the 72 is won by love.
 - Fury wins less often than two bolts a day, for all the faith there is. It wins sooner than that on some seeds.

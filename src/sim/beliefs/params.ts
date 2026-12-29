@@ -41,6 +41,7 @@ export const DOUBT = {
     [Reading.Wonder]: 1,
     [Reading.Neglect]: 0.5,
     [Reading.Chance]: 1,
+    [Reading.Ease]: 1,
   },
   /** ...and trust so little in a story of it (share of `trust`). */
   trust: 0.5,

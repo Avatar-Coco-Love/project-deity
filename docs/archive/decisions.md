@@ -446,3 +446,13 @@ Record decisions here as they are made. Format: `YYYY-MM-DD - decision - reason`
 - 2026-12-29 - M5-68 a herd without a way out (an island that is all village) stays and goes about there - better than vanishing; its animals still go round the huts.
 - 2026-12-29 - M5-68 an animal steps aside from where it was drawn, at a limited speed, and slides round - a push that depends only on its place in the herd jumps from one side of a hut to the other.
 - 2026-12-29 - Owner: management in a light form: presets, one urgent mark, callings for persons and at most three commandments for all; no job grid, no food settings per person - people keep their will, and a rule of faith makes stories where a setting makes none.
+- 2026-12-29 - M5-59 the id of a tree is its cell in the lattice the plants are scattered on - it is the same in every chunk, level of detail, reload and terrain edit, and costs nothing to keep.
+- 2026-12-29 - M5-59 the sim asks the world for one tree at a time (`World.treeAt`), with the inputs of the chunk workers - so it needs no list from the drawing side, and a command names a tree by one number.
+- 2026-12-29 - M5-59 near the camera means: drawn, and at least 12 px high - the sim has no camera, and what one sees is what one can touch; the reach and the fog are the sim's.
+- 2026-12-29 - M5-59 a tree set down elsewhere lies there, and can be lifted again - putting it back each time would make the hand feel like a toy, and planting it anew would be land regrowth, which is another task.
+- 2026-12-29 - M5-59 2,048 trees can be gone and 64 lie; then the first one gone grows back, and the oldest trunk rots away - a full list must never refuse a lift, and a save stays small.
+- 2026-12-29 - M5-59 a tree is firewood by the square of its height, 50 to 800 kg - a tall one is worth looking for, and the store holds six days of wood at most, so none is worth more than that.
+- 2026-12-29 - M5-59 the hearth has been cold for half a day, and is for one more at most - as with who is lost: the need is real, ends by itself, and then the god gets no credit.
+- 2026-12-29 - M5-59 a sixth reading, Ease, that grows with every gift nobody asked for; an answered prayer never counts - help has a price in meaning, and who prays and is heard must not be punished for it.
+- 2026-12-29 - M5-59 one tree in five is loved, by somebody who likes the forest and lives within 300 m; they hear of it wherever they are - most trees are free to take, and a loved one is a story with a name.
+- 2026-12-29 - M5-59 the drawn trees that are gone get a birth time that never comes, as in a clearing - no chunk is rebuilt, only the instance buffers are filled again.

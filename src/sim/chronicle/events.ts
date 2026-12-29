@@ -97,7 +97,7 @@ const deed = <T extends 'helped' | 'harmed'>(by: string, to: string, touched: T)
     { role: to, is: 'person', touched },
   ] as const;
 
-const { Mercy, Wrath, Wonder, Neglect, Chance } = Reading;
+const { Mercy, Wrath, Wonder, Neglect, Chance, Ease } = Reading;
 
 /** A stroke of the brush is one event: some 40 dabs, 10-50 s at 1x and up to 2,000 ticks at 4x. */
 const STROKE = { ticks: 2000, metres: 600 } as const;
@@ -404,6 +404,53 @@ export const EVENTS = [
     // No readings: nobody did anything, so nobody asks. As a mercy to some of a whole village it was
     // enough to let bolts beside the village win it.
     answers: Plea.Lost,
+  },
+  {
+    name: 'out of wood',
+    major: false,
+    // Known to all from the start of a world, so nobody wonders about it.
+    who: [{ role: 'place', is: 'settlement', touched: 'harmed' }],
+    numbers: [],
+    weight: 40,
+    seenFromM: 0,
+  },
+  {
+    name: 'given a tree',
+    major: false,
+    who: [
+      { role: 'place', is: 'settlement', touched: 'helped' },
+      { role: 'who loved the tree', is: 'person', optional: true, touched: 'harmed' },
+    ],
+    numbers: [{ what: 'kg', max: 1_000_000 }],
+    // Less than somebody who is home again: it is a tree.
+    weight: { least: 12, most: 28, fullAt: 300 },
+    seenFromM: 300,
+    // Unasked, and again and again, it is what a god is for (`readBefore`).
+    readings: { [Mercy]: 16, [Wrath]: 8, [Wonder]: 26, [Ease]: 22, [Chance]: 24 },
+    answers: Plea.Wood,
+    mergeWithin: { ticks: 2400, metres: 600 },
+  },
+  {
+    name: 'found wood',
+    major: false,
+    who: [{ role: 'place', is: 'settlement', touched: 'helped' }],
+    numbers: [],
+    weight: 25,
+    seenFromM: 0,
+    // No readings, as with whoever found the way home.
+    answers: Plea.Wood,
+  },
+  {
+    name: 'tree pulled up',
+    major: false,
+    who: [{ role: 'who loved it', is: 'person', optional: true, touched: 'harmed' }],
+    // It matters to whoever loved it, and to nobody else.
+    numbers: [{ what: 'loved', max: 1, joins: 'highest' }],
+    weight: { least: 8, most: 30, fullAt: 1 },
+    seenFromM: 300,
+    readings: { [Wrath]: 18, [Wonder]: 26, [Chance]: 46 },
+    enough: 2,
+    mergeWithin: { ticks: 2400, metres: 600 },
   },
 ] as const satisfies Readonly<Record<EventKind, EventKindInfo>> & readonly EventKindInfo[];
 

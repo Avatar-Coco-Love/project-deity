@@ -83,6 +83,43 @@ const SOMEONE: readonly Outline[] = [
   ],
 ];
 
+/** A fir and its trunk. */
+const TREE: readonly Outline[] = [
+  [
+    [0, 0.98],
+    [0.46, 0.1],
+    [-0.46, 0.1],
+  ],
+  [
+    [0, 0.5],
+    [0.86, -0.5],
+    [-0.86, -0.5],
+  ],
+  [
+    [-0.17, -0.5],
+    [0.17, -0.5],
+    [0.17, -0.96],
+    [-0.17, -0.96],
+  ],
+];
+
+/** Somebody lies in bed. */
+const EASE: readonly Outline[] = [
+  [
+    [-0.9, -0.7],
+    [0.9, -0.7],
+    [0.9, -0.3],
+    [-0.9, -0.3],
+  ],
+  round(14, 0.36, -0.5, 0.12),
+  [
+    [-0.06, -0.2],
+    [0.9, -0.2],
+    [0.9, 0.12],
+    [-0.06, 0.12],
+  ],
+];
+
 /** Complete by type: a new reading does not compile until it has its mark here. */
 export const READING_MARKS: Readonly<Record<Reading, ReadingMark>> = {
   /** A heart. */
@@ -98,6 +135,8 @@ export const READING_MARKS: Readonly<Record<Reading, ReadingMark>> = {
     color: 0xc4c8d4,
     shape: [SQUARE, round(12, 0.2, -0.32, 0.32), round(12, 0.2, 0.32, -0.32)],
   },
+  /** A bed with somebody in it. */
+  [Reading.Ease]: { color: 0xc9a2ff, shape: EASE },
 };
 
 /** Somebody asks the god for something (M5-38): for rain, */
@@ -105,12 +144,16 @@ export const PRAYER_SIGN = 'prayer';
 /** for a way over steep ground, or for the return of someone who is lost (M5-58). */
 export const WAY_SIGN = 'prayerWay';
 export const LOST_SIGN = 'prayerLost';
+/** For firewood (M5-59). */
+export const WOOD_SIGN = 'prayerWood';
 /** All that can stand in a sign over somebody, or beside a line of a card. */
-export type SignMark = Reading | typeof PRAYER_SIGN | typeof WAY_SIGN | typeof LOST_SIGN;
+export type SignMark =
+  Reading | typeof PRAYER_SIGN | typeof WAY_SIGN | typeof LOST_SIGN | typeof WOOD_SIGN;
 export const SIGN_MARKS: Readonly<Record<SignMark, ReadingMark>> = {
   ...READING_MARKS,
   /** What they ask for; which need has which is in `PRAYED_FOR`. */
   [PRAYER_SIGN]: { color: 0x9ad7ff, shape: [DROP] },
   [WAY_SIGN]: { color: 0xe6bd8c, shape: [HILLS] },
   [LOST_SIGN]: { color: 0xffb9d6, shape: SOMEONE },
+  [WOOD_SIGN]: { color: 0xd8b07a, shape: TREE },
 };

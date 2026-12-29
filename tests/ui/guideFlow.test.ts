@@ -1,7 +1,7 @@
 import { describe, expect, it } from 'vitest';
 import { Author, type ChronicleEvent, EventKind } from '../../src/shared/chronicle';
 import { type Guidance, GUIDE_STEPS, NEW_GUIDANCE } from '../../src/shared/guidance';
-import { FAITH_UNITS, type Person, Plea, type Sim, type SimView } from '../../src/sim';
+import { FAITH_UNITS, type Person, Plea, type Sim, type SimView, woodPlaceOf } from '../../src/sim';
 import {
   GuideFlow,
   READ_MS,
@@ -71,8 +71,8 @@ const withEvent = (view: SimView, e: ChronicleEvent, more: Partial<SimView> = {}
 
 describe('somebody who is lost (M5-58)', () => {
   const world = worldOf(1, 64);
-  const plan = planOf(world, 1);
-  const sim = begun(world, 1, plan);
+  const plan = planOf(world, 8);
+  const sim = begun(world, 8, plan);
   const start = sim.getView();
   const lost = start.settlements[0]?.lost;
   const person = start.people.persons.find((p) => p.id === lost?.person);
@@ -103,7 +103,7 @@ describe('somebody who is lost (M5-58)', () => {
   });
 
   it('who found home alone is told so, also when nobody prays for it any more', () => {
-    const sim = begun(world, 1, plan);
+    const sim = begun(world, 8, plan);
     const { frame, frames } = player();
     const notices: (string | undefined)[] = [];
     sim.on('EventRecorded', ({ event }) => {
@@ -113,6 +113,31 @@ describe('somebody who is lost (M5-58)', () => {
     while (sim.getView().settlements[0]?.lost) sim.tick();
     expect(frames(300, sim.getView())).toContain('found home alone, it was not your doing');
     expect(notices).toContain(`${person.name} was lost and has found the way home.`);
+  });
+});
+
+describe('a cold hearth (M5-59)', () => {
+  it('tells how a tree gets to the store, and what came of it', () => {
+    const plan = planOf(world, 1);
+    const sim = begun(world, 1, plan);
+    const { believer } = sim.getView();
+    const { guide, frame, frames } = player();
+    frame(sim.getView(), { card: { person: believer as typeof oda, story: null } });
+    expect(frames(300, sim.getView())).toMatch(/firewood|wood/);
+    expect(frames(READ_MS + 300, sim.getView())).toContain('Hold a tree until it rises');
+    expect(guide.line).toMatchObject({ powers: [] });
+    const [tree] = world
+      .treesNear(plan.place.home, 200)
+      .filter((t) => sim.check({ type: 'LiftTree', tree: t.cell }) === null);
+    const [layout] = sim.getView().layouts;
+    if (!tree || !layout) throw new Error('no tree');
+    sim.enqueue({ type: 'LiftTree', tree: tree.cell });
+    sim.tick();
+    expect(frames(300, sim.getView())).toContain('Carry the tree to the store');
+    sim.enqueue({ type: 'SetDownTree', position: woodPlaceOf(layout) });
+    sim.tick();
+    expect(frames(300, sim.getView())).toMatch(/tree|wood/);
+    expect(guide.saved.done).toContain('help');
   });
 });
 

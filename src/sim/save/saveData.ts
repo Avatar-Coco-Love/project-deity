@@ -39,6 +39,7 @@ import {
 import { type Rank, type WorldRules, isRank, readRules } from '../rank';
 import { GUIDE_STEPS, type Guidance, NEW_GUIDANCE, readGuidance } from '../../shared/guidance';
 import { type Settlement, readSettlements, recordOf } from '../settlements';
+import { type Trees, readTrees } from '../trees';
 import { type SavedPrayer, type Worship, readPrayers, readWorships } from '../worship';
 import { DEFAULT_WEATHER_PARAMS } from '../weather/params';
 import { REPORT_DELAY_TICKS, type WeatherMemory } from '../weather/report';
@@ -109,6 +110,8 @@ export interface SaveData {
    * there: in `whereabouts` they stand where they were.
    */
   readonly guidance: Guidance;
+  /** Since version 14 (M5-59), with `Settlement.cold`: the trees the hand has pulled up. */
+  readonly trees: Trees;
   readonly camera?: SavedCamera;
 }
 
@@ -141,6 +144,7 @@ export function sameSave(a: SaveSource, b: SaveSource): boolean {
     v.believer === w.believer &&
     v.people === w.people &&
     v.settlements === w.settlements &&
+    v.trees === w.trees &&
     v.weatherMemory === w.weatherMemory &&
     v.whereabouts === w.whereabouts &&
     v.chronicle === w.chronicle &&
@@ -181,6 +185,7 @@ export function captureSave({ view, camera, guidance = NEW_GUIDANCE }: SaveSourc
     rank: view.rank,
     rules: view.rules,
     believer: view.believer,
+    trees: view.trees,
     guidance,
     ...(camera ? { camera } : {}),
   };
@@ -231,6 +236,7 @@ export function savedSimOptions(save: SaveData): SimOptions {
     rank: save.rank,
     rules: save.rules,
     believer: save.believer,
+    trees: save.trees,
   };
 }
 
@@ -417,6 +423,7 @@ export function readSave(raw: unknown): SaveReading {
           s['believer'] === null
             ? null
             : entityId(whole(s['believer'], 1, nextIds.person - 1, 'believer')),
+        trees: readTrees(s['trees']),
         // Not worth a world: whoever comes back to it has begun it.
         guidance: readGuidance(s['guidance']) ?? { done: GUIDE_STEPS, isWonSeen: false },
         ...(camera ? { camera } : {}),

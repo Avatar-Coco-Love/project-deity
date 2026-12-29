@@ -95,6 +95,32 @@ export const liftRejectionText = (
         ? null
         : placeRejectionText(reason);
 
+/** Where the hand cannot lay down a tree (M5-59). */
+const LAY_DOWN_TEXT: Partial<typeof TEXT> = {
+  fog: 'Too far into the fog.',
+  ocean: 'It would float out to sea.',
+  lake: 'It would sink in the lake.',
+  river: 'It would block the river.',
+  steep: 'It would roll down from there.',
+  occupied: 'There is no room for a tree.',
+};
+export const setDownTreeRejectionText = (
+  reason: CommandRejectionReason,
+  isBack: boolean,
+): string => {
+  const why = (reason !== 'faith' && LAY_DOWN_TEXT[reason]) || placeRejectionText(reason);
+  return isBack ? `${why} The tree is back where you took it.` : why;
+};
+/** Why a tree cannot be lifted (M5-59). */
+export const liftTreeRejectionText = (reason: CommandRejectionReason): string | null =>
+  reason === 'occupied'
+    ? null
+    : reason === 'gone'
+      ? 'There is no tree any more.'
+      : reason === 'fog'
+        ? 'That tree is out of your reach.'
+        : placeRejectionText(reason);
+
 /** The same for a held place where no power can do anything (M5-55). */
 export function placeRejectionText(reason: CommandRejectionReason): string {
   if (reason === 'fog') return 'Too far into the fog. Your powers reach what you can see.';

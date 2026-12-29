@@ -18,4 +18,5 @@ export * from './people';
 export * from './rank';
 export * from './save';
 export * from './settlements';
+export * from './trees';
 export * from './worship';

@@ -28,7 +28,7 @@ import { createHintControl, createHintSetting } from './ui/hintSetting';
 import { createBottomCorner, guardClicks, guardWorld, isWorldCovered } from './ui/hud';
 import { inspectionRows, resourceRows } from './ui/inspectorFormat';
 import { createInspectorPanel } from './ui/inspectorPanel';
-import { LIFT, LiftFlow, panLimitM } from './ui/liftFlow';
+import { LIFT, LiftFlow, type Lifted, panLimitM } from './ui/liftFlow';
 import { createLiftMark } from './ui/liftMark';
 import { LimitNote } from './ui/limitNote';
 import { createMenu } from './ui/menu';
@@ -88,6 +88,8 @@ import {
   resumeSpeed,
   savedSimOptions,
   isHomeAt,
+  storeNear,
+  woodPlaceOf,
 } from './sim';
 import {
   type Command,
@@ -628,27 +630,46 @@ const missing = (person: EntityId) =>
 // The hand itself (M5-58): with no power on, a hold on somebody lifts them, and the finger carries.
 const lift = new LiftFlow({
   under({ x, y }) {
+    // Somebody comes before the tree they stand under.
     const id = scene.personAt(x, y);
-    if (id === null || sim.check({ type: 'LiftPerson', person: id }) !== null) return null;
-    const { persons } = sim.getView().people;
-    const name = persons.find((p) => p.id === id)?.name;
-    return name === undefined ? null : { id, name };
+    if (id !== null) {
+      if (sim.check({ type: 'LiftPerson', person: id }) !== null) return null;
+      const { persons } = sim.getView().people;
+      const name = persons.find((p) => p.id === id)?.name;
+      return name === undefined ? null : { kind: 'person', id, name };
+    }
+    const tree = scene.treeAt(x, y);
+    if (tree === null || sim.check({ type: 'LiftTree', tree }) !== null) return null;
+    return { kind: 'tree', id: tree, name: 'Tree' };
   },
-  placeOf: (person) => onPage(person),
+  placeOf: (what) => onPage(what),
   groundAt: ({ x, y }) => scene.groundAt(x, y),
-  homeAt: (person, { x, y }) => (missing(person) ? scene.homeNear(x, y, LIFT.signPx) : null),
-  isHome(person, at) {
-    const village = missing(person);
+  homeAt(what, { x, y }) {
+    if (what.kind === 'person') return missing(what.id) ? scene.homeNear(x, y, LIFT.signPx) : null;
+    const home = scene.homeNear(x, y, LIFT.signPx);
+    if (!home) return null;
+    const { settlements, layouts } = sim.getView();
+    const village = settlements.find((s) => s.home && isWithin(s.home, home, 1));
+    const layout = layouts.find((l) => l.settlement === village?.id);
+    return layout ? woodPlaceOf(layout) : null;
+  },
+  isHome(what, at) {
+    if (what.kind === 'tree') return storeNear(sim.getView().layouts, at) !== undefined;
+    const village = missing(what.id);
     return village !== undefined && isHomeAt(village, at);
   },
-  refusalAt: (position) =>
-    sim.prepareSetDown(position) ? sim.check({ type: 'SetDownPerson', position }) : undefined,
+  refusalAt({ kind }, position) {
+    if (kind === 'tree') return sim.check({ type: 'SetDownTree', position });
+    return sim.prepareSetDown(position)
+      ? sim.check({ type: 'SetDownPerson', position })
+      : undefined;
+  },
   send: (command) => sim.enqueue(command),
 });
 const liftMark = createLiftMark();
-/** Where somebody is on the page, at half their height; null: out of view. */
-const onPage = (person: EntityId): { x: number; y: number } | null => {
-  const at = scene.locate(person);
+/** Where somebody or a tree is on the page, at half their height; null: out of view. */
+const onPage = ({ kind, id }: Lifted): { x: number; y: number } | null => {
+  const at = kind === 'person' ? scene.locate(id) : scene.locateTree(id);
   return at?.isInSight ? { x: at.x, y: at.y } : null;
 };
 const cancelLift = (): void => {
@@ -675,12 +696,16 @@ const updateLift = (nowMs: number): void => {
     const rangeM = (scene.cameraState.distance / PLANET_RADIUS - 1) * PLANET_RADIUS_M;
     scene.panCamera(pan.x, pan.y, panLimitM(rangeM, dtS));
   }
-  scene.setInHand(lift.hanging);
+  const { hanging } = lift;
+  const { what } = hanging ?? {};
+  const over = hanging && { at: hanging.at, isDown: hanging.isDown };
+  scene.setInHand(over && what?.kind === 'person' ? { person: what.id, ...over } : null);
+  scene.setTreeInHand(over && what?.kind === 'tree' ? { tree: what.id, ...over } : null);
   const who = lift.aim ?? lift.carried;
   liftMark.update(
     who && {
       name: who.name,
-      at: onPage(who.id),
+      at: onPage(who),
       isCarried: lift.carried !== null,
       isOverCancel: lift.isOverCancel,
       isHome: lift.isHome,
@@ -703,9 +728,10 @@ sim.on('TerrainEdited', (e) => {
 });
 sim.on('CommandRejected', ({ command, reason }) => {
   const now = performance.now();
-  if (command.type === 'LiftPerson') lift.refused(true, reason, now);
-  else if (command.type === 'SetDownPerson') lift.refused(false, reason, now);
-  else if (command.type !== 'CastMiracle') effigyFlow.answered(reason, now);
+  if (command.type === 'LiftPerson' || command.type === 'LiftTree') lift.refused(true, reason, now);
+  else if (command.type === 'SetDownPerson' || command.type === 'SetDownTree') {
+    lift.refused(false, reason, now);
+  } else if (command.type !== 'CastMiracle') effigyFlow.answered(reason, now);
   else if (isShapeLand(command.miracle)) shapeFlow.answered(command.miracle, reason, now);
   else skyFlow.refused(command.miracle, reason, now);
 });
@@ -757,6 +783,7 @@ let settlementsShown: readonly SettlementView[] = [];
 const updateEffigies = (nowMs: number): void => {
   const { effigies, settlements } = sim.getView();
   scene.setEffigies(effigies);
+  scene.setTrees(sim.getView().trees);
   if (settlements !== settlementsShown) {
     settlementsShown = settlements;
     scene.setHomes(settlements.flatMap((s) => (s.home ? [s.home] : [])));
@@ -802,7 +829,7 @@ const updateEffigies = (nowMs: number): void => {
   }
   const { press } = scene;
   // The ring that fills stands around whoever will rise, not beside them.
-  const at = press && lift.aim ? onPage(lift.aim.id) : null;
+  const at = press && lift.aim ? onPage(lift.aim) : null;
   effigyPrompt.setPress(playing ? press && { ...press, ...at } : null);
 };
 
@@ -1193,7 +1220,7 @@ if (perfFlag) {
     personCard: () => cardStats.summary(),
     // M5-45: how far the first minutes are, and what the pointer costs per frame.
     guide: () => ({ saved: guide.saved, line: guide.line, pointer: pointStats.summary() }),
-    // M5-58: whom the finger has, and what the hand costs per frame.
+    // M5-58: whom or what the finger has, and what the hand costs per frame.
     lift: () => ({
       ...{
         aim: lift.aim,
@@ -1201,7 +1228,12 @@ if (perfFlag) {
         landing: lift.landing,
         stats: liftStats.summary(),
       },
-      at: (id: EntityId) => onPage(id),
+      at: (id: EntityId) => onPage({ kind: 'person', id, name: '' }),
+      // M5-59: which tree a point of the page means, and where one is on it.
+      treeUnder: (x: number, y: number) => scene.treeAt(x, y),
+      tree: (cell: number) => scene.locateTree(cell),
+      treesNear: (at: { x: number; y: number; z: number }, metres: number) =>
+        world?.treesNear(at, metres) ?? [],
     }),
     // M5-05: the huts, stores and fires.
     buildings: () => scene.debug.buildings(),

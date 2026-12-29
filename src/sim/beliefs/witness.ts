@@ -37,6 +37,7 @@ import {
   isReadable,
   inDoubt,
   nowhere,
+  easeBefore,
   readBefore,
   readEvent,
   touchOf,
@@ -131,10 +132,8 @@ export function witness(event: SeenEvent, people: People, scene: Scene): People 
       touch: touchOf(p, touched),
       eased: easedOf(event, p.id, livesIn),
       prayed: isAnswerTo(event, p, find),
-      ...(isDoubter && {
-        heard: isAnswerNear(event, p.id, find, livesIn),
-        before: readBefore(p, event, find),
-      }),
+      before: { ...easeBefore(p, event, find), ...(isDoubter && readBefore(p, event, find)) },
+      heard: isDoubter && isAnswerNear(event, p.id, find, livesIn),
     };
     const read = readEvent(event, reader, seed);
     if (!read) return p;

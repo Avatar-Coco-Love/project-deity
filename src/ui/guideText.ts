@@ -24,6 +24,7 @@ const LACKS: Readonly<Record<Plea, string>> = {
   [Plea.Water]: 'It has long been dry, and the village runs out of water.',
   [Plea.Way]: 'Steep ground cuts the village off from it.',
   [Plea.Lost]: 'Out in the wild they do not find home.',
+  [Plea.Wood]: 'The last of it is burnt, and the hearth is cold.',
 };
 /** `lost`: who is missing, if that is what they pray about. */
 export const prayerLine = (who: Someone, need: Plea, lost: Someone | null = null): string =>
@@ -37,6 +38,7 @@ const HELPS: Readonly<Record<Plea, (cost: number) => string>> = {
   [Plea.Way]: (cost) =>
     `Take Lower or Raise (${cost} faith each time) and even out the steep ground.`,
   [Plea.Lost]: () => 'Hold whoever is lost until they rise, and carry them home.',
+  [Plea.Wood]: () => 'Hold a tree until it rises, and carry it to the store.',
 };
 export const helpLine = (
   who: Someone,
@@ -60,6 +62,10 @@ export const fetchLine = (lost: Someone): string => {
 export const carryLine = (lost: Someone): string =>
   `Carry ${lost.name} to the huts without lifting your finger, and let go there.`;
 
+/** While the hand holds a tree, and they lack wood (M5-59). */
+export const treeLine = (): string =>
+  'Carry the tree to the store by the huts without lifting your finger, and let go there.';
+
 /** What came of it. `byGod` null: the need is gone, and nobody knows how. */
 export function outcomeLine(
   who: Someone,
@@ -75,6 +81,11 @@ export function outcomeLine(
     return byGod
       ? `You carried ${name} home, as ${who.name} prayed. Now the village makes up its mind about it.`
       : `${name} found home alone, it was not your doing. What ${who.name} makes of it is up to ${them}.`;
+  }
+  if (need === Plea.Wood) {
+    return byGod
+      ? `You brought the wood that ${who.name} prayed for. Now the village makes up its mind about it.`
+      : `They found wood again, it was not your doing. What ${who.name} makes of it is up to ${them}.`;
   }
   if (need === Plea.Way) {
     return byGod

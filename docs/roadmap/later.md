@@ -71,13 +71,14 @@ Open tasks that are not next, moved out of [ROADMAP.md](../ROADMAP.md) to keep i
   Acceptance: activity registry (forage, hunt, fish, cut wood, collect water, haul first) with yields, capacities used, skill, depletion and regrowth; job scoring by urgency, priority, skill, capacities and distance; one urgent target; `WildlifeModel.adjust` through a worker message applied at a fixed step. What was taken (animals, fish, wood) is saved: today wildlife starts again from the seed at every load, so hunted herds would be back after a reload. Tests: depletion survives save and resume, no idle worker while reachable work exists, reduced capacity changes output and job choice, determinism. Job choice is a request to the `Thinker`; people budget.
   Notes: left by M5-01: how much of the fish can be caught (their masses are those of the thin M3-07 numbers, richest in deep water). Left by M5-03: what people gather is not yet taken from the land, nor does the land limit it. Left by M5-05: `Act.Work` and `Act.Haul` only look like work (out and back by turns); jobs replace them in `actForBlock`. Whoever can reach the store only by a detour longer than the path window (`PATH.marginCells`), such as around a river gap that an effigy has closed, finds no way and is visibly starving (1 of 273 cases): search again in a wider window, or let them move.
   Owner, 2026-12-29: cutting wood is seen: a tree is felled, cut up and hauled.
+  Left by M5-59: a felled tree joins `SimView.trees.taken` (one saved list, 2,048 places) or gets a list of its own; people also haul the trunks that lie (`trees.lying`, `woodKg`); `Reading.Ease` (the god does our work) wants an effect on how much they work; trunks do not block paths yet.
   Depends on: M5-05, M5-42.
 
 - [ ] **M5-49 - Goods have a place**
   Goal: what a settlement owns lies somewhere.
   Acceptance: goods are in a store, in a pile on the ground or carried by a person; `stocks` becomes the sum of them; gathering, hauling and using move real amounts between places; who has no room to store makes a pile; piles are merged and capped; what a dying person carried is left there. Saved, with a migration that puts today's stocks into one pile at the settlement's home. Tests: nothing is made or lost by moving, sums agree at every step, caps, old saves, determinism at all speeds.
   Cost: people budget; piles drawn in at most 1 draw call, with a share in "Triangle budget split"; save size stated.
-  Notes: owner, 2026-12-26; "A grounded world" in DESIGN.md. Split from M5-06.
+  Notes: owner, 2026-12-26; "A grounded world" in DESIGN.md. Split from M5-06. From M5-59: a tree from the hand goes straight into `stocks` (`SettlementSystem.giveWood`), at `woodPlaceOf(layout)`; it should land in the pile there.
   Depends on: M5-06.
 
 - [ ] **M5-07 - Building catalog, homes and construction**
@@ -198,7 +199,7 @@ Open tasks that are not next, moved out of [ROADMAP.md](../ROADMAP.md) to keep i
 - [ ] **M5-18 - The hand: lift, place and throw**
   Goal: pick people up and decide what happens.
   Acceptance: hold on a person lifts, as described in DESIGN.md, and never conflicts with holding on land, which opens the ring of powers (M5-55; today a person counts as the ground they stand on); gentle set-down, job by workplace, throw with sim-computed flight and landing (damage, drowning, swimming home); children cannot be thrown; commands are plain data. Tests: gesture arbitration, deterministic flight, landing outcomes, child rule enforced in the sim.
-  Notes: lifting and setting down gently are M5-58, trees M5-59. From M5-58: whoever adds a death that can meet somebody who is lost must end `Settlement.lost` with it, or `readLost` refuses the save. Somebody carried in or behind a hut is hidden by it.
+  Notes: lifting and setting down gently are M5-58, trees M5-59 (both done; rocks are left, and need an id as trees have one). From M5-58: whoever adds a death that can meet somebody who is lost must end `Settlement.lost` with it, or `readLost` refuses the save. Somebody carried in or behind a hut is hidden by it.
   Depends on: M5-12, M5-15, M5-58.
 
 - [ ] **M5-19 - Altar and sacrifice**
@@ -226,7 +227,7 @@ Open tasks that are not next, moved out of [ROADMAP.md](../ROADMAP.md) to keep i
   Goal: a deed can change who someone is.
   Acceptance: as in "Memories, inner life and dreams" on the chronicle page: about eight values, each with its effect on readings; turning points that change a trait, as events with a cause; one dream per person that leads to prayers and can come true or be lost; all on the person sheet; saved people get theirs from seed and id. Tests: every value changes a reading, a rescued child can turn devout and never holds opposites, limits per life, migration.
   Cost: within the people budget; ~40 bytes per person.
-  Owner, 2026-12-29: people learn from what the god does, as in Black & White.
+  Owner, 2026-12-29: people learn from what the god does, as in Black & White. From M5-59: who reads gift after gift as `Reading.Ease` could turn lazy for good.
   Depends on: M5-09, M5-13, M5-38.
 
 - [ ] **M5-44 - Legends and customs**
@@ -248,6 +249,7 @@ Design: "Animals, effigies and what we borrow" in DESIGN.md. The order against t
 - [ ] **M5-70 - Animals in the hand**
   Goal: lift one animal, and it is that one.
   Acceptance: a hold on an animal lifts the one under the finger, by the rules of M5-58; it becomes a saved, capped individual only while held, kept, named or in a story; the herd is one smaller (`WildlifeModel.adjust`), also after a load; set free near its kind it joins the herd again; a named animal has a history. Tests: identity, counts, caps, saves, determinism.
+  Notes: what the hand holds is a union (`Held` in `sim/hand/held.ts`, `Lifted` in `ui/liftFlow.ts`): an animal is a third kind of it.
   Depends on: M5-69, M5-06 (saved `adjust`).
 
 - [ ] **M5-71 - Pens, butcher and offerings**

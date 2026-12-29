@@ -9,6 +9,7 @@ import { localPlane } from '../../shared/localPlane';
 import { PLANET_RADIUS_M } from '../../shared/scale';
 import type { SurfacePoint, Tick } from '../../shared/types';
 import type { TerrainEdit } from '../../world/terrainEdits';
+import { isCleared, villageClearing } from '../../world/vegetation/clearing';
 import type { World } from '../../world/worldQuery';
 import { Plea } from '../daily';
 import { SHAPE_LAND } from '../miracles/params';
@@ -17,6 +18,7 @@ import { findPath, pathRequest } from '../movement/path';
 import { metresBetween } from '../movement/walk';
 import { type WaterWay, isCutOff, waterBrought, waterWay } from '../movement/waterWay';
 import {
+  type Cold,
   type CutOff,
   type Lost,
   type Sky,
@@ -45,6 +47,8 @@ export interface StartPlace {
   readonly cutOff: CutOff | null;
   /** Where somebody is lost (M5-58), since when, and until when they stay so if nobody helps. */
   readonly lost: Omit<Lost, 'person'> | null;
+  /** Since when they have no firewood (M5-59), and until when if nobody helps. */
+  readonly cold: Cold | null;
   /** Days of need of water that are left in the store. */
   readonly waterDays: number;
   /** The dab that would open their way: nothing may stand near it. Null: no land is in the way. */
@@ -76,6 +80,7 @@ function findDrySpell({ world, sites, tick }: StartSearch): StartPlace | null {
       dryUntil: tick + OPENING.dryTicks,
       cutOff: null,
       lost: null,
+      cold: null,
       waterDays,
       dab: null,
     };
@@ -242,6 +247,7 @@ function findCutOff({ world, sites, tick }: StartSearch): StartPlace | null {
               to: way.to,
             }),
             lost: null,
+            cold: null,
             waterDays,
             dab,
           };
@@ -282,11 +288,40 @@ function findLost({ world, sites, tick }: StartSearch): StartPlace | null {
             since: tick - since,
             until: tick + OPENING.lost.staysTicks,
           }),
+          cold: null,
           waterDays,
           dab: null,
         };
       }
     }
+  }
+  return null;
+}
+
+/** The last wood is burnt and the hearth is cold, though trees stand not far from the huts. */
+function findCold({ world, sites, tick }: StartSearch): StartPlace | null {
+  const { since, staysTicks, wetness, waterDays, treesM, leastTrees } = OPENING.cold;
+  for (const near of sites().slice(0, OPENING.sites)) {
+    const home = findSite({ world, isRevealed: everywhere, effigies: [near], homes: [] }, near);
+    if (!home) continue;
+    const village = villageClearing(home);
+    const trees = world
+      .treesNear(home, treesM)
+      .filter(
+        ({ at, size, tint, rotation }) =>
+          !isCleared(village, at.x, at.y, at.z, size, tint, rotation),
+      );
+    if (trees.length < leastTrees) continue;
+    return {
+      home,
+      sky: Object.freeze({ ...newSky(0), wetness }),
+      dryUntil: tick + OPENING.dryTicks,
+      cutOff: null,
+      lost: null,
+      cold: Object.freeze({ since: tick - since, until: tick + staysTicks }),
+      waterDays,
+      dab: null,
+    };
   }
   return null;
 }
@@ -300,4 +335,5 @@ export const START_NEEDS: readonly StartNeed[] = [
   // First where it is true at all, which is not often.
   { plea: Plea.Way, share: 8, find: findCutOff },
   { plea: Plea.Lost, share: 1, find: findLost },
+  { plea: Plea.Wood, share: 1, find: findCold },
 ];

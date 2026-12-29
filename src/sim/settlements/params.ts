@@ -1,5 +1,7 @@
 /** Numbers of the settlements (M5-03), for tuning. */
 
+import { VILLAGE_CLEARING_M } from '../../world/vegetation/clearing';
+
 export const SETTLEMENT_PARAMS = {
   /** Stocks move, and a group looks for a place, every so many ticks (1/8 game hour, 5 s at 1x). */
   stepTicks: 50,
@@ -31,7 +33,7 @@ export const SKY = {
 /** Where a group may live. Metres; distances along the ground. */
 export const SITE_PARAMS = {
   /** The ground of the settlement: dry, and out of reach of the god's shaping. */
-  radiusM: 35,
+  radiusM: VILLAGE_CLEARING_M,
   /** Dry this far beyond it. */
   dryMarginM: 10,
   /** Between points asked for water: the narrowest river is twice as wide. */

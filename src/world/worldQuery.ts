@@ -7,8 +7,9 @@
  * docs/ARCHITECTURE.md, "World queries".
  */
 
-import { latLonToVec3 } from '../shared/cubeSphere';
-import { clamp, smoothstep } from '../shared/math';
+import { type Face, latLonToVec3, sphereToFaceUv } from '../shared/cubeSphere';
+import { localPlane } from '../shared/localPlane';
+import { type Vec3, clamp, smoothstep } from '../shared/math';
 import { PLANET_RADIUS_M, elevationToMetres } from '../shared/scale';
 import { Biome } from './biomes';
 import { type FishStocks, createFishStocks } from './fish';
@@ -20,7 +21,15 @@ import type { PlanetGrid } from './planetGrid';
 import { type GroundMemo, isPlanetTerrain } from './planetTerrain';
 import type { Terrain } from './terrain';
 import { type TerrainEdit, editMetresAt } from './terrainEdits';
-import { PlantType, forageIndex, paletteFor } from './vegetation/palette';
+import { createTemperatureFn, encodeSeaLevelTemperatures } from './seasonalTemperature';
+import { PLANT_TYPES, PlantKind, PlantType, forageIndex, paletteFor } from './vegetation/palette';
+import {
+  PLANT_LATTICE_N,
+  type PlantDecision,
+  type PlantScatter,
+  createPlantScatter,
+  plantCellKey,
+} from './vegetation/scatter';
 import type { WaterKind } from './waterFlow';
 
 /** Season index 0..3 (Spring, Summer, Autumn, Winter): the `sim/clock` `Season` ids. */
@@ -197,6 +206,23 @@ export interface WorldSample {
  * centre; `lat`/`lon` are radians (shared conventions). Values are interpolated (`sampleField`,
  * seam-free) for continuous fields and the containing cell's value for ids and masks.
  */
+/** One tree as it was generated (M5-59): bytes as in `PlantInstances.attributes`. */
+export interface TreeSample {
+  readonly cell: number;
+  /** Unit direction of its foot. */
+  readonly at: Vec3;
+  readonly type: number;
+  readonly size: number;
+  readonly tint: number;
+  readonly rotation: number;
+}
+
+/** How tall a tree of that type and size is, in metres. */
+export function treeHeightM({ type, size }: Pick<TreeSample, 'type' | 'size'>): number {
+  const [low, high] = PLANT_TYPES[type]?.heightM ?? [0, 0];
+  return low + ((high - low) * size) / 255;
+}
+
 export interface World {
   readonly view: PlanetView;
   /** Planet-grid cell containing the direction. */
@@ -263,6 +289,15 @@ export interface World {
     season?: WorldSeason,
     out?: VegetationSample,
   ): VegetationSample;
+  /**
+   * The tree that grows in a cell of the plant lattice (M5-59), the very one that is drawn; null: none
+   * does, or there is no planet-aware {@link WorldOptions.terrain}. The cell (`plantCellKey`) is the
+   * tree's name for good: the same in every chunk and lod, after a reload and after shaping the land.
+   * What the hand did to it is sim state (`sim/trees`).
+   */
+  treeAt(cell: number): TreeSample | null;
+  /** The trees within so many metres, nearest first (allocates; some 25 cells per 1000 m²). */
+  treesNear(at: Vec3, metres: number): TreeSample[];
   /**
    * Mineral deposit of the containing cell (M5-01), null for none and under the sea or a lake. The
    * amount is that of the start of the world; what is left of it is sim state. Shaping the land
@@ -597,8 +632,59 @@ export function createWorld(view: PlanetView, options: WorldOptions = {}): World
     };
   };
 
+  let scatter: PlantScatter | null = null;
+  const decision: PlantDecision = {
+    ...{ kind: PlantKind.Tree, type: 0, x: 0, y: 0, z: 0 },
+    ...{ height: 0, size: 0, tint: 0, rotation: 0 },
+  };
+  /** What the chunk workers scatter from (`terrainChunk.ts`): the same decisions, one at a time. */
+  const treeAt = (cell: number): TreeSample | null => {
+    const n = PLANT_LATTICE_N;
+    if (!wet || !(Number.isInteger(cell) && cell >= 0 && cell < 6 * n * n)) return null;
+    scatter ??= createPlantScatter({
+      ...{ seed: view.data.seed, radius: 1, terrain: wet, grid },
+      ...{ vegetationCover: f.vegetationCover, treeCover: f.treeCover },
+      temperatureFn: createTemperatureFn(
+        grid,
+        encodeSeaLevelTemperatures(f.elevation, tSeasons as Float32Array[]),
+        wet,
+      ),
+    });
+    const row = Math.floor(cell / n);
+    const face = Math.floor(row / n) as Face;
+    if (!scatter.plantAt(face, cell % n, row % n, decision, true)) return null;
+    const { type, x, y, z, size, tint, rotation } = decision;
+    return { cell, at: { x, y, z }, type, size, tint, rotation };
+  };
+  const treesNear = (at: Vec3, metres: number): TreeSample[] => {
+    const plane = localPlane(at);
+    const n = PLANT_LATTICE_N;
+    // Half the narrowest cell of the lattice, so that none is missed.
+    const step = (0.4 * PLANET_RADIUS_M * Math.PI) / 2 / n;
+    const reach = metres + 2 * step;
+    const seen = new Set<number>();
+    const found: { tree: TreeSample; away: number }[] = [];
+    for (let e = -reach; e <= reach; e += step) {
+      for (let m = -reach; m <= reach; m += step) {
+        const { face, u, v } = sphereToFaceUv(plane.at(e, m));
+        const [i, j] = [u, v].map((w) => clamp(Math.floor(((w + 1) / 2) * n), 0, n - 1));
+        const cell = plantCellKey(face, i as number, j as number);
+        if (seen.has(cell)) continue;
+        seen.add(cell);
+        const tree = treeAt(cell);
+        if (!tree) continue;
+        const { x, y, z } = tree.at;
+        const away = PLANET_RADIUS_M * Math.hypot(x - at.x, y - at.y, z - at.z);
+        if (away <= metres) found.push({ tree, away });
+      }
+    }
+    return found.sort((a, b) => a.away - b.away || a.tree.cell - b.tree.cell).map((x) => x.tree);
+  };
+
   return {
     view,
+    treeAt,
+    treesNear,
     cellAt: (x, y, z) => grid.cellOf(x, y, z),
     elevationM,
     waterAt,

@@ -37,20 +37,14 @@ import {
   campSignShare,
   createBuildingLayer,
 } from './buildings';
-import {
-  CAMP_TAP_PX,
-  EFFIGY_CLEARING_M,
-  type EffigyMark,
-  STATUE_WIDE_M,
-  createEffigyLayer,
-} from './effigies';
+import { CAMP_TAP_PX, type EffigyMark, STATUE_WIDE_M, createEffigyLayer } from './effigies';
 import type { OpenPrayer } from '../sim/worship';
 import type { Effigy } from '../sim/effigies';
 import type { Scorch, Shower } from '../sim/miracles';
 import type { VillageLayout } from '../sim/settlements';
 import type { EventId } from '../shared/chronicle';
 import type { StoryToldEvent } from '../shared/events';
-import { SITE_PARAMS } from '../sim/settlements/params';
+import type { Trees } from '../sim/trees';
 import { type EntityId, entityId } from '../shared/types';
 import { type Whereabouts, createWalkPose, walkPose } from '../sim/movement';
 import { NO_PEOPLE, type People } from '../sim/people';
@@ -114,8 +108,10 @@ import {
   type WildlifeLayerStats,
 } from './wildlife/layer';
 import { type AmbientStats, createAmbientLayer } from './ambient/layer';
+import { effigyClearing, villageClearing } from '../world/vegetation/clearing';
 import { createWorld } from '../world/worldQuery';
 import { createSurfaceSample, drawnWaterKind } from '../world/chunkSurface';
+import type { HeldTree } from './looseTrees';
 import { type ScreenPlace, isBehindGround, newScreenPlace, toScreen } from './onScreen';
 import {
   createPointing,
@@ -303,6 +299,17 @@ export interface PlanetScene {
    * point is in the sky, as far to the side; or null.
    */
   homeNear(clientX: number, clientY: number, px: number): SurfacePoint | null;
+  /**
+   * The tree that is drawn there and under no fog (M5-59), or null. Only near the camera are trees
+   * drawn. The sign of a village lies over them.
+   */
+  treeAt(clientX: number, clientY: number): number | null;
+  /** The middle of a tree on the page, wherever it stands, lies or hangs; null: it is not drawn. */
+  locateTree(tree: number): ScreenPlace | null;
+  /** The trees the hand has pulled up (`SimView.trees`): call it every frame. */
+  setTrees(trees: Trees): void;
+  /** The tree in the god's hand, or null. */
+  setTreeInHand(held: HeldTree | null): void;
   /** Whom the god's hand has, and where they are drawn instead of where the sim has them (M5-58). */
   setInHand(held: NonNullable<PeopleFrame['inHand']> | null): void;
   /**
@@ -502,7 +509,6 @@ const FINGER_PX = 22;
 /** Longest `onReveal` waits (ms) for the warm-ups (wildlife, ambient life); what is left is dropped. */
 const WARM_UP_WAIT_MS = 3000;
 /** Around the clearing of a settlement trees stand thinly out to here (metres): the huts are seen. */
-const VILLAGE_THIN_M = 75;
 /** Ground may rise so far (m) above the line of sight before what is behind it counts as hidden. */
 const SIGHT_M = 3;
 /**
@@ -766,7 +772,16 @@ export function createPlanetScene(
     },
   );
   // Vegetation (M3-05): plant instances of the chunks drawn whole near the camera.
-  const vegetation = createVegetationLayer({ radius: PLANET_RADIUS, uniforms });
+  const vegetation = createVegetationLayer({
+    radius: PLANET_RADIUS,
+    uniforms,
+    groundAt(x, y, z) {
+      const { uSeasonW, uRiverRise } = uniforms.values;
+      return planet.surfaceAt(x, y, z, uSeasonW.value, uRiverRise.value, seen)
+        ? seen.r
+        : PLANET_RADIUS + drawnSurfaceFn(x, y, z);
+    },
+  });
   const planet = createPlanetLod({
     radius: PLANET_RADIUS,
     maxHeight,
@@ -1036,8 +1051,8 @@ export function createPlanetScene(
   let scorchesShown: readonly Scorch[] = [];
   const clearPlants = (): void =>
     vegetation.setClearings([
-      ...effigiesShown.map((e) => ({ at: e.position, radiusM: EFFIGY_CLEARING_M })),
-      ...homesShown.map((at) => ({ at, radiusM: SITE_PARAMS.radiusM, thinM: VILLAGE_THIN_M })),
+      ...effigiesShown.map((e) => effigyClearing(e.position)),
+      ...homesShown.map(villageClearing),
       // What stood there is burnt; it grows back.
       ...scorchesShown.map(({ at }) => ({ at, radiusM: SCORCH_M * 0.7 })),
     ]);
@@ -1377,6 +1392,25 @@ export function createPlanetScene(
       const isThere = Math.hypot(homeX - x, homeY - y) <= px;
       return isThere || (y < homeY && !pick(clientX, clientY)) ? sign.home : null;
     },
+    treeAt(clientX, clientY) {
+      if (!vegetation.object.visible) return null;
+      const rect = canvas.getBoundingClientRect();
+      const [x, y] = [clientX - rect.left, clientY - rect.top];
+      if ((effigies.signNear(x, y)?.px ?? Infinity) <= 0) return null;
+      const size = { camera, width: rect.width, height: rect.height };
+      return vegetation.pickTree(
+        x,
+        y,
+        size,
+        (at, heightM) => isRevealedIn(fogView, at.x, at.y, at.z) && onScreen(at, heightM).isInSight,
+      );
+    },
+    locateTree(tree) {
+      const place = vegetation.treePlace(tree);
+      return place && onScreen(place.at, place.overM);
+    },
+    setTrees: (trees) => vegetation.setTrees(trees),
+    setTreeInHand: (held) => vegetation.setHeldTree(held),
     setInHand(held) {
       inHand = held;
     },

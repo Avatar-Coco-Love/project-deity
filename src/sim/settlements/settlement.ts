@@ -32,6 +32,15 @@ export interface Settlement {
   readonly cutOff: CutOff | null;
   /** One of them who does not find home (M5-58); null: nobody is missing. */
   readonly lost: Lost | null;
+  /** They have no firewood and find none (M5-59); null: they gather it as ever. */
+  readonly cold: Cold | null;
+}
+
+/** Plain data, saved. */
+export interface Cold {
+  readonly since: Tick;
+  /** If nobody has helped by then, they have found some themselves. */
+  readonly until: Tick;
 }
 
 /** Plain data, saved. */
@@ -118,6 +127,14 @@ function readLost(x: unknown, members: readonly EntityId[], now: Tick): Lost | n
   });
 }
 
+function readCold(x: unknown, now: Tick): Cold | null {
+  if (x === null) return null;
+  if (typeof x !== 'object') return fail('cold');
+  const { since, until } = x as Record<string, unknown>;
+  const from = whole(since, 0, now, 'cold');
+  return Object.freeze({ since: from, until: whole(until, from, MAX_TICK, 'cold') });
+}
+
 /**
  * Checked, frozen copy of what a save holds as settlements at tick `now`, for `readSave`. Throws on
  * the first fault: every living person of `people` is a member of exactly one.
@@ -152,6 +169,7 @@ export function readSettlements(raw: unknown, people: People, now: Tick): readon
       won: s['won'] === null ? null : whole(s['won'], 0, now, 'won'),
       cutOff: readCutOff(s['cutOff'], now),
       lost: readLost(s['lost'], members, now),
+      cold: readCold(s['cold'], now),
     });
   });
   return living.size === 0 ? Object.freeze(settlements) : fail('people without a settlement');

@@ -34,7 +34,15 @@ import {
   remember,
 } from '../people';
 import { SETTLEMENT_PARAMS } from './params';
-import { type Hands, RESOURCES, Resource, broughtStocks, flowOf, storeOf } from './resources';
+import {
+  type Hands,
+  RESOURCES,
+  Resource,
+  STOCK_UNITS_PER_KG,
+  broughtStocks,
+  flowOf,
+  storeOf,
+} from './resources';
 import { type CutOff, type Lost, type Settlement, type SettlementView, Stage } from './settlement';
 import { type SettlementWorld, type SiteSearch, findSite, isHomeDry, isWithin } from './site';
 import {
@@ -55,7 +63,10 @@ import {
 export type Settling = 'coming' | 'noSite' | null;
 
 /** What `SettlementSystem.begin` puts into an empty world (M5-40). */
-export interface FirstVillage extends Pick<Settlement, 'founded' | 'sky' | 'dryUntil' | 'cutOff'> {
+export interface FirstVillage extends Pick<
+  Settlement,
+  'founded' | 'sky' | 'dryUntil' | 'cutOff' | 'cold'
+> {
   /** As they are named in this world (M5-58). */
   readonly lost: Lost | null;
   /** As made for tick 0. */
@@ -90,6 +101,15 @@ export interface SettlementSystem {
   moveLost(id: EntityId, at: SurfacePoint, tick: Tick): void;
   /** They are home, by the hand or on their own feet, and all tell of it. */
   endLost(id: EntityId, by: Author, tick: Tick): void;
+  /**
+   * The hand has set down a tree at their store (M5-59): it is firewood at once, also more than they
+   * would store themselves, and all tell of it. `lover`: who loved that tree.
+   */
+  giveWood(
+    id: EntityId,
+    wood: { readonly kg: number; readonly at: SurfacePoint; readonly lover: EntityId | null },
+    tick: Tick,
+  ): void;
   /** What the sky did over the settlements in an hour, which takes effect at `tick` (M5-36). */
   weathered(hour: HourReport, tick: Tick): void;
   /**
@@ -166,7 +186,8 @@ export function createSettlementSystem(options: SettlementSystemOptions): Settle
   };
   /** Ages count from the last step on, so a saved world shows the same as the one it was. */
   const lastStep = (tick: Tick): Tick => tick - (tick % stepTicks);
-  const shareOf = ({ sky, cutOff }: Settlement, resource: number): number => {
+  const shareOf = ({ sky, cutOff, cold }: Settlement, resource: number): number => {
+    if (resource === Resource.Wood && cold) return 0;
     if (resource !== Resource.Water) return 1;
     // What falls on the roofs needs no way.
     return waterShare(sky) * (cutOff && sky.rain === null ? cutOff.brought / 100 : 1);
@@ -339,6 +360,12 @@ export function createSettlementSystem(options: SettlementSystemOptions): Settle
     tellAnswer(s, { ...report, kind: EventKind.DrySpellOver, numbers: [], cause });
   };
 
+  /** What it was that has them without wood, for the event that ends it. */
+  const woodGone = ({ id, cold }: Settlement): EventId | null =>
+    chronicle.chronicle.events.find(
+      (e) => e.kind === EventKind.WoodGone && e.who[0] === id && e.tick === cold?.since,
+    )?.id ?? null;
+
   return {
     get people() {
       return people;
@@ -370,6 +397,14 @@ export function createSettlementSystem(options: SettlementSystemOptions): Settle
       if (tick % stepTicks !== 0) return null;
       if (settlements.length > 0) {
         settlements = Object.freeze(settlements.map((s) => live(s, tick)));
+        for (const s of settlements) {
+          if (!s.cold || tick < s.cold.until) continue;
+          replace(s.id, (x) => ({ ...recordOf(x), cold: null }), tick);
+          tellAnswer(s, {
+            ...{ tick, kind: EventKind.WoodFound, by: Author.People, at: s.home, who: [s.id] },
+            ...{ numbers: [], cause: woodGone(s) },
+          });
+        }
       }
       const homeless = settlements.find((s) => !s.home);
       if (!world || (settlements.length > 0 && !homeless)) return null;
@@ -379,7 +414,7 @@ export function createSettlementSystem(options: SettlementSystemOptions): Settle
       if (!home) return null;
       if (homeless) {
         const settled = viewOf(
-          { ...recordOf(homeless), home, sky: newSky(tick), cutOff: null, lost: null },
+          { ...recordOf(homeless), home, sky: newSky(tick), cutOff: null, lost: null, cold: null },
           tick,
         );
         settlements = Object.freeze(settlements.map((s) => (s === homeless ? settled : s)));
@@ -395,7 +430,7 @@ export function createSettlementSystem(options: SettlementSystemOptions): Settle
           ...{ id: ids.take('settlement'), stage: Stage.Band, home, founded: tick },
           // They came to the god.
           ...{ members, stocks, sky: newSky(tick), dryUntil: null, won: tick, cutOff: null },
-          lost: null,
+          ...{ lost: null, cold: null },
         },
         tick,
       );
@@ -403,18 +438,22 @@ export function createSettlementSystem(options: SettlementSystemOptions): Settle
       tellOfSettling(first, home, tick);
       return first;
     },
-    begin({ group, home, founded, sky, dryUntil, waterDays, cutOff, lost }) {
+    begin({ group, home, founded, sky, dryUntil, waterDays, cutOff, lost, cold }) {
       // What they lived through ended at tick 0, like the past of every group.
       const { people: arrived } = arrive(group, 0);
       const members = Object.freeze(arrived.persons.map((p) => p.id));
       const stocks = broughtStocks(handsOf(members, now)).map((units, i) =>
-        i === Resource.Water ? Math.round(units * waterDays) : units,
+        i === Resource.Water
+          ? Math.round(units * waterDays)
+          : i === Resource.Wood && cold
+            ? 0
+            : units,
       );
       const village = viewOf(
         {
           ...{ id: ids.take('settlement'), stage: Stage.Band, home, founded, members },
           ...{ stocks: Object.freeze(stocks), sky, dryUntil, won: null, cutOff },
-          lost,
+          ...{ lost, cold },
         },
         now,
       );
@@ -454,6 +493,18 @@ export function createSettlementSystem(options: SettlementSystemOptions): Settle
       tellAnswer(s, {
         ...{ tick, by, at: s.home, who: [id, person], numbers: [], cause: missing?.id ?? null },
         kind: by === Author.God ? EventKind.BroughtHome : EventKind.FoundHome,
+      });
+    },
+    giveWood(id, { kg, at, lover }, tick) {
+      const s = settlements.find((x) => x.id === id);
+      if (!s) return;
+      const stocks = s.stocks.map((u, i) =>
+        i === Resource.Wood ? u + kg * STOCK_UNITS_PER_KG : u,
+      );
+      replace(id, (x) => ({ ...recordOf(x), stocks: Object.freeze(stocks), cold: null }), tick);
+      tellAnswer(s, {
+        ...{ tick, kind: EventKind.WoodGiven, by: Author.God, at, who: [id, lover] },
+        ...{ numbers: [kg], cause: woodGone(s) },
       });
     },
     weathered(hour, tick) {
@@ -498,7 +549,7 @@ export function createSettlementSystem(options: SettlementSystemOptions): Settle
         if (!s.home || isHomeDry(w, s.home)) continue;
         const home = findSite(search(w, s), s.home);
         const moved = viewOf(
-          { ...recordOf(s), home, sky: newSky(now), cutOff: null, lost: null },
+          { ...recordOf(s), home, sky: newSky(now), cutOff: null, lost: null, cold: null },
           now,
         );
         settlements = Object.freeze(settlements.map((x) => (x === s ? moved : x)));
@@ -529,6 +580,6 @@ const isDrySummer = ({ dryUntil }: Settlement, tick: Tick): boolean =>
 
 /** What is saved of a settlement. */
 export function recordOf(s: Settlement): Settlement {
-  const { id, stage, home, founded, members, stocks, sky, dryUntil, won, cutOff, lost } = s;
-  return { id, stage, home, founded, members, stocks, sky, dryUntil, won, cutOff, lost };
+  const { id, stage, home, founded, members, stocks, sky, dryUntil, won, cutOff, lost, cold } = s;
+  return { id, stage, home, founded, members, stocks, sky, dryUntil, won, cutOff, lost, cold };
 }
