@@ -174,6 +174,8 @@ describe('the registries', () => {
       'way opened',
       'carried by the hand',
       'brought home by the hand',
+      'given a tree',
+      'tree pulled up',
     ]);
   });
 });

@@ -92,6 +92,8 @@ export const READINGS: readonly ReadingInfo[] = [
   { name: 'neglect', points: { love: -30, fear: -5, awe: -15 }, lastsAs: 'love' },
   // It moves nothing, so it is the first to be forgotten.
   { name: 'chance', points: { love: 0, fear: 0, awe: 0 }, lastsAs: 'fear' },
+  // They like whoever works for them, and look up to them the less.
+  { name: 'ease', points: { love: 5, fear: -10, awe: -20 }, lastsAs: 'love' },
 ];
 
 /** The entry of a reading. */

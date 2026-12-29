@@ -26,6 +26,7 @@ import {
   prayerLine,
   sawLine,
   timeLine,
+  treeLine,
   wordLine,
 } from './guideText';
 import type { CardView } from './personCard';
@@ -209,7 +210,7 @@ export class GuideFlow {
     if (!isOn || believer === null || this.#has('help')) return false;
     if (!people.persons.some((p) => p.id === believer)) return false;
     // They tell it whether or not somebody prays for it just then.
-    if (event.kind === EventKind.FoundHome) return true;
+    if (event.kind === EventKind.FoundHome || event.kind === EventKind.WoodFound) return true;
     const prayer =
       event.kind === EventKind.Prayed
         ? event
@@ -322,7 +323,7 @@ export class GuideFlow {
       const { home, lost } = village;
       const missing = lost && view.people.persons.find((p) => p.id === lost.person);
       if (need === Plea.Lost && missing) {
-        const isHeld = view.held === missing.id;
+        const isHeld = view.held?.kind === 'person' && view.held.person === missing.id;
         const text = isHeld
           ? carryLine(missing)
           : step === 'prayer'
@@ -334,6 +335,9 @@ export class GuideFlow {
           target: isHeld ? home && { at: home } : { person: missing.id },
           powers: [],
         };
+      }
+      if (need === Plea.Wood && view.held?.kind === 'tree') {
+        return { step, text: treeLine(), target: home && { at: home }, powers: [] };
       }
       const entry = prayedFor(need);
       const at = entry?.place(village) ?? null;

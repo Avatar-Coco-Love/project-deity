@@ -13,7 +13,14 @@ import { localPlane } from '../../src/shared/localPlane';
 import type { MiracleKind } from '../../src/shared/commands';
 import { SIM_TICKS_PER_SECOND } from '../../src/shared/constants';
 import type { EntityId, SurfacePoint } from '../../src/shared/types';
-import { type OpeningPlan, Plea, type Sim, type SimView, TICKS_PER_DAY } from '../../src/sim';
+import {
+  type OpeningPlan,
+  Plea,
+  type Sim,
+  type SimView,
+  TICKS_PER_DAY,
+  woodPlaceOf,
+} from '../../src/sim';
 import { devotionOf } from '../../src/sim/beliefs';
 
 /** Ticks of a minute of play at 1x. */
@@ -26,6 +33,8 @@ interface God {
   cast(miracle: MiracleKind, target: SurfacePoint): boolean;
   /** Lifts somebody and sets them down there a moment later, as a quick finger does. */
   carry(person: EntityId, to: SurfacePoint): boolean;
+  /** Pulls up the nearest tree that stands there and sets it down a moment later. */
+  bringTree(to: SurfacePoint): boolean;
   /** A place so many metres from the middle of the village. */
   around(metres: number, angle: number): SurfacePoint;
 }
@@ -74,6 +83,17 @@ const lifting = (isSame: boolean): Player => {
 };
 
 /**
+ * Trees alone (M5-59): every so many ticks one more, to the store or out into the wild. As with
+ * `lifting`, not while they pray for wood: that would answer a prayer.
+ */
+const trees = (ticks: number, isGift: boolean): Player =>
+  every(ticks, (god, { settlements, layouts }, n) => {
+    const [layout] = layouts;
+    if (!layout || settlements[0]?.cold) return false;
+    return god.bringTree(isGift ? woodPlaceOf(layout) : god.around(110, 2.4 * n));
+  });
+
+/**
  * Players of DESIGN.md, "Can a village be won?". `rain`, `beside` and `land` know one kind of wonder
  * and look at nobody.
  */
@@ -84,6 +104,7 @@ export const PLAYERS = {
     const [village] = view.settlements;
     const { home, lost } = god.plan.place;
     if (village?.lost && lost) god.carry(village.lost.person, home);
+    else if (village?.cold && view.layouts[0]) god.bringTree(woodPlaceOf(view.layouts[0]));
     else if (village?.cutOff && dab)
       god.cast(dab.metres < 0 ? 'lowerLand' : 'raiseLand', dab.center);
     else if (view.prayers.some((p) => p.need === Plea.Water) && !village?.sky.rain)
@@ -116,6 +137,9 @@ export const PLAYERS = {
     }),
   liftOne: () => lifting(true),
   liftAny: () => lifting(false),
+  woodDaily: () => trees(TICKS_PER_DAY / 2, true),
+  woodAlways: () => trees(MINUTE, true),
+  uproot: () => trees(MINUTE, false),
 } satisfies Record<string, () => Player>;
 
 export interface Played {
@@ -125,18 +149,32 @@ export interface Played {
   readonly mostDevotion: number;
 }
 
-export function play(sim: Sim, plan: OpeningPlan, player: Player, minutes: number): Played {
+export function play(
+  world: World,
+  sim: Sim,
+  plan: OpeningPlan,
+  player: Player,
+  minutes: number,
+): Played {
   const start = sim.getView().tick;
   const news = { won: null as number | null, rose: null as number | null };
   sim.on('VillageWon', ({ tick }) => (news.won ??= (tick - start) / MINUTE));
   sim.on('RankRose', ({ tick }) => (news.rose ??= (tick - start) / MINUTE));
   const { at } = localPlane(plan.place.home);
+  const near = world.treesNear(plan.place.home, 220);
   const god: God = {
     plan,
     carry(person, to) {
       if (sim.check({ type: 'LiftPerson', person }) !== null) return false;
       sim.enqueue({ type: 'LiftPerson', person });
       sim.enqueue({ type: 'SetDownPerson', position: to });
+      return true;
+    },
+    bringTree(to) {
+      const { cell: tree } = near.find((t) => !sim.check({ type: 'LiftTree', tree: t.cell })) ?? {};
+      if (tree === undefined) return false;
+      sim.enqueue({ type: 'LiftTree', tree });
+      sim.enqueue({ type: 'SetDownTree', position: to });
       return true;
     },
     around: (metres, angle) => at(metres * Math.cos(angle), metres * Math.sin(angle)),
@@ -169,7 +207,7 @@ export const run = (
 ): Played => {
   const plan = planOf(world, seed);
   const weather = real ? weatherOf(world, seed) : undefined;
-  return play(begun(world, seed, plan, weather), plan, PLAYERS[player](), 120);
+  return play(world, begun(world, seed, plan, weather), plan, PLAYERS[player](), 120);
 };
 
 function weatherOf(world: World, seed: number) {

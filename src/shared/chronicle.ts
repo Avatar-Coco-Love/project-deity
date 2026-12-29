@@ -64,6 +64,14 @@ export const EventKind = {
   BroughtHome: 25,
   /** They came home on their own feet (M5-58). */
   FoundHome: 26,
+  /** The last of their firewood is burnt (M5-59). */
+  WoodGone: 27,
+  /** The hand set a tree down at their store (M5-59). */
+  WoodGiven: 28,
+  /** They have found firewood again themselves (M5-59). */
+  WoodFound: 29,
+  /** The hand pulled up a tree, or moved one, and laid it down in the wild (M5-59). */
+  TreePulled: 30,
 } as const;
 export type EventKind = (typeof EventKind)[keyof typeof EventKind];
 
@@ -82,6 +90,8 @@ export const Reading = {
   Neglect: 3,
   /** It was not the god's doing. */
   Chance: 4,
+  /** The god does our work, so we need not (M5-59). */
+  Ease: 5,
 } as const;
 export type Reading = (typeof Reading)[keyof typeof Reading];
 

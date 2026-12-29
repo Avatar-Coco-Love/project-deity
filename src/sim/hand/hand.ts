@@ -62,6 +62,8 @@ export interface HandOptions {
     'whereabouts' | 'whereIs' | 'groundOf' | 'held' | 'lift' | 'setDown'
   >;
   readonly record: RecordEvent;
+  /** Whether it holds something else (M5-59). Default: never. */
+  readonly isBusy?: () => boolean;
 }
 
 /** Whether the hand brings whoever is lost home by setting them down there. */
@@ -81,7 +83,7 @@ export function createHand(options: HandOptions): Hand {
 
   const liftRefusal = (person: EntityId): CommandRejectionReason | null => {
     if (!options.world()) return 'notReady';
-    if (movement.held !== null) return 'occupied';
+    if (movement.held !== null || options.isBusy?.()) return 'occupied';
     const w = movement.whereIs(person);
     // In their hut nobody can take hold of them.
     if (!w || isIndoors(w, options.now())) return 'gone';

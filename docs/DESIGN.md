@@ -258,7 +258,7 @@ Design only; nothing here is built. It sharpens "Openings", "The hand" and "Rank
 | The dry spell: the village is thirsty | rain | M5-40 (done) |
 | Cut off: steep ground on the way to water or kin | raising or lowering land | M5-40 (to water, done) |
 | Someone lost, out in the wild | carrying them home | M5-58 (done) |
-| No wood, a cold hearth | a tree set down at the store | M5-59 |
+| No wood, a cold hearth | a tree set down at the store | M5-59 (done) |
 | Someone sick or hurt | healing | M5-17 |
 
 ### Guidance
@@ -274,7 +274,7 @@ Something always tells the player what they could do next, and none of it is man
 - **What is not there yet is called**: a hold on empty ground opens the ring (rain, lightning, effigy).
 - **The god never explains.** What a deed meant is decided by those who saw it.
 - Not chosen: drawn gestures. They are easy to get wrong on a phone and compete with moving the world.
-- **Help has a price in meaning.** Pulling up trees for the village or speeding up a building (ideas of the owner) makes some grateful, some lazy, and angers whoever loved that tree. Otherwise a god who does all the work turns people into spectators.
+- **Help has a price in meaning.** Pulling up trees for the village or speeding up a building (ideas of the owner) makes some grateful, some lazy, and angers whoever loved that tree. Otherwise a god who does all the work turns people into spectators. For trees this is built (M5-59): the first gift is mostly kindness or a wonder, each further one that nobody prayed for is more and more "the god does our work", which brings little love and takes awe and fear away.
 - A first small form of the hand comes early (M5-58, M5-59); throwing people and wounds stay with M5-18.
 
 ### Mood follows reputation

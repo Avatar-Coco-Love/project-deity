@@ -518,6 +518,15 @@ Design: "Fog of war" and "Save system" in ARCHITECTURE.md; followers do not exis
   Depends on: M5-40 (done).
   Done (2026-12-29): a hold on somebody lifts them, the finger carries them over the ground, the edge of the screen moves the camera on, and letting go sets them down or puts them back ("The hand" in [god-powers](../systems/god-powers.md)). Being carried is one small event that people read; "someone lost" is the third need a world can begin with (42 of 100 seeds), solved for no faith, with its own lines and marks. Save version 13. Lifting alone wins no village ("Can a village be won?" in [chronicle](../systems/chronicle.md)).
 
+- [x] **M5-59 - Lift trees**
+  Goal: pull up a tree and make something of it.
+  Acceptance: a hold on a tree near the camera lifts it; set down at the store of a settlement it becomes wood there, elsewhere it lies or is put back; what was taken stays gone (a saved, capped list beside the generated plants, which never change); witnesses read it by who they are; a need "no wood" joins the registry of M5-40. Tests: picking a tree, wood gained once, caps, saves, determinism.
+  Notes: idea of the owner, 2026-12-27; "Touch what is there, call what is not" in DESIGN.md. Plants are drawn from chunk data and have no ids yet: find a stable one first. Rocks after trees. M5-49 later gives the wood a place, and M5-07 lets it speed up a building site.
+  Left by M5-58: the finger, the ring, the edge of the screen and the cancel are there (`LiftFlow`, "The hand" in god-powers.md) and know only people so far; a new need of the hand has no power to light.
+  Depends on: M5-58 (done).
+  Done (2026-12-29): a hold on a tree that is drawn lifts it; at the store of a village it is firewood once, elsewhere it lies and can be lifted again, else it is put back ("A tree in the hand" in [god-powers](../systems/god-powers.md)). Its id is its cell in the lattice of the plants, so no list of trees is needed, and the sim asks `World.treeAt`. "No wood" is the fourth need a world can begin with. A sixth reading, "it is the god's work now", grows with every gift that nobody asked for. Save version 14. Trees alone win no village ("Can a village be won?" in [chronicle](../systems/chronicle.md)).
+  Left over: what laziness does to work (M5-06, M5-43); a place for the wood (M5-49); a trunk that lies in the way stops nobody, and people do not use it (M5-06); rocks (M5-18); trees that grow back other than at the cap (M5-06).
+
 - [x] **M5-68 - Believable herds**
   Goal: herds look alive and respect the village.
   Acceptance: herds rest for stretches and sleep at night (day animals); they keep out of a radius round every settlement, choose no goal inside it, and one that is already inside walks out; no drawn animal stands in or passes through a hut, store, fire or effigy, nor through a person near the camera; members never vanish or jump because of it. Movement stays deterministic, and settlements reach the wildlife worker as a message applied at a fixed step. Tests: share of time at rest, night, no centre inside a village over many days, a herd that starts inside, footprints, determinism.

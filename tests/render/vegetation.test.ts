@@ -660,6 +660,107 @@ describe('vegetation layer', () => {
     planet.dispose();
   });
 
+  it('a tree in the hand is drawn there only, and no chunk is rebuilt for it (M5-59)', () => {
+    const camera = makeCamera(1.6);
+    const orbit = new OrbitCamera(camera, 1);
+    orbit.state = { yaw: 0.3, pitch: 0.2, distance: 1.05, tilt: 0 };
+    const place = lookedAt(camera).normalize();
+    const { face, u, v } = sphereToFaceUv(place);
+    const cellOf = (t: number): number => Math.floor(((t + 1) / 2) * 64);
+    const id: ChunkId = { face, lod: 6, x: cellOf(u), y: cellOf(v) };
+    const synthetic = syntheticPlants(id) as PlantInstances;
+    const cells = Uint32Array.from(synthetic.cells, (_, k) => 5000 + k);
+    const layer = createVegetationLayer({
+      radius: 1,
+      uniforms: createPlanetUniforms(1, { x: 0, y: 0, z: 1 }),
+      groundAt: () => 1,
+    });
+    const key = chunkKey(id);
+    const mesh = buildWithPlants(id);
+    const chunk = { ...mesh, plants: { ...synthetic, cells } };
+    layer.chunkCreated(key, chunk, mesh);
+    const [trees, loose] = ['vegetation-tree', 'vegetation-loose'].map(
+      (name) => layer.object.children.find((m) => m.name.startsWith(name)) as THREE.Mesh,
+    );
+    if (!trees || !loose) throw new Error('no pools');
+    const update = () => layer.update(camera, new Set([key]), 0, 20);
+    const standing = (): number => {
+      const g = trees.geometry as THREE.InstancedBufferGeometry;
+      const born = g.getAttribute('iBorn').array;
+      return Array.from({ length: g.instanceCount }, (_, k) => born[k] as number).filter(
+        (b) => b < 1e8,
+      ).length;
+    };
+    const attrs = (): number[] => {
+      const g = loose.geometry as THREE.InstancedBufferGeometry;
+      return Array.from(g.getAttribute('iAttr').array).slice(0, 4 * g.instanceCount);
+    };
+    update();
+    const all = standing();
+    expect(all).toBeGreaterThan(50);
+    expect(loose.visible).toBe(false);
+
+    // Every third plant is a tree: the first of the chunk among them.
+    const at = { x: place.x, y: place.y, z: place.z };
+    layer.setHeldTree({ tree: 5000, at, isDown: false });
+    update();
+    expect([standing(), layer.stats.repacked]).toEqual([all - 1, true]);
+    expect(attrs()).toEqual([...synthetic.attributes.subarray(0, 4)]);
+    layer.setHeldTree({ tree: 5000, at: { ...at }, isDown: true });
+    update();
+    expect(layer.stats.repacked).toBe(false);
+
+    // Its chunk goes while it is carried; it lies with the look it had all the same.
+    layer.chunkDisposed(key, mesh);
+    const [type = 0, size = 0, tint = 0, rotation = 0] = synthetic.attributes;
+    const tree = { cell: 5000, at, type, size, tint, rotation };
+    const moved = { taken: [5000], lying: [tree] };
+    const look = (): number[] => {
+      const g = loose.geometry as THREE.InstancedBufferGeometry;
+      return ['iClimate', 'iFoliage'].flatMap((name) => [
+        ...Array.from(g.getAttribute(name).array).slice(0, 4),
+      ]);
+    };
+    const held = look();
+    // The order of the frame in which the sim has set it down.
+    layer.setHeldTree(null);
+    layer.setTrees(moved);
+    layer.update(camera, new Set(), 0, 20);
+    expect(attrs()).toHaveLength(4);
+    expect(look()).toEqual(held);
+    layer.chunkCreated(key, chunk, mesh);
+    update();
+    // Laid down there: it lies, and still does not stand.
+    expect(standing()).toBe(all - 1);
+    expect(attrs()).toEqual([type + 128, size, tint, rotation]);
+    // Also in a chunk that comes later, and in one built anew.
+    layer.chunkDisposed(key, mesh);
+    layer.chunkCreated(key, chunk, mesh);
+    update();
+    expect(standing()).toBe(all - 1);
+
+    // A finger finds it by its place on the page.
+    camera.updateMatrixWorld();
+    const page = { camera, width: 800, height: 500 };
+    const middle = new THREE.Vector3(at.x, at.y, at.z).project(camera);
+    const x = (0.5 + 0.5 * middle.x) * 800;
+    const y = (0.5 - 0.5 * middle.y) * 500;
+    expect(layer.pickTree(x, y, page, () => false)).toBeNull();
+    const asked: number[] = [];
+    const found = layer.pickTree(x, y, page, (_, heightM) => asked.push(heightM) > 0);
+    if (found !== null) expect(layer.treePlace(found)).not.toBeNull();
+    // Nothing is left of it once it is firewood.
+    layer.setTrees({ taken: [5000], lying: [] });
+    update();
+    expect(loose.visible).toBe(false);
+    expect(standing()).toBe(all - 1);
+    expect(layer.treePlace(5000)).toBeNull();
+    layer.setTrees({ taken: [], lying: [] });
+    update();
+    expect(standing()).toBe(all);
+    layer.dispose();
+  });
+
   it('a thinned edge spares the same plants when the ground has another height (M5-05)', () => {
     const camera = makeCamera(1.6);
     const orbit = new OrbitCamera(camera, 1);

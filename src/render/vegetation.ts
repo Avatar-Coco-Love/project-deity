@@ -13,12 +13,13 @@
 import * as THREE from 'three';
 import { parseChunkKey } from '../shared/chunk';
 import type { Vec3 } from '../shared/math';
-import { hashToUnit } from '../shared/rng';
 import { PLANET_RADIUS_M } from '../shared/scale';
 import { hexToLinearRgb } from '../world/biomes';
 import { TEMPERATURE_SCALE, type ChunkMeshData } from '../world/faceMesh';
 import { PLANT_TYPE_COUNT, PLANT_TYPES, PlantKind, PlantType } from '../world/vegetation/palette';
+import { type Clearing, isCleared } from '../world/vegetation/clearing';
 import type { PlantInstances } from '../world/vegetation/scatter';
+import { type TreeSample, treeHeightM } from '../world/worldQuery';
 import { ATMOSPHERE_GLSL, glslFloat as f, glslVec3 as v3, type Rgb } from './atmosphere';
 import {
   INSTANCE_GLSL,
@@ -32,9 +33,17 @@ import {
 import { CLOUD_SHADOW_GLSL } from './cloudField';
 import { FOG_GLSL } from './fog';
 import { type PlanetUniforms, cloudFieldUniforms } from './planetMaterials';
+import {
+  type HeldTree,
+  LYING_TYPE,
+  type LooseTree,
+  type PlantClimate,
+  createLooseTrees,
+} from './looseTrees';
 import { QUALITY_DEFINE } from './quality';
 import { SIGHT_GLSL, type Sight } from './sight';
 import { LEAF_GLSL } from './shine';
+import { treeUnder } from './treePick';
 import {
   AUTUMN_COLD_C,
   AUTUMN_COLD_FULL_C,
@@ -286,7 +295,9 @@ varying mediump float vLeaf;
 ${CLOUD_SHADOW_GLSL}
 #endif
 void main() {
-  int t = int(iAttr.x + 0.5);
+  // Trees that lie on the ground (M5-59) have so much more.
+  bool lies = iAttr.x > ${f(LYING_TYPE - 0.5)};
+  int t = int(iAttr.x + 0.5) - (lies ? ${LYING_TYPE} : 0);
   vec4 A = uShapeA[t];
   vec4 B = uShapeB[t];
   // Season now (M2-08 blend; temperatures and foliage per plant from the chunk worker).
@@ -312,6 +323,8 @@ void main() {
   else if (role < 4.5) lp = vec3(0.0, B.x, 0.0);
   else if (role < 5.5) lp = vec3(shape.y * A.x, 0.0, shape.z * A.x);
   else lp = vec3(shape.y * A.w, A.z, shape.z * A.w);
+  // On its side, the middle at its place, the trunk held up by the crown.
+  if (lies) lp = vec3(lp.x, B.y - 0.7 * lp.z + 0.55 * A.w * lp.y, lp.y - 0.5);
   mat3 F = surfaceFrame(up, iAttr.w * ${f((2 * Math.PI) / 256)});
   vec3 off = F * lp;
   // Wind (M2-10 weather at the view centre): tangential sway, stronger for grass blades.
@@ -411,6 +424,8 @@ interface ChunkPlants {
   readonly token: unknown;
   readonly counts: [number, number, number];
   readonly pools: readonly PoolArrays[];
+  /** Which tree each of the tree pool is (`plantCellKey`, M5-59). */
+  readonly trees: Uint32Array;
   /** Bounding sphere of the plants (world units), tall plants included. */
   readonly cx: number;
   readonly cy: number;
@@ -457,6 +472,7 @@ function splitPlants(key: string, token: unknown, plants: PlantInstances): Chunk
     iClimate: new Int16Array(4 * c),
     iFoliage: new Uint8Array(4 * c).fill(255),
   }));
+  const trees = new Uint32Array(counts[PlantKind.Tree]);
   const fill = [0, 0, 0];
   let cx = 0;
   let cy = 0;
@@ -466,6 +482,7 @@ function splitPlants(key: string, token: unknown, plants: PlantInstances): Chunk
     const kind = kindOf[k] as number;
     const at = fill[kind] as number;
     fill[kind] = at + 1;
+    if (kind === PlantKind.Tree) trees[at] = plants.cells[k] as number;
     const p = pools[kind] as PoolArrays;
     p.iPos.set(pos.subarray(3 * k, 3 * k + 3), 3 * at);
     p.iAttr.set(plants.attributes.subarray(4 * k, 4 * k + 4), 4 * at);
@@ -497,6 +514,7 @@ function splitPlants(key: string, token: unknown, plants: PlantInstances): Chunk
     token,
     counts,
     pools,
+    trees,
     cx,
     cy,
     cz,
@@ -530,18 +548,11 @@ export interface VegetationLayerOptions {
   readonly radius: number;
   /** The planet's shared uniforms (sun, season, radius). */
   readonly uniforms: PlanetUniforms;
+  /** World radius of the ground drawn there, for trees off their place (M5-59). Default: the sphere. */
+  readonly groundAt?: (x: number, y: number, z: number) => number;
 }
 
 /** The instanced vegetation of the drawn planet. */
-/** A round place without plants. */
-export interface Clearing {
-  /** Unit direction. */
-  readonly at: Vec3;
-  readonly radiusM: number;
-  /** From `radiusM` out to here plants grow ever more densely, up to all of them. */
-  readonly thinM?: number;
-}
-
 export interface VegetationLayer {
   readonly object: THREE.Group;
   /** A chunk mesh arrived (its `plants`, if any, become drawable). */
@@ -568,6 +579,30 @@ export interface VegetationLayer {
    * Refills the pools when `places` is another array than before.
    */
   setClearings(places: readonly Clearing[]): void;
+  /**
+   * The trees the god's hand has pulled up are not drawn where they grew, and those that lie on the
+   * ground are (M5-59, `SimView.trees`). Refills the pools when `taken` is another array than before:
+   * no chunk is rebuilt. Call it every frame.
+   */
+  setTrees(trees: {
+    readonly taken: readonly number[];
+    readonly lying: readonly TreeSample[];
+  }): void;
+  /** The tree in the hand is drawn there and nowhere else; null: there is none. */
+  setHeldTree(held: HeldTree | null): void;
+  /** The tree drawn at a point of the canvas (CSS px), if `isSeen` says so of its place; or null. */
+  pickTree(
+    x: number,
+    y: number,
+    view: {
+      readonly camera: THREE.PerspectiveCamera;
+      readonly width: number;
+      readonly height: number;
+    },
+    isSeen: (at: Vec3, heightM: number) => boolean,
+  ): number | null;
+  /** Where a tree is drawn now, and how far over the ground its middle is; null: it is not. */
+  treePlace(tree: number): { readonly at: Vec3; readonly overM: number } | null;
   /** Wind at the view (world-space vector, m/s). */
   setWind(x: number, y: number, z: number): void;
   /**
@@ -584,6 +619,9 @@ export interface VegetationLayer {
   readonly stats: VegetationStats;
   dispose(): void;
 }
+
+/** An element of a matrix. */
+const e = (m: ArrayLike<number>, i: number): number => m[i] as number;
 
 const FRUSTUM = new THREE.Frustum();
 const PROJ = new THREE.Matrix4();
@@ -605,10 +643,14 @@ export function createVegetationLayer(options: VegetationLayerOptions): Vegetati
   const fadeFar = [...fullFar];
   const bases = VEGETATION_POOLS.map((_, kind) => shapeGeometry(kind as PlantKind));
   const sightNow = { value: new THREE.Vector4() };
-  /** By pool: the material from above, and the one near the ground. */
-  const materials: (readonly [THREE.ShaderMaterial, THREE.ShaderMaterial])[] = [];
+  /** With the material from above, and the one near the ground. */
+  const allPools: {
+    readonly pool: InstancePool;
+    readonly materials: readonly [THREE.ShaderMaterial, THREE.ShaderMaterial];
+  }[] = [];
+  let loosePool: InstancePool | null = null;
   const pools = VEGETATION_POOLS.map((name, kind) => {
-    const material = (isNear: boolean): THREE.ShaderMaterial =>
+    const material = (isNear: boolean, fade: THREE.IUniform): THREE.ShaderMaterial =>
       options.uniforms.quality.add(
         new THREE.ShaderMaterial({
           name: `vegetation-${name}`,
@@ -625,7 +667,7 @@ export function createVegetationLayer(options: VegetationLayerOptions): Vegetati
             uSeasonTrendW: shared.uSeasonTrendW,
             ...cloudFieldUniforms(options.uniforms),
             ...tables,
-            uFade: fades[kind] as THREE.IUniform,
+            uFade: fade,
             uSizeScale: sizeScales[kind] as THREE.IUniform,
             uTime: time,
             uWind: wind,
@@ -636,17 +678,26 @@ export function createVegetationLayer(options: VegetationLayerOptions): Vegetati
           side: kind === PlantKind.Grass ? THREE.DoubleSide : THREE.FrontSide,
         }),
       );
-    const both = [material(false), material(true)] as const;
-    materials.push(both);
-    const pool = new InstancePool({
-      name: `vegetation-${name}`,
-      geometry: bases[kind] as THREE.BufferGeometry,
-      material: both[0],
-      attributes: INSTANCE_ATTRIBUTES,
-      capacity: 1024,
-    });
-    group.add(pool.mesh);
-    return pool;
+    const poolOf = (title: string, fade: THREE.IUniform, capacity: number): InstancePool => {
+      const both = [material(false, fade), material(true, fade)] as const;
+      const pool = new InstancePool({
+        name: `vegetation-${title}`,
+        geometry: bases[kind] as THREE.BufferGeometry,
+        material: both[0],
+        attributes: INSTANCE_ATTRIBUTES,
+        capacity,
+      });
+      group.add(pool.mesh);
+      allPools.push({ pool, materials: both });
+      return pool;
+    };
+    // They do not give way to the budget: the player has put them there.
+    if (kind === PlantKind.Tree) {
+      const far = fullFar[kind] as number;
+      const fade = { value: new THREE.Vector2(VEGETATION_FADE_NEAR * far, far) };
+      loosePool = poolOf('loose', fade, 8);
+    }
+    return poolOf(name, fades[kind] as THREE.IUniform, 1024);
   });
   const tris = pools.map((p) => p.trianglesPerInstance);
   const chunks = new Map<string, ChunkPlants>();
@@ -662,27 +713,76 @@ export function createVegetationLayer(options: VegetationLayerOptions): Vegetati
    * whenever the chunk is rebuilt.
    */
   const clear = (c: ChunkPlants, src: PoolArrays, born: Float32Array, first: number): void => {
-    for (const { at: p, radiusM, thinM = radiusM } of clearings) {
-      const clearing = radiusM * toWorld;
+    for (const place of clearings) {
+      const { at: p, radiusM, thinM = radiusM } = place;
       const wood = thinM * toWorld;
       // On the plants' sphere: they stand near the chunk's highest base, not at sea level.
       const r = c.baseRadius;
       const [px, py, pz] = [p.x * r, p.y * r, p.z * r];
-      if (Math.hypot(px - c.cx, py - c.cy, pz - c.cz) > 2 * c.radius) continue;
+      if (Math.hypot(px - c.cx, py - c.cy, pz - c.cz) > 2 * c.radius + wood) continue;
       for (let k = 0; 3 * k < src.iPos.length; k++) {
         const x = src.iPos[3 * k] as number;
         const y = src.iPos[3 * k + 1] as number;
         const z = src.iPos[3 * k + 2] as number;
         const l = Math.hypot(x, y, z);
-        const d = Math.hypot(x / l - p.x, y / l - p.y, z / l - p.z) * radius;
-        if (d >= wood) continue;
-        // By size, tint and turn, drawn once per plant: its place changes with the ground's height.
         const [, size = 0, tint = 0, turn = 0] = src.iAttr.subarray(4 * k, 4 * k + 4);
-        const luck = hashToUnit(size, tint, turn);
-        if (d < clearing || luck > (d - clearing) / (wood - clearing)) born[first + k] = 1e9;
+        if (isCleared(place, x / l, y / l, z / l, size, tint, turn)) born[first + k] = 1e9;
       }
     }
   };
+
+  // Trees off their place (M5-59).
+  let trees: { readonly taken: readonly number[]; readonly lying: readonly TreeSample[] } = {
+    taken: [],
+    lying: [],
+  };
+  /** Not drawn where they grew. */
+  let hidden: ReadonlySet<number> = new Set();
+  let held: HeldTree | null = null;
+  /** The one in the hand, or the last that was. */
+  let heldTree: LooseTree | null = null;
+  let lying: readonly LooseTree[] = [];
+  const cameraAt = new THREE.Vector3();
+  const loose = createLooseTrees({
+    pool: loosePool as unknown as InstancePool,
+    radius,
+    groundAt: options.groundAt ?? (() => radius),
+    camera: () => cameraAt,
+  });
+  /** The tree that grew in that cell and how it looks, if its chunk is there. */
+  const grown = (cell: number): LooseTree | null => {
+    for (const c of chunks.values()) {
+      const k = c.trees.indexOf(cell);
+      const src = c.pools[PlantKind.Tree];
+      if (k < 0 || !src) continue;
+      const [x = 0, y = 0, z = 0] = src.iPos.subarray(3 * k, 3 * k + 3);
+      const l = Math.hypot(x, y, z);
+      const [type = 0, size = 0, tint = 0, rotation = 0] = src.iAttr.subarray(4 * k, 4 * k + 4);
+      const look: PlantClimate = {
+        climate: src.iClimate.slice(4 * k, 4 * k + 4),
+        foliage: src.iFoliage.slice(4 * k, 4 * k + 4),
+      };
+      return {
+        tree: { cell, at: { x: x / l, y: y / l, z: z / l }, type, size, tint, rotation },
+        look,
+      };
+    }
+    return null;
+  };
+  /** Those that lie, with their look as far as it is known. */
+  const showLying = (): void => {
+    const known = new Map(lying.map((t) => [t.tree.cell, t.look]));
+    if (heldTree) known.set(heldTree.tree.cell, heldTree.look);
+    lying = trees.lying
+      .filter((t) => t.cell !== held?.tree)
+      .map((tree) => ({ tree, look: known.get(tree.cell) ?? grown(tree.cell)?.look }));
+  };
+  const hide = (): void => {
+    hidden = new Set(held ? [...trees.taken, held.tree] : trees.taken);
+    drawnOrder = [];
+  };
+  /** The runs of the tree pool as they were filled last: which chunk, from where on. */
+  let treeRuns: { readonly c: ChunkPlants; readonly first: number }[] = [];
   const zero: [number, number, number] = [0, 0, 0];
   let stats: VegetationStats = {
     instances: zero,
@@ -696,9 +796,7 @@ export function createVegetationLayer(options: VegetationLayerOptions): Vegetati
     repacked: false,
   };
   const useNear = (isNear: boolean): void => {
-    pools.forEach(
-      (p, k) => (p.mesh.material = (materials[k] as (typeof materials)[number])[isNear ? 1 : 0]),
-    );
+    for (const { pool, materials } of allPools) pool.mesh.material = materials[isNear ? 1 : 0];
   };
   const setWind = (x: number, y: number, z: number): void => {
     wind.value.set(x, y, z).multiplyScalar(VEGETATION_SWAY_PER_MPS);
@@ -716,6 +814,107 @@ export function createVegetationLayer(options: VegetationLayerOptions): Vegetati
       if (places === clearings) return;
       clearings = places;
       drawnOrder = [];
+    },
+    setTrees(next) {
+      if (next === trees) return;
+      const isOther = next.taken !== trees.taken;
+      trees = next;
+      showLying();
+      if (isOther) hide();
+    },
+    setHeldTree(next) {
+      const isOther = next?.tree !== held?.tree;
+      if (isOther && next) {
+        heldTree = lying.find((t) => t.tree.cell === next.tree) ?? grown(next.tree);
+      }
+      held = next;
+      if (!isOther) return;
+      // `heldTree` stays known: where it lies next, its own chunk may be gone.
+      showLying();
+      hide();
+    },
+    pickTree(x, y, { camera, width, height }, isSeen) {
+      const { iPos, iAttr, iBorn } = {
+        iPos: pools[0]?.array('iPos') as Float32Array,
+        iAttr: pools[0]?.array('iAttr') as Uint8Array,
+        iBorn: pools[0]?.array('iBorn') as Float32Array,
+      };
+      PROJ.multiplyMatrices(camera.projectionMatrix, camera.matrixWorldInverse);
+      const m = PROJ.elements;
+      const cam = camera.position;
+      const pageX = (px: number, py: number, pz: number, w: number): number =>
+        (0.5 + (0.5 * (e(m, 0) * px + e(m, 4) * py + e(m, 8) * pz + e(m, 12))) / w) * width;
+      const pageY = (px: number, py: number, pz: number, w: number): number =>
+        (0.5 - (0.5 * (e(m, 1) * px + e(m, 5) * py + e(m, 9) * pz + e(m, 13))) / w) * height;
+      const depth = (px: number, py: number, pz: number): number =>
+        e(m, 3) * px + e(m, 7) * py + e(m, 11) * pz + e(m, 15);
+      const pxPerUnit = 0.5 * height * e(camera.projectionMatrix.elements, 5);
+      const found: { cell: number; px: number; at: Vec3; tall: number }[] = [];
+      const look = (
+        ...[cell, px, py, pz, type, size, lies]: [
+          ...[cell: number, x: number, y: number, z: number],
+          ...[type: number, size: number, lies: boolean],
+        ]
+      ): void => {
+        const away = Math.hypot(px - cam.x, py - cam.y, pz - cam.z);
+        const tall = treeHeightM({ type, size }) * (sizeScales[0]?.value ?? 1);
+        const high = tall * toWorld;
+        // Not what is hardly there any more, nor what the camera looks through.
+        const [near, far] = fades[0]?.value.toArray() ?? [0, 0];
+        if (away > 0.5 * (near + far) || away < high) return;
+        const w = depth(px, py, pz);
+        if (!(w > 0)) return;
+        const l = Math.hypot(px, py, pz);
+        const top = lies ? 1 : 1 + high / l;
+        const w2 = depth(px * top, py * top, pz * top);
+        if (!(w2 > 0)) return;
+        const crown = SHAPES[type]?.crown[3] ?? 0.3;
+        const under = treeUnder(
+          {
+            ...{ footX: pageX(px, py, pz, w), footY: pageY(px, py, pz, w) },
+            topX: pageX(px * top, py * top, pz * top, w2),
+            topY: pageY(px * top, py * top, pz * top, w2),
+            wide: ((lies ? 0.4 : crown) * high * pxPerUnit) / w,
+          },
+          x,
+          y,
+        );
+        if (under < Infinity) {
+          found.push({ cell, px: under, at: { x: px / l, y: py / l, z: pz / l }, tall });
+        }
+      };
+      for (const { c, first } of treeRuns) {
+        for (let k = 0; k < c.trees.length; k++) {
+          const i = first + k;
+          if ((iBorn[i] as number) > 1e8) continue;
+          look(
+            c.trees[k] as number,
+            iPos[3 * i] as number,
+            iPos[3 * i + 1] as number,
+            iPos[3 * i + 2] as number,
+            iAttr[4 * i] as number,
+            iAttr[4 * i + 1] as number,
+            false,
+          );
+        }
+      }
+      for (const { tree } of lying) {
+        const { x: a, y: b, z: c } = tree.at;
+        const r = (options.groundAt ?? (() => radius))(a, b, c);
+        look(tree.cell, a * r, b * r, c * r, tree.type, tree.size, true);
+      }
+      found.sort((a, b) => a.px - b.px);
+      return found.find((t) => isSeen(t.at, t.tall))?.cell ?? null;
+    },
+    treePlace(cell) {
+      if (held?.tree === cell && heldTree) {
+        const { at } = held;
+        return { at, overM: loose.airM + 0.5 * treeHeightM(heldTree.tree) };
+      }
+      const down = trees.lying.find((t) => t.cell === cell);
+      if (down) return { at: down.at, overM: 1 };
+      const tree = hidden.has(cell) ? null : grown(cell)?.tree;
+      return tree ? { at: tree.at, overM: 0.5 * treeHeightM(tree) } : null;
     },
     setSight({ dir, clearM }, heightM) {
       const isNear = heightM < VEGETATION_NEAR_M || clearM > 0;
@@ -744,6 +943,7 @@ export function createVegetationLayer(options: VegetationLayerOptions): Vegetati
       if (!c) return;
       const old = chunks.get(key);
       chunks.set(key, c);
+      if (lying.some((t) => !t.look && c.trees.includes(t.tree.cell))) showLying();
       if (!old?.born.some((t) => !Number.isNaN(t))) return;
       // A rebuilt chunk (M4-04, terrain edits): its plants move with the ground, they do not grow
       // in again.
@@ -775,7 +975,9 @@ export function createVegetationLayer(options: VegetationLayerOptions): Vegetati
         candidates.push({ c, source: { distance: d, counts: c.counts }, near });
       }
       candidates.sort((a, b) => a.source.distance - b.source.distance);
-      const budget = instanceTriangleBudget(terrainTriangles, {
+      cameraAt.copy(cam);
+      loose.update(lying, heldTree, held, dt);
+      const budget = instanceTriangleBudget(terrainTriangles + loose.triangles, {
         total: FRAME_TRIANGLE_BUDGET,
         reserve: VEGETATION_TRIANGLE_RESERVE,
         cap: VEGETATION_TRIANGLE_CAP,
@@ -827,6 +1029,7 @@ export function createVegetationLayer(options: VegetationLayerOptions): Vegetati
         const before = included;
         included = new Set();
         for (const pool of pools) pool.begin();
+        treeRuns = [];
         for (let i = 0; i < candidates.length; i++) {
           const row = plan.include[i] as readonly boolean[];
           const c = (candidates[i] as { c: ChunkPlants }).c;
@@ -850,7 +1053,15 @@ export function createVegetationLayer(options: VegetationLayerOptions): Vegetati
             const born = pool.array('iBorn') as Float32Array;
             born.fill(c.born[p] as number, first, first + n);
             clear(c, src, born, first);
-            if (p === PlantKind.Tree) treeChunks.add(c.key);
+            if (p === PlantKind.Tree) {
+              treeChunks.add(c.key);
+              treeRuns.push({ c, first });
+              if (hidden.size > 0) {
+                for (let k = 0; k < n; k++) {
+                  if (hidden.has(c.trees[k] as number)) born[first + k] = 1e9;
+                }
+              }
+            }
             included.add(c);
           }
         }
@@ -860,7 +1071,7 @@ export function createVegetationLayer(options: VegetationLayerOptions): Vegetati
       }
       stats = {
         instances: [pools[0]?.count ?? 0, pools[1]?.count ?? 0, pools[2]?.count ?? 0],
-        triangles: pools.reduce((s, p) => s + p.triangles, 0),
+        triangles: pools.reduce((s, p) => s + p.triangles, loose.triangles),
         budget,
         candidates: candidates.length,
         chunks: candidates.filter((_, i) => (plan.include[i] as boolean[]).some(Boolean)).length,
@@ -872,11 +1083,11 @@ export function createVegetationLayer(options: VegetationLayerOptions): Vegetati
       return stats;
     },
     dispose() {
-      for (const [i, pool] of pools.entries()) {
+      for (const { pool, materials } of allPools) {
         pool.dispose();
-        (bases[i] as THREE.BufferGeometry).dispose();
-        for (const m of materials[i] ?? []) m.dispose();
+        for (const m of materials) m.dispose();
       }
+      for (const base of bases) base.dispose();
       chunks.clear();
     },
   };

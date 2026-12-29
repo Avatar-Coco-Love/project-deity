@@ -25,8 +25,8 @@ import { begun, planOf, worldOf } from '../../support/openingWorld';
 import { normalize } from '../../../src/shared/math';
 import { PLACES } from '../../../src/sim/daily/params';
 
-/** In seed 1 somebody is lost at the start (M5-58). */
-const SEED = 1;
+/** In seed 8 somebody is lost at the start (M5-58). */
+const SEED = 8;
 const world = worldOf(SEED, 64);
 const plan = planOf(world, SEED);
 const start = (on: SimWorld = world): Sim => {
@@ -119,7 +119,7 @@ describe('the hand (M5-58)', () => {
     const before = sim.getView();
     const at = where(sim, who);
     lift(sim, who);
-    expect(sim.getView().held).toBe(who);
+    expect(sim.getView().held).toEqual({ kind: 'person', person: who });
     // They hang there: nothing grows, nobody hears of it yet.
     const needs = sim.getView().whereabouts.find((w) => w.id === who)?.needs;
     runFor(sim, 3 * TICKS_PER_HOUR);
@@ -185,7 +185,7 @@ describe('the hand (M5-58)', () => {
     const other = sim.getView().believer as EntityId;
     lift(sim, who);
     lift(sim, other);
-    expect(sim.getView().held).toBe(who);
+    expect(sim.getView().held).toEqual({ kind: 'person', person: who });
     setDown(sim, null);
     lift(sim, 99999 as EntityId);
     // At night they are in their huts.
@@ -228,7 +228,9 @@ describe('the hand (M5-58)', () => {
     lift(sim, someone(sim));
     const hut = sim.getView().layouts[0]?.huts[0];
     if (!hut) throw new Error('no hut');
-    const who = sim.getView().held as EntityId;
+    const { held } = sim.getView();
+    if (held?.kind !== 'person') throw new Error('nobody held');
+    const who = held.person;
     expect(sim.check({ type: 'SetDownPerson', position: hut.at })).toBeNull();
     setDown(sim, hut.at);
     expect(metresBetween(where(sim, who), hut.at)).toBeGreaterThan(hut.radiusM);
@@ -253,7 +255,7 @@ describe('the hand (M5-58)', () => {
       sim.enqueue({ type: 'SetTimeSpeed', speed });
       const who = someone(sim);
       lift(sim, who);
-      expect(sim.getView().held).toBe(who);
+      expect(sim.getView().held).toEqual({ kind: 'person', person: who });
       runFor(sim, 50);
       setDown(sim, from.at(25, -25));
       expect(sim.getView().held).toBeNull();

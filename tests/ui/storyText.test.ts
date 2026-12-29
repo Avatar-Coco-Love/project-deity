@@ -80,12 +80,14 @@ describe('the words of a story', () => {
       }
     }
     const reasons = READING_REASON_NAMES.length;
-    expect(sentences).toBe(kinds.length * 2 * 5 * 4 * reasons * 2 * 3);
+    expect(sentences).toBe(kinds.length * 2 * READINGS.length * 4 * reasons * 2 * 3);
     for (const by of Object.values(Author)) expectSentence(AUTHORS[by]);
-    for (const reading of Object.values(Reading)) expect(SEES[reading]).toMatch(/^see /);
+    for (const reading of Object.values(Reading)) expect(SEES[reading]).toMatch(/^(see|leave) /);
     // Every reading of a kind says something else.
     for (const kind of kinds) {
-      expect(new Set(READINGS.map((_, r) => thinksText(kind, r as Reading))).size).toBe(5);
+      expect(new Set(READINGS.map((_, r) => thinksText(kind, r as Reading))).size).toBe(
+        READINGS.length,
+      );
     }
   });
 

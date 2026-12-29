@@ -9,16 +9,15 @@ Task format: `ID - Title` / Goal / Acceptance criteria / Notes.
 ## Next up
 The order for "Continue, go ahead with N PRs" (see CLAUDE.md). Remove a task here when it merges and keep at least six listed.
 1. M5-46 - First phone look (**the owner's, 10 minutes**; nothing waits for it)
-2. M5-59 - Lift trees
-3. M5-09 - Person sheet and history
-4. M5-41 - Phone test of the opening (**the owner's**; the next four do not wait for it, M5-06 and what follows do)
+2. M5-09 - Person sheet and history
+3. M5-41 - Phone test of the opening (**the owner's**; the next four do not wait for it, M5-06 and what follows do)
 
 After the opening is built, full text in [later](roadmap/later.md) (bring it here when it is next):
 
-5. M3-32 - Close-up shadows and ambient occlusion
-6. M3-33 - Mist and rim light
-7. M5-42 - Does thinking need a worker?
-8. M5-60 - The written guide
+4. M3-32 - Close-up shadows and ambient occlusion
+5. M3-33 - Mist and rim light
+6. M5-42 - Does thinking need a worker?
+7. M5-60 - The written guide
 
 Needs the owner and a real phone, so it does not block the list: M1-10, M2-12, and the phone parts of M3-09 and M4-06 (list in "Milestone 4 review", ARCHITECTURE.md).
 
@@ -63,9 +62,9 @@ Design: "Settlements: control, planning and survival" and "People, daily life an
 Rules for every task here: state the cost (worker ms, main-thread ms, draw calls, memory) and measure it against the budget it names; what people could still tell tomorrow goes into the chronicle ("The event record"), nowhere else; what exists has a place in the world ("A grounded world" in DESIGN.md); 100x is a test tool, so budgets count at 1x to 4x while results agree at every speed; extend the save format with a migration; document the module on its page in `docs/systems/` and list its interface there; tune numbers in params modules.
 
 ### Phase A: people, belief and a first opening
-In playable slices (D-01): **1** people walk and live (M5-31, 04, 05: done); **2** they talk about you (M5-32 to 35 and 47: done; M5-46: shape land near today's settlement and follow the story); **3** the small opening (M5-36 to 40, 45, 48, 56 to 58, 64, 65: done; M5-41); then daily work and building (M5-42, 06 to 11), in the order the phone test suggests. Design: [chronicle](systems/chronicle.md) and "Where people think" in [simulation](systems/simulation.md). "People budget" below means the table there.
+In playable slices (D-01): **1** people walk and live (M5-31, 04, 05: done); **2** they talk about you (M5-32 to 35 and 47: done; M5-46: shape land near today's settlement and follow the story); **3** the small opening (M5-36 to 40, 45, 48, 56 to 59, 64, 65: done; M5-41); then daily work and building (M5-42, 06 to 11), in the order the phone test suggests. Design: [chronicle](systems/chronicle.md) and "Where people think" in [simulation](systems/simulation.md). "People budget" below means the table there.
 
-M5-01 to M5-05 (deposits and fish, person records, first settlement, walking, needs and the day), M5-31 (settlement models), M5-32 (the record of what happened), M5-33 (witnesses, beliefs and feelings), M5-34 (rumour), M5-35 (the card of a person), M5-36 (storm, rain and dry spells), M5-37 (rain and lightning), M5-38 (worship and prayers), M5-39 (power and ranks), M5-40 (the lone believer), M5-45 (the first minutes), M5-47 (signs over people who talk), M5-53 (camera controls), M5-54 (the one-button HUD) M5-55 (the ring and the menu's page), M5-58 (the hand lifts people), M5-64 (movement without jank) and M5-65 (close to a person) are done, see the [archive](archive/roadmap-done.md).
+M5-01 to M5-05 (deposits and fish, person records, first settlement, walking, needs and the day), M5-31 (settlement models), M5-32 (the record of what happened), M5-33 (witnesses, beliefs and feelings), M5-34 (rumour), M5-35 (the card of a person), M5-36 (storm, rain and dry spells), M5-37 (rain and lightning), M5-38 (worship and prayers), M5-39 (power and ranks), M5-40 (the lone believer), M5-45 (the first minutes), M5-47 (signs over people who talk), M5-53 (camera controls), M5-54 (the one-button HUD) M5-55 (the ring and the menu's page), M5-58 (the hand lifts people), M5-59 (and trees), M5-64 (movement without jank) and M5-65 (close to a person) are done, see the [archive](archive/roadmap-done.md).
 
 - [ ] **M5-46 - First phone look**
   Goal: the owner sees early whether beliefs are fun, before the opening is built on them.
@@ -79,18 +78,11 @@ M5-01 to M5-05 (deposits and fish, person records, first settlement, walking, ne
   Notes: picking, the small card and the chain of who told whom are done (M5-35, `ui/personCard.ts`; `STORIES` in `ui/storyText.ts` has a sentence for every event kind). Left by M5-35: a mark in the world on whom the open card is about, and a way to bring the camera to them.
   Depends on: M5-35; shows more as later tasks land.
 
-- [ ] **M5-59 - Lift trees**
-  Goal: pull up a tree and make something of it.
-  Acceptance: a hold on a tree near the camera lifts it; set down at the store of a settlement it becomes wood there, elsewhere it lies or is put back; what was taken stays gone (a saved, capped list beside the generated plants, which never change); witnesses read it by who they are; a need "no wood" joins the registry of M5-40. Tests: picking a tree, wood gained once, caps, saves, determinism.
-  Notes: idea of the owner, 2026-12-27; "Touch what is there, call what is not" in DESIGN.md. Plants are drawn from chunk data and have no ids yet: find a stable one first. Rocks after trees. M5-49 later gives the wood a place, and M5-07 lets it speed up a building site.
-  Left by M5-58: the finger, the ring, the edge of the screen and the cancel are there (`LiftFlow`, "The hand" in god-powers.md) and know only people so far; a new need of the hand has no power to light.
-  Depends on: M5-58 (done).
-
 - [ ] **M5-41 - Phone test of the opening**
   Goal: the owner plays it on a phone and decides what follows.
   Acceptance: a short list to play through (20 minutes); measured there: the perf HUD at whisper and village height, at 1x and 4x, with "People", and the longest frame when a new event is witnessed (also the first after loading) and at the start of a day, against 8 ms ("Budgets per tier"); answers written into DESIGN.md: is being misunderstood fun and understandable, does the story spread at a good pace, is it right that a village is nearly certain of any story by the third day ("A village talks itself into certainty" in chronicle.md), are the numbers of power and rank right, whether 2x and 4x are the right speeds, by rank or not, or "skip until something happens", does attachment to people, which wins for now, still feel right, is it always clear what one could do next, is faith too fast or too slow; is a village won at a good pace, by each way ("Can a village be won?" in chronicle.md), and is it clear why the same wonder stops working (M5-40); "Next up" reordered (daily work M5-06, the hand and wounds M5-12 and M5-18, inner life M5-43, or a wider first village).
-  Notes: needs the owner. M1-10, M2-12 and the phone parts of M3-09 and M4-06 can be done with it. Left by M5-36: measure the tick of the first dry spell and the first storm of a big village too (with 150 people 3.4 and 2.8 ms on the VM, one sample each, against a guide of 3 ms). Left by M5-48: at 4x, look whether animal legs lag the ground (animation is capped at 2x in `tracks.ts`), and set a "People" budget for 2x and 4x (the HUD warns only above the 1 ms of 100x). From M5-45, with somebody who has never seen the game if possible: are the lines read or tapped away, is each clear without an explanation, does it show that a story spreads, though nearly all saw the first deed themselves (a first listener comes after half a minute to more than an hour), is the button beside the menu understood as the way to the believer, does the card of the won village feel like a moment. Left by M5-58: does the hold that lifts feel right (500 ms, 24 px around a person, 56 px over the finger, the speed at the edge), is somebody ever lifted who was not meant, are people at whisper height large enough to take hold of, does a player think of carrying before the hint says it, and is the ring still easy to open in a village, where a hold now mostly takes a person. Left by M5-68: do herds look alive or lazy (land animals rest about a third of the day and sleep 8 to 11 hours), is lying down readable at whisper height, do animals that step aside for people look natural at 1x and 4x, and what does it cost there.
-  Depends on: M5-45, M5-48, M5-57, M5-58 (all done).
+  Notes: needs the owner. M1-10, M2-12 and the phone parts of M3-09 and M4-06 can be done with it. Left by M5-36: measure the tick of the first dry spell and the first storm of a big village too (with 150 people 3.4 and 2.8 ms on the VM, one sample each, against a guide of 3 ms). Left by M5-48: at 4x, look whether animal legs lag the ground (animation is capped at 2x in `tracks.ts`), and set a "People" budget for 2x and 4x (the HUD warns only above the 1 ms of 100x). From M5-45, with somebody who has never seen the game if possible: are the lines read or tapped away, is each clear without an explanation, does it show that a story spreads, though nearly all saw the first deed themselves (a first listener comes after half a minute to more than an hour), is the button beside the menu understood as the way to the believer, does the card of the won village feel like a moment. Left by M5-58: does the hold that lifts feel right (500 ms, 24 px around a person, 56 px over the finger, the speed at the edge), is somebody ever lifted who was not meant, are people at whisper height large enough to take hold of, does a player think of carrying before the hint says it, and is the ring still easy to open in a village, where a hold now mostly takes a person. Left by M5-59: is a tree ever lifted when the ring was wanted (in a dense wood seen from 120 to 250 m a hold hits a tree on 54 to 100 % of the screen, so the ring needs zooming out or the button of the hand: is that found, and is it right), is the right one of two trees taken, does a player think of a tree when firewood is prayed for, does the lazy reading show in time to be understood. Left by M5-68: do herds look alive or lazy (land animals rest about a third of the day and sleep 8 to 11 hours), is lying down readable at whisper height, do animals that step aside for people look natural at 1x and 4x, and what does it cost there.
+  Depends on: M5-45, M5-48, M5-57, M5-58, M5-59 (all done).
 
 ### Everything later
 In full in [roadmap/later.md](roadmap/later.md): open tasks of milestones 3 and 4 that are not next (M3-26 to M3-29, M3-32, M3-33, M4-07, M4-09, M4-10), the rest of phase A, M5-42, M5-06 to M5-11, M5-49 to M5-51 and M5-60 to M5-63 (measuring, work, goods, building, damage and fire, zones, the person sheet, farming, review, guide, mood, sound, the bond), phase B is M5-12 to M5-22, M5-43, M5-44 and M5-52 (bodies, belief and the hand), phase C is M5-23 to M5-30 (settlements that run themselves). Move tasks here when they get near the top of "Next up".

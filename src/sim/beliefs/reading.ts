@@ -39,7 +39,10 @@ export interface Reader extends Pick<Person, 'id' | 'traits'> {
   readonly prayed?: boolean;
   /** `isAnswerNear`, for whoever does not believe yet. Default: no. */
   readonly heard?: boolean;
-  /** Of whoever does not believe yet: how many things they have read each way. Default: they do. */
+  /**
+   * How many things they have read each way: `easeBefore`, and `readBefore` of whoever does not believe
+   * yet. Default: none.
+   */
   readonly before?: Readonly<Partial<Record<Reading, number>>>;
 }
 
@@ -252,6 +255,26 @@ export function readBefore(
     [Reading.Wonder]: others.size - DOUBT.same * same,
     [Reading.Wrath]: -DOUBT.soon * soon,
   };
+}
+
+/**
+ * For everyone, believers too (M5-59): each gift of this kind they know of brings them nearer to
+ * leaving the work to the god, unless they had asked for this one.
+ */
+export function easeBefore(
+  { beliefs }: Pick<Person, 'beliefs'>,
+  event: SeenEvent,
+  find: FindSeen,
+): Partial<Record<Reading, number>> {
+  if (eventInfo(event.kind).readings?.[Reading.Ease] === undefined || isAnswer(event)) return {};
+  let gifts = 0;
+  for (const b of beliefs) {
+    const e = b.event === event.id ? undefined : find(b.event);
+    // Several at once are one event that has counted them.
+    if (e?.kind === event.kind) gifts += e.numbers[1] ?? 1;
+  }
+  // One gift is no habit yet.
+  return { [Reading.Ease]: gifts / 2 };
 }
 
 /**

@@ -1,15 +1,26 @@
 /**
- * The hand lifts somebody and sets them down (M5-58): who is under the finger while it rests, where
+ * The hand lifts somebody, or a tree (M5-59), and sets them down (M5-58): who is under the finger while it rests, where
  * they hang while it moves, and what is said about it. The sim decides who can be lifted and where one
  * can stand; this only asks it. Pure state (no DOM), tested; `main.ts` connects it.
  */
 
-import type { LiftPersonCommand, SetDownPersonCommand } from '../shared/commands';
+import type {
+  LiftPersonCommand,
+  LiftTreeCommand,
+  SetDownPersonCommand,
+  SetDownTreeCommand,
+} from '../shared/commands';
 import type { CommandRejectionReason } from '../shared/events';
 import type { EntityId, SurfacePoint } from '../shared/types';
+import type { Held } from '../sim/hand';
 import { type EffigyPromptView, REFUSAL_MS } from './effigyFlow';
 import type { Point } from './fanLayout';
-import { liftRejectionText, setDownRejectionText } from './rejectionText';
+import {
+  liftRejectionText,
+  liftTreeRejectionText,
+  setDownRejectionText,
+  setDownTreeRejectionText,
+} from './rejectionText';
 
 export const LIFT = {
   /** They hang so far over the finger (CSS px), or it would hide them and the place under them. */
@@ -42,25 +53,45 @@ export const LIFT = {
 export const panLimitM = (rangeM: number, dtS: number): number =>
   Math.max(LIFT.panLeastMS, LIFT.panRangesS * rangeM) * Math.min(dtS, 0.1);
 
-export interface Someone {
-  readonly id: EntityId;
-  readonly name: string;
-}
+/** What can hang in the hand: `SimView.held` with what it is called. A new sort adds its member. */
+export type Lifted =
+  | { readonly kind: 'person'; readonly id: EntityId; readonly name: string }
+  | { readonly kind: 'tree'; readonly id: number; readonly name: string };
+/** The name of a tree is that of its kind; in a sentence it is only this. */
+const THE_TREE = 'the tree';
+
+type LiftCommand = LiftPersonCommand | LiftTreeCommand | SetDownPersonCommand | SetDownTreeCommand;
+const isSame = (held: Held | null, what: Lifted): boolean =>
+  held !== null &&
+  (held.kind === 'person'
+    ? what.kind === 'person' && what.id === held.person
+    : what.kind === 'tree' && what.id === held.tree);
+const liftOf = (what: Lifted): LiftCommand =>
+  what.kind === 'person'
+    ? { type: 'LiftPerson', person: what.id }
+    : { type: 'LiftTree', tree: what.id };
+const setDownAt = ({ kind }: Lifted, position: SurfacePoint | null): LiftCommand => ({
+  type: kind === 'person' ? 'SetDownPerson' : 'SetDownTree',
+  position,
+});
 
 export interface LiftOptions {
-  /** Who is under the finger and can be lifted, or null. */
-  readonly under: (at: Point) => Someone | null;
-  /** Where somebody is on the page. */
-  readonly placeOf: (person: EntityId) => Point | null;
+  /** Who or what is under the finger and can be lifted, or null. */
+  readonly under: (at: Point) => Lifted | null;
+  /** Where that is on the page. */
+  readonly placeOf: (what: Lifted) => Point | null;
   /** The ground under a point of the page, or the farthest that way; null: there is none. */
   readonly groundAt: (at: Point) => SurfacePoint | null;
-  /** Home, if they are lost and their village or its sign is there; else null. */
-  readonly homeAt: (person: EntityId, at: Point) => SurfacePoint | null;
-  /** Whether they are lost and to set them down there brings them home. */
-  readonly isHome: (person: EntityId, at: SurfacePoint) => boolean;
+  /**
+   * Where they belong, if it or the sign of the village is there: home of whoever is lost, the store
+   * for a tree; else null.
+   */
+  readonly homeAt: (what: Lifted, at: Point) => SurfacePoint | null;
+  /** Whether to set them down there brings them home, or a tree to the store. */
+  readonly isHome: (what: Lifted, at: SurfacePoint) => boolean;
   /** Why they cannot be set down there (`Sim.check`); undefined: not known yet. */
-  readonly refusalAt: (at: SurfacePoint) => CommandRejectionReason | null | undefined;
-  readonly send: (command: LiftPersonCommand | SetDownPersonCommand) => void;
+  readonly refusalAt: (what: Lifted, at: SurfacePoint) => CommandRejectionReason | null | undefined;
+  readonly send: (command: LiftCommand) => void;
 }
 
 /** The page, for the edges and the place to cancel on. */
@@ -74,10 +105,17 @@ export interface LiftScreen {
 type Step =
   | { readonly at: 'idle' }
   /** The finger rests on them. */
-  | { readonly at: 'aim'; readonly who: Someone }
-  | { readonly at: 'carry'; readonly who: Someone; readonly from: Point; readonly off: Point }
+  | { readonly at: 'aim'; readonly who: Lifted }
+  | { readonly at: 'carry'; readonly who: Lifted; readonly from: Point; readonly off: Point }
   /** Let go: the sim has not answered yet. */
-  | { readonly at: 'down'; readonly who: Someone; readonly until: number };
+  | { readonly at: 'down'; readonly who: Lifted; readonly until: number };
+
+const whyNotLifted = (what: Lifted, reason: CommandRejectionReason): string | null =>
+  what.kind === 'tree' ? liftTreeRejectionText(reason) : liftRejectionText(what, reason);
+const whyNotDown = (what: Lifted, reason: CommandRejectionReason, isBack: boolean): string =>
+  what.kind === 'tree'
+    ? setDownTreeRejectionText(reason, isBack)
+    : setDownRejectionText(what, reason, isBack);
 
 export class LiftFlow {
   readonly #options: LiftOptions;
@@ -100,12 +138,12 @@ export class LiftFlow {
   }
 
   /** Whom the finger rests on, before they rise. */
-  get aim(): Someone | null {
+  get aim(): Lifted | null {
     return this.#step.at === 'aim' ? this.#step.who : null;
   }
 
   /** Whom the hand holds. */
-  get carried(): Someone | null {
+  get carried(): Lifted | null {
     return this.#step.at === 'carry' ? this.#step.who : null;
   }
 
@@ -121,14 +159,14 @@ export class LiftFlow {
   get isHome(): boolean {
     const { landing, carried } = this;
     if (!landing || landing.refused || !carried) return false;
-    return this.#options.isHome(carried.id, landing.at);
+    return this.#options.isHome(carried, landing.at);
   }
 
   /** Who is drawn elsewhere than the sim has them, and over which ground. */
-  get hanging(): { readonly person: EntityId; readonly at: SurfacePoint; isDown: boolean } | null {
+  get hanging(): { readonly what: Lifted; readonly at: SurfacePoint; isDown: boolean } | null {
     const s = this.#step;
     if ((s.at !== 'carry' && s.at !== 'down') || !this.#spot) return null;
-    return { person: s.who.id, at: this.#spot, isDown: s.at === 'down' };
+    return { what: s.who, at: this.#spot, isDown: s.at === 'down' };
   }
 
   /** The ground they would be set down on; null: nobody is carried, or they would go back. */
@@ -158,7 +196,7 @@ export class LiftFlow {
     if (!this.#isPressed) this.press(at, true);
     const s = this.#step;
     if (s.at !== 'aim') return false;
-    const place = this.#options.placeOf(s.who.id) ?? at;
+    const place = this.#options.placeOf(s.who) ?? at;
     this.#step = {
       ...{ at: 'carry', who: s.who, from: at },
       off: { x: place.x - at.x, y: place.y - at.y },
@@ -169,7 +207,7 @@ export class LiftFlow {
     this.#isTaken = false;
     this.#askedAt = -Infinity;
     this.#askedOf = null;
-    this.#options.send({ type: 'LiftPerson', person: s.who.id });
+    this.#options.send(liftOf(s.who));
     return true;
   }
 
@@ -189,7 +227,7 @@ export class LiftFlow {
   cancel(): void {
     if (this.#step.at === 'aim') this.#step = { at: 'idle' };
     if (this.#step.at !== 'carry') return;
-    this.#options.send({ type: 'SetDownPerson', position: null });
+    this.#options.send(setDownAt(this.#step.who, null));
     this.#step = { at: 'idle' };
     this.#spot = null;
   }
@@ -198,9 +236,7 @@ export class LiftFlow {
   refused(isLift: boolean, reason: CommandRejectionReason, nowMs: number): void {
     const s = this.#step;
     if (s.at !== 'carry' && s.at !== 'down') return;
-    const text = isLift
-      ? liftRejectionText(s.who, reason)
-      : setDownRejectionText(s.who, reason, true);
+    const text = isLift ? whyNotLifted(s.who, reason) : whyNotDown(s.who, reason, true);
     if (text !== null) this.#news = { text, until: nowMs + REFUSAL_MS };
     this.#step = { at: 'idle' };
     this.#spot = null;
@@ -210,12 +246,12 @@ export class LiftFlow {
    * Every frame. `held`: `SimView.held`. Returns how far the camera is to move on (px), because the
    * finger is at an edge; null: not at all.
    */
-  update(nowMs: number, dtS: number, held: EntityId | null, screen: LiftScreen): Point | null {
+  update(nowMs: number, dtS: number, held: Held | null, screen: LiftScreen): Point | null {
     this.#screen = screen;
     if (this.#news && nowMs >= this.#news.until) this.#news = null;
     const s = this.#step;
     if (s.at !== 'carry' && s.at !== 'down') return null;
-    const isHeld = held === s.who.id;
+    const isHeld = isSame(held, s.who);
     if (this.#isTaken && !isHeld) {
       // Set down, or gone.
       this.#step = { at: 'idle' };
@@ -231,7 +267,7 @@ export class LiftFlow {
     // The sim answers only for whom it holds.
     const waitMs = this.#spot === this.#askedOf ? LIFT.restMs : LIFT.askMs;
     if (this.#spot && isHeld && nowMs - this.#askedAt >= waitMs) {
-      const answer = this.#options.refusalAt(this.#spot);
+      const answer = this.#options.refusalAt(s.who, this.#spot);
       // Else in the next frame again.
       if (answer !== undefined) {
         this.#refusal = answer;
@@ -248,17 +284,24 @@ export class LiftFlow {
     const who = this.carried;
     if (!who) return { kind: 'none' };
     if (this.isOverCancel) {
-      return { kind: 'hint', text: `Let go to put ${who.name} back where you took hold.` };
+      return {
+        kind: 'hint',
+        text: `Let go to put ${who.kind === 'tree' ? THE_TREE : who.name} back where you took hold.`,
+      };
     }
-    if (this.isHome) return { kind: 'hint', text: `Let go: ${who.name} is home.` };
+    if (this.isHome) {
+      const text =
+        who.kind === 'tree' ? 'Let go: firewood for their store.' : `Let go: ${who.name} is home.`;
+      return { kind: 'hint', text };
+    }
     if (this.#refusal === null) return { kind: 'none' };
-    return { kind: 'refusal', text: setDownRejectionText(who, this.#refusal, false) };
+    return { kind: 'refusal', text: whyNotDown(who, this.#refusal, false) };
   }
 
   #end(spot: SurfacePoint | null, nowMs: number): void {
     const s = this.#step;
     if (s.at !== 'carry') return;
-    this.#options.send({ type: 'SetDownPerson', position: spot });
+    this.#options.send(setDownAt(s.who, spot));
     this.#step = { at: 'down', who: s.who, until: nowMs + LIFT.patienceMs };
   }
 
@@ -275,8 +318,7 @@ export class LiftFlow {
     };
     // A village far away is small: its sign counts, under the finger or under them.
     const { homeAt, groundAt } = this.#options;
-    const home =
-      gone < LIFT.signFrom ? null : (homeAt(s.who.id, this.#finger) ?? homeAt(s.who.id, at));
+    const home = gone < LIFT.signFrom ? null : (homeAt(s.who, this.#finger) ?? homeAt(s.who, at));
     this.#spot = home ?? groundAt(at) ?? this.#spot;
   }
 

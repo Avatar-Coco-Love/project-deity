@@ -26,8 +26,10 @@ interface StoryWords {
    * for `who`, `{n}` for `amount`. Only the size may grow, never whom it happened to or where.
    */
   readonly told: readonly [string, string, string, string];
-  /** The same where `who[0]`, a settlement, is missing: it happened somewhere near (M5-37). */
+  /** The same where `who[0]` is missing: it happened somewhere near (M5-37), or to nobody (M5-59). */
   readonly elsewhere?: readonly [string, string, string, string];
+  /** Whose absence among `who` calls for `elsewhere`, if not the first. */
+  readonly mayLack?: number;
   /** What truly happened, if that takes other words than `told[0]`. */
   readonly truly?: string;
   /** The first of `numbers` in words. */
@@ -43,6 +45,7 @@ export const ASKS_FOR: Readonly<Record<Plea, string>> = {
   [Plea.Water]: 'rain',
   [Plea.Way]: 'a way to the water',
   [Plea.Lost]: 'the return of someone who is lost',
+  [Plea.Wood]: 'firewood',
 };
 
 /** What the ground moved, summed over the dabs: six make a hill, twenty a landmark. */
@@ -373,6 +376,63 @@ export const STORIES = {
       [Reading.Chance]: 'Thinks they simply found the path again.',
     },
   },
+  [EventKind.WoodGone]: {
+    told: [
+      'The last firewood was burnt, and the hearth went cold.',
+      'The last firewood was burnt, and everyone froze by a cold hearth.',
+      'The hearth was cold for days, and they burnt the benches.',
+      'The hearth was cold so long that nobody knew what fire was.',
+    ],
+  },
+  [EventKind.WoodGiven]: {
+    told: [
+      'The tree {1} loved came down at the store, {n} of firewood.',
+      'The great tree {1} loved came down from the sky, right beside the store.',
+      'The oldest tree of all, which {1} loved, came flying over the huts to the store.',
+      'The whole forest {1} loved got up and lay down beside the store.',
+    ],
+    mayLack: 1,
+    elsewhere: [
+      'A tree came down at the store, {n} of firewood.',
+      'A whole tree came down from the sky, right beside the store.',
+      'A tree as high as a hill came flying over the huts to the store.',
+      'Half the forest got up and lay down beside the store.',
+    ],
+    amount: (n) => `${n} kg`,
+    thinks: {
+      [Reading.Mercy]: 'Thinks you did not want them to be cold.',
+      [Reading.Wrath]: 'Thinks a god who throws trees may throw them at us.',
+      [Reading.Wonder]: 'Thinks you pull up trees like grass.',
+      [Reading.Chance]: 'Thinks the wind had torn it out.',
+    },
+  },
+  [EventKind.WoodFound]: {
+    told: [
+      'They found firewood, and the hearth was lit again.',
+      'They found firewood under the snow, and the hearth was lit again.',
+      'They went far beyond the hills for firewood, and lit the hearth again.',
+      'They had given up, and then found wood for a hundred fires.',
+    ],
+  },
+  [EventKind.TreePulled]: {
+    told: [
+      'The tree {0} loved was pulled out of the ground and laid down elsewhere.',
+      'The great tree {0} loved flew through the air with all its roots.',
+      'The oldest tree of all, which {0} loved, was torn out and thrown over the hills.',
+      'The whole forest {0} loved was torn out of the ground.',
+    ],
+    elsewhere: [
+      'A tree was pulled out of the ground and laid down elsewhere.',
+      'A great tree flew through the air with all its roots.',
+      'A tree flew over the hills, and birds still sat in it.',
+      'The whole forest rose up and settled somewhere else.',
+    ],
+    thinks: {
+      [Reading.Wrath]: 'Thinks you tore it out in anger.',
+      [Reading.Wonder]: 'Thinks you pull up trees like grass.',
+      [Reading.Chance]: 'Thinks a storm did it.',
+    },
+  },
 } as const satisfies Readonly<Record<EventKind, StoryWords>>;
 
 const storyOf = (kind: EventKind): StoryWords => STORIES[kind];
@@ -384,6 +444,7 @@ export const THINKS: Readonly<Record<Reading, string>> = {
   [Reading.Wonder]: 'Thinks you did it to show your might.',
   [Reading.Neglect]: 'Thinks you could have helped and did not.',
   [Reading.Chance]: 'Thinks you had nothing to do with it.',
+  [Reading.Ease]: 'Thinks you do the work, so nobody else has to.',
 };
 
 /** For the shares of a village: `62% see your might`. */
@@ -393,6 +454,7 @@ export const SEES: Readonly<Record<Reading, string>> = {
   [Reading.Wonder]: 'see your might',
   [Reading.Neglect]: 'see that you did not help',
   [Reading.Chance]: 'see only chance',
+  [Reading.Ease]: 'leave the work to you',
 };
 
 /** The truth about who did it, by {@link Author}. */
@@ -442,8 +504,8 @@ function fill(words: string, { kind, who, numbers }: StoryEvent, people: People)
 }
 
 const wordsFor = ({ kind, who }: StoryEvent): StoryWords['told'] => {
-  const { told, elsewhere } = storyOf(kind);
-  return who[0] === null && elsewhere ? elsewhere : told;
+  const { told, elsewhere, mayLack = 0 } = storyOf(kind);
+  return who[mayLack] === null && elsewhere ? elsewhere : told;
 };
 
 /** The event as told in a story that has grown `grown` times, 0-3. */

@@ -1,5 +1,6 @@
 import { describe, expect, it } from 'vitest';
 import { TIME_SPEEDS } from '../../../src/shared/commands';
+import { NO_TREES, TREES } from '../../../src/sim/trees';
 import { GUIDE_STEPS, NEW_GUIDANCE } from '../../../src/shared/guidance';
 import { latLonToVec3 } from '../../../src/shared/cubeSphere';
 import { PLANET_RADIUS_M } from '../../../src/shared/scale';
@@ -55,6 +56,7 @@ import { saveV8 } from './v8';
 import { saveV10 } from './v10';
 import { saveV11 } from './v11';
 import { saveV12 } from './v12';
+import { saveV13 } from './v13';
 import { saveV9 } from './v9';
 import { sharedPlanet } from '../../support/sharedPlanet';
 
@@ -83,7 +85,10 @@ function plain(wet = Infinity): SimWorld {
 type Mutable = Record<string, any>;
 
 /** What a world gets that was played before version 12 (M5-45): nobody is taught it again. */
-const knowsAll = { guidance: { done: GUIDE_STEPS, isWonSeen: true } };
+const knowsAll = {
+  trees: NO_TREES,
+  guidance: { done: GUIDE_STEPS, isWonSeen: true },
+};
 const noEdits = new Float64Array(0);
 const noBeliefs = new Int32Array(0);
 /** What a save from before version 8 gets (M5-37). */
@@ -94,7 +99,8 @@ const noWorship = { worships: [], prayers: [], ...noRanks };
 const noMiracles = { showers: [], scorches: [], ...noWorship };
 /** Before version 13 nobody was missing (M5-58). */
 const allHome = (save: Record<string, unknown>) => ({
-  settlements: (save['settlements'] as object[]).map((s) => ({ ...s, lost: null })),
+  settlements: (save['settlements'] as object[]).map((s) => ({ ...s, lost: null, cold: null })),
+  trees: NO_TREES,
 });
 /** What a settlement gets from before version 11 (M5-40): it has always been the god's. */
 const theirs = (settlement: object) => ({
@@ -102,6 +108,7 @@ const theirs = (settlement: object) => ({
   won: (settlement as { founded: number }).founded,
   cutOff: null,
   lost: null,
+  cold: null,
 });
 const underGod = (save: Record<string, unknown>) => ({
   settlements: (save['settlements'] as object[]).map((s) => ({ ...s, ...theirs(s) })),
@@ -374,6 +381,7 @@ describe('versions', () => {
       version: SAVE_VERSION,
       people: NO_PEOPLE,
       settlements: [],
+      trees: NO_TREES,
       whereabouts: [],
       chronicle: packChronicle(EMPTY_CHRONICLE),
       nextIds: { effigy: 3, settlement: 1, house: 1, person: 1 },
@@ -687,6 +695,44 @@ describe('versions', () => {
     for (let i = 0; i < 1000; i++) sim.tick();
     const again = stored(captureSave({ view: sim.getView(), camera, guidance: save.guidance }));
     expect(state(resume(again).getView())).toEqual(state(sim.getView()));
+  });
+
+  it('keeps everything in a save of version 13; every tree stands in it (M5-59)', () => {
+    const v13 = saveV13();
+    const save = stored(v13);
+    const settlements = (v13['settlements'] as object[]).map((s) => ({ ...s, cold: null }));
+    expect(save).toEqual({ ...v13, settlements, trees: NO_TREES, version: SAVE_VERSION });
+    const sim = resume(save);
+    expect(sim.getView().settlements[0]?.lost).not.toBeNull();
+    for (let i = 0; i < 1000; i++) sim.tick();
+    const again = stored(captureSave({ view: sim.getView(), camera, guidance: save.guidance }));
+    expect(state(resume(again).getView())).toEqual(state(sim.getView()));
+  });
+
+  it('keeps the trees the hand has moved, and refuses what cannot be one (M5-59)', () => {
+    const { view } = { view: played().getView() };
+    const tree = { cell: 70, at: { x: 0, y: 0, z: 1 }, type: 1, size: 9, tint: 8, rotation: 7 };
+    const trees = { taken: [5, 70], lying: [tree] };
+    const save = stored(captureSave({ view: { ...view, trees }, camera }));
+    expect(save.trees).toEqual(trees);
+    expect(resume(save).getView().trees).toEqual(trees);
+    expect(sameSave({ view, camera }, { view: { ...view, trees }, camera })).toBe(false);
+    const raw = captureSave({ view, camera });
+    for (const bad of [
+      undefined,
+      { taken: [5] },
+      { taken: [5, 5], lying: [] },
+      { taken: [-1], lying: [] },
+      { taken: [6 * 1024 * 1024], lying: [] },
+      { taken: Array.from({ length: TREES.mostTaken + 1 }, (_, i) => i), lying: [] },
+      { taken: [], lying: [tree, tree] },
+      { taken: [], lying: [{ ...tree, at: { x: 0, y: 0, z: 2 } }] },
+      // Grass is no tree.
+      { taken: [], lying: [{ ...tree, type: 12 }] },
+      { taken: [], lying: [{ ...tree, size: 256 }] },
+    ]) {
+      expect(readSave({ ...raw, trees: bad }).kind).toBe('unreadable');
+    }
   });
 
   it('keeps what the player has done of the first minutes (M5-45)', () => {

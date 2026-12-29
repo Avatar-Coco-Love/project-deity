@@ -114,6 +114,19 @@ export const OPENING = {
     /** Old enough to be out alone, and to tell of it. */
     fromAge: 6,
   },
+  /** No firewood (M5-59). */
+  cold: {
+    /** The fire went out last night. */
+    since: 0.5 * TICKS_PER_DAY,
+    /** If nobody helps they find some when the prayer of the first day goes unanswered. */
+    staysTicks: PRAYER.openTicks,
+    /** As with whoever is lost: the next need is on its way. */
+    wetness: 0.8,
+    waterDays: 0.7,
+    /** So many trees at least stand within so many metres of the middle of the village: the god finds one at once. */
+    treesM: 150,
+    leastTrees: 12,
+  },
   /** The people who live there decide once in so many ticks whether they believe. */
   wonStepTicks: TICKS_PER_HOUR / 8,
   /** Mean devotion of the adults from which on the village is the god's (DESIGN.md, "Can a village be won?"). */

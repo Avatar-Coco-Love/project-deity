@@ -40,6 +40,7 @@ import {
   isAnswerNear,
   isAnswerTo,
   isKin,
+  easeBefore,
   readBefore,
   nowhere,
   readEvent,
@@ -127,10 +128,11 @@ function hear(
       touch: touchOf(listener, touchedBy(event, people, livesIn)),
       eased: easedOf(event, listener.id, livesIn),
       prayed: isAnswerTo(event, listener, find),
-      ...(isDoubter && {
-        heard: isAnswerNear(event, listener.id, find, livesIn),
-        before: readBefore(before, event, find),
-      }),
+      before: {
+        ...easeBefore(before, event, find),
+        ...(isDoubter && readBefore(before, event, find)),
+      },
+      heard: isDoubter && isAnswerNear(event, listener.id, find, livesIn),
     },
     seed,
     told.reading,

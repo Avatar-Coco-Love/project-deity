@@ -7,3 +7,4 @@ export * from './palette';
 export * from './cover';
 export * from './scatter';
 export * from './snap';
+export * from './clearing';

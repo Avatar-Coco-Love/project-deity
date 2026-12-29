@@ -58,6 +58,7 @@ export const TRAITS = [
     name: 'diligent',
     opposite: Trait.Lazy,
     effects: [
+      { on: 'reading', reading: Reading.Ease, points: -12 },
       { on: 'workSpeed', skill: 'any', factor: 1.12 },
       { on: 'mood', when: 'idle', points: -5 },
     ],
@@ -66,6 +67,7 @@ export const TRAITS = [
     name: 'lazy',
     opposite: Trait.Diligent,
     effects: [
+      { on: 'reading', reading: Reading.Ease, points: 16 },
       { on: 'workSpeed', skill: 'any', factor: 0.85 },
       { on: 'mood', when: 'idle', points: 8 },
     ],
@@ -174,6 +176,7 @@ export const TRAITS = [
     name: 'greedy',
     effects: [
       { on: 'reading', reading: Reading.Neglect, points: 10 },
+      { on: 'reading', reading: Reading.Ease, points: 10 },
       { on: 'mood', when: 'hungry', points: -10 },
       { on: 'jobChoice', skill: Skill.Mining, points: 15 },
       { on: 'relationships', grows: 'grudge', factor: 1.3 },

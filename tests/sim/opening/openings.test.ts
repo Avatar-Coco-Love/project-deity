@@ -30,17 +30,22 @@ describe('the lone believer (M5-40)', () => {
     expect(START_NEEDS.length).toBeGreaterThanOrEqual(2);
   });
 
-  it('every need comes first for some seed, and is there on a planet as large as the game’s', () => {
-    const first = new Set(
-      Array.from(
-        { length: 40 },
-        (_, s) => needsInOrder(createRng(s).fork('opening').fork('need'))[0],
-      ),
-    );
-    expect(first.size).toBe(START_NEEDS.length);
-    const met = [1, 3, 5].map((seed) => checkOpening(worldOf(seed, 128), seed).plea);
-    expect(met.sort()).toEqual(START_NEEDS.map((n) => n.plea).sort());
-  });
+  // Four worlds of 98 000 cells: half a minute on a busy machine.
+  it(
+    'every need comes first for some seed, and is there on a planet as large as the game’s',
+    { timeout: 60_000 },
+    () => {
+      const first = new Set(
+        Array.from(
+          { length: 40 },
+          (_, s) => needsInOrder(createRng(s).fork('opening').fork('need'))[0],
+        ),
+      );
+      expect(first.size).toBe(START_NEEDS.length);
+      const met = [1, 3, 5, 9].map((seed) => checkOpening(worldOf(seed, 128), seed).plea);
+      expect(met.sort()).toEqual(START_NEEDS.map((n) => n.plea).sort());
+    },
+  );
 
   // At all three the effigy once stood in rainforest and hid behind it.
   it.each(['deity', 22, 24])('seed %s: no woods hide the first look', (seed) => {

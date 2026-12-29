@@ -185,12 +185,15 @@ function isOutOfSight(w: Whereabouts, { fog, tick }: CardView): boolean {
   return !isRevealedIn(fog, x, y, z);
 }
 
+const isInHand = ({ id }: Whereabouts, { held }: CardView): boolean =>
+  held?.kind === 'person' && held.person === id;
+
 /** What they do: `going to the fire`; for a list also where they are out of reach. */
 function actText(w: Whereabouts | undefined, view: CardView): string {
   if (!w) return 'looking for a place to live';
   if (isOutOfSight(w, view)) return 'out of your sight';
   const { act } = w.doing;
-  if (view.held === w.id) return 'in your hand';
+  if (isInHand(w, view)) return 'in your hand';
   if (view.tick < arrivalTick(w.walk)) return GOING[act];
   const there = ACTS[act]?.name ?? '';
   return isIndoors(w, view.tick) ? `${there} in the hut` : there;
@@ -204,7 +207,7 @@ export function doingText(
 ): string {
   const text = capital(actText(w, view));
   // Nobody chose to be lost, or in the hand of a god.
-  const isChosen = w?.doing.act !== Act.Astray && view.held !== w?.id;
+  const isChosen = w?.doing.act !== Act.Astray && !(w && isInHand(w, view));
   if (!w || !isChosen || isOutOfSight(w, view)) return `${text}.`;
   const { why } = w.doing;
   if (why !== null) return `${text}, because of ${NEEDS[why]?.name ?? ''}.`;
@@ -307,6 +310,7 @@ const HELP: Readonly<Record<Plea, string>> = {
   [Plea.Water]: 'Rain over the village',
   [Plea.Way]: 'Lowering or raising the land where the path is too steep',
   [Plea.Lost]: 'Your hand can carry them home',
+  [Plea.Wood]: 'Your hand can set down a tree at their store',
 };
 
 /** The power that would answer a prayer and its price: `Rain over the village (20 faith) would help.` */

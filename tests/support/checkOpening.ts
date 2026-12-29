@@ -19,6 +19,8 @@ import {
   isRevealedIn,
   isCutOff,
   waterWay,
+  woodPlaceOf,
+  isFireLit,
 } from '../../src/sim';
 import { localPlane } from '../../src/shared/localPlane';
 import { isKin } from '../../src/sim/beliefs';
@@ -40,8 +42,22 @@ const metres = (a: SurfacePoint, b: SurfacePoint): number =>
   PLANET_RADIUS_M * Math.hypot(a.x - b.x, a.y - b.y, a.z - b.z);
 
 /** What a player who reads the prayer does; null: nothing in reach that can be paid. */
-function help(sim: Sim, { place, plea }: OpeningPlan): MiracleKind | 'hand' | null {
+function help(world: World, sim: Sim, { place, plea }: OpeningPlan): MiracleKind | 'hand' | null {
   const { dab, home } = place;
+  if (plea === Plea.Wood) {
+    const tree = world
+      .treesNear(home, 150)
+      .find((t) => sim.check({ type: 'LiftTree', tree: t.cell }) === null);
+    const store = sim.getView().layouts[0];
+    if (!tree || !store) return null;
+    sim.enqueue({ type: 'LiftTree', tree: tree.cell });
+    sim.tick();
+    const down = { type: 'SetDownTree', position: woodPlaceOf(store) } as const;
+    if (sim.check(down) !== null) return null;
+    sim.enqueue(down);
+    sim.tick();
+    return 'hand';
+  }
   if (plea === Plea.Lost) {
     const person = sim.getView().settlements[0]?.lost?.person;
     if (!person || sim.check({ type: 'LiftPerson', person }) !== null) return null;
@@ -150,7 +166,7 @@ export function checkOpening(world: World, seed: number): OpeningPlan {
   expect(doing?.act).toBe(Act.Visit);
   const [before] = settlements;
   if (plea === Plea.Lost) checkLost(world, sim, plan);
-  expect(help(sim, plan)).not.toBeNull();
+  expect(help(world, sim, plan)).not.toBeNull();
   const answer = sim.getView().chronicle.events.at(-1);
   expect(answer?.cause).toBe(view.prayers[0]?.event);
   expect(sim.getView().prayers).toEqual([]);
@@ -165,6 +181,15 @@ export function checkOpening(world: World, seed: number): OpeningPlan {
     expect(answer).toMatchObject({ kind: EventKind.BroughtHome, by: Author.God });
     expect(sim.getView().settlements[0]?.lost).toBeNull();
     // Nothing was paid, and rain is the next thing they need.
+    expect(sim.getView().faith.amount).toBeGreaterThanOrEqual(view.faith.amount);
+  } else if (plea === Plea.Wood) {
+    const gone = view.chronicle.events.find((e) => e.kind === EventKind.WoodGone);
+    expect(gone).toMatchObject({ who: [before?.id], tick: before?.cold?.since });
+    expect(before && isFireLit(before.stocks, before.sky)).toBe(false);
+    expect(answer).toMatchObject({ kind: EventKind.WoodGiven, by: Author.God });
+    const [after] = sim.getView().settlements;
+    expect(after?.cold).toBeNull();
+    expect(after && isFireLit(after.stocks, after.sky)).toBe(true);
     expect(sim.getView().faith.amount).toBeGreaterThanOrEqual(view.faith.amount);
   } else {
     expect(before?.sky.dry).not.toBeNull();

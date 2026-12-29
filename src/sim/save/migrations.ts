@@ -8,9 +8,10 @@ import { GUIDE_STEPS, NEW_GUIDANCE } from '../../shared/guidance';
 import { packChronicle } from '../chronicle';
 import { FOG_HIDDEN } from '../fog';
 import { type NamedThings, idsAbove } from '../ids';
+import { NO_TREES } from '../trees';
 
 /** Version of the saves this code writes. */
-export const SAVE_VERSION = 13;
+export const SAVE_VERSION = 14;
 
 /** A save as it comes from storage: nothing about its fields is known. */
 export type RawSave = Readonly<Record<string, unknown>>;
@@ -103,6 +104,12 @@ export const MIGRATIONS: MigrationTable = {
   12: (save) => ({
     ...save,
     settlements: (save['settlements'] as RawSave[]).map((s) => ({ ...s, lost: null })),
+  }),
+  // M5-59: every tree stood where it grew, and nobody lacked wood.
+  13: (save) => ({
+    ...save,
+    settlements: (save['settlements'] as RawSave[]).map((s) => ({ ...s, cold: null })),
+    trees: NO_TREES,
   }),
 };
 

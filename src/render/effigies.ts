@@ -41,8 +41,6 @@ const STRAW_LOOK = {
 /** Height (CSS px) from which one of straw needs no beacon to be found, and at which that begins to go. */
 const STRAW_FOUND_PX = 40;
 const STRAW_LOST_PX = 20;
-/** Plants are kept this far (metres) from the middle of an effigy. */
-export const EFFIGY_CLEARING_M = 22;
 /** Statues are drawn nearer than this (metres); farther only the beacon is. */
 export const EFFIGY_STATUE_RANGE_M = 1200;
 /** Most statues (the nearest) and beacons drawn at once. */

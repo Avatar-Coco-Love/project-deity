@@ -61,7 +61,7 @@ describe('quality switch', () => {
         if (m instanceof THREE.ShaderMaterial && m.name !== 'effigy-beacons') materials.push(m);
       });
     }
-    expect(materials).toHaveLength(5);
+    expect(materials).toHaveLength(6);
     for (const m of materials) {
       expect(m.defines).not.toHaveProperty(QUALITY_DEFINE);
       for (const source of [m.vertexShader, m.fragmentShader]) {
