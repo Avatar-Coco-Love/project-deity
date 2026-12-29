@@ -535,4 +535,19 @@ describe('turning about the camera keeps it in place (M3-06)', () => {
       expect(Math.abs(height - up - surface(d.x, d.y, d.z) * ground)).toBeLessThan(1e-5);
     }
   });
+
+  it('counts how much of the zooming out its limit keeps back (M5-45)', () => {
+    const orbit = new OrbitCamera(new THREE.PerspectiveCamera(50, 0.5), 1);
+    orbit.zoom(0.1);
+    orbit.zoom(1.5);
+    expect(orbit.heldBack).toBe(0);
+    orbit.rangeLimit = orbit.state.distance - 1;
+    orbit.zoom(1.5);
+    const once = orbit.heldBack;
+    expect(once).toBeGreaterThan(0.2);
+    orbit.zoom(0.5);
+    expect(orbit.heldBack).toBe(once);
+    for (let i = 0; i < 4; i++) orbit.zoom(1.5);
+    expect(orbit.heldBack).toBeGreaterThan(2 * once);
+  });
 });

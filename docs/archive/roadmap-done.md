@@ -501,6 +501,15 @@ Design: "Fog of war" and "Save system" in ARCHITECTURE.md; followers do not exis
   Measured on seeds 49 to 72, played once after the tuning on 1 to 48 (and before five of those villages moved into daylight): scripts win by love on 24 of 24 (46-90 minutes at 1x), by fear on 21 (40-104), by awe on 18 (58-117); one kind of wonder that hits nobody, or doing nothing, never. Over seeds 1 to 100 every world has a place in daylight, 5 of them with the way cut off. The village rank comes after 16 minutes at the earliest, mostly after 30.
   Left over: hints, the marked place, the moment of winning (M5-45); the pace by hand on a phone (M5-41); the way cut off by land raised later; losing a village again (M5-15).
 
+- [x] **M5-45 - The small opening: the first minutes**
+  Goal: a new player knows what to do without a tutorial.
+  Acceptance: one line of text at a time, each about the believer and gone once done: look closer (tap), what they pray for, help them (rain or whatever their need asks for: the place is marked, also from the edge of the screen, and the powers that would help are lit), see the word spread (follow a name), let time run faster or stop it (the time buttons); the moment the village is won is shown and named; one tap brings the camera back to the believer at any time; hints never come back in a saved world and can be switched off. Tests: order, skipping ahead by doing it early, resume in the middle, readable at 412 x 860.
+  Notes: left by M5-38: a prayer already says what is wrong, which power helps and what it costs (notice, cards, a drop over the person), but the place is not marked from the edge of the screen and the power is not lit in the hand; `prayedFor(need).miracles` names them and `place(settlement)` where. Left by M5-39: who zooms out against the limit is not told why there, only in the notice when the people came; the moment of the village rank has its notice (`villageRankNotice`). Left by M5-40: `SimView.believer`, `SettlementView.won` and `cutOff.at` (the steep place, which today nobody can find on the screen), the event `VillageWon`, sent once and shown nowhere; a new player is not told that the camera is held low, nor that further effigies wait for the village.
+  Cost: nothing measurable per frame.
+  Depends on: M5-40 (done).
+  Done (2026-12-29): "The first minutes" in [rendering](../systems/rendering.md); save version 12. Played in headless Chromium at 412 x 860 from the first line to the last in a dry summer (seed `deity`) and with a way cut off (seed 1), with a reload in the middle; the won village from a save made by a script shortly before.
+  Left over: powers are lit and the place is marked only in the step about help, a later prayer has its notice and the drop as before; what a further rank opens is not said at the limit of the village height; whether it all is understood (M5-41); hints that go on after the first minutes (M5-60, M5-21).
+
 ## Design tasks
 
 - [x] **M5-57 - Slower faith**

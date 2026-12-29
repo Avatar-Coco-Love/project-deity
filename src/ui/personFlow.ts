@@ -36,6 +36,11 @@ export class PersonFlow {
     return step?.at === 'person' ? step.id : null;
   }
 
+  /** The story on the open card of a person, once it is written. */
+  get story(): EventId | null {
+    return this.#card?.kind === 'person' ? this.#card.event : null;
+  }
+
   /** The player tapped somebody. `story`: the one they were seen telling, else what weighs most. */
   openPerson(id: EntityId, story: EventId | null = null): void {
     this.#go([{ at: 'person', id, event: story, via: null }]);

@@ -266,6 +266,7 @@ Something always tells the player what they could do next, and none of it is man
 - **The believer is the guide.** Their prayers are the hints; there is no separate tutorial. Ignoring them is play too.
 - **The world points before the screen does**: a glow, smoke, a sign over a head. Then a mark at the edge of the screen for what is out of view.
 - **Notices are rare** and about someone by name ("Oda is calling you").
+- **The first minutes** (M5-45) say it in one line at a time: look closer, hear the prayer, help, see the word spread, change the speed. Each goes for good once it was done, in whatever order ("The first minutes" in [rendering](systems/rendering.md)).
 - **A written guide** in the menu fills in as things are discovered (M5-60).
 
 ### Touch what is there, call what is not

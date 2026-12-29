@@ -6,21 +6,28 @@ import { PLANET_RADIUS, createPlanetScene } from './render/planetScene';
 import type { HoldPlace } from './render/pointing';
 import { parseWorldSeed } from './shared/seed';
 import { beliefList } from './ui/beliefList';
+import { createBelieverButton } from './ui/believerButton';
+import { wayToBeliever } from './ui/believerFlow';
 import { createCameraControl } from './ui/cameraControl';
 import { createCameraSetting } from './ui/cameraSetting';
 import { createCompass } from './ui/compass';
 import { createCreatingWorldOverlay } from './ui/creatingWorldOverlay';
 import { createDeveloperControl } from './ui/developerControl';
 import { createDeveloperMode } from './ui/developerMode';
-import { EffigyFlow } from './ui/effigyFlow';
+import { EffigyFlow, type EffigyPromptView } from './ui/effigyFlow';
 import { createEffigyPrompt } from './ui/effigyPrompt';
 import { faithGoal } from './ui/faithFormat';
 import { createFaithReadout } from './ui/faithReadout';
+import { HandRest, isPointing } from './ui/guideHand';
+import { GuideFlow, strongestIn, wonVillage } from './ui/guideFlow';
+import { type WonText, wonText } from './ui/guideText';
 import { createHandControl } from './ui/handControl';
 import { HandFlow } from './ui/handFlow';
+import { createHintControl, createHintSetting } from './ui/hintSetting';
 import { createBottomCorner, guardClicks, guardWorld, isWorldCovered } from './ui/hud';
 import { inspectionRows, resourceRows } from './ui/inspectorFormat';
 import { createInspectorPanel } from './ui/inspectorPanel';
+import { LimitNote } from './ui/limitNote';
 import { createMenu } from './ui/menu';
 import { randomWorldSeed, unsavedWorldSearch } from './ui/newWorld';
 import { createOverlayControl } from './ui/overlayControl';
@@ -30,6 +37,7 @@ import { type CardView, prayerNotice, prayerRows, villageBeliefRows } from './ui
 import { PersonFlow } from './ui/personFlow';
 import { createPersonPanel } from './ui/personPanel';
 import { placeCard, placeKind, unexploredCard } from './ui/placeCard';
+import { createPointer } from './ui/pointer';
 import { type PowerId, powerOffers, powersIn } from './ui/powers';
 import {
   placeRejectionText,
@@ -47,7 +55,10 @@ import { type SaveNotice, newWorldText, remadeNotice, saveNotice } from './ui/sa
 import { ShapeFlow } from './ui/shapeFlow';
 import { FrameStats, parsePerfFlag } from './ui/perfStats';
 import { createTimeControl } from './ui/timeControl';
+import { findKin } from './ui/storyText';
+import { createWonCard } from './ui/wonCard';
 import type { EntityId } from './shared/types';
+import { NEW_GUIDANCE } from './shared/guidance';
 import {
   DEFAULT_START_TICK,
   SHAPE_LAND,
@@ -56,6 +67,7 @@ import {
   type SaveData,
   type SaveSource,
   type SettlementView,
+  type SimView,
   createFogGrid,
   createSim,
   createSimDriver,
@@ -346,13 +358,87 @@ const driver = createSimDriver(sim);
 const simStats = new FrameStats(600);
 const timeControl = createTimeControl(
   {
-    onSpeed: (speed) => sim.enqueue({ type: 'SetTimeSpeed', speed }),
+    onSpeed: (speed) => {
+      sim.enqueue({ type: 'SetTimeSpeed', speed });
+      guide.finish('time');
+    },
     developer,
   },
   createBottomCorner('left'),
 );
 
 const faithReadout = createFaithReadout();
+
+// The first minutes of a world (M5-45): one line at a time about the believer, what it points at, and
+// the way back to them.
+const hints = createHintSetting(() => window.localStorage);
+const guide = new GuideFlow(saved?.guidance ?? NEW_GUIDANCE);
+const handRest = new HandRest();
+const limitNote = new LimitNote();
+/** The line of the guide is on the screen. */
+let isGuideRead = false;
+const pointer = createPointer(() => {
+  const target = guide.line?.target;
+  if (!target) return;
+  const isPerson = 'person' in target;
+  const at = isPerson ? scene.placeOf(target.person) : target.at;
+  if (at) scene.flyTo({ at, rangeM: isPerson ? 25 : 60 });
+});
+const believerButton = createBelieverButton(() => {
+  const way = wayToBeliever(sim.getView(), (id) => scene.placeOf(id));
+  if (!way) return;
+  scene.flyTo(way);
+  const { notice } = way;
+  if (notice && !news.some((n) => n.notice.text === notice.text)) tell(notice);
+});
+/** The words of the moment the village is won, while they wait to be read. */
+let won: WonText | null = null;
+const wonCard = createWonCard({
+  onClose: (look) => {
+    const home = wonVillage(sim.getView(), guide.saved)?.home;
+    guide.wonSeen();
+    won = null;
+    wonCard.update(null);
+    if (look && home) scene.flyTo({ at: home, rangeM: RANK_ZOOM.homeM });
+    saveNow();
+  },
+});
+const updateWon = (isFree: boolean): void => {
+  const view = sim.getView();
+  const village = won ? null : wonVillage(view, guide.saved);
+  if (village && view.believer !== null) {
+    const { believer, people } = view;
+    const isAlive = people.persons.some((p) => p.id === believer);
+    const who = findKin(people, believer);
+    if (who) won = wonText(who, isAlive, village.members.length, strongestIn(village, view));
+  }
+  wonCard.update(isFree ? won : null);
+};
+const updateGuide = (nowMs: number): void => {
+  const { person, story } = personFlow;
+  guide.update(sim.getView(), {
+    nowMs,
+    isOn: hints.isOn,
+    isLineShown: isGuideRead && !menu.isOpen,
+    card: person === null ? null : { person, story },
+    canSee: scene.canFollow,
+  });
+  const isBusy = hand.isOpen || ring.isOpen || shapeFlow.brush !== null || scene.press !== null;
+  if (handRest.update(guide.line, hand.power, isBusy)) hand.putAway();
+  limitNote.update(scene.heldBack, nowMs);
+};
+/** Once the camera of the frame is set, so that the mark does not lag behind the world. */
+const pointStats = new FrameStats(600);
+const updatePointer = (nowMs: number): void => {
+  const t0 = performance.now();
+  const target = guide.line?.target ?? null;
+  const isFree =
+    playing && !won && !panel.visible && !personPanel.visible && isPointing(guide.line, hand.power);
+  const isPerson = target !== null && 'person' in target;
+  const place = isFree && target ? scene.locate(isPerson ? target.person : target.at) : null;
+  pointer.update(place, isPerson);
+  pointStats.record(nowMs, performance.now() - t0);
+};
 
 // Under the right thumb: the compass, and the hand in the corner.
 const rightCorner = createBottomCorner('right');
@@ -441,11 +527,14 @@ const skyFlow = new SkyFlow<SurfaceHit>({
   cast: (kind, hit) => sim.enqueue(skyMiracle(kind, hit)),
 });
 
+const offersIn = (view: SimView) =>
+  powerOffers(view.faith, view.effigies.length, view.timeSpeed, powersIn(view), guide.line?.powers);
+
 // The hand (M5-54): one button for all powers (`ui/powers.ts`).
 const hand = new HandFlow({
   offers: () => {
     const view = sim.getView();
-    return powerOffers(view.faith, view.effigies.length, view.timeSpeed, powersIn(view));
+    return offersIn(view);
   },
   onPower: (power) => {
     effigyFlow.tap();
@@ -484,7 +573,7 @@ const barAt = (power: PowerId, { hit, onWater }: HeldPlace) => {
 const ring = new RingFlow<HeldPlace>({
   offers: () => {
     const view = sim.getView();
-    return powerOffers(view.faith, view.effigies.length, view.timeSpeed, powersIn(view));
+    return offersIn(view);
   },
   barredAt: (power, place) => {
     const reason = barAt(power, place);
@@ -559,7 +648,7 @@ const updateShaping = (nowMs: number): void => {
     },
   );
   hand.update(nowMs);
-  handControl.update(playing, hand.offers, hand.power);
+  handControl.update(playing, hand.offers, hand.power, (guide.line?.powers.length ?? 0) > 0);
   ring.update(nowMs);
   showRing();
 };
@@ -590,14 +679,29 @@ const updateEffigies = (nowMs: number): void => {
     (ring.mark && { place: ring.mark.place.hit, refused: ring.mark.refused });
   scene.setEffigyMark(mark && { ...mark.place, refused: mark.refused });
   const isCardOpen = panel.visible || personPanel.visible;
-  const isFree = playing && !isCardOpen && !hand.isOpen && !ring.isOpen;
-  const ofHand = hand.view(isFree && !mark);
-  const shaping = shapeFlow.view(isFree);
+  const isIdle = playing && !hand.isOpen && !ring.isOpen;
+  updateWon(isIdle && !mark && !shapeFlow.brush);
+  updateGuide(nowMs);
+  isGuideRead = false;
+  const isFree = isIdle && !isCardOpen;
+  // What a control opens may lie over the card, and the text would shine through.
+  const line = isFree && !won && !isWorldCovered() ? guide.line : null;
+  // What came of the prayer is said once, over the standing hint of the power that is still on.
+  const unlessTold = (view: EffigyPromptView): EffigyPromptView =>
+    line?.step === null && view.kind === 'hint' ? { kind: 'none' } : view;
+  const ofHand = unlessTold(hand.view(isFree && !mark));
+  const shaping = unlessTold(shapeFlow.view(isFree));
   if (skyFlow.view.kind !== 'none') effigyPrompt.update(skyFlow.view, mark ? heldY : null);
   else if (ofHand.kind !== 'none') effigyPrompt.update(ofHand, null);
   else if (ring.view.kind !== 'none') effigyPrompt.update(ring.view, mark ? heldY : null);
   else if (shaping.kind !== 'none') effigyPrompt.update(shaping, shapeFlow.fingerY);
-  else effigyPrompt.update(effigyFlow.view(isFree && effigies.length === 0), mark ? heldY : null);
+  else {
+    const view = effigyFlow.view(isFree && effigies.length === 0);
+    const note = isFree ? limitNote.view(sim.getView().rank, nowMs) : view;
+    isGuideRead = view.kind === 'none' && note.kind === 'none' && line !== null;
+    if (view.kind !== 'none') effigyPrompt.update(view, mark ? heldY : null);
+    else effigyPrompt.update(line && isGuideRead ? { kind: 'hint', text: line.text } : note, null);
+  }
   effigyPrompt.setPress(playing ? scene.press : null);
 };
 
@@ -611,6 +715,7 @@ const saveSource = (): SaveSource => {
       ...{ lat, lon, distance: distance / PLANET_RADIUS, heading },
       ...(lean !== undefined && { lean }),
     },
+    guidance: guide.saved,
   };
 };
 const saveNow = (): void => {
@@ -639,6 +744,7 @@ sim.on('RankRose', () => {
   tell(villageRankNotice(zoomLimit < Infinity ? rise : null));
   saveNow();
 });
+sim.on('VillageWon', saveNow);
 const playUnsaved = (): void => {
   window.location.search = unsavedWorldSearch(window.location.search, randomWorldSeed());
 };
@@ -669,10 +775,12 @@ const noSiteNews = createNoSiteNews();
 const updateSaving = (nowMs: number): void => {
   if (playing) slot?.update(nowMs, saveSource());
   if (noSiteNews.update(sim.getView().settling)) tell(NO_SITE_NOTICE);
-  if (news[0] && nowMs > news[0].until) news.shift();
-  if (news[0] && playing) news[0].until = Math.min(news[0].until, nowMs + NEWS_MS);
+  // The moment the village is won stands alone; what else there is to tell waits.
+  if (!won && news[0] && nowMs > news[0].until) news.shift();
+  if (!won && news[0] && playing) news[0].until = Math.min(news[0].until, nowMs + NEWS_MS);
   // Out of the way of a question or refusal, whose card may need the place.
   const free =
+    !won &&
     !effigyFlow.mark &&
     skyFlow.view.kind === 'none' &&
     !ring.mark &&
@@ -721,11 +829,19 @@ const scene = createPlanetScene(canvas, {
       playing && !hand.isOpen ? scene.heading : null,
       hand.power === null && isFarFromHome(),
     );
+    const { believer, people } = view;
+    believerButton.update(
+      playing && believer !== null ? (findKin(people, believer)?.name ?? null) : null,
+    );
     timeControl.update(driver.renderTick, view.timeSpeed, lat, lon, t0);
+    timeControl.setCalled(!won && guide.line?.step === 'time');
     simStats.record(t0, performance.now() - t0);
     peopleMeter.frame(t0);
   },
-  onFrame: (start, work) => perfHud?.frame(start, work),
+  onFrame: (start, work) => {
+    updatePointer(start);
+    perfHud?.frame(start, work);
+  },
   // The "Creating world..." overlay stays up until the terrain fades in (M3-01a).
   onReveal: () => {
     overlay.hide();
@@ -745,7 +861,7 @@ const scene = createPlanetScene(canvas, {
     personPanel.yieldTaps();
     if (person !== null) {
       closeInspector();
-      personFlow.openPerson(person, story);
+      personFlow.openPerson(person, story ?? guide.storyOf(person, sim.getView()));
       return;
     }
     inspected = hit;
@@ -819,6 +935,7 @@ sim.on('LightningStruck', ({ at }) => scene.strikeLightning(at));
 
 // Prayers and their answers (M5-38).
 sim.on('EventRecorded', ({ event }) => {
+  if (guide.covers(event, sim.getView(), hints.isOn)) return;
   const notice = prayerNotice(event, sim.getView());
   if (notice) tell(notice);
 });
@@ -895,6 +1012,7 @@ createCameraControl({
   onChange: (value) => scene.setCameraSettings(value),
   menu: menu.groups.camera,
 });
+createHintControl(hints, menu.groups.display);
 createQualityControl({
   setting: quality,
   onChange: (value) => scene.setQuality(value),
@@ -964,6 +1082,8 @@ if (perfFlag) {
     beliefs: () => beliefList(sim.getView()),
     // M5-35: main-thread cost per frame of the open card of a person.
     personCard: () => cardStats.summary(),
+    // M5-45: how far the first minutes are, and what the pointer costs per frame.
+    guide: () => ({ saved: guide.saved, line: guide.line, pointer: pointStats.summary() }),
     // M5-05: the huts, stores and fires.
     buildings: () => scene.debug.buildings(),
     // M5-37: showers, bolts and black places on screen; sends commands past the hand.

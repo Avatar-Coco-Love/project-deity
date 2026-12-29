@@ -569,6 +569,7 @@ export class OrbitCamera {
    * there already may stay and come down; the controller brings it.
    */
   rangeLimit = Infinity;
+  #heldBack = 0;
 
   constructor(
     camera: PerspectiveCamera,
@@ -677,6 +678,9 @@ export class OrbitCamera {
       this.#state.distance - radius,
       free.distance - radius,
     );
+    if (range < free.distance - radius) {
+      this.#heldBack += Math.log((free.distance - radius) / range);
+    }
     const s = keepTilt(this.#state, { ...free, distance: radius + range }, radius);
     // A target past the pitch limit (after a turn) is back at it when the view is an orbit again.
     const excess = Math.abs(s.pitch) - this.limits.maxPitch;
@@ -689,6 +693,11 @@ export class OrbitCamera {
       -HELD_HEIGHT_PER_ZOOM * Math.abs(Math.log(this.altitudeRatio() / before)),
     );
     this.#moveOn();
+  }
+
+  /** How much of the zooming out {@link rangeLimit} has kept back so far, in steps of e. */
+  get heldBack(): number {
+    return this.#heldBack;
   }
 
   /** Turns the view by `dHeading` radians about the place it looks at (M5-53). */

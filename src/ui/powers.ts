@@ -88,6 +88,8 @@ export interface PowerOffer {
   readonly isAffordable: boolean;
   /** What to read when it is not. */
   readonly refusal: string;
+  /** It would help whoever the guidance speaks of (M5-45): it glows. */
+  readonly isCalled: boolean;
 }
 
 /** Those the god has in a world (M5-39): in some, further effigies come with the village rank. */
@@ -103,6 +105,7 @@ export function powerOffers(
   effigies: number,
   speed: TimeSpeed,
   powers: readonly Power[] = POWERS,
+  called: readonly PowerId[] = [],
 ): PowerOffer[] {
   return powers.flatMap((power) => {
     if (!power.cost || (power.needsEffigy && effigies === 0)) return [];
@@ -111,6 +114,6 @@ export function powerOffers(
     const refusal = isAffordable
       ? ''
       : `${power.tooDear(cost)} ${waitSentence(faith, cost, speed)}`;
-    return [{ power, cost, isAffordable, refusal }];
+    return [{ power, cost, isAffordable, refusal, isCalled: called.includes(power.id) }];
   });
 }

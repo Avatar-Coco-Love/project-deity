@@ -42,6 +42,9 @@ export const GLASS_STYLE = {
   touchAction: 'manipulation',
 } as const satisfies Partial<CSSStyleDeclaration>;
 
+/** Around a control that would help now (M5-45), over the shadow of {@link GLASS_STYLE}. */
+export const CALLED_SHADOW = `0 0 0 3px ${GOLD}, 0 0 18px 5px rgba(255, 195, 90, 0.6)`;
+
 /** The look of what a control opens. */
 export const POPOVER_STYLE = {
   ...GLASS_STYLE,

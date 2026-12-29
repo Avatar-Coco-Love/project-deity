@@ -1,0 +1,75 @@
+import { describe, expect, it } from 'vitest';
+import type { Area } from '../../src/ui/fanLayout';
+import { BOTTOM_ROW_PX, CARD_BOTTOM_PX } from '../../src/ui/hud';
+import { ARROW_PX, LINE_ROOM, POINTER_INSETS, pointAt } from '../../src/ui/pointer';
+
+const areaOf = (width: number, height: number): Area => ({
+  left: POINTER_INSETS.left,
+  top: POINTER_INSETS.top,
+  right: width - POINTER_INSETS.right,
+  bottom: height - POINTER_INSETS.bottom,
+});
+const unit = (dx: number, dy: number) => ({
+  dx: Math.cos(Math.atan2(dy, dx)),
+  dy: Math.sin(Math.atan2(dy, dx)),
+});
+const inSight = (x: number, y: number, width: number, height: number) => ({
+  ...{ x, y, isInSight: true },
+  ...unit(x - width / 2, y - height / 2),
+});
+const away = (turn: number) => ({
+  ...{ x: 0, y: 0, isInSight: false },
+  ...{ dx: Math.cos(turn), dy: Math.sin(turn) },
+});
+
+describe('what the guidance points at (M5-45)', () => {
+  it('has a mark over it while it is in view', () => {
+    expect(pointAt(inSight(200, 400, 412, 860), areaOf(412, 860), 412, 860)).toEqual({
+      ...{ kind: 'mark', x: 200, y: 400 },
+    });
+  });
+
+  it.each([
+    [412, 860],
+    [360, 640],
+    [860, 412],
+    [1440, 900],
+  ])('else an arrow clear of all controls and of the line, at %i x %i', (width, height) => {
+    const half = ARROW_PX / 2;
+    for (let i = 0; i < 72; i++) {
+      const place = away((i * Math.PI) / 36);
+      const at = pointAt(place, areaOf(width, height), width, height);
+      if (at.kind !== 'arrow') throw new Error('in view');
+      expect(at.x - half).toBeGreaterThanOrEqual(0);
+      expect(at.x + half).toBeLessThanOrEqual(width);
+      // Faith, the believer and the menu: 44 px at 10 px from the top.
+      expect(at.y - half).toBeGreaterThanOrEqual(54);
+      expect(at.y + half).toBeLessThanOrEqual(height - BOTTOM_ROW_PX - 10);
+      // The card is 380 px wide at most, 10 px from the left, and three rows are 83 px high.
+      const isBeside = at.x - half >= Math.min(width - 10, 390);
+      expect(isBeside || at.y + half <= height - CARD_BOTTOM_PX - 83).toBe(true);
+      // It points where the place lies.
+      expect(Math.cos(at.turn - (i * Math.PI) / 36)).toBeCloseTo(1);
+    }
+  });
+
+  it('points at a place that a control or the line covers', () => {
+    const area = areaOf(412, 860);
+    const under = pointAt(inSight(200, 760, 412, 860), area, 412, 860);
+    expect(under).toMatchObject({ kind: 'arrow', y: area.bottom - LINE_ROOM.height });
+    expect(under.kind === 'arrow' && Math.sin(under.turn)).toBeGreaterThan(0.9);
+    const high = pointAt(inSight(380, 20, 412, 860), area, 412, 860);
+    expect(high).toMatchObject({ kind: 'arrow', y: area.top });
+    // On a wide screen the line stands on the left only.
+    expect(pointAt(inSight(700, 300, 860, 412), areaOf(860, 412), 860, 412).kind).toBe('mark');
+    expect(pointAt(inSight(200, 300, 860, 412), areaOf(860, 412), 860, 412).kind).toBe('arrow');
+  });
+
+  it('does not jump when the place leaves the view', () => {
+    const area = areaOf(412, 860);
+    const inside = pointAt(inSight(area.right - 1, 300, 412, 860), area, 412, 860);
+    const outside = pointAt(inSight(area.right + 1, 300, 412, 860), area, 412, 860);
+    expect([inside.kind, outside.kind]).toEqual(['mark', 'arrow']);
+    expect(Math.hypot(inside.x - outside.x, inside.y - outside.y)).toBeLessThan(3);
+  });
+});

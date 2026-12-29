@@ -4,12 +4,13 @@
  */
 
 import { Author, type ChronicleEvent, type EventId } from '../../shared/chronicle';
+import { GUIDE_STEPS, NEW_GUIDANCE } from '../../shared/guidance';
 import { packChronicle } from '../chronicle';
 import { FOG_HIDDEN } from '../fog';
 import { type NamedThings, idsAbove } from '../ids';
 
 /** Version of the saves this code writes. */
-export const SAVE_VERSION = 11;
+export const SAVE_VERSION = 12;
 
 /** A save as it comes from storage: nothing about its fields is known. */
 export type RawSave = Readonly<Record<string, unknown>>;
@@ -67,12 +68,9 @@ export const MIGRATIONS: MigrationTable = {
   7: (save) => ({ ...save, showers: [], scorches: [] }),
   // M5-38: worship brought nothing yet, and nobody prayed for anything. The faith held stays.
   8: (save) => ({ ...save, worships: [], prayers: [] }),
-  // M5-39: there were no ranks. Who has seen the whole world keeps it, with or without an effigy: opening a
-  // world lifts the fog at its start point. Where all of it lies, nobody has been: a new world.
+  // M5-39: there were no ranks. Who has seen the whole world keeps it, with or without an effigy.
   9: (save) => {
-    const { cells } = save['fog'] as { readonly cells: Uint8Array };
-    const isNew =
-      (save['effigies'] as unknown[]).length === 0 && cells.every((c) => c === FOG_HIDDEN);
+    const isNew = isUnseen(save);
     return {
       ...save,
       rank: isNew ? 'whisper' : 'village',
@@ -90,7 +88,24 @@ export const MIGRATIONS: MigrationTable = {
       cutOff: null,
     })),
   }),
+  // M5-45: who has played a world already is not taught it. A village that is theirs was never
+  // announced, but that is long ago; one still to be won will be.
+  11: (save) => ({
+    ...save,
+    guidance: isUnseen(save)
+      ? NEW_GUIDANCE
+      : {
+          done: GUIDE_STEPS,
+          isWonSeen: (save['settlements'] as RawSave[]).some((s) => s['won'] !== null),
+        },
+  }),
 };
+
+/** Whether nobody has been in that world yet: opening one lifts the fog at its start point. */
+function isUnseen(save: RawSave): boolean {
+  const { cells } = save['fog'] as { readonly cells: Uint8Array };
+  return (save['effigies'] as unknown[]).length === 0 && cells.every((c) => c === FOG_HIDDEN);
+}
 
 /** Up to version 4 a history held these, and everyone who took part had a copy. */
 type OldFact = Pick<ChronicleEvent, 'tick' | 'kind' | 'who' | 'numbers'>;

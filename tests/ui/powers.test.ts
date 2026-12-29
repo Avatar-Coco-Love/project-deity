@@ -36,6 +36,16 @@ describe('the table of powers', () => {
     );
   });
 
+  it('lights the ones it is told would help (M5-45)', () => {
+    const lit = (amount: number) =>
+      powerOffers(faith(amount), 1, 1, POWERS, ['raiseLand', 'lowerLand'])
+        .filter((o) => o.isCalled)
+        .map((o) => o.power.name);
+    expect(lit(1000)).toEqual(['Raise', 'Lower']);
+    expect(lit(0)).toEqual(['Raise', 'Lower']);
+    expect(powerOffers(faith(1000), 1, 1).some((o) => o.isCalled)).toBe(false);
+  });
+
   it('names fit on a button, ids are unique', () => {
     expect(new Set(POWERS.map((p) => p.id)).size).toBe(POWERS.length);
     for (const p of POWERS) expect(p.name.length).toBeLessThanOrEqual(9);

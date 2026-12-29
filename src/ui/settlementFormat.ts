@@ -55,7 +55,7 @@ export function settledNotice(count: number, newcomers: boolean, isWhisper = fal
 /** The one moment at which the god rises to the village rank (M5-39); `rise`: null: they see it all. */
 export function villageRankNotice(rise: (() => void) | null): SaveNotice {
   return {
-    text: 'They have prayed to you, and you have grown. You can now rise above their whole village.',
+    text: 'They have prayed to you, and you have grown. You can now rise above their whole village, and raise more effigies.',
     reload: false,
     ...(rise ? { action: { label: 'Rise', run: rise } } : {}),
   };

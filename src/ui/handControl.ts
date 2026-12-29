@@ -5,14 +5,28 @@
  */
 
 import { DISC_PX, fanPlaces } from './fanLayout';
-import { BOTTOM_ROW_PX, BUTTON_STYLE, GLASS_STYLE, HUD_FONT, ON_COLOR, createShield } from './hud';
+import {
+  BOTTOM_ROW_PX,
+  BUTTON_STYLE,
+  CALLED_SHADOW,
+  GLASS_STYLE,
+  HUD_FONT,
+  ON_COLOR,
+  createShield,
+} from './hud';
 import { icon } from './icons';
 import { type PowerDisc, createPowerDisc } from './powerDisc';
 import { POWERS, type PowerId, type PowerOffer } from './powers';
 
 export interface HandControl {
   /** `offers`: the powers of the open fan, null while it is closed; `active`: the one that is on. */
-  update(visible: boolean, offers: readonly PowerOffer[] | null, active: PowerId | null): void;
+  update(
+    visible: boolean,
+    offers: readonly PowerOffer[] | null,
+    active: PowerId | null,
+    /** The hand holds something that would help now (M5-45). */
+    isCalled?: boolean,
+  ): void;
   /** Whoever chose a power elsewhere with the keyboard goes on from here. */
   focus(): void;
   dispose(): void;
@@ -105,7 +119,7 @@ export function createHandControl(options: HandControlOptions, corner: HTMLEleme
   /** What the open fan was drawn from. */
   let shownFan = '';
   const showFan = (offers: readonly PowerOffer[]): void => {
-    const key = offers.map((o) => `${o.power.id} ${o.cost} ${o.isAffordable}`).join();
+    const key = offers.map((o) => `${o.power.id} ${o.cost} ${o.isAffordable} ${o.isCalled}`).join();
     if (key === shownFan) return;
     const isNew = discs.length !== offers.length;
     shownFan = key;
@@ -135,6 +149,7 @@ export function createHandControl(options: HandControlOptions, corner: HTMLEleme
   let shownVisible = false;
   let isFanOpen = false;
   let shownActive: PowerId | null = null;
+  let shownCalled = false;
   const showHand = (): void => {
     // Around the open fan it only closes it.
     const power = isFanOpen ? undefined : POWERS.find((p) => p.id === shownActive);
@@ -153,12 +168,18 @@ export function createHandControl(options: HandControlOptions, corner: HTMLEleme
   };
   showHand();
   return {
-    update(visible, offers, active) {
+    update(visible, offers, active, isCalled = false) {
       if (visible !== shownVisible) {
         shownVisible = visible;
         root.style.display = visible ? 'flex' : 'none';
       }
       const open = visible && offers !== null;
+      // The open fan shows which it is, and a power that is on is seen as it is.
+      const calls = isCalled && !open && active === null;
+      if (calls !== shownCalled) {
+        shownCalled = calls;
+        root.style.boxShadow = calls ? CALLED_SHADOW : GLASS_STYLE.boxShadow;
+      }
       const turned = open !== isFanOpen;
       if (turned || active !== shownActive) {
         isFanOpen = open;

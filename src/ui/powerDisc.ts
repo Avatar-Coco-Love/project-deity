@@ -2,7 +2,7 @@
 
 import { formatFaith } from './faithFormat';
 import { DISC_PX } from './fanLayout';
-import { BUTTON_STYLE, GLASS_STYLE, HUD_FONT, ON_COLOR } from './hud';
+import { BUTTON_STYLE, CALLED_SHADOW, GLASS_STYLE, HUD_FONT, ON_COLOR } from './hud';
 import { icon } from './icons';
 import type { PowerOffer } from './powers';
 
@@ -67,15 +67,17 @@ export function createPowerDisc(
   button.addEventListener('click', onChoose);
   return {
     button,
-    show({ cost: faith, isAffordable }, { isLit, isBarred }) {
+    show({ cost: faith, isAffordable, isCalled }, { isLit, isBarred }) {
       const can = isAffordable && !isBarred;
       button.style.background = isLit ? power.color : 'rgba(17, 20, 34, 0.94)';
       button.style.color = isLit ? ON_COLOR : can ? power.color : '#8f94a8';
+      button.style.boxShadow = isCalled && !isBarred ? CALLED_SHADOW : GLASS_STYLE.boxShadow;
       price.textContent = isBarred ? 'not here' : formatFaith(faith);
       flame.style.display = isBarred ? 'none' : 'block';
       cost.style.color = isLit ? ON_COLOR : can ? '#e8eaf6' : '#ff8a7a';
       const why = isBarred ? ', not here' : isAffordable ? '' : ', not enough faith';
-      button.setAttribute('aria-label', `${power.name}, ${formatFaith(faith)} faith${why}`);
+      const help = isCalled && !isBarred ? ', would help' : '';
+      button.setAttribute('aria-label', `${power.name}, ${formatFaith(faith)} faith${why}${help}`);
     },
     moveTo({ x, y }, isNew) {
       button.style.transform = `translate(${x}px, ${y}px)`;
