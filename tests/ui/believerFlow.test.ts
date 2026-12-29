@@ -15,6 +15,8 @@ const world = (more: object = {}): Of =>
     people: { persons: [oda], dead: [] },
     settlements: [{ home: HOME, members: [oda.id] }],
     effigies: [{ position: EFFIGY }],
+    whereabouts: [],
+    tick: 100,
     ...more,
   }) as unknown as SimView;
 
@@ -24,6 +26,16 @@ describe('back to the believer (M5-45)', () => {
     expect(way).toMatchObject({ at: FIELD, notice: null });
     expect(way?.rangeM).toBeGreaterThan(10);
     expect(way?.rangeM).toBeLessThan(50);
+  });
+
+  it('says so when they are in the hut', () => {
+    const walk = { startTick: 0, path: [HOME], speed: 1 };
+    const inHut = world({ whereabouts: [{ id: oda.id, indoors: true, walk }] });
+    const way = wayToBeliever(inHut, () => HOME);
+    expect(way?.at).toBe(HOME);
+    expect(way?.notice?.text).toContain('Oda is in this hut');
+    const outside = world({ whereabouts: [{ id: oda.id, indoors: false, walk }] });
+    expect(wayToBeliever(outside, () => HOME)?.notice).toBeNull();
   });
 
   it('leads to their village while nobody sees them, and says so', () => {

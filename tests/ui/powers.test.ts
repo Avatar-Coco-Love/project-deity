@@ -36,7 +36,7 @@ describe('the table of powers', () => {
     );
   });
 
-  it('lights the ones that would help, whether there is faith for them or not (M5-45)', () => {
+  it('lights the ones it is told would help (M5-45)', () => {
     const lit = (amount: number) =>
       powerOffers(faith(amount), 1, 1, POWERS, ['raiseLand', 'lowerLand'])
         .filter((o) => o.isCalled)

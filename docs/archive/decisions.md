@@ -417,7 +417,8 @@ Record decisions here as they are made. Format: `YYYY-MM-DD - decision - reason`
 - 2026-12-29 - M5-45 the switch for hints belongs to the device, and what is done is noted while they are off - who switches them on again goes on where the world is.
 - 2026-12-29 - M5-45 help counts when the need is over, by the god or by nature, and the line says which - praise for rain that fell by itself would teach the wrong thing.
 - 2026-12-29 - M5-45 the hints read the record and not the open prayer - a prayer that nobody answered would else take the most important step with it.
-- 2026-12-29 - M5-45 the step about rumour points only at somebody who really heard a story - most people saw the first rain themselves, so it waits a minute or two.
+- 2026-12-29 - M5-45 the step about rumour names somebody who was told, and after a short wait somebody who saw it, always with the words true for them - nearly all see the first deed themselves, and in 2 of 12 worlds nobody was told of it within an hour.
+- 2026-12-29 - M5-45 while nobody can be named the line about time comes first - faster time is what shortens the wait.
 - 2026-12-29 - M5-45 the way back to the believer is a button beside the menu - the corner at the hand is full while a power is on, and cards lie over it.
 - 2026-12-29 - M5-45 the winning of the village is a card that waits for an answer and is remembered as unseen until then - it happens once in a world, and phones close pages at any time.
 - 2026-12-29 - M5-45 worlds from before get no hints - nobody can tell what their player knows, and an explanation nobody needs is worse than a missing one.

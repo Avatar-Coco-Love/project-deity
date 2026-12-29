@@ -17,13 +17,26 @@ import type { SettlementView } from '../sim/settlements';
 import type { SimView } from '../sim/sim';
 import { PRAYED_FOR, prayedFor } from '../sim/worship';
 import { hasFaithFor } from './faithFormat';
-import { helpLine, lookLine, outcomeLine, prayerLine, timeLine, wordLine } from './guideText';
+import {
+  helpLine,
+  lookLine,
+  outcomeLine,
+  prayerLine,
+  sawLine,
+  timeLine,
+  wordLine,
+} from './guideText';
 import type { CardView } from './personCard';
 import { POWERS, type PowerId } from './powers';
 import { findKin, isEventHidden } from './storyText';
 
 /** A line that only tells something is done once it could be read for so long (ms). */
 export const READ_MS = 6000;
+/**
+ * So long (ms) the word waits for somebody who was told, once time runs as the player likes; then
+ * whoever saw it does as well. Where nearly all saw it themselves nobody may ever be told.
+ */
+export const WORD_WAIT_MS = 20_000;
 /** What to say is worked out again at most this often (ms). */
 const REFRESH_MS = 250;
 
@@ -86,7 +99,7 @@ function plightOf(
     if (need === undefined || e.who[0] !== village.id) continue;
     const prayer = asked.get(need);
     if (!prayer || e.id < prayer.id) continue;
-    return { at: 'over', need, byGod: e.by === Author.God || e.by === Author.Mixed };
+    return { at: 'over', need, byGod: isByGod(e) };
   }
   const open = prayers.filter((p) => p.person === believer).at(-1);
   const need =
@@ -101,11 +114,18 @@ function plightOf(
     : { at: 'eased' };
 }
 
-/** Somebody who has a story about the god from somebody else. */
+/** Somebody who has a story about the god: from somebody else, or as they saw it. */
 interface Listener {
   readonly person: Person;
-  readonly belief: Belief & { readonly from: EntityId };
+  readonly belief: Belief;
+  /** The god did it. */
+  readonly isDeed: boolean;
 }
+
+const isByGod = ({ by }: ChronicleEvent): boolean => by === Author.God || by === Author.Mixed;
+/** A deed of the god, or what the believer prayed for, whoever sent it. */
+const isWorthTelling = (e: ChronicleEvent): boolean =>
+  isByGod(e) || eventInfo(e.kind).answers !== undefined;
 
 export class GuideFlow {
   #saved: Guidance;
@@ -117,6 +137,9 @@ export class GuideFlow {
   /** What came of it, for as long as it is to be read. */
   #outcome: { readonly text: string; leftMs: number } | null = null;
   #listener: { readonly person: EntityId; readonly event: EventId } | null = null;
+
+  /** How long nobody was found who had been told. */
+  #waitedMs = 0;
 
   constructor(saved: Guidance) {
     this.#saved = saved;
@@ -146,9 +169,15 @@ export class GuideFlow {
     this.#saved = Object.freeze({ ...this.#saved, isWonSeen: true });
   }
 
-  /** The story to open the card of `person` with, if the line sent the player there for it. */
-  storyOf(person: EntityId): EventId | null {
-    return this.#line && this.#listener?.person === person ? this.#listener.event : null;
+  /**
+   * The story to open the card of `person` with while the line sends the player to somebody for it:
+   * a finger may well meet another in the crowd who has it too.
+   */
+  storyOf(person: EntityId, { people }: Pick<GuideView, 'people'>): EventId | null {
+    if (!this.#line || !this.#listener) return null;
+    const { event } = this.#listener;
+    const found = people.persons.find((p) => p.id === person);
+    return found?.beliefs.some((b) => b.event === event) ? event : null;
   }
 
   /** Whether the lines say what an event about prayers would tell the player as well. */
@@ -184,6 +213,9 @@ export class GuideFlow {
       if (this.#readMs >= READ_MS) this.finish('prayer');
     }
     if (card) this.#noteCard(view, card);
+    if (screen.isOn && !this.#outcome && !this.#listener && this.#isWaitingForWord) {
+      this.#waitedMs += dt;
+    }
     if (nowMs - this.#writtenAt < REFRESH_MS) return;
     this.#writtenAt = nowMs;
     this.#line = this.#write(view, believer, screen);
@@ -191,6 +223,10 @@ export class GuideFlow {
 
   #has(step: GuideStep): boolean {
     return this.#saved.done.includes(step);
+  }
+
+  get #isWaitingForWord(): boolean {
+    return this.#next === 'word' && this.#has('time');
   }
 
   get #next(): GuideStep | null {
@@ -203,14 +239,24 @@ export class GuideFlow {
     return isLineShown && this.#next === 'prayer';
   }
 
-  #noteCard({ believer, people }: GuideView, { person, story }: NonNullable<GuideScreen['card']>) {
+  #noteCard(
+    { believer, people, chronicle }: GuideView,
+    { person, story }: NonNullable<GuideScreen['card']>,
+  ) {
     if (person === believer) this.finish('look');
     if (story === null || this.#has('word')) return;
     const belief = people.persons
       .find((p) => p.id === person)
       ?.beliefs.find((b) => b.event === story);
-    // The card names who told them.
-    if (belief && belief.from !== null) this.finish('word');
+    if (!belief) return;
+    const isNamed = this.#listener?.person === person && this.#listener.event === story;
+    // The card names who told them. What somebody saw counts after the help: the believer has a story
+    // of their own from the start, which is not yet a word that spreads.
+    if (belief.from !== null || isNamed) this.finish('word');
+    else if (person !== believer && this.#has('help')) {
+      const event = findEvent(chronicle, story);
+      if (event && isWorthTelling(event)) this.finish('word');
+    }
   }
 
   #write(view: GuideView, id: EntityId, screen: GuideScreen): GuideLine | null {
@@ -255,11 +301,16 @@ export class GuideFlow {
             ? prayerLine(believer, need)
             : helpLine(believer, need, cost, { isAsked, isAffordable }),
         target: at && { at },
-        powers: powers.map((p) => p.id),
+        powers: isAffordable ? powers.map((p) => p.id) : [],
       };
     }
-    if (step === 'word') return this.#wordLine(view, id, village, screen);
-    return step === 'time' ? { step, text: timeLine(believer), target: null, powers: [] } : null;
+    const time = { step: 'time', text: timeLine(believer), target: null, powers: [] } as const;
+    if (step === 'word') {
+      const line = this.#wordLine(view, id, village, screen);
+      // Until there is somebody to point at: faster time brings them sooner.
+      return line ?? (this.#has('time') ? this.#waitLine(view, id, village) : time);
+    }
+    return step === 'time' ? time : null;
   }
 
   #wordLine(
@@ -267,53 +318,74 @@ export class GuideFlow {
     believer: EntityId,
     village: SettlementView,
     { canSee }: GuideScreen,
-  ): GuideLine {
-    const found = this.#findListener(view, believer, village, canSee);
-    const from = found && findKin(view.people, found.belief.from)?.name;
-    if (!found || !from) {
+  ): GuideLine | null {
+    const isOut = (person: EntityId): boolean => {
+      const w = view.whereabouts.find((x) => x.id === person);
+      return w !== undefined && !isIndoors(w, view.tick) && canSee(person);
+    };
+    const found = this.#findListener(view, believer, village, isOut);
+    if (!found) {
       this.#listener = null;
-      return { step: 'word', text: wordLine(null), target: null, powers: [] };
+      return null;
     }
-    const { person, belief } = found;
+    const { person, belief, isDeed } = found;
     this.#listener = { person: person.id, event: belief.event };
+    const from = belief.from === null ? null : (findKin(view.people, belief.from)?.name ?? null);
     return {
       step: 'word',
-      text: wordLine({ to: person, from }),
+      text: from === null ? sawLine(person, isDeed) : wordLine({ to: person, from }),
       target: { person: person.id },
       powers: [],
     };
   }
 
-  /** The one who was named goes on being it for as long as they can be tapped. */
+  #waitLine(view: GuideView, believer: EntityId, village: SettlementView): GuideLine {
+    // Nobody has a story, also not indoors or under the fog: there is no word that could spread.
+    if (
+      this.#waitedMs >= WORD_WAIT_MS &&
+      !this.#findListener(view, believer, village, () => true)
+    ) {
+      this.finish('word');
+    }
+    return { step: 'word', text: wordLine(null), target: null, powers: [] };
+  }
+
+  /**
+   * The one who was named goes on being it for as long as they can be tapped; then who was told, then
+   * after a wait who saw it, and the believer only if nobody else has a story.
+   */
   #findListener(
     view: GuideView,
     believer: EntityId,
     { members }: SettlementView,
-    canSee: (person: EntityId) => boolean,
+    isOut: (person: EntityId) => boolean,
   ): Listener | null {
-    const { people, chronicle, fog, whereabouts, tick } = view;
-    const isOut = (id: EntityId): boolean => {
-      const w = whereabouts.find((x) => x.id === id);
-      return w !== undefined && !isIndoors(w, tick) && canSee(id);
-    };
+    const { people, chronicle, fog } = view;
     let best: Listener | null = null;
+    let isOnlyBeliever = true;
     let most = 0;
     for (const person of people.persons) {
-      if (person.id === believer || !members.includes(person.id)) continue;
+      if (!members.includes(person.id)) continue;
       let isSeen: boolean | null = null;
       for (const belief of person.beliefs) {
         const { from, event: id } = belief;
-        if (from === null || !findKin(people, from)) continue;
+        const isTold = from !== null && person.id !== believer;
+        if (isTold ? !findKin(people, from) : this.#waitedMs < WORD_WAIT_MS) continue;
         const event = findEvent(chronicle, id);
         if (!event || isEventHidden(event, fog)) continue;
+        if (!isTold && (from !== null || (person.id !== believer && !isWorthTelling(event))))
+          continue;
+        if (person.id !== believer) isOnlyBeliever = false;
         const isNamed = this.#listener?.person === person.id && this.#listener.event === id;
-        const points = 1 + (isNamed ? 4 : 0) + (from === believer ? 2 : 0);
+        const rank = isTold ? (from === believer ? 4 : 3) : person.id === believer ? 1 : 2;
+        const points = rank + (isNamed ? 4 : 0);
         if (points <= most || !(isSeen ??= isOut(person.id))) continue;
         most = points;
-        best = { person, belief: { ...belief, from } };
+        best = { person, belief, isDeed: isByGod(event) };
       }
     }
-    return best;
+    // While the others are only out of sight, they are waited for.
+    return best?.person.id === believer && !isOnlyBeliever ? null : best;
   }
 }
 

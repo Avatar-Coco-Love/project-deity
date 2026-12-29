@@ -1,11 +1,12 @@
 import { describe, expect, it } from 'vitest';
 import { Author, type ChronicleEvent, EventKind } from '../../src/shared/chronicle';
 import { type Guidance, GUIDE_STEPS, NEW_GUIDANCE } from '../../src/shared/guidance';
-import { FAITH_UNITS, Plea, type Sim, type SimView } from '../../src/sim';
+import { FAITH_UNITS, type Person, Plea, type Sim, type SimView } from '../../src/sim';
 import {
   GuideFlow,
   READ_MS,
   type GuideScreen,
+  WORD_WAIT_MS,
   strongestIn,
   wonVillage,
 } from '../../src/ui/guideFlow';
@@ -79,11 +80,11 @@ describe('the first minutes (M5-45)', () => {
     expect(frames(60_000, start)).toContain('You can help');
     expect(frames(300, rained)).toContain('You sent the rain');
     expect(guide.line).toMatchObject({ target: null, powers: [] });
-    // Nobody has told it yet, then somebody has.
-    expect(frames(READ_MS + 300, rained)).toContain('Soon they will talk about you');
+    // Nobody has told it yet: meanwhile time can be made to run. Then somebody has.
+    expect(frames(READ_MS + 300, rained)).toContain('Tap the clock');
     expect(frames(300, told)).toContain('Word of you spreads');
     const { person } = guide.line?.target as { person: typeof oda };
-    const story = guide.storyOf(person);
+    const story = guide.storyOf(person, told);
     const belief = told.people.persons
       .find((p) => p.id === person)
       ?.beliefs.find((b) => b.event === story);
@@ -141,6 +142,8 @@ describe('the first minutes (M5-45)', () => {
     expect(frames(300, start)).toContain('prays for rain');
     frames(300, rained, isOff);
     expect(guide.saved.done).toEqual(['look', 'prayer', 'help']);
+    expect(frames(300, rained)).toContain('Tap the clock');
+    guide.finish('time');
     expect(frames(300, rained)).toContain('Soon they will talk');
   });
 
@@ -181,10 +184,11 @@ describe('the first minutes (M5-45)', () => {
   });
 
   it('go on helping after a prayer went unanswered, and tell when faith is short', () => {
-    const { frames } = player({ done: ['look', 'prayer'], isWonSeen: false });
+    const { guide, frames } = player({ done: ['look', 'prayer'], isWonSeen: false });
     expect(frames(300, { ...start, prayers: [] })).toContain(`${name} still needs help`);
     const faith = { ...start.faith, units: 5 * FAITH_UNITS };
     expect(frames(300, { ...start, faith })).toContain('Help costs 20 faith');
+    expect(guide.line?.powers).toEqual([]);
     // Rain that falls and is not over: nothing to do but watch.
     const sky = { ...village.sky, storm: start.tick };
     expect(frames(300, { ...start, settlements: [{ ...village, sky }] })).toBeNull();
@@ -199,7 +203,10 @@ describe('the first minutes (M5-45)', () => {
   });
 
   it('point at nobody who is under the fog, and stay with whom they named', () => {
-    const { guide, frames } = player({ done: ['look', 'prayer', 'help'], isWonSeen: false });
+    const { guide, frames } = player({
+      done: ['look', 'prayer', 'help', 'time'],
+      isWonSeen: false,
+    });
     expect(frames(300, told, { canSee: () => false })).toContain('Soon they will talk');
     const first = frames(300, told);
     // Others hear of it: the line does not jump from one to the other.
@@ -209,6 +216,92 @@ describe('the first minutes (M5-45)', () => {
       p.id === oda ? p : { ...p, beliefs: mine?.beliefs ?? [] },
     );
     expect(frames(1000, { ...told, people: { ...told.people, persons: all } })).toBe(first);
+  });
+
+  describe('where nearly all saw it themselves and nobody is told', () => {
+    const rain = rained.chronicle.events.find((e) => e.kind === EventKind.Rain) as ChronicleEvent;
+    const saw = {
+      ...{ event: rain.id, reading: 0, certainty: 80, from: null, hops: 0, tick: rain.tick },
+      ...{ grown: 0, why: 0 },
+    } as Person['beliefs'][number];
+    const own = (persons: readonly Person[], of: (p: Person) => Person['beliefs']): SimView => ({
+      ...rained,
+      people: { ...rained.people, persons: persons.map((p) => ({ ...p, beliefs: of(p) })) },
+    });
+    const { persons } = rained.people;
+    const all = own(persons, () => [saw]);
+    const helped: Guidance = { done: ['look', 'prayer', 'help'], isWonSeen: false };
+
+    it('goes on to the time, and then to somebody who saw it', () => {
+      const { guide, frame, frames } = player(helped);
+      expect(frames(60_000, all)).toContain('Tap the clock');
+      guide.finish('time');
+      expect(frames(300, all)).toContain('Soon they will talk');
+      expect(frames(WORD_WAIT_MS + 300, all)).toContain('saw what you did');
+      const { person } = guide.line?.target as { person: typeof oda };
+      expect(person).not.toBe(oda);
+      expect(guide.storyOf(person, all)).toBe(rain.id);
+      // A finger that meets the one beside them finds the same story.
+      const beside = persons.find((p) => p.id !== person && p.id !== oda)?.id ?? oda;
+      expect(guide.storyOf(beside, all)).toBe(rain.id);
+      expect(guide.storyOf(beside, start)).toBeNull();
+      frame(all, { card: { person, story: rain.id } });
+      expect(frames(300, all)).toBeNull();
+      expect(guide.saved.done).toEqual(GUIDE_STEPS);
+    });
+
+    it('counts the card of any of them, but not that of the believer or before the help', () => {
+      const other = persons.find((p) => p.id !== oda)?.id ?? oda;
+      const after = player(helped);
+      after.frames(300, all, { card: { person: oda, story: rain.id } });
+      expect(after.guide.saved.done).not.toContain('word');
+      after.frames(300, all, { card: { person: other, story: rain.id } });
+      expect(after.guide.saved.done).toContain('word');
+      const before = player();
+      before.frame(start);
+      before.frame(
+        { ...all, chronicle: start.chronicle },
+        { card: { person: other, story: rain.id } },
+      );
+      expect(before.guide.saved.done).not.toContain('word');
+    });
+
+    it('ends with the believer, or with nobody, never stuck', () => {
+      const ready: Guidance = { ...helped, done: ['look', 'prayer', 'help', 'time'] };
+      const { guide, frames } = player(ready);
+      const alone = own(persons, (p) => (p.id === oda ? [saw] : []));
+      frames(WORD_WAIT_MS + 600, alone);
+      expect(guide.line?.target).toEqual({ person: oda });
+      frames(300, alone, { card: { person: oda, story: rain.id } });
+      expect(guide.saved.done).toContain('word');
+      const none = player(ready);
+      expect(
+        none.frames(
+          WORD_WAIT_MS + 900,
+          own(persons, () => []),
+        ),
+      ).toBeNull();
+      expect(none.guide.saved.done).toContain('word');
+      // Stories, but nobody to be seen: they come out again.
+      const night = player(ready);
+      expect(night.frames(WORD_WAIT_MS * 2, all, { canSee: () => false })).toContain('Soon they');
+    });
+
+    it('waits for the others to come out rather than send to the believer', () => {
+      const { frames } = player({ ...helped, done: ['look', 'prayer', 'help', 'time'] });
+      const canSee = (id: number): boolean => id === oda;
+      expect(frames(WORD_WAIT_MS * 2, all, { canSee })).toContain('Soon they will talk');
+      expect(frames(300, all)).toContain('saw what you did');
+    });
+
+    it('does not say that it was the god who did what nature did', () => {
+      const events = rained.chronicle.events.map((e) =>
+        e.id === rain.id ? { ...e, by: Author.Nature } : e,
+      );
+      const { frames } = player({ ...helped, done: ['look', 'prayer', 'help', 'time'] });
+      const mercy = { ...all, chronicle: { ...rained.chronicle, events } };
+      expect(frames(WORD_WAIT_MS + 600, mercy)).toMatch(/has a story of what (he|she) saw/);
+    });
   });
 
   it('spare the player a notice that says the same, only while they say it', () => {

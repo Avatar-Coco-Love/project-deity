@@ -14,7 +14,7 @@ import { createCompass } from './ui/compass';
 import { createCreatingWorldOverlay } from './ui/creatingWorldOverlay';
 import { createDeveloperControl } from './ui/developerControl';
 import { createDeveloperMode } from './ui/developerMode';
-import { EffigyFlow } from './ui/effigyFlow';
+import { EffigyFlow, type EffigyPromptView } from './ui/effigyFlow';
 import { createEffigyPrompt } from './ui/effigyPrompt';
 import { faithGoal } from './ui/faithFormat';
 import { createFaithReadout } from './ui/faithReadout';
@@ -679,8 +679,13 @@ const updateEffigies = (nowMs: number): void => {
   updateGuide(nowMs);
   isGuideRead = false;
   const isFree = isIdle && !isCardOpen;
-  const ofHand = hand.view(isFree && !mark);
-  const shaping = shapeFlow.view(isFree);
+  // What a control opens may lie over the card, and the text would shine through.
+  const line = isFree && !won && !isWorldCovered() ? guide.line : null;
+  // What came of the prayer is said once, over the standing hint of the power that is still on.
+  const unlessTold = (view: EffigyPromptView): EffigyPromptView =>
+    line?.step === null && view.kind === 'hint' ? { kind: 'none' } : view;
+  const ofHand = unlessTold(hand.view(isFree && !mark));
+  const shaping = unlessTold(shapeFlow.view(isFree));
   if (skyFlow.view.kind !== 'none') effigyPrompt.update(skyFlow.view, mark ? heldY : null);
   else if (ofHand.kind !== 'none') effigyPrompt.update(ofHand, null);
   else if (ring.view.kind !== 'none') effigyPrompt.update(ring.view, mark ? heldY : null);
@@ -688,8 +693,6 @@ const updateEffigies = (nowMs: number): void => {
   else {
     const view = effigyFlow.view(isFree && effigies.length === 0);
     const note = isFree ? limitNote.view(sim.getView().rank, nowMs) : view;
-    // What a control opens may lie over the card, and the text would shine through.
-    const line = isFree && !won && !isWorldCovered() ? guide.line : null;
     isGuideRead = view.kind === 'none' && note.kind === 'none' && line !== null;
     if (view.kind !== 'none') effigyPrompt.update(view, mark ? heldY : null);
     else effigyPrompt.update(line && isGuideRead ? { kind: 'hint', text: line.text } : note, null);
@@ -853,7 +856,7 @@ const scene = createPlanetScene(canvas, {
     personPanel.yieldTaps();
     if (person !== null) {
       closeInspector();
-      personFlow.openPerson(person, story ?? guide.storyOf(person));
+      personFlow.openPerson(person, story ?? guide.storyOf(person, sim.getView()));
       return;
     }
     inspected = hit;

@@ -18,7 +18,7 @@ export interface ScreenCamera {
   readonly height: number;
 }
 
-/** Written anew by every call, so that a frame allocates nothing. */
+/** One object, written anew by every call; nothing else outlives the call. */
 export interface ScreenPlace {
   /** On the page (CSS px); means something only if `isInSight`. */
   x: number;

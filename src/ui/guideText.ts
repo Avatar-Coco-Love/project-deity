@@ -67,6 +67,14 @@ export const wordLine = (told: { readonly to: Someone; readonly from: string } |
     ? `Word of you spreads. Tap ${told.to.name}, who heard a story about you from ${told.from}.`
     : 'Soon they will talk about you. Watch for the signs over people who tell a story.';
 
+/** Whoever has it from nobody but saw it; `isDeed`: the god did it. */
+export const sawLine = (who: Someone, isDeed: boolean): string => {
+  const { them, they } = pronounsOf(who);
+  return isDeed
+    ? `${who.name} saw what you did. Tap ${them} to read what ${they} makes of it.`
+    : `${who.name} has a story of what ${they} saw. Tap ${them} to read what ${they} makes of it.`;
+};
+
 export const timeLine = (who: Someone): string =>
   `${who.name} prays again in the morning. Tap the clock to let time run faster, or to stop it.`;
 
@@ -82,6 +90,12 @@ export const elsewhereNotice = (who: Someone, isAlive: boolean): SaveNotice => (
   text: isAlive
     ? `${who.name} is out of your sight. This is where ${pronounsOf(who).they} belongs.`
     : `${who.name}, who believed in you first, is dead. This is where it began.`,
+  reload: false,
+});
+
+/** They are where it leads, but nobody can see them. */
+export const inHutNotice = (who: Someone): SaveNotice => ({
+  text: `${who.name} is in this hut now. Wait until ${pronounsOf(who).they} comes out.`,
   reload: false,
 });
 
