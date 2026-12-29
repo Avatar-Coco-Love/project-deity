@@ -28,6 +28,8 @@ import {
   createWalkGround,
   createWalkPose,
   findPath,
+  hasPath,
+  windowOf,
   findStartSite,
   isIndoors,
   isOpenCell,
@@ -249,6 +251,34 @@ describe('paths', () => {
       expect(islet(eastOf(out as SurfacePoint), 8)).toBe(false);
     }
     expect(wayOver(world, at(44, 8), at(56, 8))).toBeNull();
+  });
+
+  it('are there if and only if `hasPath` says so, for whoever stands on open ground (M5-58)', () => {
+    const found = { yes: 0, no: 0 };
+    for (const wave of [0.05, 0.085, 0.12]) {
+      // Hills, pits and hilltops cut off by steep ground, and winding water.
+      const hills = (e: number, n: number) => 14 * Math.sin(e * wave) * Math.sin(n * wave * 0.9);
+      const wet = (e: number, n: number) => Math.sin(e * 0.03 + n * 0.017) > 0.96;
+      const ground = createWalkGround(land(wet, hills), at(0));
+      const [a, b] = [at(8, 8), at(-120, 40)];
+      for (const goal of [a, b]) {
+        for (let e = -200; e <= 200; e += 40) {
+          for (let n = -200; n <= 200; n += 40) {
+            const from = at(e + 5, n + 7);
+            if (!ground.isOpen(from)) continue;
+            // The ground can be looked at bit by bit first.
+            const part = windowOf(ground, from, goal);
+            if (part) while (!ground.prepareWindow(...part, 50));
+            const request = pathRequest('1@1', ground, from, goal);
+            const is = request !== null && findPath(request) !== null;
+            expect(request !== null && hasPath(request)).toBe(is);
+            found[is ? 'yes' : 'no']++;
+          }
+        }
+      }
+    }
+    expect(found.yes).toBeGreaterThan(20);
+    expect(found.no).toBeGreaterThan(20);
   });
 
   it('are a pure function of a request of plain data', () => {

@@ -32,6 +32,8 @@ export const Act = {
   Shelter: 8,
   /** To the effigy, to pray there: what believers do while their village does not worship (M5-40). */
   Visit: 9,
+  /** Out in the wild, and does not find the way home (M5-58). */
+  Astray: 10,
 } as const;
 export type Act = (typeof Act)[keyof typeof Act];
 
@@ -71,6 +73,7 @@ export const ACTS: readonly ActInfo[] = [
   },
   // Farther than an hour of worship is long: they stay when they get there.
   { name: 'praying at the effigy', stay: [400, 800], company: 0, eases: [], finishes: true },
+  { name: 'lost, and looking for the way home', stay: [80, 300], company: 0, eases: [] },
 ];
 
 /** What somebody is doing, or on the way to do. */
@@ -177,13 +180,15 @@ export interface GoalPlace {
   /** Where the effigy is that they pray to, if any. */
   readonly effigy: SurfacePoint | null;
   readonly hut: Hut | null;
+  /** Where they are lost (M5-58); null: they are not. */
+  readonly astray?: SurfacePoint | null;
   /** Whether one can stand there, and nobody else does or will. */
   readonly isFree: (p: SurfacePoint) => boolean;
 }
 
 /** A place for an activity, decided at `tick`; null if every place tried is taken or closed. */
 export function chooseGoal(id: number, act: Act, tick: Tick, place: GoalPlace): Goal | null {
-  const { seed, layout, effigy, hut, isFree } = place;
+  const { seed, layout, effigy, hut, astray, isFree } = place;
   const { home, fire, store } = layout;
   if (isAtHome(act) && hut) return { to: hut.door, faces: null, into: hut.inside };
   let middle: SurfacePoint = fire;
@@ -195,6 +200,10 @@ export function chooseGoal(id: number, act: Act, tick: Tick, place: GoalPlace): 
     middle = home;
     faces = null;
     range = act === Act.Work ? PLACES.out : PLACES.about;
+  } else if (act === Act.Astray) {
+    middle = astray ?? home;
+    faces = null;
+    range = PLACES.astray;
   } else if (act === Act.Worship && effigy) {
     faces = effigy;
     range = PLACES.worship;

@@ -56,6 +56,14 @@ export const EventKind = {
   WayCut: 21,
   /** That way can be gone again, whoever moved the land (M5-40). */
   WayOpened: 22,
+  /** The hand lifted somebody and set them down elsewhere (M5-58). */
+  Carried: 23,
+  /** Somebody did not come home (M5-58). */
+  WentMissing: 24,
+  /** The hand set down in their village who had been missing (M5-58). */
+  BroughtHome: 25,
+  /** They came home on their own feet (M5-58). */
+  FoundHome: 26,
 } as const;
 export type EventKind = (typeof EventKind)[keyof typeof EventKind];
 

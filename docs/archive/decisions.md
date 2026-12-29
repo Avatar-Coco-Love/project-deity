@@ -424,3 +424,15 @@ Record decisions here as they are made. Format: `YYYY-MM-DD - decision - reason`
 - 2026-12-29 - M5-45 the winning of the village is a card that waits for an answer and is remembered as unseen until then - it happens once in a world, and phones close pages at any time.
 - 2026-12-29 - M5-45 worlds from before get no hints - nobody can tell what their player knows, and an explanation nobody needs is worse than a missing one.
 - 2026-12-29 - M5-45 why the camera stops is said only to who goes on pushing, once a minute at most - at the limit is where a player of the first hour nearly always is.
+- 2026-12-29 - M5-58 who is held is known to the movement, not to the save: there they stand where they were - a loaded world then puts them back by itself, and no save can be stuck with somebody in the air.
+- 2026-12-29 - M5-58 the sim knows nothing of the way of the hand, witnesses see the landing - a path of the finger in the command stream would make a world depend on frames.
+- 2026-12-29 - M5-58 lifted and set down is one event, put back is none - otherwise trying it out would already have a price.
+- 2026-12-29 - M5-58 whoever has two stories of somebody carried makes nothing of a third they only see - deeds for no faith at all would else win a village by themselves, whatever they weigh.
+- 2026-12-29 - M5-58 carrying costs no faith - it is what a god without any can still do, and it wins nothing alone.
+- 2026-12-29 - M5-58 nobody is set down where they could not walk home from - then no lift can cut anybody off, and no rule for the stranded is needed.
+- 2026-12-29 - M5-58 at the edge of the screen the camera moves on under the finger - two fingers or a flight home would each need explaining, and one thumb has to do.
+- 2026-12-29 - M5-58 the way that is cut off weighs 8 of 10 in the draw of the first need - so few places have it that the two others would crowd it out.
+- 2026-12-29 - M5-58 whoever is lost goes home after a day if nobody helps, and the god gets no credit - no dead end, and not helping stays a choice.
+- 2026-12-29 - M5-58 set down within 55 m is home, by themselves only within 45 m - the band between is wider than they stray, so what the hand nearly did is never told as chance.
+- 2026-12-29 - M5-58 the village, its sign and the sky over it count as home for whoever is lost - from where they are found home is some 20 px high, and the line says "Let go" before it counts.
+- 2026-12-29 - M5-58 each need has a mark of its own over who prays - a drop told players to make it rain.

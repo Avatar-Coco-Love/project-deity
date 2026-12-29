@@ -286,7 +286,7 @@ describe('prayers', () => {
     }
   };
 
-  it('every need people pray for has a power that eases it and an event that answers it', () => {
+  it('every need people pray for has a power or the hand that eases it, and an event that answers it', () => {
     const answered = EVENTS.flatMap(({ answers }: EventKindInfo) => answers ?? []);
     for (const { need } of PRAYED_FOR) expect(answered).toContain(need);
     for (const need of answered) expect(PRAYED_FOR.some((p) => p.need === need)).toBe(true);
@@ -294,6 +294,8 @@ describe('prayers', () => {
     expect(PRAYED_FOR.map(({ need, miracles }) => [need, miracles])).toEqual([
       [Plea.Water, ['rain']],
       [Plea.Way, ['lowerLand', 'raiseLand']],
+      // The hand alone (M5-58).
+      [Plea.Lost, []],
     ]);
   });
 

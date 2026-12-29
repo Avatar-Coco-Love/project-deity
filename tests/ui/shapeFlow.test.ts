@@ -221,6 +221,9 @@ describe('ShapeFlow', () => {
       limit: true,
       full: true,
       faith: true,
+      gone: true,
+      far: true,
+      cutOff: true,
     };
     for (const kind of ['raiseLand', 'lowerLand'] satisfies ShapeLandKind[]) {
       const texts = Object.keys(all).map((r) =>

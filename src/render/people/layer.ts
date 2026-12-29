@@ -37,7 +37,7 @@ import { type PersonStyle, styleOf } from './looks';
 import { MARK_TRIANGLES, createPersonMarks, markStrength } from './marks';
 import { CYCLE_LEGS, PERSON_ATTRIBUTES, createPeopleMaterial } from './material';
 import { type PeopleMeshes, peopleMeshes } from './meshes';
-import { LEAST_S, type TalkSign, createTalkSigns, isTold } from './signs';
+import { LEAST_S, type SignedPrayer, type TalkSign, createTalkSigns, isTold } from './signs';
 
 /**
  * The most triangles kept for people ahead of the animals and plants: 150 in their far version, 40 of
@@ -64,6 +64,14 @@ const PICK_TOLERANCE_PX = 24;
 const MAX_CADENCE = 2.2;
 /** A jump longer than this (metres) between two frames is another place, not a walk. */
 const JUMP_M = 60;
+/** In the god's hand (M5-58) they hang over the ground by a share of the distance, within limits (m). */
+const AIR_SHARE = 0.05;
+const MIN_AIR_M = 1.2;
+const MAX_AIR_M = 6;
+/** They kick so often (per second). */
+const KICKS = 1.1;
+/** Put back no farther than this (metres) they come down where they hang. */
+const PUT_BACK_M = 8;
 
 /**
  * Whoever walks when a talk begins stands still for so long (s of real time while the world runs),
@@ -108,6 +116,15 @@ export interface PeopleFrame {
   readonly height: number;
   readonly people: People;
   readonly whereabouts: readonly Whereabouts[];
+  /**
+   * Whom the god's hand has (M5-58): drawn over `at` (unit direction), not where the sim has them;
+   * `isDown`: they come down there now. Null or left out: nobody.
+   */
+  readonly inHand?: {
+    readonly person: EntityId;
+    readonly at: Vec3;
+    readonly isDown: boolean;
+  } | null;
   /** The moment to draw, a fraction of a tick included. */
   readonly renderTick: number;
   /** Real seconds since the last frame. */
@@ -164,10 +181,12 @@ export interface PeopleLayer {
   /** Two people talked; shown from the next `update` on if it was news to the listener. */
   talked(talk: StoryToldEvent): void;
   /** Whose prayers are open (M5-38): they have a sign over them. The same array: nothing changed. */
-  setPrayers(prayers: readonly { readonly person: EntityId; readonly event: EventId }[]): void;
+  setPrayers(prayers: readonly SignedPrayer[]): void;
   shown(): ShownPerson[];
   /** Where somebody drawn last frame will be drawn at `tick` (unit direction); null: is not drawn. */
   placeOf(id: EntityId, tick: number): Vec3 | null;
+  /** How far over the ground they are drawn (metres): 0 but in the god's hand (M5-58). */
+  airOf(id: EntityId): number;
   /**
    * The person, themselves or the sign over them, drawn last frame at or nearest to a CSS pixel of a canvas `width` px wide and
    * `height` high, or null. `isSeen` has the last word on each: their unit direction and the middle
@@ -239,6 +258,9 @@ interface Figure {
   drawn: Whereabouts | null;
   /** The way they go is held. */
   held: boolean;
+  /** The ground under them (as `r`), and how far over it the god's hand has them (metres). */
+  ground: number;
+  air: number;
 }
 
 const NO_STATS: PeopleStats = {
@@ -293,6 +315,7 @@ export function createPeopleLayer(options: PeopleLayerOptions): PeopleLayer {
   const matrix = new THREE.Matrix4();
   const sphere = new THREE.Sphere();
   let frame = 0;
+  let inHandBefore: EntityId | null = null;
   let lastTick = Number.NaN;
   let reserved = 0;
   let stats = NO_STATS;
@@ -312,6 +335,7 @@ export function createPeopleLayer(options: PeopleLayerOptions): PeopleLayer {
       ...{ x: 0, y: 0, z: 0, r: Number.NaN, fx: 0, fy: 0, fz: 0, gx: 0, gy: 0, gz: 0 },
       ...{ phase: 2 * Math.PI * style.luck, walk: 0, distance: 0, px: 0 },
       ...{ partner: null, talk: Infinity, lag: 0, drawn: null, held: false },
+      ...{ ground: Number.NaN, air: 0 },
     };
     const figure = {
       ...(old ?? fresh),
@@ -371,6 +395,8 @@ export function createPeopleLayer(options: PeopleLayerOptions): PeopleLayer {
 
   const place = (c: Figure, f: PeopleFrame, focal: number, rate: number): Figure | null => {
     const w = c.drawn as Whereabouts;
+    const inHand = f.inHand?.person === c.person.id ? f.inHand : null;
+    if (inHand) Object.assign(pose, inHand.at, { moving: false });
     const moving = pose.moving && !c.held;
     const { x, y, z } = pose;
     const moved = Math.hypot(x - c.x, y - c.y, z - c.z) * M;
@@ -399,13 +425,25 @@ export function createPeopleLayer(options: PeopleLayerOptions): PeopleLayer {
     // Ground: height as drawn, slope a little smoothed, so that nobody nods at every facet.
     const { uSeasonW, uRiverRise } = uniforms.values;
     if (surfaceAt(x, y, z, uSeasonW.value, uRiverRise.value, sample)) {
-      c.r = sample.r / radius;
+      c.ground = sample.r / radius;
       const up = Math.max(0.3, sample.nx * x + sample.ny * y + sample.nz * z);
       const tau = fresh ? 0 : 0.15;
       c.gx = ease(c.gx, x - sample.nx / up, f.dt, tau);
       c.gy = ease(c.gy, y - sample.ny / up, f.dt, tau);
       c.gz = ease(c.gz, z - sample.nz / up, f.dt, tau);
-    } else if (!(c.r > 0)) c.r = 1 + surfaceHeight(x, y, z) / radius;
+    } else if (!(c.ground > 0)) c.ground = 1 + surfaceHeight(x, y, z) / radius;
+    const isUp = inHand !== null && !inHand.isDown;
+    if (isUp || c.air > 0) {
+      const over = isUp ? Math.min(MAX_AIR_M, Math.max(MIN_AIR_M, AIR_SHARE * c.distance)) : 0;
+      c.air = ease(c.air, over, f.dt, isUp ? 0.14 : 0.1);
+      if (!isUp && c.air < 0.02) c.air = 0;
+    }
+    // Put back far away: there they appear like somebody who comes into view.
+    if (inHand === null && inHandBefore === c.person.id && moved > PUT_BACK_M) {
+      c.age = 0;
+      c.air = 0;
+    }
+    c.r = c.ground + c.air / M;
 
     // Where they look: ahead as they walk, then at what they came for.
     let hx = pose.hx;
@@ -425,7 +463,15 @@ export function createPeopleLayer(options: PeopleLayerOptions): PeopleLayer {
     hx -= lift * x;
     hy -= lift * y;
     hz -= lift * z;
-    const h = Math.sqrt(hx * hx + hy * hy + hz * hz);
+    let h = Math.sqrt(hx * hx + hy * hy + hz * hz);
+    if (h <= 1e-7 && c.fx === 0 && c.fy === 0 && c.fz === 0) {
+      // Whoever stands there with nothing to look at still looks somewhere.
+      const angle = 2 * Math.PI * c.style.luck;
+      hx = z * Math.cos(angle) - x * y * Math.sin(angle);
+      hy = (1 - y * y) * Math.sin(angle);
+      hz = -x * Math.cos(angle) - z * y * Math.sin(angle);
+      h = Math.sqrt(hx * hx + hy * hy + hz * hz);
+    }
     if (h > 1e-7) {
       hx /= h;
       hy /= h;
@@ -447,8 +493,11 @@ export function createPeopleLayer(options: PeopleLayerOptions): PeopleLayer {
       c.fz = nz / n;
     }
 
-    // Steps: by the ground covered, so that the feet do not slide.
-    if (fresh) c.walk = moving ? 1 : 0;
+    // Steps: by the ground covered, so that the feet do not slide; in the air they kick.
+    if (c.air > 0) {
+      c.walk = approach(c.walk, isUp ? 0.6 : 0, f.dt, 0.12);
+      c.phase = (c.phase + 2 * Math.PI * KICKS * f.dt) % (2 * Math.PI);
+    } else if (fresh) c.walk = moving ? 1 : 0;
     else if (rate > 0) {
       c.walk = approach(c.walk, moving ? 1 : 0, f.dt, 0.12);
       const legs = full.meshes.legs[c.row] as number;
@@ -598,6 +647,7 @@ export function createPeopleLayer(options: PeopleLayerOptions): PeopleLayer {
         // Out of sight there is nothing to make up for.
         else c.lag = 0;
       }
+      inHandBefore = f.inHand?.person ?? null;
       seen.sort((a, b) => a.distance - b.distance);
       const [fullT, farT] = pools.map((p) => p.trianglesPerInstance) as [number, number];
       const budget = Math.max(0, Math.min(PEOPLE_TRIANGLES, f.budget));
@@ -644,9 +694,11 @@ export function createPeopleLayer(options: PeopleLayerOptions): PeopleLayer {
     placeOf(id, tick) {
       const c = figures.get(id);
       if (!object.visible || c?.frame !== frame || !c.drawn) return null;
+      if (id === inHandBefore) return { x: c.x, y: c.y, z: c.z };
       walkPose(c.drawn.walk, tick - c.lag, pose);
       return { x: pose.x, y: pose.y, z: pose.z };
     },
+    airOf: (id) => figures.get(id)?.air ?? 0,
     pick(x, y, { camera, width, height }, isSeen) {
       if (!object.visible) return null;
       picks.count = 0;

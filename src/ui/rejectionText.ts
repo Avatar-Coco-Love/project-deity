@@ -18,6 +18,9 @@ const TEXT: Readonly<Record<Exclude<CommandRejectionReason, 'faith'>, string>> =
   rank: 'Too few believe in you yet to build another effigy.',
   limit: 'The land here can change no further.',
   full: 'The world can bear no more changes to its land.',
+  gone: 'There is nobody there.',
+  far: 'That is too far from home.',
+  cutOff: 'Nobody finds the way home from there.',
 };
 
 /** Where shaping land (M4-04) needs other words. */
@@ -59,6 +62,38 @@ export function skyRejectionText(kind: SkyMiracleKind, reason: CommandRejectionR
   if (reason === 'full') return 'It is raining in too many places at once.';
   return reason === 'fog' ? placeRejectionText('fog') : TEXT[reason];
 }
+
+/** Where the hand cannot set down whom it holds (M5-58). */
+const SET_DOWN_TEXT: Partial<typeof TEXT> = {
+  fog: 'Too far into the fog.',
+  ocean: 'Nobody can stand in the sea.',
+  lake: 'Nobody can stand in a lake.',
+  river: 'Nobody can stand in a river.',
+  steep: 'Too steep to stand there.',
+  occupied: 'There is no room to stand.',
+};
+/** `isBack`: they were let go there, and are back where they were. */
+export const setDownRejectionText = (
+  { name }: { readonly name: string },
+  reason: CommandRejectionReason,
+  isBack: boolean,
+): string => {
+  const why = (reason !== 'faith' && SET_DOWN_TEXT[reason]) || placeRejectionText(reason);
+  return isBack ? `${why} ${name} is back where you took hold.` : why;
+};
+
+/** Why somebody cannot be lifted (M5-58); null: nothing the player has to be told. */
+export const liftRejectionText = (
+  { name }: { readonly name: string },
+  reason: CommandRejectionReason,
+): string | null =>
+  reason === 'gone'
+    ? `${name} is in the hut now.`
+    : reason === 'fog'
+      ? `${name} is out of your reach.`
+      : reason === 'occupied'
+        ? null
+        : placeRejectionText(reason);
 
 /** The same for a held place where no power can do anything (M5-55). */
 export function placeRejectionText(reason: CommandRejectionReason): string {

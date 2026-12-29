@@ -4,7 +4,7 @@
  * "Beliefs".
  */
 
-import { Reading, type SeenEvent } from '../../shared/chronicle';
+import { type EventKind, Reading, type SeenEvent } from '../../shared/chronicle';
 import { hashToUnit } from '../../shared/rng';
 import type { EntityId, Tick } from '../../shared/types';
 import { eventInfo } from '../chronicle';
@@ -98,7 +98,9 @@ const doubted = (judged: Judgement, felt: Feelings): Judgement =>
 export function witness(event: SeenEvent, people: People, scene: Scene): People {
   if (!isReadable(event)) return people;
   const { seed, tick, whereabouts, find, livesIn = nowhere, doubts = nobody } = scene;
-  const parts = eventInfo(event.kind).who;
+  const { who: parts, enough } = eventInfo(event.kind);
+  const storiesOf = (p: Person, kind: EventKind): number =>
+    p.beliefs.filter((b) => b.event !== event.id && find(b.event)?.kind === kind).length;
   const tookPart = (p: Person): boolean =>
     event.who.some((id, i) => {
       const is = parts[i]?.is;
@@ -119,6 +121,7 @@ export function witness(event: SeenEvent, people: People, scene: Scene): People 
       const w = places.get(p.id);
       if (!w || hashToUnit(seed, event.id, p.id, NOTICES) >= chanceToNotice(event, w, tick))
         return p;
+      if (enough !== undefined && storiesOf(p, event.kind) >= enough) return p;
     }
     const isDoubter = doubts(p.id);
     const reader = {

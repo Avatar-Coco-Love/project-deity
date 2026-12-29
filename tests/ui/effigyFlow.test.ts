@@ -91,6 +91,9 @@ describe('effigy flow', () => {
       limit: true,
       full: true,
       faith: true,
+      gone: true,
+      far: true,
+      cutOff: true,
     };
     const texts = Object.keys(all).map((r) => rejectionText(r as CommandRejectionReason, 9950));
     expect(new Set(texts).size).toBe(texts.length);

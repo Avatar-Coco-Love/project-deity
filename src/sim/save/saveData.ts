@@ -105,7 +105,8 @@ export interface SaveData {
   readonly believer: EntityId | null;
   /**
    * Since version 12 (M5-45): what the player was told of the first minutes; like the camera beside
-   * the sim's state.
+   * the sim's state. Version 13 (M5-58) added `Settlement.lost`. Whom the god's hand holds is not
+   * there: in `whereabouts` they stand where they were.
    */
   readonly guidance: Guidance;
   readonly camera?: SavedCamera;

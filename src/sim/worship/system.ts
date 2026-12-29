@@ -61,10 +61,14 @@ export function createWorshipSystem(options: WorshipSystemOptions): WorshipSyste
       p.settlement === settlement && p.need === need;
   };
 
-  /** What brought the need about, if it is told: the dry spell, the steep ground. */
-  const causeOf = ({ id, sky, cutOff }: SettlementView, need: Plea): EventId | null => {
+  /** What brought the need about, if it is told: the dry spell, the steep ground, who is missing. */
+  const causeOf = ({ id, sky, cutOff, lost }: SettlementView, need: Plea): EventId | null => {
     const [kind, since] =
-      need === Plea.Way ? [EventKind.WayCut, cutOff?.since ?? null] : [EventKind.DrySpell, sky.dry];
+      need === Plea.Way
+        ? [EventKind.WayCut, cutOff?.since ?? null]
+        : need === Plea.Lost
+          ? [EventKind.WentMissing, lost?.since ?? null]
+          : [EventKind.DrySpell, sky.dry];
     return (
       chronicle.chronicle.events.find((e) => e.kind === kind && e.who[0] === id && e.tick === since)
         ?.id ?? null

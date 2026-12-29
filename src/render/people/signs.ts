@@ -1,7 +1,7 @@
 /**
  * The signs over people who talk (M5-47): a speech bubble with the mark of the reading over whoever
- * tells a story, a thought bubble over whoever changed their mind, and one with a drop over whoever
- * prays for rain, for as long as they wait for an answer (M5-38). Which talks earn one, how long
+ * tells a story, a thought bubble over whoever changed their mind, and one with what they ask for over
+ * whoever prays, for as long as they wait for an answer (M5-38). Which talks earn one, how long
  * it stays and who gets one when many want it is decided here; the layer says where people are. One
  * draw call, none while nobody has a sign. See docs/ARCHITECTURE.md, "Signs of talk".
  */
@@ -17,6 +17,8 @@ import {
   type SignMark,
 } from '../../shared/readingMarks';
 import { PLANET_RADIUS_M } from '../../shared/scale';
+import type { Plea } from '../../sim/daily';
+import { prayedFor } from '../../sim/worship';
 import { hexToLinearRgb } from '../../world/biomes';
 import { glslFloat as f } from '../atmosphere';
 import { InstancePool } from '../instancing';
@@ -79,6 +81,13 @@ export interface TalkSign {
   px: number;
 }
 
+/** Whose prayer is open, and for what (without: rain). */
+export interface SignedPrayer {
+  readonly person: number;
+  readonly event: EventId;
+  readonly need?: Plea;
+}
+
 export interface TalkSigns {
   readonly mesh: THREE.Mesh;
   readonly count: number;
@@ -88,7 +97,7 @@ export interface TalkSigns {
   /** `id` tells a story as `reading`, or (`turned`) has come to see it so. */
   add(id: number, reading: SignMark, turned: boolean, event: EventId): void;
   /** Whose prayers are open, and which. */
-  setPrayers(prayers: readonly { readonly person: number; readonly event: EventId }[]): void;
+  setPrayers(prayers: readonly SignedPrayer[]): void;
   /** Nobody has a sign any more. */
   clear(): void;
   /** `dt`: real seconds; `lived`: those of them in which the world ran. */
@@ -251,7 +260,7 @@ export function createTalkSigns(uniforms: PlanetUniforms): TalkSigns {
   const wanted = new Map<number, TalkSign>();
   const shown: TalkSign[] = [];
   let frame = 0;
-  let prayers: readonly { readonly person: number; readonly event: EventId }[] = [];
+  let prayers: readonly SignedPrayer[] = [];
 
   const release = (s: TalkSign): void => {
     if (wanted.get(s.id) === s) wanted.delete(s.id);
@@ -293,9 +302,10 @@ export function createTalkSigns(uniforms: PlanetUniforms): TalkSigns {
     },
     begin(dt, lived) {
       frame++;
-      for (const { person, event } of prayers) {
+      for (const { person, event, need } of prayers) {
         if (!wanted.has(person)) {
-          wanted.set(person, { ...signOf(person, PRAYER_SIGN, event), asks: true });
+          const sign = (need !== undefined && prayedFor(need)?.sign) || PRAYER_SIGN;
+          wanted.set(person, { ...signOf(person, sign, event), asks: true });
         }
       }
       if (wanted.size === 0 && shown.length === 0) return;

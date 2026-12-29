@@ -2,6 +2,7 @@
 
 import { TICKS_PER_DAY, TICKS_PER_HOUR } from '../clock';
 import type { FeelingRanges } from '../people';
+import { PRAYER } from '../worship/params';
 
 export const OPENING = {
   /** Start sites a village is looked for at; so many for a need that is hard to find. */
@@ -89,6 +90,29 @@ export const OPENING = {
      * still finds a place on 23 of the 39 seeds (of 1 to 100) that have one at all.
      */
     homeM: { from: [130, 170], slope: 0.15, mostWaterM: 330, aboveM: [5, 45], trees: 0.55 },
+  },
+  lost: {
+    /** They did not come home last night. */
+    since: 0.6 * TICKS_PER_DAY,
+    /** If nobody helps they know the way again when the prayer of the first day goes unanswered. */
+    staysTicks: PRAYER.openTicks,
+    /** As where the way is cut off: the next need is on its way. */
+    wetness: 0.8,
+    waterDays: 0.7,
+    /**
+     * Metres from the middle of the village, the best first: out of the huts, and two or three
+     * screens of a whisper away.
+     */
+    away: [135, 120, 150, 165],
+    directions: 16,
+    slope: 0.3,
+    trees: 0.2,
+    /** The way home is no longer than the direct one by this factor. */
+    detour: 1.5,
+    /** The effigy, with whoever prays there, stands so far from them (metres). */
+    clearM: 70,
+    /** Old enough to be out alone, and to tell of it. */
+    fromAge: 6,
   },
   /** The people who live there decide once in so many ticks whether they believe. */
   wonStepTicks: TICKS_PER_HOUR / 8,

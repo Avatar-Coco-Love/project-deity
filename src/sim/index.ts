@@ -11,6 +11,7 @@ export * from './effigies';
 export * from './faith';
 export * from './ids';
 export * from './miracles';
+export * from './hand';
 export * from './movement';
 export * from './opening';
 export * from './people';

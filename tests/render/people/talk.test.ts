@@ -1,5 +1,6 @@
 import * as THREE from 'three';
 import { describe, expect, it } from 'vitest';
+import { PRAYED_FOR } from '../../../src/sim/worship';
 import { createPeopleLayer, focalPx } from '../../../src/render/people/layer';
 import { MAX_SIGNS, SIGN_S } from '../../../src/render/people/signs';
 import { createPlanetUniforms } from '../../../src/render/planetMaterials';
@@ -451,6 +452,16 @@ describe('prayers (M5-38)', () => {
     run(spots, 2);
     expect(signs()).toEqual([]);
     expect(layer.stats.signs).toBe(0);
+  });
+
+  it('shows what they ask for (M5-58)', () => {
+    for (const { need, sign } of PRAYED_FOR) {
+      const { layer, run, signs } = setup();
+      layer.setPrayers([{ person: a, event: eid(3), need }]);
+      run(spots, 1);
+      expect(signs()).toEqual([{ id: a, reading: sign, turned: false }]);
+    }
+    expect(new Set(PRAYED_FOR.map((p) => p.sign)).size).toBe(PRAYED_FOR.length);
   });
 
   it('makes room for what they tell, and is there again after it', () => {

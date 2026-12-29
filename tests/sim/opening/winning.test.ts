@@ -25,6 +25,10 @@ describe('a village that does not believe', () => {
     expect(won ?? 120).toBeGreaterThanOrEqual(40);
   });
 
+  it.each(['liftOne', 'liftAny'] as const)('is not won by the hand alone: %s (M5-58)', (player) => {
+    expect(run(1, player, worldOf(1, 24)).won).toBeNull();
+  });
+
   const [from = 0, to = 0] = String(import.meta.env['WIN_SEEDS'] ?? '')
     .split('-')
     .map(Number);

@@ -4,7 +4,9 @@ import { Sex } from '../../src/sim/people';
 import {
   LIMIT_TEXT,
   MAX_LINE,
+  carryLine,
   elsewhereNotice,
+  fetchLine,
   helpLine,
   lookLine,
   outcomeLine,
@@ -17,6 +19,7 @@ import {
 
 // As long as a name of the first village gets, and longer than nearly all.
 const who = { name: 'Famaemacor', sex: Sex.Female };
+const lost = { name: 'Haelaenekor', sex: Sex.Female };
 const PLEAS = Object.values(Plea);
 const lines: readonly string[] = [
   lookLine(who, false),
@@ -27,9 +30,13 @@ const lines: readonly string[] = [
     helpLine(who, need, 20, { isAsked: true, isAffordable: false }),
     ...[true, false, null].map((byGod) => outcomeLine(who, need, byGod)),
   ]),
+  prayerLine(who, Plea.Lost, lost),
+  ...[true, false].map((byGod) => outcomeLine(who, Plea.Lost, byGod, lost)),
   wordLine({ to: who, from: 'Haelaenekor' }),
   sawLine(who, true),
   sawLine(who, false),
+  fetchLine(lost),
+  carryLine(lost),
   wordLine(null),
   timeLine(who),
   ...Object.values(LIMIT_TEXT),
@@ -61,7 +68,7 @@ describe('the lines of the first minutes (M5-45)', () => {
   it('call them by name and as they are', () => {
     expect(lookLine(who, false)).toContain('Tap her');
     expect(lookLine({ ...who, sex: Sex.Male }, false)).toContain('Tap him');
-    for (const line of lines.slice(0, -4)) {
+    for (const line of lines.slice(0, -6)) {
       if (!line.startsWith('Soon')) expect(line).toContain(who.name);
     }
   });

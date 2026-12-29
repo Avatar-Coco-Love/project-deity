@@ -30,6 +30,18 @@ export interface Settlement {
   readonly won: Tick | null;
   /** Steep ground on their way to the water (M5-40); null: they go it without trouble. */
   readonly cutOff: CutOff | null;
+  /** One of them who does not find home (M5-58); null: nobody is missing. */
+  readonly lost: Lost | null;
+}
+
+/** Plain data, saved. */
+export interface Lost {
+  readonly person: EntityId;
+  /** Around here they look for the way. */
+  readonly at: SurfacePoint;
+  readonly since: Tick;
+  /** If nobody has helped by then, they know the way again and set out. */
+  readonly until: Tick;
 }
 
 /** Plain data, saved. */
@@ -93,6 +105,19 @@ function readCutOff(x: unknown, now: Tick): CutOff | null {
   });
 }
 
+function readLost(x: unknown, members: readonly EntityId[], now: Tick): Lost | null {
+  if (x === null) return null;
+  if (typeof x !== 'object') return fail('lost');
+  const { person, at, since, until } = x as Record<string, unknown>;
+  const from = whole(since, 0, now, 'lost');
+  return Object.freeze({
+    person: members.find((m) => m === person) ?? fail('lost'),
+    at: readHome(at) ?? fail('lost'),
+    since: from,
+    until: whole(until, from, MAX_TICK, 'lost'),
+  });
+}
+
 /**
  * Checked, frozen copy of what a save holds as settlements at tick `now`, for `readSave`. Throws on
  * the first fault: every living person of `people` is a member of exactly one.
@@ -126,6 +151,7 @@ export function readSettlements(raw: unknown, people: People, now: Tick): readon
       dryUntil: s['dryUntil'] === null ? null : whole(s['dryUntil'], 0, MAX_TICK, 'summer'),
       won: s['won'] === null ? null : whole(s['won'], 0, now, 'won'),
       cutOff: readCutOff(s['cutOff'], now),
+      lost: readLost(s['lost'], members, now),
     });
   });
   return living.size === 0 ? Object.freeze(settlements) : fail('people without a settlement');

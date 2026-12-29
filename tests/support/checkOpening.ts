@@ -1,5 +1,5 @@
 import { expect } from 'vitest';
-import { EventKind, Reading } from '../../src/shared/chronicle';
+import { Author, EventKind, Reading } from '../../src/shared/chronicle';
 import type { MiracleKind } from '../../src/shared/commands';
 import type { SurfacePoint } from '../../src/shared/types';
 import {
@@ -14,10 +14,14 @@ import {
   sunDirection,
   effigyRevealRadius,
   groundRefusal,
+  ageAt,
   isAdult,
+  isRevealedIn,
   isCutOff,
   waterWay,
 } from '../../src/sim';
+import { localPlane } from '../../src/shared/localPlane';
+import { isKin } from '../../src/sim/beliefs';
 import { closeKin } from '../../src/sim/people';
 import { createWalkGround } from '../../src/sim/movement/ground';
 import { findPath, pathRequest } from '../../src/sim/movement/path';
@@ -36,14 +40,49 @@ const metres = (a: SurfacePoint, b: SurfacePoint): number =>
   PLANET_RADIUS_M * Math.hypot(a.x - b.x, a.y - b.y, a.z - b.z);
 
 /** What a player who reads the prayer does; null: nothing in reach that can be paid. */
-function help(sim: Sim, { place }: OpeningPlan): MiracleKind | null {
+function help(sim: Sim, { place, plea }: OpeningPlan): MiracleKind | 'hand' | null {
   const { dab, home } = place;
+  if (plea === Plea.Lost) {
+    const person = sim.getView().settlements[0]?.lost?.person;
+    if (!person || sim.check({ type: 'LiftPerson', person }) !== null) return null;
+    sim.enqueue({ type: 'LiftPerson', person });
+    sim.tick();
+    // Among the huts, as a finger does it.
+    const down = { type: 'SetDownPerson', position: localPlane(home).at(12, 5) } as const;
+    if (sim.check(down) !== null) return null;
+    sim.enqueue(down);
+    sim.tick();
+    return 'hand';
+  }
   const miracle = !dab ? 'rain' : dab.metres < 0 ? 'lowerLand' : 'raiseLand';
   const command = { type: 'CastMiracle', miracle, target: dab?.center ?? home } as const;
   if (sim.check(command) !== null) return null;
   sim.enqueue(command);
   sim.tick();
   return miracle;
+}
+
+/** Somebody dear to the believer is out in the wild, in reach and in the open (M5-58). */
+function checkLost(world: World, sim: Sim, { place, effigy }: OpeningPlan): void {
+  const { people, settlements, whereabouts, tick, believer, fog, chronicle } = sim.getView();
+  const lost = settlements[0]?.lost;
+  const who = people.persons.find((p) => p.id === lost?.person);
+  const where = whereabouts.find((w) => w.id === lost?.person);
+  const one = people.persons.find((p) => p.id === believer);
+  if (!lost || !who || !where || !one) throw new Error('nobody is lost');
+  expect(isKin(one, who)).toBe(true);
+  expect(ageAt(who, tick)).toBeGreaterThanOrEqual(6);
+  expect(where).toMatchObject({ doing: { act: Act.Astray }, indoors: false });
+  const { x, y, z } = lost.at;
+  expect(isRevealedIn(fog, x, y, z)).toBe(true);
+  expect(world.standingWaterAt(x, y, z)).toBe('none');
+  expect(world.vegetationAt(x, y, z).treeCover).toBeLessThanOrEqual(0.2);
+  expect(metres(lost.at, place.home)).toBeGreaterThan(100);
+  expect(metres(lost.at, place.home)).toBeLessThan(180);
+  expect(metres(lost.at, effigy.position)).toBeGreaterThan(65);
+  const missing = chronicle.events.find((e) => e.kind === EventKind.WentMissing);
+  expect(missing).toMatchObject({ who: [settlements[0]?.id, who.id], tick: lost.since });
+  expect(one.beliefs.some((b) => b.event === missing?.id)).toBe(false);
 }
 
 /** Everything a world of the lone believer must have (M5-40), up to the first help. */
@@ -95,8 +134,8 @@ export function checkOpening(world: World, seed: number): OpeningPlan {
   // The rescue: mercy to one, chance to the others.
   expect(isAdult(one, tick)).toBe(true);
   const find = (id: number) => persons.find((p) => p.id === id);
-  const isKin = persons.some((p) => p !== one && closeKin(one.id, p.id, find));
-  expect(isKin || one.spouse !== null).toBe(true);
+  const hasKin = persons.some((p) => p !== one && closeKin(one.id, p.id, find));
+  expect(hasKin || one.spouse !== null).toBe(true);
   const rescue = view.chronicle.events.find((e) => e.id === one.beliefs[0]?.event);
   expect(rescue).toMatchObject({ kind: EventKind.SavedLife });
   expect(rescue?.who).toContain(one.id);
@@ -110,6 +149,7 @@ export function checkOpening(world: World, seed: number): OpeningPlan {
   const doing = view.whereabouts.find((w) => w.id === one.id)?.doing;
   expect(doing?.act).toBe(Act.Visit);
   const [before] = settlements;
+  if (plea === Plea.Lost) checkLost(world, sim, plan);
   expect(help(sim, plan)).not.toBeNull();
   const answer = sim.getView().chronicle.events.at(-1);
   expect(answer?.cause).toBe(view.prayers[0]?.event);
@@ -121,6 +161,11 @@ export function checkOpening(world: World, seed: number): OpeningPlan {
     expect(sim.getView().settlements[0]?.cutOff).toBeNull();
     const way = waterWay(createWalkGround(world, place.home), world);
     expect(way && isCutOff(way)).toBe(false);
+  } else if (plea === Plea.Lost) {
+    expect(answer).toMatchObject({ kind: EventKind.BroughtHome, by: Author.God });
+    expect(sim.getView().settlements[0]?.lost).toBeNull();
+    // Nothing was paid, and rain is the next thing they need.
+    expect(sim.getView().faith.amount).toBeGreaterThanOrEqual(view.faith.amount);
   } else {
     expect(before?.sky.dry).not.toBeNull();
     // The shower is the same everywhere: to see it fall three hours long at some is enough.

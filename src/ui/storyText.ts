@@ -42,6 +42,7 @@ interface StoryWords {
 export const ASKS_FOR: Readonly<Record<Plea, string>> = {
   [Plea.Water]: 'rain',
   [Plea.Way]: 'a way to the water',
+  [Plea.Lost]: 'the return of someone who is lost',
 };
 
 /** What the ground moved, summed over the dabs: six make a hill, twenty a landmark. */
@@ -320,6 +321,56 @@ export const STORIES = {
       [Reading.Neglect]: 'Thinks you heard and did not answer.',
       [Reading.Wrath]: 'Thinks you refused in anger.',
       [Reading.Chance]: 'Thinks nobody was listening.',
+    },
+  },
+  [EventKind.Carried]: {
+    told: [
+      '{0} rose into the air and came down again somewhere else.',
+      '{0} rose above the trees and came down again somewhere else.',
+      '{0} flew over the hills like a bird.',
+      '{0} rose up to the clouds and was gone for half a day.',
+    ],
+    thinks: {
+      [Reading.Mercy]: 'Thinks you carry those you love.',
+      [Reading.Wrath]: 'Thinks nobody is safe from your hand.',
+      [Reading.Wonder]: 'Thinks nothing is too heavy for you.',
+      [Reading.Chance]: 'Thinks it was a gust of wind.',
+    },
+  },
+  [EventKind.WentMissing]: {
+    told: [
+      '{1} went out and did not come home.',
+      '{1} went out and did not come home, and all called until dark.',
+      '{1} went out and did not come home, and wolves were heard.',
+      '{1} went out, and the wild closed behind them.',
+    ],
+  },
+  [EventKind.BroughtHome]: {
+    told: [
+      '{1} was lost, and came home through the air.',
+      '{1} was lost, and came down from the sky between the huts.',
+      '{1} was lost for days, and came flying home over the hills.',
+      '{1} was lost beyond the end of the world, and the sky gave them back.',
+    ],
+    truly: '{1} was lost in the wild and was set down at home.',
+    thinks: {
+      [Reading.Mercy]: 'Thinks you look for those who are lost.',
+      [Reading.Wrath]: 'Thinks you had taken them away first.',
+      [Reading.Wonder]: 'Thinks nobody is out of your reach.',
+      [Reading.Chance]: 'Thinks they would have come home anyway.',
+    },
+  },
+  [EventKind.FoundHome]: {
+    told: [
+      '{1} was lost, and found the way home.',
+      '{1} was lost, and found the way home in the dark.',
+      '{1} was lost for days, and still found the way home.',
+      '{1} was lost beyond the hills, and came home when nobody hoped any more.',
+    ],
+    thinks: {
+      [Reading.Mercy]: 'Thinks you showed them the way.',
+      [Reading.Wonder]: 'Thinks you were walking beside them.',
+      [Reading.Chance]: 'Thinks they simply found the path again.',
     },
   },
 } as const satisfies Readonly<Record<EventKind, StoryWords>>;

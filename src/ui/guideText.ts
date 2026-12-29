@@ -23,15 +23,20 @@ export const lookLine = (who: Someone, isInHut: boolean): string => {
 const LACKS: Readonly<Record<Plea, string>> = {
   [Plea.Water]: 'It has long been dry, and the village runs out of water.',
   [Plea.Way]: 'Steep ground cuts the village off from it.',
+  [Plea.Lost]: 'Out in the wild they do not find home.',
 };
-export const prayerLine = (who: Someone, need: Plea): string =>
-  `${who.name} prays for ${ASKS_FOR[need]}. ${LACKS[need]}`;
+/** `lost`: who is missing, if that is what they pray about. */
+export const prayerLine = (who: Someone, need: Plea, lost: Someone | null = null): string =>
+  need === Plea.Lost && lost
+    ? `${who.name} prays for ${lost.name}, who went out and does not find the way home.`
+    : `${who.name} prays for ${ASKS_FOR[need]}. ${LACKS[need]}`;
 
 /** How to help, by the need. */
 const HELPS: Readonly<Record<Plea, (cost: number) => string>> = {
   [Plea.Water]: (cost) => `Open the hand, take Rain (${cost} faith) and tap the village.`,
   [Plea.Way]: (cost) =>
     `Take Lower or Raise (${cost} faith each time) and even out the steep ground.`,
+  [Plea.Lost]: () => 'Hold whoever is lost until they rise, and carry them home.',
 };
 export const helpLine = (
   who: Someone,
@@ -46,11 +51,31 @@ export const helpLine = (
   return `${first} ${HELPS[need](cost)}`;
 };
 
+/** How to bring home whoever is lost: with nothing but the hand (M5-58). */
+export const fetchLine = (lost: Someone): string => {
+  const { they, them } = pronounsOf(lost);
+  return `Find ${lost.name}. Hold ${them} with a finger until ${they} rises, then carry ${them} home.`;
+};
+/** While the hand holds them. */
+export const carryLine = (lost: Someone): string =>
+  `Carry ${lost.name} to the huts without lifting your finger, and let go there.`;
+
 /** What came of it. `byGod` null: the need is gone, and nobody knows how. */
-export function outcomeLine(who: Someone, need: Plea, byGod: boolean | null): string {
+export function outcomeLine(
+  who: Someone,
+  need: Plea,
+  byGod: boolean | null,
+  lost: Someone | null = null,
+): string {
   const { them } = pronounsOf(who);
   if (byGod === null)
     return `The village is no longer in need. ${who.name} will pray to you again.`;
+  if (need === Plea.Lost) {
+    const name = lost?.name ?? 'Whoever was lost';
+    return byGod
+      ? `You carried ${name} home, as ${who.name} prayed. Now the village makes up its mind about it.`
+      : `${name} found home alone, it was not your doing. What ${who.name} makes of it is up to ${them}.`;
+  }
   if (need === Plea.Way) {
     return byGod
       ? `You opened the way that ${who.name} prayed for. Now the village makes up its mind about it.`

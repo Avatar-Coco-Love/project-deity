@@ -172,6 +172,8 @@ describe('the registries', () => {
       'unanswered prayer',
       'way cut off',
       'way opened',
+      'carried by the hand',
+      'brought home by the hand',
     ]);
   });
 });

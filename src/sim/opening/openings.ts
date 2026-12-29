@@ -9,6 +9,7 @@ import { type Rng, createRng } from '../../shared/rng';
 import type { EntityId, SurfacePoint, Tick } from '../../shared/types';
 import { Biome } from '../../world/biomes';
 import type { World } from '../../world/worldQuery';
+import { isKin } from '../beliefs';
 import { sunDirection } from '../clock';
 import type { Plea } from '../daily';
 import { groundRefusal } from '../effigies';
@@ -45,6 +46,8 @@ export interface OpeningPlan {
   readonly group: Group;
   /** The one who believes, by the ids of the group. */
   readonly believer: EntityId;
+  /** The one who does not find home (M5-58), a kin of the believer, likewise. */
+  readonly lost: EntityId | null;
   readonly plea: Plea;
   /** Whole faith in the god's hand. */
   readonly faith: number;
@@ -82,7 +85,7 @@ function byDay(sites: readonly SurfacePoint[], tick: Tick): readonly SurfacePoin
 }
 
 /** Where the effigy can stand at a village, the best of what a few looks find. */
-function placeEffigy(world: World, { home, dab }: StartPlace, rng: Rng): SurfacePoint | null {
+function placeEffigy(world: World, { home, dab, lost }: StartPlace, rng: Rng): SurfacePoint | null {
   const { away, directions, maxSlope, clearM, eyeM, roofM, view } = OPENING.effigy;
   const { at } = localPlane(home);
   const ground = createWalkGround(world, home);
@@ -124,6 +127,7 @@ function placeEffigy(world: World, { home, dab }: StartPlace, rng: Rng): Surface
       const angle = (2 * Math.PI * (i + turn)) / directions;
       const p = Object.freeze(at(m * Math.cos(angle), m * Math.sin(angle)));
       if (dab && isWithin(p, dab.center, clearM)) return [];
+      if (lost && isWithin(p, lost.at, OPENING.lost.clearM)) return [];
       if (groundRefusal(world, p) !== null || world.slopeAt(p.x, p.y, p.z) > maxSlope) return [];
       const trees = Math.max(0, treesAt(m, angle) - view.trees);
       return [{ m, angle, p, worse: trees + (isSeen(p, m, angle) ? 0 : view.hidden) }];
@@ -187,6 +191,20 @@ function tellRescue(
   return { group: { people: after, events: [...events, rescue] }, believer: believer.id };
 }
 
+/** Somebody dear to the believer, child or grown; null: there is nobody. */
+function whoIsLost(
+  { group, believer }: { readonly group: Group; readonly believer: EntityId },
+  tick: Tick,
+  rng: Rng,
+): EntityId | null {
+  const { persons } = group.people;
+  const one = persons.find((p) => p.id === believer);
+  const kin = persons.filter(
+    (p) => one && p !== one && isKin(one, p) && ageAt(p, tick) >= OPENING.lost.fromAge,
+  );
+  return kin.length > 0 ? rng.pick(kin).id : null;
+}
+
 /** The needs in the order in which they are looked for: by chance, the likelier ones first more often. */
 export function needsInOrder(rng: Rng, needs: readonly StartNeed[] = START_NEEDS): StartNeed[] {
   const left = [...needs];
@@ -215,12 +233,17 @@ function planLoneBeliever({ world, seed, tick }: OpeningOptions): OpeningPlan | 
     const group = generateGroup({
       ...{ seed, tick, feelings: OPENING.villagers, mostDoubting: OPENING.mostDoubting },
     });
+    const told = tellRescue(group, tick, rng.fork('believer'));
+    const lost = place.lost ? whoIsLost(told, tick, rng.fork('lost')) : null;
+    // Nobody would pray for whom they do not have.
+    if (place.lost && lost === null) continue;
     return Object.freeze({
       opening: 'loneBeliever',
       effigy: { position, tick: tick - OPENING.effigyTicks },
       place,
       founded: OPENING.founded,
-      ...tellRescue(group, tick, rng.fork('believer')),
+      ...told,
+      lost,
       plea: need.plea,
       faith: OPENING.faith,
     });

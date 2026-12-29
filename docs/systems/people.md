@@ -28,7 +28,7 @@ Records of persons and the generator of a founding group. The sim holds them as 
 ## Settlements (M5-03, layout M5-05, `src/sim/settlements/`)
 A group of people, the place they live at and what they have in store. Pure, on the main thread, stepped from `Sim.tick()`.
 
-**State**: `Settlement { id, stage, home, founded, members, stocks, sky, dryUntil, won, cutOff }`, plain data. `stage` is a `Stage` (band, tribe, village, city, civilization; the first group is a band), `home` a unit direction or null (looking for a place), `members` ids of `People.persons` (everyone is a member of exactly one), `stocks` whole `STOCK_UNITS_PER_KG`ths (1/1,920 kg) by `Resource`. Stages and resources are saved ids: append only.
+**State**: `Settlement { id, stage, home, founded, members, stocks, sky, dryUntil, won, cutOff, lost }`, plain data (`lost`, M5-58: "The hand" in [god-powers](god-powers.md)). `stage` is a `Stage` (band, tribe, village, city, civilization; the first group is a band), `home` a unit direction or null (looking for a place), `members` ids of `People.persons` (everyone is a member of exactly one), `stocks` whole `STOCK_UNITS_PER_KG`ths (1/1,920 kg) by `Resource`. Stages and resources are saved ids: append only.
 - `SimView.settlements` adds what follows from it: `controlled` (whether `won` is a tick) and `stores: Store { kg, roomKg, needPerDay, gatheredPerDay, days }[]`. `SimView.people` is everyone; `SimView.settling` is `coming`, `noSite` or null.
 - Everything but meals happens on ticks that are multiples of `stepTicks` (50); the views stay the same objects until something changes, and nothing depends on the time speed or on when a world was saved.
 

@@ -3,6 +3,7 @@ import { RANK_ZOOM, stopsWithin } from './render/cameraFeel';
 import { comeDownView, nearestHome, zoomLimitM } from './render/zoomLimit';
 import { START_DISTANCE_FACTOR, parseViewParam, withTilt } from './render/orbitCamera';
 import { PLANET_RADIUS, createPlanetScene } from './render/planetScene';
+import type { BrushMark } from './render/brushRing';
 import type { HoldPlace } from './render/pointing';
 import { parseWorldSeed } from './shared/seed';
 import { beliefList } from './ui/beliefList';
@@ -27,6 +28,8 @@ import { createHintControl, createHintSetting } from './ui/hintSetting';
 import { createBottomCorner, guardClicks, guardWorld, isWorldCovered } from './ui/hud';
 import { inspectionRows, resourceRows } from './ui/inspectorFormat';
 import { createInspectorPanel } from './ui/inspectorPanel';
+import { LIFT, LiftFlow, panLimitM } from './ui/liftFlow';
+import { createLiftMark } from './ui/liftMark';
 import { LimitNote } from './ui/limitNote';
 import { createMenu } from './ui/menu';
 import { randomWorldSeed, unsavedWorldSearch } from './ui/newWorld';
@@ -84,6 +87,7 @@ import {
   parseTimeSpeed,
   resumeSpeed,
   savedSimOptions,
+  isHomeAt,
 } from './sim';
 import {
   type Command,
@@ -382,7 +386,10 @@ const pointer = createPointer(() => {
   if (!target) return;
   const isPerson = 'person' in target;
   const at = isPerson ? scene.placeOf(target.person) : target.at;
-  if (at) scene.flyTo({ at, rangeM: isPerson ? 25 : 60 });
+  const isLost =
+    isPerson && sim.getView().settlements.some((s) => s.lost?.person === target.person);
+  // From so high whoever is lost is seen, and one finger carries them home.
+  if (at) scene.flyTo({ at, rangeM: isLost ? 60 : isPerson ? 25 : 60 });
 });
 const believerButton = createBelieverButton(() => {
   const way = wayToBeliever(sim.getView(), (id) => scene.placeOf(id));
@@ -423,7 +430,12 @@ const updateGuide = (nowMs: number): void => {
     card: person === null ? null : { person, story },
     canSee: scene.canFollow,
   });
-  const isBusy = hand.isOpen || ring.isOpen || shapeFlow.brush !== null || scene.press !== null;
+  const isBusy =
+    hand.isOpen ||
+    ring.isOpen ||
+    shapeFlow.brush !== null ||
+    scene.press !== null ||
+    lift.carried !== null;
   if (handRest.update(guide.line, hand.power, isBusy)) hand.putAway();
   limitNote.update(scene.heldBack, nowMs);
 };
@@ -435,7 +447,10 @@ const updatePointer = (nowMs: number): void => {
   const isFree =
     playing && !won && !panel.visible && !personPanel.visible && isPointing(guide.line, hand.power);
   const isPerson = target !== null && 'person' in target;
-  const place = isFree && target ? scene.locate(isPerson ? target.person : target.at) : null;
+  // Whom the finger has bears a name already.
+  const isInHand = isPerson && target.person === (lift.aim ?? lift.carried)?.id;
+  const place =
+    isFree && target && !isInHand ? scene.locate(isPerson ? target.person : target.at) : null;
   pointer.update(place, isPerson);
   pointStats.record(nowMs, performance.now() - t0);
 };
@@ -606,9 +621,77 @@ const ringControl = createRingControl({
   onClose: () => closeRing(),
   onFocusLost: () => handControl.focus(),
 });
+
+/** The village that misses them, if one does. */
+const missing = (person: EntityId) =>
+  sim.getView().settlements.find((s) => s.lost?.person === person);
+// The hand itself (M5-58): with no power on, a hold on somebody lifts them, and the finger carries.
+const lift = new LiftFlow({
+  under({ x, y }) {
+    const id = scene.personAt(x, y);
+    if (id === null || sim.check({ type: 'LiftPerson', person: id }) !== null) return null;
+    const { persons } = sim.getView().people;
+    const name = persons.find((p) => p.id === id)?.name;
+    return name === undefined ? null : { id, name };
+  },
+  placeOf: (person) => onPage(person),
+  groundAt: ({ x, y }) => scene.groundAt(x, y),
+  homeAt: (person, { x, y }) => (missing(person) ? scene.homeNear(x, y, LIFT.signPx) : null),
+  isHome(person, at) {
+    const village = missing(person);
+    return village !== undefined && isHomeAt(village, at);
+  },
+  refusalAt: (position) =>
+    sim.prepareSetDown(position) ? sim.check({ type: 'SetDownPerson', position }) : undefined,
+  send: (command) => sim.enqueue(command),
+});
+const liftMark = createLiftMark();
+/** Where somebody is on the page, at half their height; null: out of view. */
+const onPage = (person: EntityId): { x: number; y: number } | null => {
+  const at = scene.locate(person);
+  return at?.isInSight ? { x: at.x, y: at.y } : null;
+};
+const cancelLift = (): void => {
+  lift.cancel();
+  showRing();
+};
+window.addEventListener('keydown', (e) => {
+  if (e.key === 'Escape' && lift.carried) cancelLift();
+});
+window.addEventListener('blur', cancelLift);
+let liftFrameMs = 0;
+const liftStats = new FrameStats(600);
+const updateLift = (nowMs: number): void => {
+  const t0 = performance.now();
+  const { press } = scene;
+  lift.press(playing ? press : null, hand.power === null && !isWorldCovered());
+  if (lift.carried && isWorldCovered()) cancelLift();
+  const { innerWidth: width, innerHeight: height } = window;
+  const screen = { width, height, cancel: liftMark.cancel };
+  const dtS = (nowMs - liftFrameMs) / 1000;
+  const pan = lift.update(nowMs, dtS, sim.getView().held, screen);
+  liftFrameMs = nowMs;
+  if (pan) {
+    const rangeM = (scene.cameraState.distance / PLANET_RADIUS - 1) * PLANET_RADIUS_M;
+    scene.panCamera(pan.x, pan.y, panLimitM(rangeM, dtS));
+  }
+  scene.setInHand(lift.hanging);
+  const who = lift.aim ?? lift.carried;
+  liftMark.update(
+    who && {
+      name: who.name,
+      at: onPage(who.id),
+      isCarried: lift.carried !== null,
+      isOverCancel: lift.isOverCancel,
+      isHome: lift.isHome,
+    },
+  );
+  liftStats.record(nowMs, performance.now() - t0);
+};
+
 /** At once, not with the next frame: the world must be covered before another finger comes. */
 const showRing = (): void => {
-  scene.setCameraStill(ring.isOpen);
+  scene.setCameraStill(ring.isOpen || lift.carried !== null);
   ringControl.update(ring.at, ring.items);
 };
 const closeRing = (): void => {
@@ -620,7 +703,9 @@ sim.on('TerrainEdited', (e) => {
 });
 sim.on('CommandRejected', ({ command, reason }) => {
   const now = performance.now();
-  if (command.type !== 'CastMiracle') effigyFlow.answered(reason, now);
+  if (command.type === 'LiftPerson') lift.refused(true, reason, now);
+  else if (command.type === 'SetDownPerson') lift.refused(false, reason, now);
+  else if (command.type !== 'CastMiracle') effigyFlow.answered(reason, now);
   else if (isShapeLand(command.miracle)) shapeFlow.answered(command.miracle, reason, now);
   else skyFlow.refused(command.miracle, reason, now);
 });
@@ -639,14 +724,25 @@ const updateShaping = (nowMs: number): void => {
   }
   shapeFlow.update(nowMs, scene.settled);
   const { brush } = shapeFlow;
-  scene.setBrush(
-    brush && {
-      at: { x: brush.place.dirX, y: brush.place.dirY, z: brush.place.dirZ },
-      radiusM: SHAPE_LAND.radiusM,
-      kind: brush.kind,
-      refused: brush.refused,
-    },
-  );
+  const { landing } = lift;
+  // The ring on the ground shows where they would stand.
+  const ground: BrushMark | null = landing && {
+    at: landing.at,
+    // As wide from everywhere: it has to be seen beside a finger.
+    radiusM: Math.max(
+      0.8,
+      0.025 * (scene.cameraState.distance / PLANET_RADIUS - 1) * PLANET_RADIUS_M,
+    ),
+    kind: 'raiseLand',
+    refused: landing.refused,
+  };
+  const land: BrushMark | null = brush && {
+    at: { x: brush.place.dirX, y: brush.place.dirY, z: brush.place.dirZ },
+    radiusM: SHAPE_LAND.radiusM,
+    kind: brush.kind,
+    refused: brush.refused,
+  };
+  scene.setBrush(land ?? ground);
   hand.update(nowMs);
   handControl.update(playing, hand.offers, hand.power, (guide.line?.powers.length ?? 0) > 0);
   ring.update(nowMs);
@@ -691,7 +787,9 @@ const updateEffigies = (nowMs: number): void => {
     line?.step === null && view.kind === 'hint' ? { kind: 'none' } : view;
   const ofHand = unlessTold(hand.view(isFree && !mark));
   const shaping = unlessTold(shapeFlow.view(isFree));
-  if (skyFlow.view.kind !== 'none') effigyPrompt.update(skyFlow.view, mark ? heldY : null);
+  // Over everything else that could be said: the finger is on it.
+  if (lift.view.kind !== 'none') effigyPrompt.update(lift.view, null);
+  else if (skyFlow.view.kind !== 'none') effigyPrompt.update(skyFlow.view, mark ? heldY : null);
   else if (ofHand.kind !== 'none') effigyPrompt.update(ofHand, null);
   else if (ring.view.kind !== 'none') effigyPrompt.update(ring.view, mark ? heldY : null);
   else if (shaping.kind !== 'none') effigyPrompt.update(shaping, shapeFlow.fingerY);
@@ -702,7 +800,10 @@ const updateEffigies = (nowMs: number): void => {
     if (view.kind !== 'none') effigyPrompt.update(view, mark ? heldY : null);
     else effigyPrompt.update(line && isGuideRead ? { kind: 'hint', text: line.text } : note, null);
   }
-  effigyPrompt.setPress(playing ? scene.press : null);
+  const { press } = scene;
+  // The ring that fills stands around whoever will rise, not beside them.
+  const at = press && lift.aim ? onPage(lift.aim.id) : null;
+  effigyPrompt.setPress(playing ? press && { ...press, ...at } : null);
 };
 
 // Saving (M4-05): regularly while playing, and at once when the page is hidden, which on a phone is
@@ -817,6 +918,7 @@ const scene = createPlanetScene(canvas, {
     scene.setSkyMiracles(view.showers, view.scorches);
     scene.setPeople(view.people, view.whereabouts);
     scene.setPrayers(view.prayers);
+    updateLift(t0);
     updateShaping(t0);
     updateEffigies(t0);
     updateSaving(t0);
@@ -889,11 +991,14 @@ const scene = createPlanetScene(canvas, {
   },
   onHoldMove: (x, y, t) => {
     shapeFlow.move(x, y);
+    lift.move({ x, y });
     ring.slide(x, y, t);
     showRing();
   },
   onHoldEnd: (t, isLift) => {
     shapeFlow.end();
+    if (isLift) lift.release(performance.now());
+    else lift.cancel();
     // A second finger moves the camera, and the place with it.
     if (isLift) ring.lift(t, performance.now());
     else ring.close();
@@ -921,6 +1026,10 @@ const scene = createPlanetScene(canvas, {
     }
     skyFlow.used();
     effigyFlow.tap();
+    if (lift.lift({ x, y })) {
+      showRing();
+      return true;
+    }
     // The sky has no place for a power.
     if (!hit) return false;
     heldY = y;
@@ -1084,6 +1193,16 @@ if (perfFlag) {
     personCard: () => cardStats.summary(),
     // M5-45: how far the first minutes are, and what the pointer costs per frame.
     guide: () => ({ saved: guide.saved, line: guide.line, pointer: pointStats.summary() }),
+    // M5-58: whom the finger has, and what the hand costs per frame.
+    lift: () => ({
+      ...{
+        aim: lift.aim,
+        carried: lift.carried,
+        landing: lift.landing,
+        stats: liftStats.summary(),
+      },
+      at: (id: EntityId) => onPage(id),
+    }),
     // M5-05: the huts, stores and fires.
     buildings: () => scene.debug.buildings(),
     // M5-37: showers, bolts and black places on screen; sends commands past the hand.

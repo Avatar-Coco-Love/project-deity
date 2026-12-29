@@ -50,6 +50,7 @@ import { type Whereabouts, createWalkPose, walkPose } from '../sim/movement';
 import { NO_PEOPLE, type People } from '../sim/people';
 import {
   PEOPLE_TRIANGLES,
+  type PeopleFrame,
   type PeopleStats,
   type ShownPerson,
   createPeopleLayer,
@@ -109,7 +110,7 @@ import {
 import { type AmbientStats, createAmbientLayer } from './ambient/layer';
 import { createWorld } from '../world/worldQuery';
 import { createSurfaceSample, drawnWaterKind } from '../world/chunkSurface';
-import { type ScreenPlace, newScreenPlace, toScreen } from './onScreen';
+import { type ScreenPlace, isBehindGround, newScreenPlace, toScreen } from './onScreen';
 import {
   createPointing,
   type HoldPlace,
@@ -283,6 +284,26 @@ export interface PlanetScene {
    * grows.
    */
   readonly heldBack: number;
+  /** Who a tap on that point of the page would mean (M5-58), or null. */
+  personAt(clientX: number, clientY: number): EntityId | null;
+  /**
+   * The ground drawn there (unit direction), but no farther than a finger can still aim at: beyond
+   * that, and over the sky, the farthest known ground in view that way. Null: there is none. While
+   * neither point nor camera moves it is the same object.
+   */
+  groundAt(clientX: number, clientY: number): SurfacePoint | null;
+  /**
+   * The home that is drawn within `px` of a point of the page, itself or its sign, or below it if the
+   * point is in the sky, as far to the side; or null.
+   */
+  homeNear(clientX: number, clientY: number, px: number): SurfacePoint | null;
+  /** Whom the god's hand has, and where they are drawn instead of where the sim has them (M5-58). */
+  setInHand(held: NonNullable<PeopleFrame['inHand']> | null): void;
+  /**
+   * Moves the ground by so many CSS px while the finger is busy with something else, but by no more
+   * than `mostM` metres.
+   */
+  panCamera(dx: number, dy: number, mostM: number): void;
   /** The press that is becoming a hold (`GestureTracker.press`), for feedback; null = none. */
   readonly press: { readonly x: number; readonly y: number; readonly progress: number } | null;
   /**
@@ -476,6 +497,13 @@ const FINGER_PX = 22;
 const WARM_UP_WAIT_MS = 3000;
 /** Around the clearing of a settlement trees stand thinly out to here (metres): the huts are seen. */
 const VILLAGE_THIN_M = 75;
+/** Ground may rise so far (m) above the line of sight before what is behind it counts as hidden. */
+const SIGHT_M = 3;
+/**
+ * The hand aims no farther than so many times the height of the camera, or metres: beyond it a pixel is
+ * worth too much ground. The next place tried is nearer by `step`, down to `leastShare` of that.
+ */
+const AIM = { ranges: 5, leastM: 200, step: 0.88, leastShare: 0.2 } as const;
 /** How hard it rains under a shower of the god (M5-37): on the screen (0-1), and for insects (mm/day). */
 const SHOWER_INTENSITY = 0.8;
 const SHOWER_MM = 15;
@@ -535,6 +563,10 @@ export function createPlanetScene(
     const share = groundShare(x, y, z);
     return share > 0 ? surfaceFn(x, y, z) * share : 0;
   };
+
+  /** The ground that hides what is behind it: a rise of a few metres hides no hut and no mark. */
+  const sightGround = (x: number, y: number, z: number): number =>
+    PLANET_RADIUS + drawnSurfaceFn(x, y, z) - (SIGHT_M / PLANET_RADIUS_M) * PLANET_RADIUS;
 
   // Ground view (M3-06): the camera keeps above the ground and water, and its target rides on it.
   orbit.setSurface(drawnSurfaceFn);
@@ -623,6 +655,44 @@ export function createPlanetScene(
     if (at) hit = hitAt(at);
     onTap?.(hit, animals.id, person, story);
   };
+  let aimed: { readonly from: readonly number[]; readonly at: SurfacePoint | null } | null = null;
+  const aimAt = (clientX: number, clientY: number): SurfacePoint | null => {
+    const hit = pick(clientX, clientY);
+    const reachM = Math.max(AIM.leastM, AIM.ranges * orbit.altitudeRatio() * PLANET_RADIUS_M);
+    const perM = PLANET_RADIUS / PLANET_RADIUS_M;
+    const under = hit && { x: hit.dirX, y: hit.dirY, z: hit.dirZ };
+    if (hit && hit.t <= reachM * perM) return under;
+    // That way over the ground, from under the camera.
+    const { direction } = raycaster.ray;
+    const up = camera.position.clone().normalize();
+    const on = direction.clone().addScaledVector(up, -direction.dot(up));
+    if (on.lengthSq() === 0) return under;
+    on.normalize();
+    const p = new THREE.Vector3();
+    for (let m = reachM; m > reachM * AIM.leastShare; m *= AIM.step) {
+      const angle = m / PLANET_RADIUS_M;
+      p.copy(up).multiplyScalar(Math.cos(angle)).addScaledVector(on, Math.sin(angle));
+      if (!isRevealedIn(fogView, p.x, p.y, p.z)) continue;
+      const { x, y, z } = p;
+      p.multiplyScalar(sightGround(x, y, z) + 2 * SIGHT_M * perM);
+      if (!isBehindGround(camera.position, p, sightGround)) return { x, y, z };
+    }
+    return under;
+  };
+  const personAt = (clientX: number, clientY: number): EntityId | null => {
+    const rect = canvas.getBoundingClientRect();
+    const [x, y] = [clientX - rect.left, clientY - rect.top];
+    const size = { camera, width: rect.width, height: rect.height };
+    const near = people.pick(x, y, size, isPersonSeen);
+    if (!near) return null;
+    const t = pick(clientX, clientY)?.t;
+    const animals = wildlife.pick(x, y, t, (dx, dy, dz) => isRevealedIn(fogView, dx, dy, dz));
+    const sign = effigies.signNear(x, y);
+    return meansPerson(near.px, sign?.px ?? null, animals?.px ?? null, CAMP_TAP_PX, near.onSign)
+      ? entityId(near.id)
+      : null;
+  };
+  let inHand: NonNullable<PeopleFrame['inHand']> | null = null;
   const place = createWalkPose();
   /** Where a person is at the moment drawn, or null: gone, or under the fog. */
   const placeOf = (person: EntityId): Vec3 | null => {
@@ -636,6 +706,26 @@ export function createPlanetScene(
   };
   const clipMatrix = new THREE.Matrix4();
   const screenPlace = newScreenPlace();
+  /** Where the point `overM` metres over the ground at a direction is on the screen. */
+  const onScreen = (at: Vec3, overM: number): ScreenPlace => {
+    const { pitch, yaw } = orbit.state;
+    const lift = (overM * PLANET_RADIUS) / PLANET_RADIUS_M;
+    clipMatrix.multiplyMatrices(camera.projectionMatrix, camera.matrixWorldInverse);
+    return toScreen(
+      at,
+      PLANET_RADIUS + drawnSurfaceFn(at.x, at.y, at.z) + lift,
+      {
+        position: camera.position,
+        world: camera.matrixWorld.elements,
+        clip: clipMatrix.elements,
+        lookAt: latLonToVec3(pitch, yaw),
+        width: canvas.clientWidth,
+        height: canvas.clientHeight,
+        ground: sightGround,
+      },
+      screenPlace,
+    );
+  };
   let followed: EntityId | null = null;
   let powerUse: PowerUse | null = null;
   const input = attachOrbitInput(canvas, orbit, {
@@ -783,6 +873,7 @@ export function createPlanetScene(
       height: canvas.clientHeight,
       people: peopleView,
       whereabouts,
+      inHand,
       renderTick,
       dt: Math.min(dt, 0.25),
       budget: FRAME_TRIANGLE_BUDGET - VEGETATION_TRIANGLE_RESERVE - usedTriangles,
@@ -1173,24 +1264,7 @@ export function createPlanetScene(
     locate(target) {
       const isPerson = typeof target === 'number';
       const at = isPerson ? placeOf(target) : target;
-      if (!at) return null;
-      const lift = isPerson ? (HEAD_M * PLANET_RADIUS) / PLANET_RADIUS_M : 0;
-      const { pitch, yaw } = orbit.state;
-      const radius = PLANET_RADIUS + drawnSurfaceFn(at.x, at.y, at.z) + lift;
-      clipMatrix.multiplyMatrices(camera.projectionMatrix, camera.matrixWorldInverse);
-      return toScreen(
-        at,
-        radius,
-        {
-          position: camera.position,
-          world: camera.matrixWorld.elements,
-          clip: clipMatrix.elements,
-          lookAt: latLonToVec3(pitch, yaw),
-          width: canvas.clientWidth,
-          height: canvas.clientHeight,
-        },
-        screenPlace,
-      );
+      return at && onScreen(at, isPerson ? HEAD_M + people.airOf(target) : 0);
     },
     get heldBack() {
       return orbit.heldBack;
@@ -1259,6 +1333,40 @@ export function createPlanetScene(
       input.controller.tracker.holdDrags = use === 'stroke';
     },
     setBrush: (mark) => brush.set(mark),
+    personAt,
+    groundAt(clientX, clientY) {
+      const { x, y, z } = camera.position;
+      const q = camera.quaternion;
+      const now = [clientX, clientY, x, y, z, q.x, q.y, q.z, q.w];
+      if (!aimed || aimed.from.some((v, i) => v !== now[i])) {
+        aimed = { from: now, at: aimAt(clientX, clientY) };
+      }
+      return aimed.at;
+    },
+    homeNear(clientX, clientY, px) {
+      const rect = canvas.getBoundingClientRect();
+      const [x, y] = [clientX - rect.left, clientY - rect.top];
+      const sign = effigies.signNear(x, y);
+      if (!sign || sign.px <= px) return sign?.home ?? null;
+      const { isInSight, x: homeX, y: homeY } = onScreen(sign.home, 0);
+      if (!isInSight || Math.abs(homeX - x) > px || y > homeY + px) return null;
+      const isThere = Math.hypot(homeX - x, homeY - y) <= px;
+      return isThere || (y < homeY && !pick(clientX, clientY)) ? sign.home : null;
+    },
+    setInHand(held) {
+      inHand = held;
+    },
+    panCamera(dx, dy, mostM) {
+      const rect = canvas.getBoundingClientRect();
+      const [x, y] = [rect.left + rect.width / 2, rect.top + rect.height / 2];
+      const [a, b] = [pick(x, y), pick(x - dx, y - dy)];
+      const metres =
+        a && b
+          ? Math.hypot(a.x - b.x, a.y - b.y, a.z - b.z) * (PLANET_RADIUS_M / PLANET_RADIUS)
+          : 0;
+      const share = metres > mostM ? mostM / metres : 1;
+      input.controller.pan(x, y, dx * share, dy * share);
+    },
     setCameraStill(on) {
       input.controller.isStill = on;
     },

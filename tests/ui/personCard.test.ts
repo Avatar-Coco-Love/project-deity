@@ -1,6 +1,6 @@
 import { describe, expect, it } from 'vitest';
 import { localPlane } from '../../src/shared/localPlane';
-import { PRAYER_SIGN } from '../../src/shared/readingMarks';
+import { LOST_SIGN, PRAYER_SIGN, WAY_SIGN } from '../../src/shared/readingMarks';
 import type { EntityId, Tick } from '../../src/shared/types';
 import {
   Act,
@@ -186,7 +186,12 @@ describe('the card of a person', () => {
                 const who = person(1, { birth: NOW - age * TICKS_PER_YEAR });
                 const whereabouts = [where(1, { doing, indoors, walk })];
                 const text = line(cardOf(tapped(1), viewOf([who], { whereabouts })), 'Now')?.text;
-                expect(text).toMatch(/^[A-Z][a-z ]+, because [a-z ]+\.$/);
+                // Nobody is lost because of the hour.
+                expect(text).toMatch(
+                  act === Act.Astray
+                    ? /^Lost, and looking for the way home( in the hut)?\.$/
+                    : /^[A-Z][a-z ]+, because [a-z ]+\.$/,
+                );
                 expect(text).not.toContain('undefined');
                 texts.add(text ?? '');
               }
@@ -490,8 +495,9 @@ describe('prayers (M5-38)', () => {
   const open = (person: number, event: EventId) => ({
     ...{ event, until: NOW + 5000, person: pid(person), settlement: pid(1), need: Need.Thirst },
   });
+  const signs: unknown[] = [PRAYER_SIGN, WAY_SIGN, LOST_SIGN];
   const prayerOf = (scene: Scene, who = she) =>
-    cardOf(tapped(who.id), viewOf([she, he], scene)).lines.find((l) => l.mark === PRAYER_SIGN)
+    cardOf(tapped(who.id), viewOf([she, he], scene)).lines.find((l) => signs.includes(l.mark ?? ''))
       ?.text;
   const rain = land(3, { kind: EventKind.Rain, who: [pid(1)], numbers: [70], cause: prayed.id });
 
@@ -519,6 +525,21 @@ describe('prayers (M5-38)', () => {
       'Ana prays for rain. Rain over the village (20 faith) would help.',
     );
     expect(rows([open(1, prayed.id), open(2, eid(9))])[0]?.value).toMatch(/^Ana and Bor pray for/);
+  });
+
+  it('has a mark for each thing they ask for (M5-58)', () => {
+    const markOf = (need: Plea) => {
+      const e = land(2, {
+        ...{ kind: EventKind.Prayed, by: Author.People, at: null, who: [pid(1), pid(1)] },
+        ...{ numbers: [need], tick: NOW - 200 },
+      });
+      const p = { ...open(1, e.id), need };
+      const { lines } = cardOf(tapped(she.id), viewOf([she, he], { events: [e], prayers: [p] }));
+      return lines.find((l) => l.text.startsWith('Prays to you'))?.mark;
+    };
+    expect(markOf(Plea.Water)).toBe(PRAYER_SIGN);
+    expect(markOf(Plea.Way)).toBe(WAY_SIGN);
+    expect(markOf(Plea.Lost)).toBe(LOST_SIGN);
   });
 
   it('says what would open a way to the water (M5-40)', () => {

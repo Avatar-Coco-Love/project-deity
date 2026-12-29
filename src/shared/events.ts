@@ -107,7 +107,12 @@ export type CommandRejectionReason =
   | 'rank'
   | 'limit'
   | 'full'
-  | 'faith';
+  | 'faith'
+  /** They are nowhere to be seen (M5-58). */
+  | 'gone'
+  /** Too far from their home, or nobody finds the way there from that place (M5-58). */
+  | 'far'
+  | 'cutOff';
 
 /**
  * Something happened that people could still tell tomorrow (M5-32), for notices and effects. Not

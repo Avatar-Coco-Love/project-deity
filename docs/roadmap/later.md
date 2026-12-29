@@ -120,12 +120,6 @@ Open tasks that are not next, moved out of [ROADMAP.md](../ROADMAP.md) to keep i
   Acceptance: phone test by the owner, measured costs, tuning, tasks for phase B adjusted.
   Depends on: M5-09, M5-10, M5-51.
 
-- [ ] **M5-59 - Lift trees**
-  Goal: pull up a tree and make something of it.
-  Acceptance: a hold on a tree near the camera lifts it; set down at the store of a settlement it becomes wood there, elsewhere it lies or is put back; what was taken stays gone (a saved, capped list beside the generated plants, which never change); witnesses read it by who they are; a need "no wood" joins the registry of M5-40. Tests: picking a tree, wood gained once, caps, saves, determinism.
-  Notes: idea of the owner, 2026-12-27; "Touch what is there, call what is not" in DESIGN.md. Plants are drawn from chunk data and have no ids yet: find a stable one first. Rocks after trees. M5-49 later gives the wood a place, and M5-07 lets it speed up a building site.
-  Depends on: M5-58.
-
 - [ ] **M5-60 - The written guide**
   Goal: whoever wants to read up can.
   Acceptance: a page in the menu whose entries appear once discovered (powers, needs, signs, the three feelings), short and plain; never opens by itself; saved. Tests: what unlocks each entry, readable at 412 x 860.
@@ -206,7 +200,7 @@ Open tasks that are not next, moved out of [ROADMAP.md](../ROADMAP.md) to keep i
 - [ ] **M5-18 - The hand: lift, place and throw**
   Goal: pick people up and decide what happens.
   Acceptance: hold on a person lifts, as described in DESIGN.md, and never conflicts with holding on land, which opens the ring of powers (M5-55; today a person counts as the ground they stand on); gentle set-down, job by workplace, throw with sim-computed flight and landing (damage, drowning, swimming home); children cannot be thrown; commands are plain data. Tests: gesture arbitration, deterministic flight, landing outcomes, child rule enforced in the sim.
-  Notes: lifting and setting down gently are M5-58, trees M5-59.
+  Notes: lifting and setting down gently are M5-58, trees M5-59. From M5-58: whoever adds a death that can meet somebody who is lost must end `Settlement.lost` with it, or `readLost` refuses the save. Somebody carried in or behind a hut is hidden by it.
   Depends on: M5-12, M5-15, M5-58.
 
 - [ ] **M5-19 - Altar and sacrifice**
