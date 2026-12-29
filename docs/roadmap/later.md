@@ -237,6 +237,12 @@ Open tasks that are not next, moved out of [ROADMAP.md](../ROADMAP.md) to keep i
   Owner, 2026-12-29: art shows real events of the chronicle, as in Dwarf Fortress.
   Depends on: M5-13, M5-15.
 
+- [ ] **M5-79 - The camp fire's light up close**
+  Goal: zooming in and out on a fire at night looks right.
+  Acceptance: the pool of light stays round the fire from 120 m to the nearest view, at any tilt and heading, with no hard edge; flame and stones stay readable close up; the halo is not cut by the ground. Tests: the projection as a GLSL function run by `tests/render/glslEval.ts` for a tilted camera at 35, 16 and 8 m (`w` is the view depth, corners behind the camera keep `w < 0`).
+  Notes: seen by the owner on a phone, reproduced 2026-12-29. Cause: `GLOW_VERTEX` in `src/render/buildings.ts` divides by `c.w` itself and outputs `w = 1`, and moves corners behind the camera to (2,2,2); right for a flat sprite, wrong for the tilted 14 m pool, which slides off below 35 m and is gone below about 14 m. Fix: `gl_Position = vec4(c.xy + position.xy * iPos.w / uHalfViewport * c.w, near.z / iGlow.y, c.w)` without the `c.w <= 0.0` test. Tried: it holds from 120 to 8 m, but then the depth lift `max(0.5, 1 - 4/d)` meets the near plane at 8 m (a floor of 0.85 for the pool helped), and pool and halo together are too bright below 25 m. The halo cut at 16-24 m is a second fault, probably that same lift. The beacon of an effigy uses a flat sprite and should be fine (not looked at).
+  Depends on: M5-31.
+
 ### Animals, effigies and borrowed ideas (2026-12-29)
 Design: "Animals, effigies and what we borrow" in DESIGN.md. The order against the phases above is set when Phase A is reviewed.
 
