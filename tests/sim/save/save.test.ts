@@ -1,5 +1,6 @@
 import { describe, expect, it } from 'vitest';
 import { TIME_SPEEDS } from '../../../src/shared/commands';
+import { GUIDE_STEPS, NEW_GUIDANCE } from '../../../src/shared/guidance';
 import { latLonToVec3 } from '../../../src/shared/cubeSphere';
 import { PLANET_RADIUS_M } from '../../../src/shared/scale';
 import type { EntityId, SurfacePoint } from '../../../src/shared/types';
@@ -52,6 +53,7 @@ import { saveV6 } from './v6';
 import { saveV7 } from './v7';
 import { saveV8 } from './v8';
 import { saveV10 } from './v10';
+import { saveV11 } from './v11';
 import { saveV9 } from './v9';
 import { sharedPlanet } from '../../support/sharedPlanet';
 
@@ -79,6 +81,8 @@ function plain(wet = Infinity): SimWorld {
 // eslint-disable-next-line @typescript-eslint/no-explicit-any
 type Mutable = Record<string, any>;
 
+/** What a world gets that was played before version 12 (M5-45): nobody is taught it again. */
+const knowsAll = { guidance: { done: GUIDE_STEPS, isWonSeen: true } };
 const noEdits = new Float64Array(0);
 const noBeliefs = new Int32Array(0);
 /** What a save from before version 8 gets (M5-37). */
@@ -96,6 +100,7 @@ const theirs = (settlement: object) => ({
 const underGod = (save: Record<string, unknown>) => ({
   settlements: (save['settlements'] as object[]).map((s) => ({ ...s, ...theirs(s) })),
   believer: null,
+  ...knowsAll,
 });
 /** What a save from before version 7 gets (M5-36). */
 const underSky = (save: Record<string, unknown>) => ({
@@ -105,6 +110,7 @@ const underSky = (save: Record<string, unknown>) => ({
     ...theirs(s),
   })),
   believer: null,
+  ...knowsAll,
   weather: null,
   ...noMiracles,
 });
@@ -369,6 +375,8 @@ describe('versions', () => {
       weather: null,
       ...noMiracles,
       believer: null,
+      // Nothing was won here, as there was nobody to win.
+      guidance: { done: GUIDE_STEPS, isWonSeen: false },
     });
     const view = resume(save).getView();
     expect(view).toMatchObject({ seed: 'atlantis', tick: 34567, timeSpeed: 10 });
@@ -641,6 +649,41 @@ describe('versions', () => {
     expect(news).toEqual([]);
     const again = resume(stored(captureSave({ view: sim.getView(), camera })));
     expect(state(again.getView())).toEqual(state(sim.getView()));
+  });
+
+  it('keeps everything in a save of version 11; its player knows it all but the winning (M5-45)', () => {
+    const v11 = saveV11();
+    const save = stored(v11);
+    const guidance = { done: GUIDE_STEPS, isWonSeen: false };
+    expect(save).toEqual({ ...v11, guidance, version: SAVE_VERSION });
+    const sim = resume(save);
+    expect(sim.getView().believer).toBe(59);
+    for (let i = 0; i < 1000; i++) sim.tick();
+    const again = stored(captureSave({ view: sim.getView(), camera, guidance: save.guidance }));
+    expect(again.guidance).toEqual(guidance);
+    expect(state(resume(again).getView())).toEqual(state(sim.getView()));
+    // One that was won before there was a word for it.
+    const [village] = v11['settlements'] as object[];
+    const won = stored({ ...v11, settlements: [{ ...village, won: v11['tick'] }] });
+    expect(won.guidance.isWonSeen).toBe(true);
+    // One nobody has been in yet begins like a new one.
+    const now = Object.entries(newWorldSave(7));
+    const unopened = Object.fromEntries(now.filter(([key]) => key !== 'guidance'));
+    expect(stored({ ...unopened, version: 11 }).guidance).toEqual(NEW_GUIDANCE);
+  });
+
+  it('keeps what the player has done of the first minutes (M5-45)', () => {
+    const view = played().getView();
+    const guidance = { done: ['look', 'help'], isWonSeen: true } as const;
+    const save = stored(captureSave({ view, camera, guidance }));
+    expect(save.guidance).toEqual(guidance);
+    expect(sameSave({ view, camera, guidance }, { view, camera, guidance })).toBe(true);
+    expect(sameSave({ view, camera, guidance }, { view, camera })).toBe(false);
+    expect(newWorldSave(7).guidance).toEqual(NEW_GUIDANCE);
+    for (const bad of [undefined, 'all', { done: ['dance'], isWonSeen: false }, { done: [] }]) {
+      // It is not worth a world, and whoever has begun one is not taught again.
+      expect(stored({ ...save, guidance: bad }).guidance.done).toEqual(GUIDE_STEPS);
+    }
   });
 
   it('a world of version 9 that nobody has opened yet begins like a new one (M5-39)', () => {

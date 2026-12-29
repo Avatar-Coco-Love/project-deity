@@ -37,6 +37,7 @@ import {
   withoutBeliefs,
 } from '../people';
 import { type Rank, type WorldRules, isRank, readRules } from '../rank';
+import { GUIDE_STEPS, type Guidance, NEW_GUIDANCE, readGuidance } from '../../shared/guidance';
 import { type Settlement, readSettlements, recordOf } from '../settlements';
 import { type SavedPrayer, type Worship, readPrayers, readWorships } from '../worship';
 import { DEFAULT_WEATHER_PARAMS } from '../weather/params';
@@ -102,6 +103,11 @@ export interface SaveData {
    * level 0, which are of straw.
    */
   readonly believer: EntityId | null;
+  /**
+   * Since version 12 (M5-45): what the player was told of the first minutes; like the camera beside
+   * the sim's state.
+   */
+  readonly guidance: Guidance;
   readonly camera?: SavedCamera;
 }
 
@@ -109,6 +115,8 @@ export interface SaveData {
 export interface SaveSource {
   readonly view: SimView;
   readonly camera: SavedCamera | null;
+  /** None: a player who has yet to be told anything. */
+  readonly guidance?: Guidance;
 }
 
 /** Whether saves of both would be the same. Compares references and a few numbers: free. */
@@ -136,6 +144,7 @@ export function sameSave(a: SaveSource, b: SaveSource): boolean {
     v.whereabouts === w.whereabouts &&
     v.chronicle === w.chronicle &&
     v.nextIds === w.nextIds &&
+    (a.guidance ?? NEW_GUIDANCE) === (b.guidance ?? NEW_GUIDANCE) &&
     c?.lat === d?.lat &&
     c?.lon === d?.lon &&
     c?.distance === d?.distance &&
@@ -145,7 +154,7 @@ export function sameSave(a: SaveSource, b: SaveSource): boolean {
 }
 
 /** The save of a moment of the game. It shares the view's (immutable) arrays. */
-export function captureSave({ view, camera }: SaveSource): SaveData {
+export function captureSave({ view, camera, guidance = NEW_GUIDANCE }: SaveSource): SaveData {
   if (!view.fog) throw new RangeError('a world without fog of war is not saved');
   return {
     version: SAVE_VERSION,
@@ -171,6 +180,7 @@ export function captureSave({ view, camera }: SaveSource): SaveData {
     rank: view.rank,
     rules: view.rules,
     believer: view.believer,
+    guidance,
     ...(camera ? { camera } : {}),
   };
 }
@@ -406,6 +416,8 @@ export function readSave(raw: unknown): SaveReading {
           s['believer'] === null
             ? null
             : entityId(whole(s['believer'], 1, nextIds.person - 1, 'believer')),
+        // Not worth a world: whoever comes back to it has begun it.
+        guidance: readGuidance(s['guidance']) ?? { done: GUIDE_STEPS, isWonSeen: false },
         ...(camera ? { camera } : {}),
       },
     };

@@ -3,7 +3,7 @@ Part of the [architecture index](../ARCHITECTURE.md). A section named in quotes 
 
 **Interfaces** (stable: a change updates this list in the same PR):
 - LOD: `LodSelector.select(view) -> LodSelection`, `ChunkLod.update(view) -> ChunkLodStats` (see "Quadtree LOD")
-- `PlanetScene` (`render/planetScene.ts`, `createPlanetScene(canvas, options)`): the only way into the renderer; `main.ts` passes it views every frame (`setTime`, `limitZoom`, `setPlanet`, `setFog`, `setEffigies`, `setTerrainEdits`, `setWeather`, `setOpeningSky`, `setWildlife`, `setOverlay`) and the player's `setQuality('low' | 'high')`, and moves the camera (`setCameraSettings`, `flyTo({ rangeM?, heading? })`, `follow(person | null)`, `canFollow(person)`, `setCameraStill(on)`; to read: `heading`, `followed`); it hands back taps and frame callbacks (see "Rendering and camera")
+- `PlanetScene` (`render/planetScene.ts`, `createPlanetScene(canvas, options)`): the only way into the renderer; `main.ts` passes it views every frame (`setTime`, `limitZoom`, `setPlanet`, `setFog`, `setEffigies`, `setTerrainEdits`, `setWeather`, `setOpeningSky`, `setWildlife`, `setOverlay`) and the player's `setQuality('low' | 'high')`, and moves the camera (`setCameraSettings`, `flyTo({ rangeM?, heading? })`, `follow(person | null)`, `canFollow(person)`, `setCameraStill(on)`; to read: `heading`, `followed`, `heldBack`, `placeOf(person) -> SurfacePoint | null` (null: gone or under the fog) and `locate(person or place) -> ScreenPlace | null`, where on the screen something is); it hands back taps and frame callbacks (see "Rendering and camera")
 - `Input`: emits camera and tap/hold intents; no game logic. Implemented by `attachOrbitInput(element, orbit, { onIntent, placeAt }) -> { update(dt, now), detach() }`; intents are the `GestureIntent` union in `render/gestures.ts` (see "Rendering and camera")
 
 ## Rendering and camera (`src/render`)
@@ -101,3 +101,30 @@ Part of the [architecture index](../ARCHITECTURE.md). A section named in quotes 
   - Views in, each called every frame or on change: `setPlanet(view, detail?)`, `setTime(tick)`, `setWeather`, `setOpeningSky(on)` (M4-08), `setWildlife`, `setFog`, `setEffigies`, `setTerrainEdits`, `setOverlay(spec, live?)`; marks: `setMarker`, `setEffigyMark`, `setBrush`; also `setCamera(state)`, `setPowerUse('stroke' | 'place' | null)`, `setSunDirection(dir)`, `setRiverRise(metres)`, `showTerrain()`, `dispose()`.
   - Reads: `terrain` (the noise terrain until `setPlanet`, then the planet-aware one), `pick(clientX, clientY)`, `snapToSurface(hit)`, `cameraState`, `viewCenter`, `skyClearing`, `press` (the hold in progress), `settled`, `perf`, `debug`.
   - Each frame: `beforeFrame`, `input.update(dt, now)`, `orbit.update(dt)`, `uniforms.setGround(...)`, `planet.update(camera, canvas.clientHeight, terrainLeafCap(orbit.groundBlend()))` (only once the planet-aware terrain is set), the layers, the sky quad (`updateSkyCamera`), render, `onFrame`.
+
+## The first minutes (M5-45, `src/ui`)
+One line at a time tells a new player what they could do next, always about the believer by name. There is no tutorial and nothing has to be done.
+
+**Interfaces**
+- `GuideFlow` (`guideFlow.ts`, pure): `new GuideFlow(saved)`, `update(view, { nowMs, isOn, isLineShown, card, canSee })` every frame; to read `line { step, text, target, powers } | null` and `saved`; `finish(step)` for what the view cannot show (the speed), `covers(event, view, isOn)` for notices that would say the same, `storyOf(person)`, `wonSeen()`. `wonVillage(view, guidance)` is the settlement whose winning the player has not seen. All sentences are in `guideText.ts` (at most 120 characters).
+- `toScreen(place, radius, camera, out)` (`render/onScreen.ts`, pure): where a place is seen, whether it is (frame and horizon), and the way to it on the screen. `pointAt(place, area, width, height)` (`pointer.ts`, pure): mark or arrow, and where.
+- `wayToBeliever(view, placeOf)`, `createHintSetting()`, `LimitNote`, `createWonCard`, `createBelieverButton`, `createPointer`.
+
+**The steps**, in the order they are asked for. Each is noted whenever it happens, also early or while hints are off, and is never asked for again.
+| Step | Done when |
+|---|---|
+| `look` | the card of the believer was open |
+| `prayer` | the line or their card with the open prayer could be read for 6 s, or the need is over |
+| `help` | an event answers the need: `Rain` or `WayOpened`, by the god or by nature, never one dab. The line then says which it was, for 6 s |
+| `word` | the player opened a story that somebody was told, or the card of somebody who was told one |
+| `time` | the player changed the speed, whenever |
+
+- **Help reads the record, not the prayer**: a prayer that went unanswered leaves the line, which says that they still need help. If the need went without an event, it says so and praises nobody. While rain falls and is not over there is no line.
+- **The word** waits for a real listener who is outdoors, in sight and heard it from somebody; who had it from the believer goes first. Everybody who saw the rain needs no telling, so the first one comes 1 to 2 minutes after it at 1x, and the line says what to watch for until then. It stays with the one it has named.
+- **What is pointed at**: the believer, the place that `prayedFor(need).place` names, the listener. In view a mark stands over it; else an arrow stands at the edge, clear of the controls and of the line, and a tap on it flies there. Both are placed after the camera of the frame, by transform only. Powers that would help are lit in fan and ring (`PowerOffer.isCalled`), the hand while it is closed, and the clock in its own step.
+- **The line has the lowest rank** among what stands at the bottom: a prompt, a notice or an open panel hides it, and time spent hidden does not count as read.
+- **Back to the believer**: the button beside the menu, at any time, with a power on, with hints off. It ends 25 m from them; if nobody sees them it goes to their home, and once they are dead to the effigy they raised, each with a sentence. It is not shown in a world without a believer.
+- **The village is won**: a card that names it, how many they are and what they feel most. It waits for a power or a held place to be let go, stays until it is answered, comes again after loading until then, and never after. Hints have no part in it.
+- **Why the camera rises no higher** is said to whoever goes on zooming out at the limit (`heldBack`, `LIMIT_NOTE`), for 5 s and at most once a minute.
+- **The switch** is in the menu ("Hints"), kept on the device and not in the world. Worlds without a believer have no hints.
+- **Cost**: 0.3 to 0.6 us per frame for the guide, less than 0.1 ms for the pointer on the VM with software drawing (one matrix product and one transform).

@@ -35,6 +35,8 @@ export interface PrayedFor {
   readonly miracles: readonly MiracleKind[];
   /** Where they would (M5-40); null: nowhere now. */
   readonly place: (s: Pick<SettlementView, 'home' | 'cutOff'>) => SurfacePoint | null;
+  /** Whether they lack it still, though help may be on its way (M5-45). */
+  readonly isThere: (s: Pick<SettlementView, 'sky' | 'cutOff'>) => boolean;
   /** Whether help can come and is not coming already. */
   readonly isOpen: (s: Pick<SettlementView, 'sky' | 'cutOff'>) => boolean;
   /** All of them are running short: they ask for it when they pray. */
@@ -52,6 +54,7 @@ export const PRAYED_FOR: readonly PrayedFor[] = [
     need: Plea.Water,
     miracles: ['rain'],
     place: ({ home }) => home,
+    isThere: ({ sky }) => sky.dry !== null,
     isOpen: ({ sky }) => sky.dry !== null && sky.rain === null && sky.storm === null,
     // Whoever prays alone asks for it as long as the spell lasts (M5-40).
     isShort: ({ stores, won }) =>
@@ -64,6 +67,7 @@ export const PRAYED_FOR: readonly PrayedFor[] = [
     need: Plea.Way,
     miracles: ['lowerLand', 'raiseLand'],
     place: ({ cutOff }) => cutOff?.at ?? null,
+    isThere: ({ cutOff }) => cutOff !== null,
     isOpen: ({ cutOff }) => cutOff !== null,
     // As long as it lasts, whatever is in the store: every jar costs them an hour.
     isShort: () => true,

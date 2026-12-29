@@ -85,7 +85,10 @@ export function createRingControl(
       const key =
         at && items
           ? items
-              .map(({ offer: o, isOver }) => `${o.power.id} ${o.cost} ${o.isAffordable} ${isOver}`)
+              .map(
+                ({ offer: o, isOver }) =>
+                  `${o.power.id} ${o.cost} ${o.isAffordable} ${o.isCalled} ${isOver}`,
+              )
               .concat(`${at.x} ${at.y}`)
               .join()
           : '';

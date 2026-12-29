@@ -413,3 +413,12 @@ Record decisions here as they are made. Format: `YYYY-MM-DD - decision - reason`
 - 2026-12-29 - M5-40 balance is tuned on some seeds and shown on others that are played once - the first table was of the seeds it was tuned on, and fresh ones were clearly worse.
 - 2026-12-29 - M5-40 whoever prays at the effigy lets meals wait - in a village without water the believer missed the one hour of the day that counts.
 - 2026-12-29 - M5-40 a world opens only where it is day and stays so for two hours - three of 100 seeds began at night and more at dusk, as the search for a cut-off way went on to sites on the dark side.
+- 2026-12-29 - M5-45 hints are a list of steps noted when they happen, saved with the world - so doing something early skips it, and a saved world is never taught twice.
+- 2026-12-29 - M5-45 the switch for hints belongs to the device, and what is done is noted while they are off - who switches them on again goes on where the world is.
+- 2026-12-29 - M5-45 help counts when the need is over, by the god or by nature, and the line says which - praise for rain that fell by itself would teach the wrong thing.
+- 2026-12-29 - M5-45 the hints read the record and not the open prayer - a prayer that nobody answered would else take the most important step with it.
+- 2026-12-29 - M5-45 the step about rumour points only at somebody who really heard a story - most people saw the first rain themselves, so it waits a minute or two.
+- 2026-12-29 - M5-45 the way back to the believer is a button beside the menu - the corner at the hand is full while a power is on, and cards lie over it.
+- 2026-12-29 - M5-45 the winning of the village is a card that waits for an answer and is remembered as unseen until then - it happens once in a world, and phones close pages at any time.
+- 2026-12-29 - M5-45 worlds from before get no hints - nobody can tell what their player knows, and an explanation nobody needs is worse than a missing one.
+- 2026-12-29 - M5-45 why the camera stops is said only to who goes on pushing, once a minute at most - at the limit is where a player of the first hour nearly always is.

@@ -109,6 +109,7 @@ import {
 import { type AmbientStats, createAmbientLayer } from './ambient/layer';
 import { createWorld } from '../world/worldQuery';
 import { createSurfaceSample, drawnWaterKind } from '../world/chunkSurface';
+import { type ScreenPlace, newScreenPlace, toScreen } from './onScreen';
 import {
   createPointing,
   type HoldPlace,
@@ -121,6 +122,9 @@ import { CHUNK_SEASON_RAIN_FIELD } from '../world/terrainChunk';
 
 /** Planet radius in world units. Terrain heights are relative to radius 1, so they scale with it. */
 export const PLANET_RADIUS = 1;
+
+/** So high over the ground is the head of a person (metres), for what points at them. */
+const HEAD_M = 1.9;
 
 /** How a power is used with one finger (M5-54): drawn over the land, or put on a tapped place. */
 export type PowerUse = 'stroke' | 'place';
@@ -264,8 +268,21 @@ export interface PlanetScene {
   follow(person: EntityId | null): void;
   /** Whom the camera follows. */
   readonly followed: EntityId | null;
+  /** Where they are at the moment drawn (unit direction); null: gone, or under the fog. */
+  placeOf(person: EntityId): SurfacePoint | null;
   /** Whether it is known where they are. */
   canFollow(person: EntityId): boolean;
+  /**
+   * Where a person (their head) or a place on the ground is on the screen (M5-45), or which way it
+   * lies; null: nobody knows where they are. The object is written anew by the next call. Ask in
+   * `onFrame`, once the camera of the frame is set.
+   */
+  locate(target: EntityId | SurfacePoint): ScreenPlace | null;
+  /**
+   * How much the player has tried to rise above the limit so far (M5-45), in steps of e: it only
+   * grows.
+   */
+  readonly heldBack: number;
   /** The press that is becoming a hold (`GestureTracker.press`), for feedback; null = none. */
   readonly press: { readonly x: number; readonly y: number; readonly progress: number } | null;
   /**
@@ -617,6 +634,8 @@ export function createPlanetScene(
     const { x, y, z } = at ?? place;
     return isRevealedIn(fogView, x, y, z) ? { x, y, z } : null;
   };
+  const clipMatrix = new THREE.Matrix4();
+  const screenPlace = newScreenPlace();
   let followed: EntityId | null = null;
   let powerUse: PowerUse | null = null;
   const input = attachOrbitInput(canvas, orbit, {
@@ -1149,7 +1168,33 @@ export function createPlanetScene(
     get followed() {
       return input.controller.following ? followed : null;
     },
+    placeOf,
     canFollow: (person) => placeOf(person) !== null,
+    locate(target) {
+      const isPerson = typeof target === 'number';
+      const at = isPerson ? placeOf(target) : target;
+      if (!at) return null;
+      const lift = isPerson ? (HEAD_M * PLANET_RADIUS) / PLANET_RADIUS_M : 0;
+      const { pitch, yaw } = orbit.state;
+      const radius = PLANET_RADIUS + drawnSurfaceFn(at.x, at.y, at.z) + lift;
+      clipMatrix.multiplyMatrices(camera.projectionMatrix, camera.matrixWorldInverse);
+      return toScreen(
+        at,
+        radius,
+        {
+          position: camera.position,
+          world: camera.matrixWorld.elements,
+          clip: clipMatrix.elements,
+          lookAt: latLonToVec3(pitch, yaw),
+          width: canvas.clientWidth,
+          height: canvas.clientHeight,
+        },
+        screenPlace,
+      );
+    },
+    get heldBack() {
+      return orbit.heldBack;
+    },
     setCamera(state) {
       input.controller.stop();
       orbit.state = { ...orbit.state, ...state };

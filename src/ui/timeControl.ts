@@ -10,6 +10,7 @@ import type { DeveloperView } from './developerMode';
 import {
   BOTTOM_ROW_PX,
   BUTTON_STYLE,
+  CALLED_SHADOW,
   GLASS_STYLE,
   GOLD,
   HUD_FONT,
@@ -34,6 +35,8 @@ export interface TimeControl {
    * (frame time) throttles the text to {@link TIME_TEXT_REFRESH_MS}; the speed shows at once.
    */
   update(tick: number, speed: TimeSpeed, lat: number, lon: number, nowMs: number): void;
+  /** The guidance speaks of the clock (M5-45): it glows. */
+  setCalled(isCalled: boolean): void;
   dispose(): void;
 }
 
@@ -177,6 +180,7 @@ export function createTimeControl(options: TimeControlOptions, corner: HTMLEleme
   let lastText = -Infinity;
 
   let developer = false;
+  let shownCalled = false;
   const unwatch = options.developer.watch((on) => {
     const offered: readonly TimeSpeed[] = on ? TIME_SPEEDS : PLAYER_TIME_SPEEDS;
     speeds.replaceChildren(...[...buttons].filter(([s]) => offered.includes(s)).map(([, b]) => b));
@@ -212,6 +216,11 @@ export function createTimeControl(options: TimeControlOptions, corner: HTMLEleme
           b.style.color = on ? ON_COLOR : 'inherit';
         }
       }
+    },
+    setCalled(isCalled) {
+      if (isCalled === shownCalled) return;
+      shownCalled = isCalled;
+      button.style.boxShadow = isCalled ? CALLED_SHADOW : GLASS_STYLE.boxShadow;
     },
     dispose() {
       unwatch();

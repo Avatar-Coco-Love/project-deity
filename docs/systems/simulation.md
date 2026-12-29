@@ -63,7 +63,7 @@ How a world begins that nobody has seen. Pure functions of planet, seed and firs
 - `OPENINGS: OpeningInfo[] { id, plan }`, the registry; the first is what a new world gets. `planOpening({ world, seed, tick }, id?) -> OpeningPlan | null`; null: the planet has no place for it, and the player raises the first effigy as in M4-02 ("Opening" in [god-powers](god-powers.md)).
 - `OpeningPlan { opening, effigy { position, tick }, place, founded, group, believer, plea, faith }`: plain data. `Sim.begin(plan)` puts it into an empty world that has its planet, and throws in any other.
 - `START_NEEDS: StartNeed[] { plea, share, find(search) -> StartPlace | null }`, the needs a village can start with; every power that can ease something may add one (M5-58: someone lost). `StartPlace { home, sky, dryUntil, cutOff, waterDays, dab }`; `dab` is the one dab of land that would open the way.
-- `SimView.believer` (id, or null in worlds from before), `SettlementView.won` / `controlled` / `cutOff`, and the event `VillageWon { settlementId, tick }`, sent once: what M5-45 hangs its hints on. Nothing is shown for it yet.
+- `SimView.believer` (id, or null in worlds from before), `SettlementView.won` / `controlled` / `cutOff`, and the event `VillageWon { settlementId, tick }`, sent once. What the player is shown of it: "The first minutes" in [rendering](rendering.md).
 - Numbers in `OPENING` (`params.ts`).
 
 **The lone believer.** A village of 30 to 42 people, there since tick 0, and one of straw outside it.
