@@ -9,6 +9,7 @@
  */
 
 import { hexToLinearRgb } from '../../world/biomes';
+import type { HullOf } from '../shadowShapes';
 import type {
   AnimalLook,
   AnimalShape,
@@ -394,6 +395,20 @@ export function buildMeshTable(plan: BodyPlan, looks: readonly AnimalLook[]): Me
     rows,
     texels,
     pivots: meshes.map((m) => m.pivot),
+  };
+}
+
+/** What an animal is in the shadow map (M3-32): its body with the tail, its head, legs or wings. */
+export function animalHull(plan: BodyPlan): HullOf {
+  return (place) => {
+    const part = Math.floor((place[3] as number) + 0.1);
+    if (plan === 'bird') {
+      return part === PART.Wing
+        ? { hull: (place[2] as number) > 0 ? 'left' : 'right', corners: 3 }
+        : { hull: 'body', corners: 5 };
+    }
+    if (part === PART.Body || part === PART.Tail) return { hull: 'body', corners: 6 };
+    return { hull: String(part), corners: part === PART.Head ? 4 : 3 };
   };
 }
 

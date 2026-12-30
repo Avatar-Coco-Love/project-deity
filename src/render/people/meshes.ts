@@ -3,6 +3,7 @@
  * is one draw call and everyone far another. See docs/ARCHITECTURE.md, "People rendering".
  */
 
+import { type ShapeTable, coarseTable } from '../shadowShapes';
 import {
   PERSON_LOOKS,
   PERSON_PART,
@@ -90,4 +91,12 @@ export function peopleMeshes(far: boolean): PeopleMeshes {
     }
   });
   return { vertexCount, rows, texels, pivots, swing, legs, tops };
+}
+
+/**
+ * People in the shadow map (M3-32), 12 triangles: its texels are as wide as an arm, so one hull over all
+ * of them does, that walks as they do.
+ */
+export function personShape(meshes: PeopleMeshes): ShapeTable {
+  return coarseTable(meshes, () => ({ hull: '', corners: 8 }));
 }

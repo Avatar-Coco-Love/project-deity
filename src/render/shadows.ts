@@ -10,26 +10,27 @@ import type { Vec3 } from '../shared/math';
 import { PLANET_RADIUS_M } from '../shared/scale';
 import { glslFloat as f } from './atmosphere';
 import { FOG_GLSL } from './fog';
-import { type InstanceAttributeSpec, InstancePool, approach } from './instancing';
+import { type InstanceAttributeSpec, InstancePool } from './instancing';
 import type { PlanetUniforms } from './planetMaterials';
 import { QUALITY_DEFINE } from './quality';
 import {
   BLOB_GLSL,
   BLOB_TRIANGLES,
-  blobBudget,
   SHADOW_CAST_FRAGMENT,
   SHADOW_DEFINE,
   SHADOW_MAP_SIZE,
   SHADOW_PLACE_GLSL,
+  SHADOW_TRIANGLES,
   blobDarkness,
   blobDrawn,
+  easeReach,
   lightAxes,
-  shadowBudget,
   shadowExtent,
   shadowRings,
   shadowStrength,
   snapShadowCentre,
 } from './shadowFormulas';
+import type { ShapeTable } from './shadowShapes';
 
 /** The uniforms of `SHADOW_GLSL` and `SHADOW_PLACE_GLSL`, for every material that takes or throws shadows. */
 export function shadowUniforms({
@@ -42,17 +43,32 @@ export function shadowUniforms({
   return { uShadowMap, uShadowAt, uShadowView, uShadow };
 }
 
-/** The material that draws the shadow of what `visible` draws: the same vertex shader and uniforms. */
-export function shadowMaterial(visible: THREE.ShaderMaterial): THREE.ShaderMaterial {
+const shapeTexture = ({ texels, vertexCount, rows }: ShapeTable): THREE.DataTexture => {
+  const t = new THREE.DataTexture(texels, vertexCount, 2 * rows, THREE.RGBAFormat, THREE.FloatType);
+  t.needsUpdate = true;
+  return t;
+};
+
+/**
+ * The material that draws the shadow of what `visible` draws: the same vertex shader and uniforms, but
+ * with the vertices of `shape` in place of its table, if there is one.
+ */
+export function shadowMaterial(
+  visible: THREE.ShaderMaterial,
+  shape: ShapeTable | null = null,
+): THREE.ShaderMaterial {
   const defines = Object.entries(visible.defines ?? {}).filter(([k]) => k !== QUALITY_DEFINE);
-  return new THREE.ShaderMaterial({
+  const table = shape && shapeTexture(shape);
+  const material = new THREE.ShaderMaterial({
     name: `${visible.name}-shadow`,
     defines: { ...Object.fromEntries(defines), [SHADOW_DEFINE]: '' },
-    uniforms: visible.uniforms,
+    uniforms: table ? { ...visible.uniforms, uMesh: { value: table } } : visible.uniforms,
     vertexShader: visible.vertexShader,
     fragmentShader: SHADOW_CAST_FRAGMENT,
     side: THREE.DoubleSide,
   });
+  if (table) material.userData.table = table;
+  return material;
 }
 
 /** Numbers per thing in {@link ShadowCaster.places}. */
@@ -75,7 +91,11 @@ export interface DrawnCasterOptions {
   readonly name: string;
   /** The pools on screen; their `iPos` is metres from the camera and the size. */
   readonly from: readonly InstancePool[];
-  readonly geometry: THREE.BufferGeometry;
+  /**
+   * Its shape in the map, asked for once there are shadows: `low` does not work it out. With a `table`,
+   * which takes the place of the `uMesh` of the material, the numbers of its vertices.
+   */
+  readonly shape: () => { readonly geometry: THREE.BufferGeometry; readonly table?: ShapeTable };
   readonly material: THREE.ShaderMaterial;
   readonly attributes: readonly InstanceAttributeSpec[];
   readonly isShown: () => boolean;
@@ -89,18 +109,22 @@ export interface DrawnCasterOptions {
 export function drawnCaster(options: DrawnCasterOptions, radius: number): ShadowCaster {
   const { from, attributes, whole } = options;
   const toWorld = radius / PLANET_RADIUS_M;
-  const pool = new InstancePool({
-    name: options.name,
-    geometry: options.geometry,
-    material: shadowMaterial(options.material),
-    attributes,
-    capacity: 32,
-  });
-  pool.begin();
-  pool.end();
+  let made: InstancePool | null = null;
+  const make = (): InstancePool => {
+    const { geometry, table } = options.shape();
+    const pool = new InstancePool({
+      ...{ name: options.name, geometry, attributes, capacity: 32 },
+      material: shadowMaterial(options.material, table),
+    });
+    pool.begin();
+    pool.end();
+    return pool;
+  };
   let places = new Float64Array(PLACE_STRIDE * 64);
   return {
-    pool,
+    get pool() {
+      return (made ??= make());
+    },
     get places() {
       return places;
     },
@@ -124,6 +148,7 @@ export function drawnCaster(options: DrawnCasterOptions, radius: number): Shadow
     take(i) {
       let k = i;
       const p = from.find((q) => k < q.count || ((k -= q.count), false)) as InstancePool;
+      const pool = this.pool;
       const to = pool.reserve(1);
       for (const { name, itemSize } of attributes) {
         const source = p.array(name);
@@ -190,17 +215,18 @@ export interface ShadowStats {
   readonly triangles: number;
   readonly drawCalls: number;
   readonly blobs: number;
-  /** Triangles they may use, map and blobs together. */
-  readonly budget: number;
+  /** Triangles that were over for them. */
+  readonly left: number;
   /** How far from the target they reach, and half the side of the map (metres). */
   readonly reachM: number;
+  readonly blobReachM: number;
   readonly extentM: number;
   readonly updateMs: number;
 }
 
 const NO_STATS: ShadowStats = {
   ...{ strength: 0, casters: 0, triangles: 0, drawCalls: 0, blobs: 0 },
-  ...{ budget: 0, reachM: 0, extentM: 0, updateMs: 0 },
+  ...{ left: 0, reachM: 0, blobReachM: 0, extentM: 0, updateMs: 0 },
 };
 
 /** One frame, for {@link ShadowLayer.update}. */
@@ -232,8 +258,12 @@ export interface ShadowLayer {
 
 /** How far beyond the map's half-side things get blobs. */
 const BLOB_REACH = 2;
-/** Time constant (s) with which the reach follows what the budget allows. */
-const REACH_TAU_S = 0.4;
+/** How far toward the sun the choice is made at most (metres). */
+const ASIDE_M = 16;
+/** What the shadow map covers beyond the last shadow that may be seen in it. */
+const MAP_ROOM = 0.98;
+/** Share of their triangles they aim at: on the way there things come and go. */
+const AIM = 0.94;
 /** Room before and behind the ground in the map (metres), for what is higher or lower. */
 const DEPTH_ROOM_M = 90;
 
@@ -259,6 +289,8 @@ export function createShadowLayer(options: {
   const toWorld = radius / PLANET_RADIUS_M;
   const scene = new THREE.Scene();
   scene.matrixWorldAutoUpdate = false;
+  const distanceM = (a: Vec3, b: Vec3): number =>
+    Math.hypot(a.x - b.x, a.y - b.y, a.z - b.z) / toWorld;
   let map: THREE.WebGLRenderTarget | null = null;
 
   const quad = new THREE.BufferGeometry();
@@ -299,7 +331,7 @@ export function createShadowLayer(options: {
 
   let strength = 0;
   let extentM = 0;
-  let budget = 0;
+  /** How far things are in the map, and blobs beyond it (metres from the middle of the choice). */
   let reachM = NaN;
   let blobReachM = NaN;
   let centre: Vec3 | null = null;
@@ -333,12 +365,16 @@ export function createShadowLayer(options: {
     strength = shared.uShadow.value.x = 0;
     blobs.mesh.visible = false;
     centre = null;
-    budget = 0;
     reachM = blobReachM = NaN;
     stats = NO_STATS;
   };
+  /** Those that ever were in the pass. */
+  const attached = new Set<InstancePool>();
   const attach = (): void => {
-    for (const { pool } of casters()) if (!pool.mesh.parent) scene.add(pool.mesh);
+    for (const { pool } of casters()) {
+      attached.add(pool);
+      if (!pool.mesh.parent) scene.add(pool.mesh);
+    }
   };
 
   return {
@@ -362,8 +398,15 @@ export function createShadowLayer(options: {
         none();
         return;
       }
-      extentM = shadowExtent(rangeM, extentM);
-      budget = shadowBudget(left(), budget);
+      // A smaller map only once nothing is left beyond it.
+      const wantM = shadowExtent(rangeM, extentM);
+      if (!(wantM < extentM && reachM > wantM)) extentM = wantM;
+      const most = left();
+      // Elsewhere all at once: there is nothing to keep steady.
+      if (centre && distanceM(centre, target) > extentM) {
+        reachM = blobReachM = NaN;
+        extentM = wantM;
+      }
       const all = casters();
       attach();
       const sun = shared.uSunDir.value;
@@ -372,7 +415,7 @@ export function createShadowLayer(options: {
       // What stands toward the sun throws its shadow this way: the choice is made a little that way.
       const high = (target.x * sun.x + target.y * sun.y + target.z * sun.z) / l;
       const flat = Math.sqrt(Math.max(1e-6, 1 - high * high));
-      const asideM = Math.min(0.25 * extentM, (8 * flat) / high);
+      const asideM = Math.min(ASIDE_M, (8 * flat) / high);
       const k = (asideM * toWorld) / flat;
       const from = {
         x: centre.x + k * (sun.x - (high * target.x) / l),
@@ -380,10 +423,11 @@ export function createShadowLayer(options: {
         z: centre.z + k * (sun.z - (high * target.z) / l),
       };
       const farM = BLOB_REACH * extentM;
-      const forBlobs = blobBudget(budget);
+      // What is on its way in from a wider view is still there.
+      const gatherM = Math.max(farM, blobReachM || 0);
       shadowRings.clear();
       const near = all.map((c) => {
-        const count = c.gather(from, farM, camera);
+        const count = c.gather(from, gatherM, camera);
         const { places } = c;
         const tris = c.pool.trianglesPerInstance;
         const awayM = awayOf(c, count);
@@ -398,25 +442,37 @@ export function createShadowLayer(options: {
         }
         return { c, count, awayM };
       });
-      const fitsM = extentM * shadowRings.reach(budget - forBlobs);
-      reachM = Number.isNaN(reachM) ? fitsM : approach(reachM, fitsM, dt, REACH_TAU_S);
-      const endM = Math.max(1, Math.min(reachM, fitsM) - asideM);
+      const goalM = extentM * shadowRings.reach(AIM * (SHADOW_TRIANGLES - BLOB_TRIANGLES));
+      reachM = Math.min(
+        easeReach(reachM, Math.min(MAP_ROOM * wantM, goalM), dt),
+        // At once only where there is nothing left to draw them with.
+        extentM * shadowRings.reach(most - Math.min(BLOB_TRIANGLES, most / 4)),
+      );
+      const endM = Math.max(1, reachM - asideM);
       // Blobs begin where the map starts to fade.
       const startM = Math.max(0, 0.7 * endM - asideM);
+      let inMap = 0;
       shadowRings.clear();
-      for (const { count, awayM } of near) {
+      for (const { c, count, awayM } of near) {
         for (let i = 0; i < count; i++) {
           const d = awayM[i] as number;
-          if (d >= startM) shadowRings.add(d / farM, blobs.trianglesPerInstance);
+          if (d < reachM) inMap += c.pool.trianglesPerInstance;
+          if (d >= startM && (c.places[PLACE_STRIDE * i + 3] as number) > 0)
+            shadowRings.add(d / gatherM, blobs.trianglesPerInstance);
         }
       }
-      const blobsM = farM * shadowRings.reach(forBlobs);
-      blobReachM = Number.isNaN(blobReachM)
-        ? blobsM
-        : approach(blobReachM, blobsM, dt, REACH_TAU_S);
+      blobReachM = Math.min(
+        easeReach(
+          blobReachM,
+          Math.min(farM, gatherM * shadowRings.reach(AIM * BLOB_TRIANGLES)),
+          dt,
+        ),
+        gatherM * shadowRings.reach(most - inMap),
+      );
 
       // Where many blobs lie on each other, in a wood, each is lighter: together no darker than one.
-      const isBlob = (d: number, sizeM: number): boolean => d >= startM && d < blobsM && sizeM > 0;
+      const isBlob = (d: number, sizeM: number): boolean =>
+        d >= startM && d < blobReachM && sizeM > 0;
       const longer = 1 + blobDrawn(high);
       crowding.fill(0);
       for (const { c, count, awayM } of near) {
@@ -434,7 +490,7 @@ export function createShadowLayer(options: {
         c.pool.begin();
         for (let i = 0; i < count; i++) {
           const d = awayM[i] as number;
-          if (d < fitsM) {
+          if (d < reachM) {
             c.take(i);
             cast++;
           }
@@ -454,7 +510,7 @@ export function createShadowLayer(options: {
       blobs.end();
 
       shared.uShadow.value.set(strength, 0.7 * endM, endM, texelM);
-      const blobEndM = Math.max(1, Math.min(blobReachM, blobsM) - asideM);
+      const blobEndM = Math.max(1, blobReachM - asideM);
       blobFade.value.set(0.6 * blobEndM, blobEndM);
       shared.uShadowAt.value.set(centre.x, centre.y, centre.z);
       const { across: a, along: b } = lightAxes(sun);
@@ -469,8 +525,9 @@ export function createShadowLayer(options: {
         triangles: all.reduce((sum, c) => sum + c.pool.triangles, 0),
         drawCalls: all.filter((c) => c.pool.count > 0).length,
         blobs: blobs.count,
-        budget,
+        left: most,
         reachM: endM,
+        blobReachM: blobEndM,
         extentM,
         updateMs: performance.now() - t0,
       };
@@ -494,8 +551,10 @@ export function createShadowLayer(options: {
     },
     dispose() {
       release();
-      for (const { pool } of casters()) {
-        (pool.mesh.material as THREE.Material).dispose();
+      for (const pool of attached) {
+        const material = pool.mesh.material as THREE.ShaderMaterial;
+        (material.userData.table as THREE.Texture | undefined)?.dispose();
+        material.dispose();
         pool.dispose();
       }
       blobs.dispose();

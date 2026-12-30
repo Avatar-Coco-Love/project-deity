@@ -16,16 +16,13 @@ export const SHADOW_DEFINE = 'SHADOW_PASS';
 export const SHADOW_MAP_SIZE = 1024;
 
 /**
- * The most triangles the shadows use, in the map and as soft blobs on the ground, out of what everything
- * on screen leaves of the frame's budget ("Triangle budget split"): no plant goes for a shadow.
+ * Triangles the shadows use, in the map and as soft blobs on the ground. Everything else is chosen first
+ * ("Triangle budget split"), so what is over jumps by thousands as the camera turns; this much is over
+ * even in the fullest views, so how far the shadows reach does not depend on where the camera looks.
  */
-export const SHADOW_TRIANGLES = 9_000;
-/** The most of those for the blobs of what stands too far off for the map. */
-export const BLOB_TRIANGLES = 1_600;
-/** Share of the blobs where there is little to share. */
-const BLOB_SHARE = 0.4;
-/** So much more has to be left before the shadows take it: they do not follow every butterfly. */
-const SHADOW_SLACK = 500;
+export const SHADOW_TRIANGLES = 1_600;
+/** Of those for the blobs of what stands too far off for the map. */
+export const BLOB_TRIANGLES = 400;
 
 /** Share of the direct sunlight a shadow takes. */
 export const SHADOW_STRENGTH = 0.85;
@@ -45,18 +42,38 @@ export function shadowStrength(cosSun: number, rangeM: number): number {
   );
 }
 
-/**
- * Triangles for the shadows where `left` are over, after `now` in the frame before (0 = there were
- * none): never more than are left, and no more than before until clearly more are.
- */
-export function shadowBudget(left: number, now = 0): number {
-  const most = Math.min(SHADOW_TRIANGLES, Math.max(0, Math.floor(left)));
-  return now > 0 && most > now && most < now + SHADOW_SLACK && most < SHADOW_TRIANGLES ? now : most;
+/** Triangles of a frame by who draws them, before the shadows get theirs. */
+export interface FrameTriangles {
+  /** The frame's budget, and what of it is kept for the sky, markers and miracles. */
+  readonly budget: number;
+  readonly reserve: number;
+  /** What is drawn now, layer by layer; of plants what they are heading for. */
+  readonly drawn: readonly number[];
 }
 
-/** Of those, for the blobs. */
-export function blobBudget(budget: number): number {
-  return Math.min(BLOB_TRIANGLES, Math.floor(BLOB_SHARE * budget));
+/** What a frame has over for the shadows; never below 0. */
+export function shadowsLeft({ budget, reserve, drawn }: FrameTriangles): number {
+  return Math.max(0, Math.floor(drawn.reduce((left, n) => left - n, budget - reserve)));
+}
+
+/** Longest step (s) and time constant (s) with which reaches change, and the most of them in a second. */
+const EASE_STEP_S = 1 / 30;
+const EASE_TAU_S = 0.8;
+const EASE_RATE = 0.3;
+/** They begin at this (metres) where there was nothing left for any. */
+const EASE_FROM_M = 10;
+
+/**
+ * A reach (metres) on its way from `now` to `goal`, both farther and nearer: slow enough that shadows
+ * turn into blobs and back without anybody seeing when. NaN = there was none yet.
+ */
+export function easeReach(now: number, goal: number, dt: number): number {
+  if (Number.isNaN(now)) return goal;
+  const from = Math.max(now, Math.min(goal, EASE_FROM_M));
+  const step = Math.min(dt, EASE_STEP_S);
+  const most = EASE_RATE * step * from;
+  const change = (goal - from) * (1 - Math.exp(-step / EASE_TAU_S));
+  return from + Math.min(most, Math.max(-most, change));
 }
 
 /** Half the side of the ground in the map (metres), in steps so that its texels keep their size. */
@@ -147,6 +164,12 @@ void castShadow(highp vec3 world, float there) {
   // What towers over the map still casts.
   gl_Position.z = max(gl_Position.z, -1.0);
   vCast = there;
+}
+// The coarse shapes stick out of the visible ones here and there: so many metres farther down the
+// light they throw the same shadow, but none on what they stand for.
+uniform highp vec3 uSunDir;
+highp vec3 behindItself(highp vec3 world, float metres) {
+  return world - uSunDir * (metres * uPlanetRadius / ${f(PLANET_RADIUS_M)});
 }
 #endif
 `;

@@ -37,7 +37,7 @@ import { animalGeometry } from '../wildlife/materials';
 import { type PersonStyle, styleOf } from './looks';
 import { MARK_TRIANGLES, createPersonMarks, markStrength } from './marks';
 import { CYCLE_LEGS, PERSON_ATTRIBUTES, createPeopleMaterial } from './material';
-import { type PeopleMeshes, peopleMeshes } from './meshes';
+import { type PeopleMeshes, peopleMeshes, personShape } from './meshes';
 import { LEAST_S, type SignedPrayer, type TalkSign, createTalkSigns, isTold } from './signs';
 
 /**
@@ -307,8 +307,11 @@ export function createPeopleLayer(options: PeopleLayerOptions): PeopleLayer {
 
   const caster = drawnCaster(
     {
-      // Everybody by the far version: that is as much as a shadow shows.
-      ...{ name: 'people-shadow', from: pools, geometry: animalGeometry(far.meshes.vertexCount) },
+      ...{ name: 'people-shadow', from: pools },
+      shape: () => {
+        const table = personShape(far.meshes);
+        return { geometry: animalGeometry(table.vertexCount), table };
+      },
       material: far.pool.mesh.material as THREE.ShaderMaterial,
       attributes: PERSON_ATTRIBUTES,
       isShown: () => object.visible,

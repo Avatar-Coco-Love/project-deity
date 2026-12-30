@@ -20,6 +20,7 @@ import { decodeModel } from './models';
 import { type PlanetUniforms, cloudFieldUniforms } from './planetMaterials';
 import { QUALITY_DEFINE } from './quality';
 import { SHADOW_DEFINE, SHADOW_GLSL, SHADOW_PLACE_GLSL } from './shadowFormulas';
+import { type ShapeTable, coarseTable } from './shadowShapes';
 import { type ShadowCaster, drawnCaster, shadowUniforms } from './shadows';
 import { type InTheWay, type StructureSight, structureShare } from './sight';
 import { animalGeometry } from './wildlife/materials';
@@ -168,6 +169,13 @@ export function buildingMeshes(): BuildingMeshes {
   return { vertexCount, rows: models.length, texels };
 }
 
+/** The buildings in the shadow map (M3-32), 24 triangles: as wide and high as they are; a flame throws none. */
+export function buildingShape(meshes: BuildingMeshes): ShapeTable {
+  return coarseTable(meshes, (_at, tint) =>
+    (tint[3] as number) > 0.5 ? null : { hull: '', corners: 14 },
+  );
+}
+
 /** How much of the night it is where the sun stands `cosSun` over the ground. */
 const NIGHT_GLSL = /* glsl */ `
 float nightAt(float cosSun) {
@@ -233,6 +241,7 @@ void main() {
   vCloudShade = cloudShade(center);
 #endif
 #ifdef ${SHADOW_DEFINE}
+  vWorld = behindItself(vWorld, 0.4);
   castShadow(vWorld, vFade);
 #else
   // Camera-relative: no float jitter however close.
@@ -532,7 +541,11 @@ export function createBuildingLayer(options: BuildingLayerOptions): BuildingLaye
   });
   const caster = drawnCaster(
     {
-      ...{ name: 'buildings-shadow', from: [pool], geometry: animalGeometry(meshes.vertexCount) },
+      ...{ name: 'buildings-shadow', from: [pool] },
+      shape: () => {
+        const table = buildingShape(meshes);
+        return { geometry: animalGeometry(table.vertexCount), table };
+      },
       material: pool.mesh.material as THREE.ShaderMaterial,
       attributes: BUILDING_ATTRIBUTES,
       isShown: () => object.visible && pool.mesh.visible,

@@ -207,6 +207,38 @@ function shapeGeometry(kind: PlantKind): THREE.BufferGeometry {
   return g;
 }
 
+/**
+ * A tree in the shadow map (M3-32), 8 triangles: a crown of four sides as the three quads across its
+ * middle, which look the same as its eight faces from everywhere, and two across the trunk.
+ */
+export function treeShadowGeometry(): THREE.BufferGeometry {
+  // As wide as the crown on screen, that has more sides.
+  const wide = Math.sqrt((CROWN_SIDES * Math.sin((2 * Math.PI) / CROWN_SIDES)) / 4);
+  const shape = [ROLE.CrownBottom, 1, 0, ROLE.CrownTop, 1, 0];
+  for (const [x, z] of [
+    [1, 0],
+    [0, 1],
+    [-1, 0],
+    [0, -1],
+  ] as const) {
+    shape.push(ROLE.CrownRing, wide * x, wide * z);
+  }
+  for (const [x, z] of [
+    [1, 0],
+    [-1, 0],
+    [0, 1],
+    [0, -1],
+  ] as const) {
+    shape.push(ROLE.TrunkBase, x, z);
+  }
+  shape.push(ROLE.TrunkTop, 1, 0);
+  const g = new THREE.BufferGeometry();
+  g.setAttribute('position', new THREE.BufferAttribute(new Float32Array(shape.length), 3));
+  g.setAttribute('shape', new THREE.BufferAttribute(new Float32Array(shape), 3));
+  g.setIndex([0, 2, 4, 1, 4, 2, 0, 3, 5, 1, 5, 3, 2, 3, 4, 2, 4, 5, 6, 7, 10, 8, 9, 10]);
+  return g;
+}
+
 /** Per-instance attributes (28 + 4 bytes per plant). */
 const INSTANCE_ATTRIBUTES: readonly InstanceAttributeSpec[] = [
   { name: 'iPos', itemSize: 3, type: 'float32' },
@@ -366,6 +398,8 @@ void main() {
   }
 #endif
 #ifdef ${SHADOW_DEFINE}
+  // Only the crown: the trunk stands on the ground its shadow begins on.
+  if (role < 2.5) world = behindItself(world, 0.35 * A.w * metres);
   castShadow(world, 1.0);
 #else
   gl_Position = projectionMatrix * viewMatrix * vec4(world, 1.0);
@@ -823,7 +857,7 @@ export function createVegetationLayer(options: VegetationLayerOptions): Vegetati
   // Shadows (M3-32): the trees around the camera's target, also those beside the picture.
   const treeCast = new InstancePool({
     name: 'vegetation-shadow',
-    geometry: bases[PlantKind.Tree] as THREE.BufferGeometry,
+    geometry: treeShadowGeometry(),
     material: shadowMaterial(pools[PlantKind.Tree]?.mesh.material as THREE.ShaderMaterial),
     attributes: INSTANCE_ATTRIBUTES,
     capacity: 512,

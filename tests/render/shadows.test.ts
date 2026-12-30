@@ -25,16 +25,16 @@ import {
   SHADOW_RANGE_GONE_M,
   SHADOW_STRENGTH,
   SHADOW_TRIANGLES,
-  blobBudget,
   blobDarkness,
   blobDrawn,
+  easeReach,
   lightAxes,
-  shadowBudget,
   shadowExtent,
   shadowPush,
   shadowRings,
   shadowShare,
   shadowStrength,
+  shadowsLeft,
   snapShadowCentre,
 } from '../../src/render/shadowFormulas';
 import {
@@ -84,17 +84,36 @@ describe('rules of the shadows', () => {
     }
   });
 
-  it('live on what is left, and do not follow every small change of it', () => {
-    expect([-300, 0, 2000, 50_000].map((left) => shadowBudget(left))).toEqual([
-      ...[0, 0, 2000, SHADOW_TRIANGLES],
-    ]);
-    let now = 0;
-    const kept = [3000, 3100, 2990, 3010, 3480, 3500, 8999, 60_000].map(
-      (left) => (now = shadowBudget(left, now)),
-    );
-    expect(kept).toEqual([3000, 3000, 2990, 2990, 2990, 3500, 8999, SHADOW_TRIANGLES]);
-    expect(blobBudget(SHADOW_TRIANGLES)).toBe(BLOB_TRIANGLES);
-    expect(blobBudget(1000)).toBe(400);
+  it('live on what everything else leaves', () => {
+    const left = (...drawn: number[]): number =>
+      shadowsLeft({ budget: 150_000, reserve: 2000, drawn });
+    expect(left()).toBe(148_000);
+    expect(left(90_000, 0, 1320, 50_000)).toBe(6680);
+    expect(left(100_000.5, 40_000)).toBe(7999);
+    expect(left(100_000, 48_000)).toBe(0);
+    expect(left(100_000, 60_000)).toBe(0);
+  });
+
+  it('reach nearer and farther slowly, whatever the frame rate', () => {
+    expect(easeReach(NaN, 80, 0.016)).toBe(80);
+    for (const goal of [20, 120]) {
+      let r = 80;
+      let last = r;
+      for (let i = 0; i < 60; i++) {
+        r = easeReach(r, goal, 1 / 60);
+        expect(Math.sign(r - last)).toBe(Math.sign(goal - 80));
+        expect(Math.abs(r - last)).toBeLessThan(0.0051 * last);
+        last = r;
+      }
+      // On its way after a second, there after some.
+      expect(Math.abs(r - 80)).toBeGreaterThan(15);
+      expect(Math.abs(r - goal)).toBeGreaterThan(5);
+      for (let i = 0; i < 900; i++) r = easeReach(r, goal, 1 / 60);
+      expect(r).toBeCloseTo(goal, 1);
+    }
+    // A frame that took long moves it no farther than one of a thirtieth.
+    expect(easeReach(80, 20, 0.25)).toBe(easeReach(80, 20, 1 / 30));
+    expect(easeReach(0, 100, 1 / 30)).toBeGreaterThan(0);
   });
 
   it('keep the size of the map until the camera is clearly nearer or farther', () => {
@@ -313,12 +332,12 @@ describe('shadow layer', () => {
     const caster = field(at, count);
     const layer = createShadowLayer({ radius: 1, uniforms, casters: () => [caster] });
     const { renderer, renders } = fakeRenderer();
-    /** Returns the triangles they may use. */
+    /** Returns the triangles that are left for them, 0 without shadows. */
     const frame = (rangeM = 40, show = true, left = 50_000): number => {
       const more = { camera: camera.position, dt: 0.02, left: () => left };
       layer.update({ target: at, rangeM, show, ...more });
       layer.render(renderer, camera);
-      return layer.stats.budget;
+      return layer.stats.left;
     };
     return { uniforms, layer, caster, frame, renders };
   };
@@ -334,7 +353,7 @@ describe('shadow layer', () => {
       expect(layer.object.visible).toBe(false);
       expect(layer.stats).toMatchObject({ strength: 0, triangles: 0, drawCalls: 0, blobs: 0 });
       uniforms.quality.set('high');
-      expect(frame()).toBe(SHADOW_TRIANGLES);
+      expect(frame()).toBe(50_000);
       expect(renders()).toBe(turn + 1);
       expect(values.uShadow.value.x).toBe(SHADOW_STRENGTH);
       expect(values.uShadowMap.value).toBeInstanceOf(THREE.DepthTexture);
@@ -363,8 +382,8 @@ describe('shadow layer', () => {
     for (let i = 0; i < 50; i++) frame(200);
     const { triangles, blobs, casters, reachM } = layer.stats;
     expect(triangles + 2 * blobs).toBeLessThanOrEqual(SHADOW_TRIANGLES);
-    expect(casters).toBeGreaterThan(400);
-    expect(blobs).toBeGreaterThan(400);
+    expect(12 * casters).toBeGreaterThan(0.7 * (SHADOW_TRIANGLES - BLOB_TRIANGLES));
+    expect(2 * blobs).toBeGreaterThan(0.6 * BLOB_TRIANGLES);
     expect(caster.pool.triangles).toBe(triangles);
     // All in the map are nearer to its middle than any left out of it.
     const c = uniforms.values.uShadowAt.value;
@@ -435,20 +454,25 @@ describe('shadow layer', () => {
       pool.end();
     });
     let shown = true;
+    let asked = 0;
     const caster = drawnCaster(
       {
-        ...{ name: 's', from, geometry, material, attributes, isShown: () => shown },
+        ...{ name: 's', from, material, attributes, isShown: () => shown },
+        shape: () => (asked++, { geometry }),
         ...{ blobM: () => 3, whole: { name: 'iFacing', itemSize: 4, at: 3 } },
       },
       1,
     );
     expect(caster.gather(at, 100, { x: 1, y: 0, z: 0 })).toBe(4);
+    // Its coarse shape is worked out with the first shadow, once.
+    expect(asked).toBe(0);
     const places = [0, 1, 2, 3].map((i) => caster.places[4 * i]);
     [0, 1, 10, 11].forEach((e, i) => expect(places[i]).toBeCloseTo(1 + e / PLANET_RADIUS_M, 12));
     caster.pool.begin();
     caster.take(3);
     caster.pool.end();
     expect(caster.pool.count).toBe(1);
+    expect(asked).toBe(1);
     expect(Array.from(caster.pool.array('iPos').slice(0, 4))).toEqual([11, 0, 0, 1]);
     expect(caster.pool.array('iFacing')[3]).toBe(1);
     shown = false;
@@ -486,7 +510,10 @@ describe('what casts', () => {
         if (seen instanceof THREE.ShaderMaterial) visible.push(seen);
       });
       const isTwin = (v: THREE.ShaderMaterial): boolean =>
-        v.vertexShader === m.vertexShader && v.uniforms === m.uniforms;
+        v.vertexShader === m.vertexShader &&
+        Object.keys(v.uniforms).join() === Object.keys(m.uniforms).join() &&
+        // The very same values; only the table of the vertices is a coarse one (shadowShapes.test.ts).
+        Object.entries(m.uniforms).every(([k, u]) => u === v.uniforms[k] || k === 'uMesh');
       expect(visible.some(isTwin), name).toBe(true);
       expect(m.fragmentShader).toBe(SHADOW_CAST_FRAGMENT);
       expect(m.defines).toHaveProperty(SHADOW_DEFINE);

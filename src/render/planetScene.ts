@@ -74,6 +74,7 @@ import {
   updateSkyCamera,
 } from './planetMaterials';
 import type { Quality } from './quality';
+import { shadowsLeft } from './shadowFormulas';
 import { type ShadowStats, createShadowLayer } from './shadows';
 import type { Vec3 } from '../shared/math';
 import { PLANET_RADIUS_M } from '../shared/scale';
@@ -1285,16 +1286,20 @@ export function createPlanetScene(
       camera: camera.position,
       dt: Math.min(dt, 0.25),
       left: () =>
-        FRAME_TRIANGLE_BUDGET -
-        VEGETATION_TRIANGLE_RESERVE -
-        terrainTriangles -
-        (ambient?.stats.triangles ?? 0) -
-        effigies.triangles -
-        buildings.stats.triangles -
-        people.stats.triangles -
-        wildlife.stats.triangles -
-        wildlife.stats.dotTriangles -
-        (vegetationStats?.planned ?? 0),
+        shadowsLeft({
+          budget: FRAME_TRIANGLE_BUDGET,
+          reserve: VEGETATION_TRIANGLE_RESERVE,
+          drawn: [
+            terrainTriangles,
+            ambient?.stats.triangles ?? 0,
+            effigies.triangles,
+            buildings.stats.triangles,
+            people.stats.triangles,
+            wildlife.stats.triangles,
+            wildlife.stats.dotTriangles,
+            vegetationStats?.planned ?? 0,
+          ],
+        }),
     });
     updateSkyCamera(uniforms, camera);
     if (arrows.object.visible) {

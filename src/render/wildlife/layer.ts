@@ -21,6 +21,7 @@ import {
   createSurfaceSample,
 } from '../../world/chunkSurface';
 import type { HeightFn } from '../../world/faceMesh';
+import { coarseTable } from '../shadowShapes';
 import { type ShadowCaster, drawnCaster } from '../shadows';
 import { InstancePool, approach } from '../instancing';
 import type { PlanetUniforms } from '../planetMaterials';
@@ -35,7 +36,7 @@ import {
   createMarkerMaterial,
   markerGeometry,
 } from './materials';
-import { type MeshTable, buildMeshTable, meshExtent } from './meshes';
+import { type MeshTable, animalHull, buildMeshTable, meshExtent } from './meshes';
 import { type PickView, type Picked, addPickPoint, createPickPoints, pickNearest } from './pick';
 import { FOOT, type Spot, stepAside } from './push';
 import { type HerdTrack, HerdTracks, type HerdsView } from './tracks';
@@ -346,7 +347,10 @@ export function createWildlifeLayer(options: WildlifeLayerOptions): WildlifeLaye
           {
             name: `wildlife-${plan}-shadow`,
             from: [pools[i] as InstancePool],
-            geometry: geometries[i] as THREE.BufferGeometry,
+            shape: () => {
+              const table = coarseTable(tables[i] as MeshTable, animalHull(plan));
+              return { geometry: animalGeometry(table.vertexCount), table };
+            },
             material: (pools[i] as InstancePool).mesh.material as THREE.ShaderMaterial,
             attributes: ANIMAL_ATTRIBUTES,
             isShown: () => group.visible,
