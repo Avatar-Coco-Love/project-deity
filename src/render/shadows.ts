@@ -9,9 +9,10 @@ import * as THREE from 'three';
 import type { Vec3 } from '../shared/math';
 import { PLANET_RADIUS_M } from '../shared/scale';
 import { glslFloat as f } from './atmosphere';
+import { CLOUD_SHADOW_GLSL } from './cloudField';
 import { FOG_GLSL } from './fog';
 import { type InstanceAttributeSpec, InstancePool } from './instancing';
-import type { PlanetUniforms } from './planetMaterials';
+import { type PlanetUniforms, cloudFieldUniforms } from './planetMaterials';
 import { QUALITY_DEFINE } from './quality';
 import {
   BLOB_GLSL,
@@ -21,7 +22,7 @@ import {
   SHADOW_MAP_SIZE,
   SHADOW_PLACE_GLSL,
   SHADOW_TRIANGLES,
-  blobDarkness,
+  blobLight,
   blobDrawn,
   easeReach,
   lightAxes,
@@ -164,23 +165,25 @@ export function drawnCaster(options: DrawnCasterOptions, radius: number): Shadow
 
 const BLOB_VERTEX = /* glsl */ `
 uniform float uPlanetRadius;
-uniform highp vec3 uSunDir;
 uniform highp vec4 uShadow;
 uniform highp vec2 uBlob;
+uniform highp vec2 uLight;
 attribute highp vec4 iPos;
-attribute mediump float iDark;
+attribute mediump float iCover;
 varying mediump vec2 vAt;
 varying mediump float vDark;
 ${SHADOW_PLACE_GLSL}
 ${FOG_GLSL}
+${CLOUD_SHADOW_GLSL}
 ${BLOB_GLSL}
 void main() {
   float toWorld = uPlanetRadius / ${f(PLANET_RADIUS_M)};
   vec3 up = normalize(iPos.xyz);
-  // As much as the map leaves, up to where they end themselves.
   highp float away = distance(iPos.xyz, uShadowAt) / toWorld;
-  vDark = uShadow.x * smoothstep(uShadow.y, uShadow.z, away) *
-    (1.0 - smoothstep(uBlob.x, uBlob.y, away)) * fogLife(fogValue(up)) * iDark;
+  float dark = blobDarkness(uLight.x * (1.0 - cloudShade(iPos.xyz)), uLight.y, uShadow.x, iCover);
+  // As much as the map leaves, up to where they end themselves.
+  vDark = smoothstep(uShadow.y, uShadow.z, away) *
+    (1.0 - smoothstep(uBlob.x, uBlob.y, away)) * fogLife(fogValue(up)) * dark;
   vAt = position.xy;
   // Drawn out away from the sun as the real shadow is.
   float high = dot(up, uSunDir);
@@ -299,6 +302,8 @@ export function createShadowLayer(options: {
     new THREE.BufferAttribute(new Float32Array([-1, -1, 0, 1, -1, 0, 1, 1, 0, -1, 1, 0]), 3),
   );
   quad.setIndex([0, 1, 2, 0, 2, 3]);
+  /** How bright the ground is by the sun and by the sky. */
+  const light = { value: new THREE.Vector2() };
   const blobFade = { value: new THREE.Vector2(0, 1) };
   const blobs = new InstancePool({
     name: 'shadow-blobs',
@@ -309,7 +314,9 @@ export function createShadowLayer(options: {
         uPlanetRadius: shared.uPlanetRadius,
         uSunDir: shared.uSunDir,
         ...shadowUniforms(uniforms),
+        ...cloudFieldUniforms(uniforms),
         uBlob: blobFade,
+        uLight: light,
         uFogMap: shared.uFogMap,
         uFogOn: shared.uFogOn,
         uFogMix: shared.uFogMix,
@@ -322,7 +329,7 @@ export function createShadowLayer(options: {
     }),
     attributes: [
       { name: 'iPos', itemSize: 4, type: 'float32' },
-      { name: 'iDark', itemSize: 1, type: 'float32' },
+      { name: 'iCover', itemSize: 1, type: 'float32' },
     ],
     capacity: BLOB_TRIANGLES / 2,
   });
@@ -484,6 +491,8 @@ export function createShadowLayer(options: {
             (crowding[cell] as number) + (Math.PI * sizeM * sizeM * longer) / CROWD_CELL_M ** 2;
         }
       }
+      const { sun: bySun, sky: bySky } = blobLight(high);
+      light.value.set(bySun, bySky);
       blobs.begin();
       let cast = 0;
       for (const { c, count, awayM } of near) {
@@ -500,10 +509,7 @@ export function createShadowLayer(options: {
           const b = blobs.reserve(1);
           const iPos = blobs.array('iPos');
           for (let q = 0; q < 4; q++) iPos[4 * b + q] = c.places[o + q] as number;
-          blobs.array('iDark')[b] = blobDarkness(
-            high,
-            crowding[crowdCell(c.places, o, toWorld)] as number,
-          );
+          blobs.array('iCover')[b] = crowding[crowdCell(c.places, o, toWorld)] as number;
         }
         c.pool.end();
       }

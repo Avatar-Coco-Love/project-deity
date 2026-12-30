@@ -7,7 +7,7 @@
 
 import { type Vec3, smoothstep } from '../shared/math';
 import { PLANET_RADIUS_M } from '../shared/scale';
-import { glslFloat as f } from './atmosphere';
+import { ambientColor, glslFloat as f, sunlightColor } from './atmosphere';
 
 /** Defined in the shaders that draw the map: the vertex shader of the visible thing, seen by the sun. */
 export const SHADOW_DEFINE = 'SHADOW_PASS';
@@ -233,14 +233,32 @@ mediump float modelShadow(highp vec3 world, mediump vec3 n) {
 }
 `;
 
+/** The screen shows about this power of the light; blobs are laid over what it shows. */
+const SCREEN_GAMMA = 2.2;
+
+/** How bright a colour of light is (Rec. 709). */
+const brightness = ([r, g, b]: readonly [number, number, number]): number =>
+  0.2126 * r + 0.7152 * g + 0.0722 * b;
+
+/** How bright level ground is by the sun at `high` (sine), and by the sky. */
+export function blobLight(high: number): { readonly sun: number; readonly sky: number } {
+  return {
+    sun: brightness(sunlightColor(high)) * Math.max(high, 0),
+    sky: brightness(ambientColor(high)),
+  };
+}
+
 /**
- * How dark the middle of a blob is where the sun stands at `high` (sine): it darkens all of the light
- * on the ground, so only by the share that is the sun's, which sinks with it. `cover` = how many times
- * the blobs cover the place: together they are as dark as one.
+ * How dark the middle of a blob is where `sun` and `sky` light the ground ({@link blobLight}, less what
+ * clouds take of the sun) and shadows take `strength` of the sun: as dark as the map's shadow, which
+ * keeps the light of the sky. `cover` = how many times the blobs cover the place: together they are as
+ * dark as one.
  */
-export function blobDarkness(high: number, cover: number): number {
-  const one = (0.8 * high) / (high + 0.3);
-  return 1 - (1 - one) ** (1 / Math.max(1, cover));
+export function blobDarkness(sun: number, sky: number, strength: number, cover: number): number {
+  return (
+    1 -
+    (1 - (strength * sun) / Math.max(sun + sky, 0.001)) ** (1 / SCREEN_GAMMA / Math.max(1, cover))
+  );
 }
 
 /** How much longer than wide a blob is, where the sun stands at `high` (sine): with the shadow. */
@@ -248,8 +266,11 @@ export function blobDrawn(high: number): number {
   return 0.6 * Math.min(Math.sqrt(1 - high * high) / Math.max(high, 0.2), 2.5);
 }
 
-/** GLSL of {@link blobDrawn}. */
+/** GLSL of {@link blobDrawn} and {@link blobDarkness}. */
 export const BLOB_GLSL = /* glsl */ `
+float blobDarkness(float sun, float sky, float strength, float cover) {
+  return 1.0 - pow(1.0 - strength * sun / max(sun + sky, 0.001), ${f(1 / SCREEN_GAMMA)} / max(1.0, cover));
+}
 float blobDrawn(float high) {
   return 0.6 * min(sqrt(1.0 - high * high) / max(high, 0.2), 2.5);
 }

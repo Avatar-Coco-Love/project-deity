@@ -1,11 +1,17 @@
 import { describe, expect, it } from 'vitest';
 import * as THREE from 'three';
-import { buildingMeshes, buildingShape } from '../../src/render/buildings';
+import { buildingMeshes, buildingShape, createBuildingLayer } from '../../src/render/buildings';
 import { STONE_HULL, STRAW_HULL, effigyGeometry, statueShape } from '../../src/render/effigies';
 import { modelGeometry } from '../../src/render/models';
 import { peopleMeshes, personShape } from '../../src/render/people/meshes';
 import { type ShapeTable, coarseHull, coarseTable } from '../../src/render/shadowShapes';
-import { treeShadowGeometry } from '../../src/render/vegetation';
+import { SHADOW_PLACE_GLSL, shadowPush } from '../../src/render/shadowFormulas';
+import { createPlanetUniforms } from '../../src/render/planetMaterials';
+import { SHAPES, shapeGeometry, treeShadowGeometry } from '../../src/render/vegetation';
+import { LAYOUT_PARAMS } from '../../src/sim/settlements';
+import { PLANET_RADIUS_M } from '../../src/shared/scale';
+import { PlantKind } from '../../src/world/vegetation/palette';
+import { glslFunction } from './glslEval';
 import { looksFor } from '../../src/render/wildlife/looks';
 import { animalHull, buildMeshTable } from '../../src/render/wildlife/meshes';
 import { SETTLEMENT_MODELS } from '../../src/shared/models/settlement';
@@ -14,6 +20,15 @@ type Point = readonly number[];
 type Triangle = readonly Point[];
 
 const dot = (a: Point, b: Point): number => a.reduce((sum, n, k) => sum + n * (b[k] as number), 0);
+
+const minus = (a: Point, b: Point): number[] => a.map((n, k) => n - (b[k] as number));
+const cross = (a: Point, b: Point): number[] => {
+  const [[p, q, r], [x, y, z]] = [a, b] as unknown as [
+    [number, number, number],
+    [number, number, number],
+  ];
+  return [q * z - r * y, r * x - p * z, p * y - q * x];
+};
 
 /** Which cells of a grid of 48 x 48 the shadow of some triangles covers, seen along `sun`. */
 function shadowOf(shape: readonly Triangle[], sun: Point, sideM: number): Uint8Array {
@@ -44,16 +59,21 @@ function shadowOf(shape: readonly Triangle[], sun: Point, sideM: number): Uint8A
   return covered;
 }
 
+const SUNS = [0.35, 0.6, 0.95].flatMap((high) =>
+  [0.4, 2, 3.5].map((turn) => {
+    const flat = Math.sqrt(1 - high * high);
+    return [flat * Math.cos(turn), high, flat * Math.sin(turn)];
+  }),
+);
+
 /** How alike the shadows of two shapes are, over some places of the sun: 1 = the same. */
-function alike(a: readonly Triangle[], b: readonly Triangle[]): number {
+function alike(
+  a: readonly Triangle[],
+  b: readonly Triangle[],
+  suns: readonly Point[] = SUNS,
+): number {
   const sideM = 2.6 * Math.max(...a.flat(2).map(Math.abs));
   let sum = 0;
-  const suns = [0.35, 0.6, 0.95].flatMap((high) =>
-    [0.4, 2, 3.5].map((turn) => {
-      const flat = Math.sqrt(1 - high * high);
-      return [flat * Math.cos(turn), high, flat * Math.sin(turn)];
-    }),
-  );
   for (const sun of suns) {
     const [p, q] = [shadowOf(a, sun, sideM), shadowOf(b, sun, sideM)];
     let [both, any] = [0, 0];
@@ -180,24 +200,103 @@ describe('shapes in the shadow map (M3-32)', () => {
     }
   });
 
-  it('are 8 triangles for a tree, that look like a crown of four sides from everywhere', () => {
-    const g = treeShadowGeometry();
-    const index = Array.from(g.getIndex()?.array ?? []);
-    expect(index).toHaveLength(24);
-    const roles = g.getAttribute('shape');
-    // Crown from 2 to 10 m, widest at 4 m.
-    const heights = [2, 4, 10];
-    const at = (v: number): Point => {
-      const role = roles.getX(v);
-      const wide = role === 1 ? 3 : 0;
-      return [roles.getY(v) * wide, heights[role] ?? 0, roles.getZ(v) * wide];
+  it('have the outline of the drawn crown for every tree, from above and from the side', () => {
+    const cast = treeShadowGeometry();
+    expect(cast.getIndex()?.count).toBeLessThanOrEqual(3 * 10);
+    const drawn = shapeGeometry(PlantKind.Tree);
+    /** The triangles with the roles of the crown (0 to 2) or the trunk, placed as the shader does. */
+    const placed = (g: THREE.BufferGeometry, shape: (typeof SHAPES)[number], crown: boolean) => {
+      const roles = g.getAttribute('shape');
+      const [bottom, ring, top, wide] = shape.crown;
+      const [high, thick] = shape.trunk;
+      const at = (v: number): Point => {
+        const role = roles.getX(v);
+        const r = [0, wide, 0, thick, 0][role] as number;
+        const y = [bottom, ring, top, 0, high][role] as number;
+        return [roles.getY(v) * r, y, roles.getZ(v) * r];
+      };
+      const index = Array.from(g.getIndex()?.array ?? []);
+      return Array.from({ length: index.length / 3 }, (_, t) => index.slice(3 * t, 3 * t + 3))
+        .filter(([v]) => roles.getX(v as number) < 3 === crown)
+        .map((t) => t.map(at));
     };
-    const crown: Triangle[] = [];
-    for (let t = 0; t < 18; t += 3) crown.push([0, 1, 2].map((k) => at(index[t + k] as number)));
-    const ring = [2, 3, 4, 5];
-    const faces = ring.flatMap((v, i) =>
-      [0, 1].map((apex) => [at(v), at(ring[(i + 1) % 4] as number), at(apex)]),
+    const trees = SHAPES.filter(({ trunk }) => trunk[0] > 0);
+    expect(trees.length).toBeGreaterThan(5);
+    const above = [[0.01, 0.9999, 0.005]];
+    trees.forEach((shape, type) => {
+      const [seen, shadow] = [placed(drawn, shape, true), placed(cast, shape, true)];
+      expect(alike(seen, shadow, above), `tree ${type} from above`).toBeGreaterThan(0.97);
+      expect(alike(seen, shadow), `tree ${type}`).toBeGreaterThan(0.97);
+      expect(placed(cast, shape, false)).toHaveLength(2);
+    });
+  });
+
+  it('leave the sunlit roof of a hut without specks', () => {
+    const meshes = buildingMeshes();
+    const [seen, shape] = [row(meshes, 0), row(buildingShape(meshes), 0)];
+    const { scale } = LAYOUT_PARAMS;
+    const uniforms = createPlanetUniforms(1, { x: 0, y: 1, z: 0 });
+    const surface = { surfaceAt: () => false, surfaceHeight: () => 0 };
+    const layer = createBuildingLayer({ radius: 1, uniforms, ...surface });
+    const { vertexShader } = layer.casters[0]?.pool.mesh.material as THREE.ShaderMaterial;
+    const moved = /vWorld = behindItself\(vWorld, ([\d.]+)\);\s+castShadow\(vWorld, /.exec(
+      vertexShader,
     );
-    expect(alike(faces, crown)).toBeGreaterThan(0.99);
+    layer.dispose();
+    /** Metres along `sun` from `from` to the farthest of the triangles, -Infinity if none is met. */
+    const cover = (tris: readonly Triangle[], from: Point, sun: Point): number => {
+      let most = -Infinity;
+      for (const [a, b, c] of tris as readonly [Point, Point, Point][]) {
+        const [ab, ac, af] = [minus(b, a), minus(c, a), minus(from, a)];
+        const p = cross(sun, ac);
+        const det = dot(ab, p);
+        if (Math.abs(det) < 1e-9) continue;
+        const u = dot(af, p) / det;
+        const q = cross(af, ab);
+        const v = dot(sun, q) / det;
+        if (u >= 0 && v >= 0 && u + v <= 1) most = Math.max(most, dot(ac, q) / det);
+      }
+      return most;
+    };
+    /** Share of the places on the sunlit roof on which its own shadow falls. */
+    const specks = (behindM: number): number => {
+      let [dark, all] = [0, 0];
+      for (const high of [0.3, 0.6, 0.95]) {
+        const flat = Math.sqrt(1 - high * high);
+        const sun = [0.8 * flat, high, 0.6 * flat];
+        for (const t of seen) {
+          const [a, b, c] = t as [Point, Point, Point];
+          const n = cross(minus(b, a), minus(c, a));
+          const l = Math.hypot(...n);
+          if (l < 1e-9) continue;
+          const facing = dot(n, sun) / l;
+          // Corners as well as the middle: the hull sticks out along the edges.
+          for (const [i, j, k] of [
+            [1 / 3, 1 / 3, 1 / 3],
+            [0.9, 0.05, 0.05],
+            [0.05, 0.9, 0.05],
+            [0.05, 0.05, 0.9],
+          ] as const) {
+            const at = a.map((n, q) => i * n + j * (b[q] as number) + k * (c[q] as number));
+            // The roof, where nothing of the hut itself is in the way.
+            if ((at[1] as number) < 0.5 * roofM || cover(seen, at, sun) > 1e-3) continue;
+            all++;
+            // Looked up a little off the face, with the smallest texels there are.
+            const push = shadowPush(0.125, Math.min(1, Math.abs(facing))) * Math.abs(facing);
+            if (cover(shape, at, sun) * scale > behindM + push) dark++;
+          }
+        }
+      }
+      expect(all).toBeGreaterThan(100);
+      return dark / all;
+    };
+    const roofM = Math.max(...seen.flat().map((p) => p[1] as number));
+    expect(specks(0)).toBeGreaterThan(0.05);
+    expect(specks(Number(moved?.[1] ?? 0))).toBeLessThan(0.01);
+    // And it is down the light that it is moved, by metres.
+    const world = glslFunction(SHADOW_PLACE_GLSL, 'behindItself', {
+      ...{ uSunDir: [0.6, 0.8, 0], uPlanetRadius: PLANET_RADIUS_M },
+    })([10, 20, 30], 2) as number[];
+    [8.8, 18.4, 30].forEach((n, k) => expect(world[k]).toBeCloseTo(n, 9));
   });
 });

@@ -9,6 +9,7 @@ import {
   OCCLUSION_NEAR_M,
   drawnOcclusion,
 } from '../../src/render/groundOcclusion';
+import { ambientColor, sunlightColor } from '../../src/render/atmosphere';
 import { createEffigyLayer } from '../../src/render/effigies';
 import { createBuildingLayer } from '../../src/render/buildings';
 import { createPeopleLayer } from '../../src/render/people/layer';
@@ -27,6 +28,7 @@ import {
   SHADOW_TRIANGLES,
   blobDarkness,
   blobDrawn,
+  blobLight,
   easeReach,
   lightAxes,
   shadowExtent,
@@ -201,10 +203,52 @@ describe('rules of the shadows', () => {
   });
 
   it('blobs together are no darker than one, and lighter as the sun sinks', () => {
+    const dark = (high: number, cover: number): number => {
+      const { sun, sky } = blobLight(high);
+      return blobDarkness(sun, sky, SHADOW_STRENGTH, cover);
+    };
     for (const cover of [1, 2, 7]) {
-      expect(1 - (1 - blobDarkness(0.8, cover)) ** cover).toBeCloseTo(blobDarkness(0.8, 0.1), 9);
+      expect(1 - (1 - dark(0.8, cover)) ** cover).toBeCloseTo(dark(0.8, 0.1), 9);
     }
-    expect(blobDarkness(0.2, 1)).toBeLessThan(blobDarkness(0.9, 1));
+    expect(dark(0.2, 1)).toBeLessThan(dark(0.9, 1));
+  });
+
+  it('have blobs as dark as the shadows of the map beside them, wherever sun and clouds are', () => {
+    const screen = (c: number): number =>
+      c <= 0.0031308 ? 12.92 * c : 1.055 * c ** (1 / 2.4) - 0.055;
+    const drawn = glslFunction(BLOB_GLSL, 'blobDarkness', {
+      pow: (a, b) => (a as number) ** (b as number),
+      max: Math.max as unknown as () => number,
+    });
+    for (const strength of [0.3, SHADOW_STRENGTH]) {
+      for (const high of [0.12, 0.2, 0.4, 0.7, 1]) {
+        for (const cloud of [0, 0.5]) {
+          const [sun, sky] = [sunlightColor(high), ambientColor(high)];
+          // Dry grass, as the terrain lights it.
+          const shown = (share: number): number =>
+            [0.4, 0.38, 0.1].reduce((sum, c, k) => {
+              const bySun = (1 - cloud) * (1 - share) * high * (sun[k] as number);
+              return sum + screen(c * (bySun + (sky[k] as number))) / 3;
+            }, 0);
+          const light = blobLight(high);
+          const of = [light.sun * (1 - cloud), light.sky, strength, 1] as const;
+          expect(drawn(...of)).toBeCloseTo(blobDarkness(...of), 6);
+          const blob = shown(0) * (1 - blobDarkness(...of));
+          expect(Math.abs(blob - shown(strength)), `sun ${high}`).toBeLessThan(0.02);
+        }
+      }
+    }
+  });
+
+  it('have blobs under clouds as light as those shadows', () => {
+    const layer = createShadowLayer({
+      ...{ radius: 1, uniforms: createPlanetUniforms(1, SUN), casters: () => [] },
+    });
+    const { vertexShader } = (layer.object as THREE.Mesh).material as THREE.ShaderMaterial;
+    expect(vertexShader).toContain(
+      'blobDarkness(uLight.x * (1.0 - cloudShade(iPos.xyz)), uLight.y, uShadow.x, iCover)',
+    );
+    layer.dispose();
   });
 });
 
@@ -548,7 +592,7 @@ describe('what casts', () => {
     }
     const layer = createShadowLayer({ radius: 1, uniforms, casters: () => [] });
     const blob = (layer.object as THREE.Mesh).material as THREE.ShaderMaterial;
-    expect(blob.vertexShader).toContain('* fogLife(fogValue(up)) * iDark;');
+    expect(blob.vertexShader).toContain('* fogLife(fogValue(up)) * dark;');
   });
 });
 

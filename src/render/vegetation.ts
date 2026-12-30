@@ -118,7 +118,7 @@ interface PlantShape {
 
 const BARK = 0x5a4632;
 /** Shapes by plant type id (index 0 unused). */
-const SHAPES: readonly PlantShape[] = (() => {
+export const SHAPES: readonly PlantShape[] = (() => {
   const s = (
     crown: [number, number, number, number],
     trunk: [number, number],
@@ -161,7 +161,7 @@ const TRUNK_SIDES = 3;
 const GRASS_BLADES = 5;
 
 /** Base mesh of a pool: `shape` = (role, cos, sin) per vertex, indexed. */
-function shapeGeometry(kind: PlantKind): THREE.BufferGeometry {
+export function shapeGeometry(kind: PlantKind): THREE.BufferGeometry {
   const shape: number[] = [];
   const index: number[] = [];
   const vert = (role: number, angle: number): number => {
@@ -208,34 +208,35 @@ function shapeGeometry(kind: PlantKind): THREE.BufferGeometry {
 }
 
 /**
- * A tree in the shadow map (M3-32), 8 triangles: a crown of four sides as the three quads across its
- * middle, which look the same as its eight faces from everywhere, and two across the trunk.
+ * A tree in the shadow map (M3-32), 10 triangles. The crown is cut open: the ring across it, and from its
+ * axis a triangle out to each corner. From everywhere that has the very outline of the crown on screen,
+ * whose edges all join the ends of the axis and the corners. The trunk is two triangles crossed.
  */
 export function treeShadowGeometry(): THREE.BufferGeometry {
-  // As wide as the crown on screen, that has more sides.
-  const wide = Math.sqrt((CROWN_SIDES * Math.sin((2 * Math.PI) / CROWN_SIDES)) / 4);
-  const shape = [ROLE.CrownBottom, 1, 0, ROLE.CrownTop, 1, 0];
+  const shape: number[] = [];
+  const index: number[] = [];
+  const vert = (role: number, x: number, z: number): number => shape.push(role, x, z) / 3 - 1;
+  const bottom = vert(ROLE.CrownBottom, 1, 0);
+  const top = vert(ROLE.CrownTop, 1, 0);
+  const ring = Array.from({ length: CROWN_SIDES }, (_, k) => {
+    const a = (2 * Math.PI * k) / CROWN_SIDES;
+    return vert(ROLE.CrownRing, Math.cos(a), Math.sin(a));
+  });
+  ring.forEach((corner, k) => {
+    index.push(bottom, corner, top);
+    if (k > 1) index.push(ring[0] as number, ring[k - 1] as number, corner);
+  });
+  const apex = vert(ROLE.TrunkTop, 1, 0);
   for (const [x, z] of [
     [1, 0],
     [0, 1],
-    [-1, 0],
-    [0, -1],
   ] as const) {
-    shape.push(ROLE.CrownRing, wide * x, wide * z);
+    index.push(vert(ROLE.TrunkBase, x, z), vert(ROLE.TrunkBase, -x, -z), apex);
   }
-  for (const [x, z] of [
-    [1, 0],
-    [-1, 0],
-    [0, 1],
-    [0, -1],
-  ] as const) {
-    shape.push(ROLE.TrunkBase, x, z);
-  }
-  shape.push(ROLE.TrunkTop, 1, 0);
   const g = new THREE.BufferGeometry();
   g.setAttribute('position', new THREE.BufferAttribute(new Float32Array(shape.length), 3));
   g.setAttribute('shape', new THREE.BufferAttribute(new Float32Array(shape), 3));
-  g.setIndex([0, 2, 4, 1, 4, 2, 0, 3, 5, 1, 5, 3, 2, 3, 4, 2, 4, 5, 6, 7, 10, 8, 9, 10]);
+  g.setIndex(index);
   return g;
 }
 
