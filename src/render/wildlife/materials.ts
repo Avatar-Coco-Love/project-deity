@@ -7,6 +7,8 @@ import { CLOUD_SHADOW_GLSL } from '../cloudField';
 import { FOG_GLSL } from '../fog';
 import { type PlanetUniforms, cloudFieldUniforms } from '../planetMaterials';
 import { QUALITY_DEFINE } from '../quality';
+import { SHADOW_DEFINE, SHADOW_GLSL, SHADOW_PLACE_GLSL } from '../shadowFormulas';
+import { shadowUniforms } from '../shadows';
 import { WATER_GLSL } from '../water';
 import type { InstanceAttributeSpec } from '../instancing';
 import { type MeshTable, PART } from './meshes';
@@ -47,6 +49,9 @@ ${FOG_GLSL}
 #ifdef ${QUALITY_DEFINE}
 varying mediump float vCloudShade;
 ${CLOUD_SHADOW_GLSL}
+#endif
+#ifdef ${SHADOW_DEFINE}
+${SHADOW_PLACE_GLSL}
 #endif
 void main() {
   int row = int(iTint.w + 0.5);
@@ -112,9 +117,13 @@ void main() {
 #ifdef ${QUALITY_DEFINE}
   vCloudShade = cloudShade(center);
 #endif
+#ifdef ${SHADOW_DEFINE}
+  castShadow(vWorld, vFade);
+#else
   // Camera-relative: no float jitter however close.
   gl_Position = projectionMatrix *
     vec4(mat3(viewMatrix) * (iPos.xyz + off) * (uPlanetRadius / ${f(PLANET_RADIUS_M)}), 1.0);
+#endif
 }
 `;
 
@@ -130,6 +139,7 @@ ${ATMOSPHERE_GLSL}
 ${WATER_GLSL}
 #ifdef ${QUALITY_DEFINE}
 varying mediump float vCloudShade;
+${SHADOW_GLSL}
 #endif
 void main() {
   // Fades are a fine dither, so animals stay opaque (depth, one draw call).
@@ -147,6 +157,7 @@ void main() {
   mediump vec3 sun = sunlightColor(cosSun);
 #ifdef ${QUALITY_DEFINE}
   sun *= 1.0 - vCloudShade;
+  sun = sun * (1.0 - modelShadow(vWorld, n));
 #endif
   mediump vec3 ambient = ambientColor(cosSun);
   mediump vec3 sky = skyColor(cosSun);
@@ -201,6 +212,7 @@ export function createAnimalMaterial(
         uFogOn: shared.uFogOn,
         uFogMix: shared.uFogMix,
         ...cloudFieldUniforms(uniforms),
+        ...shadowUniforms(uniforms),
         uTime: time,
       },
       vertexShader: VERTEX,

@@ -74,6 +74,8 @@ import {
   updateSkyCamera,
 } from './planetMaterials';
 import type { Quality } from './quality';
+import { shadowsLeft } from './shadowFormulas';
+import { type ShadowStats, createShadowLayer } from './shadows';
 import type { Vec3 } from '../shared/math';
 import { PLANET_RADIUS_M } from '../shared/scale';
 import type { SurfacePoint, Tick } from '../shared/types';
@@ -218,7 +220,7 @@ export interface PlanetSceneOptions {
 
 /** Renderer and chunk counters of the last frame (perf HUD, M1-08). */
 export interface PlanetScenePerf {
-  /** Triangles and draw calls of the last `render` (`renderer.info.render`). */
+  /** Triangles and draw calls of the last frame, its shadow map included (`renderer.info.render`). */
   readonly triangles: number;
   readonly drawCalls: number;
   readonly chunks: ChunkLodStats;
@@ -226,6 +228,8 @@ export interface PlanetScenePerf {
   readonly pool: WorkerChunkBuilderStats | null;
   /** Plant instances of the last frame (M3-05), null while the layer is off. */
   readonly vegetation: VegetationStats | null;
+  /** Close-up shadows of the last frame (M3-32); strength 0 = none, and no pass. */
+  readonly shadows: ShadowStats;
   /** Animals and group markers of the last frame (M3-08). */
   readonly wildlife: WildlifeLayerStats;
   /** Ambient life of the last frame (M3-16), null with `?ambient=0`. */
@@ -531,6 +535,8 @@ export function createPlanetScene(
 ): PlanetScene {
   const renderer = new THREE.WebGLRenderer({ canvas, antialias: true });
   renderer.setPixelRatio(Math.min(window.devicePixelRatio, 2));
+  // Reset once per frame: a frame is more than one `render` (M3-32).
+  renderer.info.autoReset = false;
 
   const scene = new THREE.Scene();
   // Space; the sky pass (M1-09) shades the atmosphere rim around the planet on top of it.
@@ -1038,6 +1044,15 @@ export function createPlanetScene(
   });
   scene.add(effigies.object);
   renderer.compile(effigies.object, camera, scene);
+  // Close-up shadows (M3-32), quality `high` only: one more pass, and blobs on the ground.
+  const shadows = createShadowLayer({
+    radius: PLANET_RADIUS,
+    uniforms,
+    casters: () =>
+      [effigies, buildings, people, wildlife, vegetation].flatMap((layer) => layer.casters),
+  });
+  scene.add(shadows.object);
+  shadows.compile(renderer, camera);
   let effigiesShown: readonly Effigy[] = [];
   let layoutsShown: readonly VillageLayout[] = [];
   /** Tells the animals what stands in their way (M5-68). */
@@ -1263,10 +1278,36 @@ export function createPlanetScene(
     const used = built + buildings.reservedTriangles + people.reservedTriangles;
     updateWildlife(dt, time, used);
     updateVegetation(time, used + wildlife.reservedTriangles);
+    // Last, from what all that is drawn leaves over: the shadows (M3-32).
+    shadows.update({
+      target: orbit.pose.target,
+      rangeM: range * PLANET_RADIUS_M,
+      show: peopleShown(),
+      camera: camera.position,
+      dt: Math.min(dt, 0.25),
+      left: () =>
+        shadowsLeft({
+          budget: FRAME_TRIANGLE_BUDGET,
+          reserve: VEGETATION_TRIANGLE_RESERVE,
+          drawn: [
+            terrainTriangles,
+            ambient?.stats.triangles ?? 0,
+            effigies.triangles,
+            buildings.stats.triangles,
+            people.stats.triangles,
+            wildlife.stats.triangles,
+            wildlife.stats.dotTriangles,
+            vegetationStats?.planned ?? 0,
+          ],
+        }),
+    });
     updateSkyCamera(uniforms, camera);
     if (arrows.object.visible) {
       arrows.setView(camera.position.length() / PLANET_RADIUS, camera.fov, canvas.clientHeight);
     }
+    // The map of the shadows and the picture count as one frame.
+    renderer.info.reset();
+    shadows.render(renderer, camera);
     renderer.render(scene, camera);
     if (onFrame) onFrame(now, performance.now() - now);
   });
@@ -1525,7 +1566,10 @@ export function createPlanetScene(
       fog.setView(view);
       planet.setFogged(view !== null);
     },
-    setQuality: (quality) => uniforms.quality.set(quality),
+    setQuality: (quality) => {
+      uniforms.quality.set(quality);
+      shadows.compile(renderer, camera);
+    },
     setRiverRise: (metres) => uniforms.setRiverRise(metres),
     setTime(tick) {
       renderTick = tick;
@@ -1581,6 +1625,7 @@ export function createPlanetScene(
         chunks: planet.stats,
         pool,
         vegetation: vegetationStats,
+        shadows: shadows.stats,
         wildlife: wildlife.stats,
         ambient: ambient?.stats ?? null,
       };
@@ -1597,6 +1642,7 @@ export function createPlanetScene(
       (sky.material as THREE.Material).dispose();
       marker.dispose();
       effigies.dispose();
+      shadows.dispose();
       people.dispose();
       buildings.dispose();
       brush.dispose();

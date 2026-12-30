@@ -13,10 +13,10 @@ The order for "Continue, go ahead with N PRs" (see CLAUDE.md). Remove a task her
 
 After the opening is built, full text in [later](roadmap/later.md) (bring it here when it is next):
 
-3. M3-32 - Close-up shadows and ambient occlusion
-4. M3-33 - Mist and rim light
-5. M5-42 - Does thinking need a worker?
-6. M5-60 - The written guide
+3. M3-33 - Mist and rim light
+4. M5-42 - Does thinking need a worker?
+5. M5-60 - The written guide
+6. M3-34 - Animals keep their size
 
 Needs the owner and a real phone, so it does not block the list: M1-10, M2-12, and the phone parts of M3-09 and M4-06 (list in "Milestone 4 review", ARCHITECTURE.md).
 
@@ -78,7 +78,7 @@ M5-01 to M5-05 (deposits and fish, person records, first settlement, walking, ne
   Depends on: M5-45, M5-48, M5-57, M5-58, M5-59 (all done).
 
 ### Everything later
-In full in [roadmap/later.md](roadmap/later.md): open tasks of milestones 3 and 4 that are not next (M3-26 to M3-29, M3-32, M3-33, M4-07, M4-09, M4-10), the rest of phase A, M5-42, M5-06 to M5-08, M5-10, M5-11, M5-49 to M5-51 and M5-60 to M5-63 (measuring, work, goods, building, damage and fire, zones, farming, review, guide, mood, sound, the bond), phase B is M5-12 to M5-22, M5-43, M5-44 and M5-52 (bodies, belief and the hand), phase C is M5-23 to M5-30 (settlements that run themselves). Move tasks here when they get near the top of "Next up".
+In full in [roadmap/later.md](roadmap/later.md): open tasks of milestones 3 and 4 that are not next (M3-26 to M3-29, M3-33, M3-34, M4-07, M4-09, M4-10), the rest of phase A, M5-42, M5-06 to M5-08, M5-10, M5-11, M5-49 to M5-51 and M5-60 to M5-63 (measuring, work, goods, building, damage and fire, zones, farming, review, guide, mood, sound, the bond), phase B is M5-12 to M5-22, M5-43, M5-44 and M5-52 (bodies, belief and the hand), phase C is M5-23 to M5-30 (settlements that run themselves). Move tasks here when they get near the top of "Next up".
 
 ---
 

@@ -12,7 +12,7 @@
 
 import * as THREE from 'three';
 import { parseChunkKey } from '../shared/chunk';
-import type { Vec3 } from '../shared/math';
+import { type Vec3, smoothstep } from '../shared/math';
 import { PLANET_RADIUS_M } from '../shared/scale';
 import { hexToLinearRgb } from '../world/biomes';
 import { TEMPERATURE_SCALE, type ChunkMeshData } from '../world/faceMesh';
@@ -41,6 +41,8 @@ import {
   createLooseTrees,
 } from './looseTrees';
 import { QUALITY_DEFINE } from './quality';
+import { SHADOW_DEFINE, SHADOW_GLSL, SHADOW_PLACE_GLSL } from './shadowFormulas';
+import { PLACE_STRIDE, type ShadowCaster, shadowMaterial, shadowUniforms } from './shadows';
 import { SIGHT_GLSL, type Sight } from './sight';
 import { LEAF_GLSL } from './shine';
 import { treeUnder } from './treePick';
@@ -116,7 +118,7 @@ interface PlantShape {
 
 const BARK = 0x5a4632;
 /** Shapes by plant type id (index 0 unused). */
-const SHAPES: readonly PlantShape[] = (() => {
+export const SHAPES: readonly PlantShape[] = (() => {
   const s = (
     crown: [number, number, number, number],
     trunk: [number, number],
@@ -159,7 +161,7 @@ const TRUNK_SIDES = 3;
 const GRASS_BLADES = 5;
 
 /** Base mesh of a pool: `shape` = (role, cos, sin) per vertex, indexed. */
-function shapeGeometry(kind: PlantKind): THREE.BufferGeometry {
+export function shapeGeometry(kind: PlantKind): THREE.BufferGeometry {
   const shape: number[] = [];
   const index: number[] = [];
   const vert = (role: number, angle: number): number => {
@@ -199,6 +201,39 @@ function shapeGeometry(kind: PlantKind): THREE.BufferGeometry {
   }
   const g = new THREE.BufferGeometry();
   // `position` is required by three.js (draw range, bounding volumes); the shader ignores it.
+  g.setAttribute('position', new THREE.BufferAttribute(new Float32Array(shape.length), 3));
+  g.setAttribute('shape', new THREE.BufferAttribute(new Float32Array(shape), 3));
+  g.setIndex(index);
+  return g;
+}
+
+/**
+ * A tree in the shadow map (M3-32), 10 triangles. The crown is cut open: the ring across it, and from its
+ * axis a triangle out to each corner. From everywhere that has the very outline of the crown on screen,
+ * whose edges all join the ends of the axis and the corners. The trunk is two triangles crossed.
+ */
+export function treeShadowGeometry(): THREE.BufferGeometry {
+  const shape: number[] = [];
+  const index: number[] = [];
+  const vert = (role: number, x: number, z: number): number => shape.push(role, x, z) / 3 - 1;
+  const bottom = vert(ROLE.CrownBottom, 1, 0);
+  const top = vert(ROLE.CrownTop, 1, 0);
+  const ring = Array.from({ length: CROWN_SIDES }, (_, k) => {
+    const a = (2 * Math.PI * k) / CROWN_SIDES;
+    return vert(ROLE.CrownRing, Math.cos(a), Math.sin(a));
+  });
+  ring.forEach((corner, k) => {
+    index.push(bottom, corner, top);
+    if (k > 1) index.push(ring[0] as number, ring[k - 1] as number, corner);
+  });
+  const apex = vert(ROLE.TrunkTop, 1, 0);
+  for (const [x, z] of [
+    [1, 0],
+    [0, 1],
+  ] as const) {
+    index.push(vert(ROLE.TrunkBase, x, z), vert(ROLE.TrunkBase, -x, -z), apex);
+  }
+  const g = new THREE.BufferGeometry();
   g.setAttribute('position', new THREE.BufferAttribute(new Float32Array(shape.length), 3));
   g.setAttribute('shape', new THREE.BufferAttribute(new Float32Array(shape), 3));
   g.setIndex(index);
@@ -294,6 +329,9 @@ varying mediump float vCloudShade;
 varying mediump float vLeaf;
 ${CLOUD_SHADOW_GLSL}
 #endif
+#ifdef ${SHADOW_DEFINE}
+${SHADOW_PLACE_GLSL}
+#endif
 void main() {
   // Trees that lie on the ground (M5-59) have so much more.
   bool lies = iAttr.x > ${f(LYING_TYPE - 0.5)};
@@ -360,7 +398,13 @@ void main() {
     vSeen = min(vSeen, seenShare(uSight, foot + up * pillar, up, B.y * metres, pillar));
   }
 #endif
+#ifdef ${SHADOW_DEFINE}
+  // Only the crown: the trunk stands on the ground its shadow begins on.
+  if (role < 2.5) world = behindItself(world, 0.35 * A.w * metres);
+  castShadow(world, 1.0);
+#else
   gl_Position = projectionMatrix * viewMatrix * vec4(world, 1.0);
+#endif
 }
 `;
 
@@ -379,6 +423,7 @@ varying mediump float vSeen;
 varying mediump float vCloudShade;
 varying mediump float vLeaf;
 ${LEAF_GLSL}
+${SHADOW_GLSL}
 #endif
 void main() {
 #ifdef ${NEAR_DEFINE}
@@ -401,6 +446,7 @@ void main() {
   mediump vec3 sun = sunlightColor(cosSun);
 #ifdef ${QUALITY_DEFINE}
   sun *= 1.0 - vCloudShade;
+  sun = sun * (1.0 - modelShadow(vWorld, n));
 #endif
   mediump vec3 col = albedo * (sun * max(dot(n, uSunDir), 0.0) +
     ambientColor(cosSun) * (0.75 + 0.25 * nUp));
@@ -531,6 +577,8 @@ export interface VegetationStats {
   readonly triangles: number;
   /** The budget the terrain left this frame. */
   readonly budget: number;
+  /** What they are planned to use once the fades have settled, at least {@link triangles}. */
+  readonly planned: number;
   /** Chunks with plants drawn whole and in the view; chunks whose plants are drawn. */
   readonly candidates: number;
   readonly chunks: number;
@@ -555,6 +603,8 @@ export interface VegetationLayerOptions {
 /** The instanced vegetation of the drawn planet. */
 export interface VegetationLayer {
   readonly object: THREE.Group;
+  /** What of it throws shadows (M3-32). */
+  readonly casters: readonly ShadowCaster[];
   /** A chunk mesh arrived (its `plants`, if any, become drawable). */
   chunkCreated(key: string, data: ChunkMeshData, token: unknown): void;
   /** A chunk mesh was freed (`token` = the one given to `chunkCreated`). */
@@ -666,6 +716,7 @@ export function createVegetationLayer(options: VegetationLayerOptions): Vegetati
             uSeasonW: shared.uSeasonW,
             uSeasonTrendW: shared.uSeasonTrendW,
             ...cloudFieldUniforms(options.uniforms),
+            ...shadowUniforms(options.uniforms),
             ...tables,
             uFade: fade,
             uSizeScale: sizeScales[kind] as THREE.IUniform,
@@ -788,6 +839,7 @@ export function createVegetationLayer(options: VegetationLayerOptions): Vegetati
     instances: zero,
     triangles: 0,
     budget: 0,
+    planned: 0,
     candidates: 0,
     chunks: 0,
     fadeFarM: [...VEGETATION_FADE_FAR_M] as [number, number, number],
@@ -803,10 +855,126 @@ export function createVegetationLayer(options: VegetationLayerOptions): Vegetati
   };
   setWind(VEGETATION_DEFAULT_WIND_MPS, 0, 0);
 
+  // Shadows (M3-32): the trees around the camera's target, also those beside the picture.
+  const treeCast = new InstancePool({
+    name: 'vegetation-shadow',
+    geometry: treeShadowGeometry(),
+    material: shadowMaterial(pools[PlantKind.Tree]?.mesh.material as THREE.ShaderMaterial),
+    attributes: INSTANCE_ATTRIBUTES,
+    capacity: 512,
+  });
+  treeCast.begin();
+  treeCast.end();
+  /** Chunks whose trees are drawn, or would be if the camera turned to them, as of this frame. */
+  let castChunks: () => readonly ChunkPlants[] = () => [];
+  /** Which trees of a chunk stand: birth times, 1e9 = gone; for these clearings and hidden trees. */
+  interface Standing {
+    readonly clearings: readonly Clearing[];
+    readonly hidden: ReadonlySet<number>;
+    readonly born: Float32Array;
+  }
+  const standing = new WeakMap<ChunkPlants, Standing>();
+  const standingIn = (c: ChunkPlants): Float32Array => {
+    const known = standing.get(c);
+    if (known?.clearings === clearings && known.hidden === hidden) return known.born;
+    const born = new Float32Array(c.trees.length).fill(-1e9);
+    clear(c, c.pools[PlantKind.Tree] as PoolArrays, born, 0);
+    c.trees.forEach((cell, k) => {
+      if (hidden.has(cell)) born[k] = 1e9;
+    });
+    standing.set(c, { clearings, hidden, born });
+    return born;
+  };
+  let castPlaces = new Float64Array(PLACE_STRIDE * 1024);
+  /** Per place: its tree as `run * CAST_RUN + index`; the last run are the loose ones. */
+  let castFrom = new Int32Array(1024);
+  let castRuns: { readonly src: PoolArrays; readonly born: Float32Array; readonly at: number }[] =
+    [];
+  const CAST_RUN = 65_536;
+  const castTrees: ShadowCaster = {
+    pool: treeCast,
+    get places() {
+      return castPlaces;
+    },
+    gather(at, reachM, cam) {
+      castRuns = [];
+      let n = 0;
+      if (!group.visible) return 0;
+      const reach = reachM * toWorld;
+      const [fadeNear, fadeEnd] = (
+        fades[PlantKind.Tree] as { value: THREE.Vector2 }
+      ).value.toArray();
+      const add = (src: PoolArrays, born: Float32Array, count: number, first: number): void => {
+        if (castFrom.length < n + count) {
+          const more = new Int32Array(2 * (n + count));
+          more.set(castFrom);
+          castFrom = more;
+          const places = new Float64Array(PLACE_STRIDE * more.length);
+          places.set(castPlaces);
+          castPlaces = places;
+        }
+        const run = castRuns.push({ src, born, at: first }) - 1;
+        const { iPos, iAttr } = src;
+        for (let k = 0; k < count; k++) {
+          if ((born[k] as number) > 1e8) continue;
+          const x = iPos[3 * k] as number;
+          const y = iPos[3 * k + 1] as number;
+          const z = iPos[3 * k + 2] as number;
+          if ((x - at.x) ** 2 + (y - at.y) ** 2 + (z - at.z) ** 2 > reach * reach) continue;
+          // As in the shader: it shrinks away with the distance.
+          const away = Math.sqrt((x - cam.x) ** 2 + (y - cam.y) ** 2 + (z - cam.z) ** 2);
+          const there = 1 - smoothstep(fadeNear, fadeEnd, away);
+          if (there <= 0) continue;
+          const type = iAttr[4 * k] as number;
+          const kind = type % LYING_TYPE;
+          const size = iAttr[4 * k + 1] as number;
+          const o = PLACE_STRIDE * n;
+          castPlaces[o] = x;
+          castPlaces[o + 1] = y;
+          castPlaces[o + 2] = z;
+          castPlaces[o + 3] =
+            0.9 * there * (SHAPES[kind]?.crown[3] ?? 0) * treeHeightM({ type: kind, size });
+          castFrom[n++] = run * CAST_RUN + k;
+        }
+      };
+      for (const c of castChunks()) {
+        const d = Math.hypot(at.x - c.cx, at.y - c.cy, at.z - c.cz) - c.radius;
+        if (d > reach) continue;
+        const src = c.pools[PlantKind.Tree] as PoolArrays;
+        const born = c.born[PlantKind.Tree] as number;
+        add(src, standingIn(c), c.trees.length, Number.isNaN(born) ? -1e9 : born);
+      }
+      const free = loosePool as unknown as InstancePool;
+      if (free.count > 0) {
+        const src = Object.fromEntries(
+          INSTANCE_ATTRIBUTES.map(({ name }) => [name, free.array(name)]),
+        ) as unknown as PoolArrays & { readonly iBorn: Float32Array };
+        add(src, src.iBorn, free.count, -1e9);
+      }
+      return n;
+    },
+    take(i) {
+      const from = castFrom[i] as number;
+      const { src, at } = castRuns[Math.floor(from / CAST_RUN)] as (typeof castRuns)[number];
+      const k = from % CAST_RUN;
+      const to = treeCast.reserve(1);
+      const copy = (name: keyof PoolArrays, size: number): void => {
+        const target = treeCast.array(name);
+        for (let c = 0; c < size; c++) target[size * to + c] = src[name][size * k + c] as number;
+      };
+      copy('iPos', 3);
+      copy('iAttr', 4);
+      copy('iClimate', 4);
+      copy('iFoliage', 4);
+      treeCast.array('iBorn')[to] = at;
+    },
+  };
+
   /** `near`: {@link plantDistanceBound} of the chunk (world units). */
   const candidates: { c: ChunkPlants; source: InstanceSource; near: number }[] = [];
   return {
     object: group,
+    casters: [castTrees],
     treeChunks,
     treeFade,
     setWind,
@@ -1017,6 +1185,16 @@ export function createVegetationLayer(options: VegetationLayerOptions): Vegetati
         for (let p = 0; p < 3; p++) row[p] = !!row[p] && e.near < (fadeFar[p] as number);
         order.push(`${e.c.key}:${row[0] ? 1 : 0}${row[1] ? 1 : 0}${row[2] ? 1 : 0}`);
       }
+      castChunks = () => {
+        // What the budget left out throws no shadow either; what is only beside the picture does.
+        const out = new Set(
+          candidates.flatMap(({ c }, i) => (plan.include[i]?.[PlantKind.Tree] ? [] : [c])),
+        );
+        return [...drawnKeys].flatMap((key) => {
+          const c = chunks.get(key);
+          return c && c.trees.length > 0 && !out.has(c) ? [c] : [];
+        });
+      };
       let repacked = false;
       let same = order.length === drawnOrder.length;
       for (let i = 0; same && i < order.length; i++) same = order[i] === drawnOrder[i];
@@ -1073,6 +1251,7 @@ export function createVegetationLayer(options: VegetationLayerOptions): Vegetati
         instances: [pools[0]?.count ?? 0, pools[1]?.count ?? 0, pools[2]?.count ?? 0],
         triangles: pools.reduce((s, p) => s + p.triangles, loose.triangles),
         budget,
+        planned: plan.triangles + loose.triangles,
         candidates: candidates.length,
         chunks: candidates.filter((_, i) => (plan.include[i] as boolean[]).some(Boolean)).length,
         fadeFarM: fadeFar.map((d) => d / toWorld) as [number, number, number],

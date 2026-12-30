@@ -27,7 +27,7 @@ function compiled(source: string, high: boolean): string {
 }
 
 const EFFECTS =
-  /vCloudShade|cloudShade|rippleSlope|causticWeb|leafLight|shine\(|wetSand|uCloudA|pxPerDist/;
+  /vCloudShade|cloudShade|rippleSlope|causticWeb|leafLight|shine\(|wetSand|uCloudA|pxPerDist|uShadowMap|vOcclusion|(?:ground|model)Shadow/;
 
 describe('quality switch', () => {
   it('defines the effects for high only, and recompiles on a change', () => {

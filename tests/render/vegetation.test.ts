@@ -1,5 +1,7 @@
 import { describe, expect, it } from 'vitest';
 import * as THREE from 'three';
+import { SHADOW_TRIANGLES, shadowsLeft } from '../../src/render/shadowFormulas';
+import { createShadowLayer } from '../../src/render/shadows';
 import {
   InstancePool,
   approach,
@@ -40,6 +42,7 @@ import type { WildlifeView } from '../../src/sim/wildlife';
 import { chunkKey, chunkUvBounds, type ChunkId } from '../../src/shared/chunk';
 import { faceUvToSphere, sphereToFaceUv } from '../../src/shared/cubeSphere';
 import { localPlane } from '../../src/shared/localPlane';
+import { smoothstep } from '../../src/shared/math';
 import { PLANET_RADIUS_M } from '../../src/shared/scale';
 import { createPlanetGrid } from '../../src/world/planetGrid';
 import { createSyncChunkBuilder } from '../../src/world/chunkBuilder';
@@ -61,8 +64,8 @@ const BASE_FOV = 50;
 
 /** Where the middle of the picture meets the planet. */
 function lookedAt(camera: THREE.Camera): THREE.Vector3 {
-  const at = camera.getWorldDirection(new THREE.Vector3());
-  const ray = new THREE.Ray(camera.position.clone(), at);
+  const ray = new THREE.Ray(camera.position.clone(), camera.getWorldDirection(new THREE.Vector3()));
+  const at = new THREE.Vector3();
   return ray.intersectSphere(new THREE.Sphere(undefined, 1), at) ?? camera.position.clone();
 }
 
@@ -267,6 +270,12 @@ describe('vegetation layer', () => {
     ambient?: ReturnType<typeof createAmbientLayer>,
     people?: ReturnType<typeof createPeopleLayer>,
     buildings?: ReturnType<typeof createBuildingLayer>,
+    shadows?: ReturnType<typeof createShadowLayer>,
+    {
+      frames = 12,
+      dt = 0.25,
+      home = lookedAt(camera),
+    }: { readonly frames?: number; readonly dt?: number; readonly home?: THREE.Vector3 } = {},
   ): {
     terrain: number;
     plants: number;
@@ -274,6 +283,7 @@ describe('vegetation layer', () => {
     ambience: number;
     people: number;
     buildings: number;
+    shade: number;
     calls: number;
     instances: number;
   } {
@@ -281,16 +291,16 @@ describe('vegetation layer', () => {
     for (let i = 0; i < 100 && stats.pending > 0; i++) stats = planet.update(camera, 800, leafCap);
     camera.updateMatrixWorld();
     let terrain = 0;
-    const crowd = wildlife && crowdAt(lookedAt(camera));
-    const village = people && villageAt(lookedAt(camera));
+    const crowd = wildlife && crowdAt(home.clone());
+    const village = people && villageAt(home.clone());
     // A few frames so the fade distances follow the budget (the plan never depends on them).
-    for (let f = 0; f < 12; f++) {
+    for (let f = 0; f < frames; f++) {
       terrain = planet.visibleTriangles(camera);
       ambient?.update({
         camera,
         height: 800,
         rangeM: camera.position.distanceTo(lookedAt(camera)) * PLANET_RADIUS_M,
-        dt: 0.25,
+        dt,
         paused: false,
         yearFraction: 0.25,
         moment: { sun: 0.8, precipitationMm: 0, snow: 0, windMps: 3, airC: 20 },
@@ -299,7 +309,7 @@ describe('vegetation layer', () => {
       });
       let used = terrain + (ambient?.reservedTriangles ?? 0);
       if (buildings && village) {
-        const from = lookedAt(camera).normalize();
+        const from = home.clone().normalize();
         if (f === 0) buildings.setVillages([townAt(from)]);
         buildings.update({
           camera,
@@ -320,7 +330,7 @@ describe('vegetation layer', () => {
           people: TOWNSFOLK,
           whereabouts: village,
           renderTick: 100 + f,
-          dt: 0.25,
+          dt,
           budget: FRAME_TRIANGLE_BUDGET - VEGETATION_TRIANGLE_RESERVE - used,
           show: true,
         });
@@ -333,15 +343,39 @@ describe('vegetation layer', () => {
           height: 800,
           view: crowd,
           renderTick: 100,
-          nowS: t0 + f * 0.25,
-          dt: 0.25,
+          nowS: t0 + f * dt,
+          dt,
           budget: wildlifeBudget(FRAME_TRIANGLE_BUDGET, VEGETATION_TRIANGLE_RESERVE, used),
           ground: 0,
           show: 'all',
         });
       }
       const animals = wildlife?.reservedTriangles ?? 0;
-      layer.update(camera, planet.drawnKeys, used + animals, t0 + f * 0.25);
+      layer.update(camera, planet.drawnKeys, used + animals, t0 + f * dt);
+      const target = lookedAt(camera);
+      shadows?.update({
+        target,
+        // The ray to the target can miss the sphere, high up.
+        rangeM:
+          Math.max(camera.position.distanceTo(target), camera.position.length() - 1) *
+          PLANET_RADIUS_M,
+        show: true,
+        camera: camera.position,
+        dt,
+        left: () =>
+          shadowsLeft({
+            budget: FRAME_TRIANGLE_BUDGET,
+            reserve: VEGETATION_TRIANGLE_RESERVE,
+            drawn: [
+              terrain,
+              ambient?.stats.triangles ?? 0,
+              buildings?.stats.triangles ?? 0,
+              people?.stats.triangles ?? 0,
+              wildlife ? wildlife.stats.triangles + wildlife.stats.dotTriangles : 0,
+              layer.stats.planned,
+            ],
+          }),
+      });
       planet.setPlantChunks(layer.treeChunks);
     }
     const drawn = (pools: readonly THREE.Object3D[]): number =>
@@ -361,7 +395,9 @@ describe('vegetation layer', () => {
       ...(ambient ? [ambient.object] : []),
       ...(people?.object.children ?? []),
       ...(buildings?.object.children ?? []),
+      ...(shadows ? [shadows.object] : []),
     ].filter((m) => m.visible).length;
+    calls += shadows?.stats.drawCalls ?? 0;
     for (const child of planet.object.children) {
       const mesh = child as THREE.Mesh;
       if (!mesh.visible || !frustum.intersectsObject(mesh)) continue;
@@ -375,6 +411,7 @@ describe('vegetation layer', () => {
       ambience,
       people: drawn(people?.object.children ?? []),
       buildings: drawn(buildings?.object.children ?? []),
+      shade: (shadows?.stats.triangles ?? 0) + (shadows ? drawn([shadows.object]) : 0),
       calls,
       instances: s.instances[0] + s.instances[1] + s.instances[2],
     };
@@ -395,13 +432,17 @@ describe('vegetation layer', () => {
   );
 
   it.each([
-    ['orbit', 0.46, orbitStates],
-    ['orbit', 1.6, orbitStates],
-    ['ground', 0.46, groundStates],
-    ['ground', 1.6, groundStates],
+    ['orbit', 0.46, 'low', orbitStates],
+    ['orbit', 1.6, 'low', orbitStates],
+    ['ground', 0.46, 'low', groundStates],
+    ['ground', 1.6, 'low', groundStates],
+    // With the shadow map and the blobs (M3-32).
+    ['orbit', 1.6, 'high', orbitStates],
+    ['ground', 0.46, 'high', groundStates],
+    ['ground', 1.6, 'high', groundStates],
   ] as const)(
-    'keeps terrain + ambient life + 150 people + animals + plants within the triangle and draw-call budgets at every sampled %s camera state, aspect %f',
-    (kind, aspect, states) => {
+    'keeps terrain + ambient life + 150 people + animals + plants + shadows within the triangle and draw-call budgets at every sampled %s camera state, aspect %f, quality %s',
+    (kind, aspect, quality, states) => {
       let lowest = 0;
       let groundPlants = 0;
       let groundAnimals = 0;
@@ -448,6 +489,13 @@ describe('vegetation layer', () => {
         surfaceAt: (x, y, z, season, rise, out) => planet.surfaceAt(x, y, z, season, rise, out),
         surfaceHeight: () => 0,
       });
+      uniforms.quality.set(quality);
+      const shadows = createShadowLayer({
+        radius: 1,
+        uniforms,
+        casters: () => [buildings, people, wildlife, layer].flatMap((l) => l.casters),
+      });
+      let groundShade = 0;
       let groundPeople = 0;
       let groundAmbience = 0;
       let t = 0;
@@ -455,7 +503,13 @@ describe('vegetation layer', () => {
         orbit.state = { yaw: pitch * 2, pitch, distance, heading };
         const cap = terrainLeafCap(orbit.groundBlend());
         if (distance >= 1.5) expect(cap).toBe(64);
-        const d = settle(planet, layer, camera, t, cap, wildlife, ambient, people, buildings);
+        const sun = lookedAt(camera)
+          .normalize()
+          .add(new THREE.Vector3(0.4, 0, 0.3))
+          .normalize();
+        uniforms.setSunDirection(sun);
+        const others = [wildlife, ambient, people, buildings, shadows] as const;
+        const d = settle(planet, layer, camera, t, cap, ...others);
         t += 10;
         expect(
           d.terrain +
@@ -464,11 +518,18 @@ describe('vegetation layer', () => {
             d.people +
             d.animals +
             d.plants +
+            d.shade +
             VEGETATION_TRIANGLE_RESERVE,
         ).toBeLessThanOrEqual(FRAME_TRIANGLE_BUDGET);
         // Ambient life keeps to its share, and from orbit costs and takes nothing.
         expect(d.ambience).toBeLessThanOrEqual(ambient.reservedTriangles);
         if (distance >= 1.1) expect(ambient.reservedTriangles).toBe(0);
+        // So do the shadows, which are only there up close and in quality `high`.
+        const shaded = quality === 'high' && distance === MIN_DISTANCE_FACTOR;
+        if (quality === 'low' || distance >= 1.07) expect(d.shade).toBe(0);
+        // There is always something left for them, also in a thick wood beside a town.
+        if (shaded) expect(d.shade).toBeGreaterThan(0.6 * SHADOW_TRIANGLES);
+        expect(d.shade).toBeLessThanOrEqual(SHADOW_TRIANGLES);
         // So do the buildings and the people.
         expect(d.buildings).toBeLessThanOrEqual(buildings.reservedTriangles);
         expect(d.buildings).toBeLessThanOrEqual(BUILDING_TRIANGLES);
@@ -503,6 +564,7 @@ describe('vegetation layer', () => {
           groundAnimals += d.animals;
           groundAmbience += d.ambience;
           groundPeople += d.people;
+          groundShade += d.shade;
         }
         // Tree chunks use the plant variant of the terrain material, whole chunks only.
         for (const key of layer.treeChunks) expect(planet.drawnKeys.has(key)).toBe(true);
@@ -514,6 +576,7 @@ describe('vegetation layer', () => {
           fastExpect(mesh.material === plantMaterial).toBe(layer.treeChunks.has(key));
         }
       }
+      shadows.dispose();
       layer.dispose();
       wildlife.dispose();
       ambient.dispose();
@@ -527,7 +590,182 @@ describe('vegetation layer', () => {
         expect(groundAmbience).toBeGreaterThan(200);
         expect(groundPeople).toBeGreaterThan(5000);
         expect(groundPlants).toBeGreaterThan(500);
+        if (quality === 'high') expect(groundShade).toBeGreaterThan(10_000);
       }
+    },
+  );
+
+  it.each([
+    ['a town in a wood', 0.46],
+    ['a town in a wood', 2.1],
+    ['a wood', 0.46],
+    ['a wood', 2.1],
+  ] as const)(
+    'no shadow switches while the camera turns, zooms or moves over %s, aspect %f (M3-32)',
+    (place, aspect) => {
+      const camera = makeCamera(aspect);
+      const orbit = new OrbitCamera(camera, 1);
+      const uniforms = createPlanetUniforms(1, { x: 0, y: 0, z: 1 });
+      uniforms.quality.set('high');
+      const layer = createVegetationLayer({ radius: 1, uniforms });
+      const planet = createPlanetLod({
+        ...{ radius: 1, maxHeight: 0.04, minHeight: -0.04 },
+        builder: createSyncChunkBuilder(buildWithPlants, { maxPerPoll: 64, budgetMs: 1e9 }),
+        material: new THREE.MeshBasicMaterial(),
+        onChunk: {
+          created: (key, data, mesh) => layer.chunkCreated(key, data, mesh),
+          disposed: (key, mesh) => layer.chunkDisposed(key, mesh),
+        },
+      });
+      const surface = {
+        ...{ radius: 1, uniforms, surfaceHeight: () => 0 },
+        surfaceAt: ((x, y, z, season, rise, out) =>
+          planet.surfaceAt(x, y, z, season, rise, out)) as typeof planet.surfaceAt,
+      };
+      const town = place === 'a town in a wood';
+      const wildlife = town ? createWildlifeLayer(surface) : undefined;
+      const ambient = createAmbientLayer({ ...surface, seed: 'deity' });
+      ambient.setWorld(meadow());
+      const people = town ? createPeopleLayer(surface) : undefined;
+      const buildings = town ? createBuildingLayer(surface) : undefined;
+      const shadows = createShadowLayer({
+        ...{ radius: 1, uniforms },
+        casters: () => [buildings, people, wildlife, layer].flatMap((l) => l?.casters ?? []),
+      });
+      const [yaw, pitch] = [0.6, 0.05];
+      const look = (rangeM: number, heading: number, eastM = 0): void => {
+        orbit.state = {
+          ...{ yaw: yaw + eastM / PLANET_RADIUS_M, pitch, heading },
+          distance: 1 + rangeM / PLANET_RADIUS_M,
+        };
+      };
+      look(110, 0);
+      const home = lookedAt(camera);
+      const sun = home
+        .clone()
+        .normalize()
+        .add(new THREE.Vector3(0.4, 0, 0.3))
+        .normalize();
+      uniforms.setSunDirection(sun);
+      // Things on the ground, up to 200 m from the town.
+      const east = new THREE.Vector3(home.z, 0, -home.x).normalize();
+      const north = home.clone().normalize().cross(east);
+      const things = Array.from({ length: 600 }, (_, i) =>
+        home
+          .clone()
+          .addScaledVector(east, (Math.cos(2.4 * i) * i) / 3 / PLANET_RADIUS_M)
+          .addScaledVector(north, (Math.sin(2.4 * i) * i) / 3 / PLANET_RADIUS_M),
+      );
+      const blobFade = ((shadows.object as THREE.Mesh).material as THREE.ShaderMaterial).uniforms
+        .uBlob?.value as THREE.Vector2;
+      /** How much of a shadow and of a blob each of them has. */
+      const weights = (): number[] => {
+        const { uShadow, uShadowAt } = uniforms.values;
+        const { y: near, z: far } = uShadow.value;
+        return things.flatMap((p) => {
+          const away = PLANET_RADIUS_M * p.distanceTo(uShadowAt.value);
+          const inMap = 1 - smoothstep(near, far, away);
+          return [inMap, (1 - inMap) * (1 - smoothstep(blobFade.x, blobFade.y, away))];
+        });
+      };
+      let t = 0;
+      const frame = (frames = 1): void => {
+        const cap = terrainLeafCap(orbit.groundBlend());
+        const others = [wildlife, ambient, people, buildings, shadows] as const;
+        const d = settle(planet, layer, camera, (t += 0.02), cap, ...others, {
+          ...{ frames, dt: 1 / 60, home },
+        });
+        const { terrain, ambience, animals, plants, shade } = d;
+        const drawn = terrain + ambience + d.buildings + d.people + animals + plants + shade;
+        expect(drawn + VEGETATION_TRIANGLE_RESERVE).toBeLessThanOrEqual(FRAME_TRIANGLE_BUDGET);
+        expect(shade).toBeGreaterThan(300);
+      };
+      const paths: Record<string, [number, (i: number) => void]> = {
+        turn: [240, (i) => look(110, (2 * Math.PI * i) / 240)],
+        zoom: [200, (i) => look(110 + 90 * Math.sin((2 * Math.PI * i) / 200), 0)],
+        move: [300, (i) => look(110, 0, 0.3 * i)],
+      };
+      for (const [name, [count, to]] of Object.entries(paths)) {
+        to(0);
+        frame(200);
+        let last = weights();
+        let [most, reach] = [0, shadows.stats.reachM];
+        let step = 0;
+        for (let i = 1; i <= count; i++) {
+          to(i);
+          frame();
+          const now = weights();
+          now.forEach((w, k) => (most = Math.max(most, Math.abs(w - (last[k] as number)))));
+          step = Math.max(step, Math.abs(shadows.stats.reachM - reach));
+          [last, reach] = [now, shadows.stats.reachM];
+          // The nearest have their real shadow all the time.
+          expect(uniforms.values.uShadow.value.y).toBeGreaterThan(10);
+        }
+        expect(step, name).toBeLessThan(1);
+        expect(most, name).toBeLessThan(0.12);
+      }
+      shadows.dispose();
+      layer.dispose();
+      wildlife?.dispose();
+      ambient.dispose();
+      people?.dispose();
+      buildings?.dispose();
+      planet.dispose();
+    },
+    60_000,
+  );
+
+  it.each([1.6, 2.1])(
+    'plants are the same with shadows as without, also where they fill the budget, aspect %f (M3-32)',
+    (aspect) => {
+      const none = [undefined, undefined, undefined, undefined] as const;
+      const run = (quality: 'low' | 'high'): { plants: string[]; cuts: number } => {
+        const camera = makeCamera(aspect);
+        const orbit = new OrbitCamera(camera, 1);
+        const uniforms = createPlanetUniforms(1, { x: 0, y: 0, z: 1 });
+        uniforms.quality.set(quality);
+        const layer = createVegetationLayer({ radius: 1, uniforms });
+        const planet = createPlanetLod({
+          ...{ radius: 1, maxHeight: 0.04, minHeight: -0.04 },
+          builder: createSyncChunkBuilder(buildWithPlants, { maxPerPoll: 64, budgetMs: 1e9 }),
+          material: new THREE.MeshBasicMaterial(),
+          onChunk: {
+            created: (key, data, mesh) => layer.chunkCreated(key, data, mesh),
+            disposed: (key, mesh) => layer.chunkDisposed(key, mesh),
+          },
+        });
+        const shadows = createShadowLayer({ radius: 1, uniforms, casters: () => layer.casters });
+        const plants: string[] = [];
+        let [cuts, t] = [0, 0];
+        // One path over the land, as the ground on screen depends a little on where one comes from.
+        for (const rangeM of [110, 180, 60, 300]) {
+          for (const heading of [5.4, 3.8, 0.7]) {
+            orbit.state = {
+              yaw: 0.6,
+              pitch: 0.05,
+              distance: 1 + rangeM / PLANET_RADIUS_M,
+              heading,
+            };
+            uniforms.setSunDirection(lookedAt(camera).normalize());
+            const cap = terrainLeafCap(orbit.groundBlend());
+            const d = settle(planet, layer, camera, (t += 10), cap, ...none, shadows);
+            const { instances, fadeFarM, cut } = layer.stats;
+            plants.push(JSON.stringify([rangeM, heading, instances, fadeFarM, d.plants]));
+            if (cut) cuts++;
+            expect(d.shade > 0).toBe(quality === 'high');
+            expect(
+              d.terrain + d.plants + d.shade + VEGETATION_TRIANGLE_RESERVE,
+            ).toBeLessThanOrEqual(FRAME_TRIANGLE_BUDGET);
+          }
+        }
+        shadows.dispose();
+        layer.dispose();
+        planet.dispose();
+        return { plants, cuts };
+      };
+      const low = run('low');
+      expect(low.cuts).toBeGreaterThan(3);
+      expect(run('high').plants).toEqual(low.plants);
     },
   );
 
@@ -632,7 +870,11 @@ describe('vegetation layer', () => {
       }
       return out;
     };
+    /** Trees in the clearing that throw shadows (M3-32), seen by a camera that looks elsewhere. */
+    const casting = (): number =>
+      layer.casters[0]?.gather(place, radiusM, camera.position.clone()) ?? NaN;
     settle(planet, layer, camera, 0);
+    expect(casting()).toBeGreaterThan(0);
     const [none, , there] = count();
     expect(none).toBe(0);
     expect(there).toBeGreaterThan(3);
@@ -653,6 +895,7 @@ describe('vegetation layer', () => {
     const [cleared, elsewhere, left] = count();
     expect(cleared).toBeGreaterThanOrEqual(there);
     expect([elsewhere, left]).toEqual([0, 0]);
+    expect(casting()).toBe(0);
     layer.setClearings(places);
     layer.update(camera, planet.drawnKeys, 0, 20);
     expect(layer.stats.repacked).toBe(false);
@@ -698,6 +941,12 @@ describe('vegetation layer', () => {
     update();
     const all = standing();
     expect(all).toBeGreaterThan(50);
+    // Every standing tree throws a shadow (M3-32), the one that is lifted from the hand only.
+    const casting = (metres: number): number =>
+      layer.casters[0]?.gather(place, metres, camera.position.clone()) ?? NaN;
+    const everywhere = 2 * PLANET_RADIUS_M;
+    const shades = casting(everywhere);
+    expect(shades).toBeGreaterThan(50);
     expect(loose.visible).toBe(false);
 
     // Every third plant is a tree: the first of the chunk among them.
@@ -706,6 +955,8 @@ describe('vegetation layer', () => {
     update();
     expect([standing(), layer.stats.repacked]).toEqual([all - 1, true]);
     expect(attrs()).toEqual([...synthetic.attributes.subarray(0, 4)]);
+    expect(casting(everywhere)).toBe(shades);
+    expect(casting(0.1)).toBe(1);
     layer.setHeldTree({ tree: 5000, at: { ...at }, isDown: true });
     update();
     expect(layer.stats.repacked).toBe(false);

@@ -30,13 +30,14 @@ import {
   createSurfaceSample,
 } from '../../world/chunkSurface';
 import { InstancePool, approach } from '../instancing';
+import { type ShadowCaster, drawnCaster } from '../shadows';
 import { type Picked, addPickPoint, createPickPoints, pickNearest } from '../wildlife/pick';
 import type { PlanetUniforms } from '../planetMaterials';
 import { animalGeometry } from '../wildlife/materials';
 import { type PersonStyle, styleOf } from './looks';
 import { MARK_TRIANGLES, createPersonMarks, markStrength } from './marks';
 import { CYCLE_LEGS, PERSON_ATTRIBUTES, createPeopleMaterial } from './material';
-import { type PeopleMeshes, peopleMeshes } from './meshes';
+import { type PeopleMeshes, peopleMeshes, personShape } from './meshes';
 import { LEAST_S, type SignedPrayer, type TalkSign, createTalkSigns, isTold } from './signs';
 
 /**
@@ -174,6 +175,8 @@ export interface PickedPerson extends Picked {
 
 export interface PeopleLayer {
   readonly object: THREE.Group;
+  /** What of it throws shadows (M3-32). */
+  readonly casters: readonly ShadowCaster[];
   readonly stats: PeopleStats;
   /**
    * Where those drawn last frame stand (M5-68): `count` unit directions, xyz interleaved. Without
@@ -301,6 +304,21 @@ export function createPeopleLayer(options: PeopleLayerOptions): PeopleLayer {
   const far = table(true);
   const pools = [full.pool, far.pool];
   for (const p of pools) p.mesh.visible = false;
+
+  const caster = drawnCaster(
+    {
+      ...{ name: 'people-shadow', from: pools },
+      shape: () => {
+        const table = personShape(far.meshes);
+        return { geometry: animalGeometry(table.vertexCount), table };
+      },
+      material: far.pool.mesh.material as THREE.ShaderMaterial,
+      attributes: PERSON_ATTRIBUTES,
+      isShown: () => object.visible,
+      blobM: (p, i) => 0.3 * PERSON_M * (p.array('iPos')[4 * i + 3] as number),
+    },
+    radius,
+  );
 
   const signs = createTalkSigns(uniforms);
   object.add(signs.mesh);
@@ -592,6 +610,7 @@ export function createPeopleLayer(options: PeopleLayerOptions): PeopleLayer {
 
   return {
     object,
+    casters: [caster],
     get stats() {
       return stats;
     },

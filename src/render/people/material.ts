@@ -10,6 +10,8 @@ import { FOG_GLSL } from '../fog';
 import type { InstanceAttributeSpec } from '../instancing';
 import { type PlanetUniforms, cloudFieldUniforms } from '../planetMaterials';
 import { QUALITY_DEFINE } from '../quality';
+import { SHADOW_DEFINE, SHADOW_GLSL, SHADOW_PLACE_GLSL } from '../shadowFormulas';
+import { shadowUniforms } from '../shadows';
 import { CLOTH_DYES, HAIR_COLORS, SKIN_TONES } from './looks';
 import { PAINT, PART_COUNT, type PeopleMeshes } from './meshes';
 
@@ -60,6 +62,9 @@ ${FOG_GLSL}
 #ifdef ${QUALITY_DEFINE}
 varying mediump float vCloudShade;
 ${CLOUD_SHADOW_GLSL}
+#endif
+#ifdef ${SHADOW_DEFINE}
+${SHADOW_PLACE_GLSL}
 #endif
 // Swing of a leg, -1..1: the foot on the ground goes back evenly.
 float gait(float phase) {
@@ -128,8 +133,12 @@ void main() {
 #ifdef ${QUALITY_DEFINE}
   vCloudShade = cloudShade(center);
 #endif
+#ifdef ${SHADOW_DEFINE}
+  castShadow(vWorld, vFade);
+#else
   // Camera-relative: no float jitter however close.
   gl_Position = projectionMatrix * vec4(mat3(viewMatrix) * (iPos.xyz + off) * toWorld, 1.0);
+#endif
 }
 `;
 
@@ -143,6 +152,7 @@ varying highp vec3 vWorld;
 ${ATMOSPHERE_GLSL}
 #ifdef ${QUALITY_DEFINE}
 varying mediump float vCloudShade;
+${SHADOW_GLSL}
 #endif
 void main() {
   // Fades are a fine dither, as the animals'.
@@ -158,6 +168,7 @@ void main() {
   mediump vec3 sun = sunlightColor(cosSun);
 #ifdef ${QUALITY_DEFINE}
   sun *= 1.0 - vCloudShade;
+  sun = sun * (1.0 - modelShadow(vWorld, n));
 #endif
   mediump vec3 col = vAlbedo *
     (sun * max(dot(n, uSunDir), 0.0) + ambientColor(cosSun) * (0.75 + 0.25 * dot(n, up)));
@@ -207,6 +218,7 @@ export function createPeopleMaterial(
         uFogOn: shared.uFogOn,
         uFogMix: shared.uFogMix,
         ...cloudFieldUniforms(uniforms),
+        ...shadowUniforms(uniforms),
         uTime: time,
       },
       vertexShader: VERTEX,
